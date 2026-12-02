@@ -7,7 +7,7 @@ android {
     namespace = "n7.bondcast"
 
     defaultConfig {
-        targetSdk = 36
+        targetSdk = 37
         versionCode = getVersionCode()
         versionName = getVersionName()
     }
