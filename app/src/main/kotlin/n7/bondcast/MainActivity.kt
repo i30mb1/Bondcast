@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,7 +134,8 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     }
 
     val settings by graph.settingsRepository.settings.collectAsState(initial = null)
-    var showSettings by remember { mutableStateOf(false) }
+    // saveable: складной раскрыли/сложили — открытые настройки не должны закрываться
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val onboarding = settings?.let { !it.onboardingCompleted } == true
     val scope = rememberCoroutineScope()
 

@@ -60,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Observer
 import n7.bondcast.DiscordColors
@@ -336,7 +337,10 @@ public fun StreamScreen(
 
         if (currentCamera?.id != USB_CAMERA_ID && previewEnabled) {
             val surfaceRequest by CameraXPreviewBus.request.collectAsState()
-            DisposableEffect(Unit) {
+            // Складной раскрыли/сложили, окно поменяло размер: превью просим заново (выкл → вкл = ребинд),
+            // иначе CameraX продолжает отдавать кадр в старую поверхность и на экране чёрное.
+            val configuration = LocalConfiguration.current
+            DisposableEffect(configuration.screenWidthDp, configuration.screenHeightDp) {
                 CameraXPreviewBus.setWantPreview(true)
                 window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 onDispose {
