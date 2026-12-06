@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="steps_section_title">Steps</string>
-    <string name="steps_info_main">Burns the phone\'s step counter into the stream. The badge is drawn into the frame itself, so viewers see it on any platform — no browser source needed. The number comes from the pedometer sensor: it counts from the last reboot until you reset it.</string>
+    <string name="steps_info_main">Burns the phone's step counter into the stream. The badge is drawn into the frame itself, so viewers see it on any platform — no browser source needed. The number comes from the pedometer sensor: it counts from the last reboot until you reset it.</string>
 
     <string name="steps_no_sensor">This phone has no pedometer sensor — nothing to count.</string>
 

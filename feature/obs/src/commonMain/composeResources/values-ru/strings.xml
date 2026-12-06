@@ -13,7 +13,7 @@
     <string name="obs_record_stop_button">⏹ Запись</string>
     <string name="obs_record_start_button">⏺ Запись</string>
 
-    <string name="obs_stats_cpu_fps_label">CPU %1$s%% · %2$d fps</string>
+    <string name="obs_stats_cpu_fps_label">CPU %1$s% · %2$d fps</string>
     <string name="obs_stats_dropped_frames_label">Пропуск кадров: рендер %1$d/%2$d · вывод %3$d/%4$d</string>
     <string name="obs_stats_stream_label">Эфир %1$s%2$s</string>
     <string name="obs_stats_stream_bitrate_suffix"> · ↑ %1$d kbps</string>

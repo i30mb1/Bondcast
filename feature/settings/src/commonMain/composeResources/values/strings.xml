@@ -3,80 +3,80 @@
     <!-- Settings screen -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_server">Server</string>
-    <string name="settings_scan_qr_button">"📷 Scan QR"</string>
-    <string name="settings_qr_unrecognized">"Couldn\'t read that QR"</string>
+    <string name="settings_scan_qr_button">📷 Scan QR</string>
+    <string name="settings_qr_unrecognized">Couldn't read that QR</string>
 
-    <string name="settings_destination_own_server">"Own server"</string>
-    <string name="settings_destination_twitch_direct">"Twitch direct"</string>
-    <string name="settings_twitch_direct_info">"Encodes H.264 and fires RTMP straight at Twitch — no SRT/SRTLA server of your own required.\n\nThe catch:\n• no bonding — just one connection, no network-teaming superpowers\n• network drops, stream drops — same as any bog-standard Larix/Streamlabs setup\n• no OBS remote either — that needs a server machine standing next to you\n\nTurn it on when: you don\'t have your own server, or rock-solid uptime isn\'t the point. Need bonding or the OBS remote? Switch this off and spin up your own server."</string>
+    <string name="settings_destination_own_server">Own server</string>
+    <string name="settings_destination_twitch_direct">Twitch direct</string>
+    <string name="settings_twitch_direct_info">Encodes H.264 and fires RTMP straight at Twitch — no SRT/SRTLA server of your own required.\n\nThe catch:\n• no bonding — just one connection, no network-teaming superpowers\n• network drops, stream drops — same as any bog-standard Larix/Streamlabs setup\n• no OBS remote either — that needs a server machine standing next to you\n\nTurn it on when: you don't have your own server, or rock-solid uptime isn't the point. Need bonding or the OBS remote? Switch this off and spin up your own server.</string>
 
-    <string name="settings_twitch_connected">"Twitch account connected"</string>
-    <string name="settings_twitch_not_connected">"Twitch account not connected"</string>
-    <string name="settings_twitch_stream_key_label">"Twitch stream key"</string>
-    <string name="settings_twitch_stream_key_info">"Creator Dashboard → Settings → Stream → Primary Stream Key.\n\nGuard it like a password — anyone with this key can stream to your channel instead of you."</string>
+    <string name="settings_twitch_connected">Twitch account connected</string>
+    <string name="settings_twitch_not_connected">Twitch account not connected</string>
+    <string name="settings_twitch_stream_key_label">Twitch stream key</string>
+    <string name="settings_twitch_stream_key_info">Creator Dashboard → Settings → Stream → Primary Stream Key.\n\nGuard it like a password — anyone with this key can stream to your channel instead of you.</string>
 
-    <string name="settings_twitch_login_button">"Log in to Twitch"</string>
-    <string name="settings_twitch_logout_button">"Log out"</string>
-    <string name="settings_twitch_fetch_key_button">"🔑 Grab it from Twitch"</string>
-    <string name="settings_twitch_fetch_key_button_loading">"Fetching key…"</string>
-    <string name="settings_twitch_fetch_error_relogin">"No dice. Log back into Twitch above (needs stream-key access) and try again."</string>
-    <string name="settings_twitch_fetch_error_login_first">"Log into Twitch with the button on the left first."</string>
+    <string name="settings_twitch_login_button">Log in to Twitch</string>
+    <string name="settings_twitch_logout_button">Log out</string>
+    <string name="settings_twitch_fetch_key_button">🔑 Grab it from Twitch</string>
+    <string name="settings_twitch_fetch_key_button_loading">Fetching key…</string>
+    <string name="settings_twitch_fetch_error_relogin">No dice. Log back into Twitch above (needs stream-key access) and try again.</string>
+    <string name="settings_twitch_fetch_error_login_first">Log into Twitch with the button on the left first.</string>
 
-    <string name="settings_host_label">"Server host"</string>
-    <string name="settings_host_info">"One IP to rule them all: the SRT server, srtla_rec (for bonding) and the OBS remote all live on this same machine. Change it here, it changes everywhere.\n\nWhat to type:\n• your computer\'s LAN IP (ipconfig → IPv4)\n• or a cloud address (belabox, IRLToolkit)\n\nThe port on the right depends on bonding: on, it\'s srtla_rec\'s port; off, it\'s the SRT server\'s port."</string>
-    <string name="settings_port_label">"Port"</string>
+    <string name="settings_host_label">Server host</string>
+    <string name="settings_host_info">One IP to rule them all: the SRT server, srtla_rec (for bonding) and the OBS remote all live on this same machine. Change it here, it changes everywhere.\n\nWhat to type:\n• your computer's LAN IP (ipconfig → IPv4)\n• or a cloud address (belabox, IRLToolkit)\n\nThe port on the right depends on bonding: on, it's srtla_rec's port; off, it's the SRT server's port.</string>
+    <string name="settings_port_label">Port</string>
 
-    <string name="settings_stream_name_label">"Stream name"</string>
-    <string name="settings_stream_name_info">"Your stream lands on the server as live/&lt;name&gt;. The player looks it up by that exact same name.\n\nWhat to type:\n• Latin letters, no spaces\n• \"phone\" is modest, \"super_mega_stream_3000\" also accepted\n\nThe only rule: it has to match whatever the server/player expects."</string>
+    <string name="settings_stream_name_label">Stream name</string>
+    <string name="settings_stream_name_info">Your stream lands on the server as live/&lt;name&gt;. The player looks it up by that exact same name.\n\nWhat to type:\n• Latin letters, no spaces\n• "phone" is modest, "super_mega_stream_3000" also accepted\n\nThe only rule: it has to match whatever the server/player expects.</string>
 
     <string name="settings_section_video">Video</string>
-    <string name="settings_resolution_label">"Resolution"</string>
-    <string name="settings_bitrate_label">"Video bitrate, kbps"</string>
-    <string name="settings_bitrate_info">"How many kilobits per second we burn on making things look pretty. H.265 does compression witchcraft, so cranking this up doesn\'t help much — past the recommendation the picture barely improves, but your phone gets hot and starts dropping frames.\n\nHow to pick:\n• tap a preset below — we already did the math\n• a still room forgives a low bitrate\n• leaves rustling and people moving outdoors is the hungriest content there is"</string>
-    <string name="settings_preset_indoor">"🏠 %1$d"</string>
-    <string name="settings_preset_outdoor">"🌳 %1$d"</string>
+    <string name="settings_resolution_label">Resolution</string>
+    <string name="settings_bitrate_label">Video bitrate, kbps</string>
+    <string name="settings_bitrate_info">How many kilobits per second we burn on making things look pretty. H.265 does compression witchcraft, so cranking this up doesn't help much — past the recommendation the picture barely improves, but your phone gets hot and starts dropping frames.\n\nHow to pick:\n• tap a preset below — we already did the math\n• a still room forgives a low bitrate\n• leaves rustling and people moving outdoors is the hungriest content there is</string>
+    <string name="settings_preset_indoor">🏠 %1$d</string>
+    <string name="settings_preset_outdoor">🌳 %1$d</string>
 
-    <string name="settings_mode_novice">"Beginner"</string>
-    <string name="settings_mode_expert">"Expert"</string>
+    <string name="settings_mode_novice">Beginner</string>
+    <string name="settings_mode_expert">Expert</string>
 
-    <string name="settings_bonding_label">"Bonding"</string>
-    <string name="settings_bonding_info">"Teams up Wi-Fi and cellular into one party: packets run down every network at once, so if one takes a nap, the others carry the weight.\n\nTurn it on when:\n• you\'re streaming on the move and the network is flaky\n• you\'ve got two or three networks at once (Wi-Fi + SIM)\n\nVideo goes to srtla_rec instead of straight to the SRT port. At home, you can probably skip it."</string>
+    <string name="settings_bonding_label">Bonding</string>
+    <string name="settings_bonding_info">Teams up Wi-Fi and cellular into one party: packets run down every network at once, so if one takes a nap, the others carry the weight.\n\nTurn it on when:\n• you're streaming on the move and the network is flaky\n• you've got two or three networks at once (Wi-Fi + SIM)\n\nVideo goes to srtla_rec instead of straight to the SRT port. At home, you can probably skip it.</string>
 
-    <string name="settings_passphrase_label">"Passphrase"</string>
-    <string name="settings_passphrase_info">"The secret knock on the door — AES encryption for SRT.\n\nHow to pick:\n• empty — door wide open, fine for your own private server\n• set — the server needs to know the exact same secret\n\nGet it wrong and the server will act like it\'s never met you in its life."</string>
+    <string name="settings_passphrase_label">Passphrase</string>
+    <string name="settings_passphrase_info">The secret knock on the door — AES encryption for SRT.\n\nHow to pick:\n• empty — door wide open, fine for your own private server\n• set — the server needs to know the exact same secret\n\nGet it wrong and the server will act like it's never met you in its life.</string>
 
-    <string name="settings_latency_label">"Latency, ms"</string>
-    <string name="settings_latency_info">"SRT\'s airbag: how much time a lost packet gets to be resent before we give up on it. More padding means a steadier picture, but your viewer watches further behind real time.\n\nWhat to set:\n• 1000 — the sweet spot: about a second of delay, still room for two or three resend attempts\n• 2000 and up — for a weak, long-distance or heavily bonded network\n• under 700 — only on one strong link; with bonding, a link switch will show"</string>
+    <string name="settings_latency_label">Latency, ms</string>
+    <string name="settings_latency_info">SRT's airbag: how much time a lost packet gets to be resent before we give up on it. More padding means a steadier picture, but your viewer watches further behind real time.\n\nWhat to set:\n• 1000 — the sweet spot: about a second of delay, still room for two or three resend attempts\n• 2000 and up — for a weak, long-distance or heavily bonded network\n• under 700 — only on one strong link; with bonding, a link switch will show</string>
 
-    <string name="settings_ingest_url_label">"Ingest URL"</string>
-    <string name="settings_ingest_url_info">"Usually no need to touch this — live.twitch.tv auto-routes you to the nearest datacenter.\n\nWant a specific regional ingest for lower ping? Grab one from twitch.tv/ingest, format rtmp://&lt;host&gt;/app."</string>
+    <string name="settings_ingest_url_label">Ingest URL</string>
+    <string name="settings_ingest_url_info">Usually no need to touch this — live.twitch.tv auto-routes you to the nearest datacenter.\n\nWant a specific regional ingest for lower ping? Grab one from twitch.tv/ingest, format rtmp://&lt;host&gt;/app.</string>
 
-    <string name="settings_fps_label">"Frame rate"</string>
+    <string name="settings_fps_label">Frame rate</string>
 
-    <string name="settings_section_obs">"OBS remote"</string>
-    <string name="settings_obs_toggle_label">"OBS remote"</string>
-    <string name="settings_obs_info">"A panel on the stream screen that bosses OBS around on your computer: scenes, going live, recording.\n\nHow to enable it in OBS:\n• Tools → WebSocket Server Settings\n• tick \"Enable WebSocket server\"\n• port and password are right there, under \"Show Connect Info\"\n\nIt shares the host IP from above. Turned off, there\'s no icon and no settings to worry about."</string>
-    <string name="settings_obs_port_label">"OBS port"</string>
-    <string name="settings_obs_password_label">"WebSocket password"</string>
-    <string name="settings_obs_password_info">"The same password OBS is using.\n\nWhere to find it:\n• Tools → WebSocket Server Settings → \"Server Password\"\n• or the \"Show Connect Info\" button\n\n\"Enable Authentication\" unchecked in OBS? Leave this blank."</string>
+    <string name="settings_section_obs">OBS remote</string>
+    <string name="settings_obs_toggle_label">OBS remote</string>
+    <string name="settings_obs_info">A panel on the stream screen that bosses OBS around on your computer: scenes, going live, recording.\n\nHow to enable it in OBS:\n• Tools → WebSocket Server Settings\n• tick "Enable WebSocket server"\n• port and password are right there, under "Show Connect Info"\n\nIt shares the host IP from above. Turned off, there's no icon and no settings to worry about.</string>
+    <string name="settings_obs_port_label">OBS port</string>
+    <string name="settings_obs_password_label">WebSocket password</string>
+    <string name="settings_obs_password_info">The same password OBS is using.\n\nWhere to find it:\n• Tools → WebSocket Server Settings → "Server Password"\n• or the "Show Connect Info" button\n\n"Enable Authentication" unchecked in OBS? Leave this blank.</string>
 
-    <string name="onboarding_section_destination">"Where to stream"</string>
+    <string name="onboarding_section_destination">Where to stream</string>
 
-    <string name="settings_feedback_message_label">"What to improve"</string>
-    <string name="settings_feedback_message_placeholder">"What's broken, what's missing, what drives you up the wall"</string>
-    <string name="settings_feedback_message_info">"Goes straight to the app's author. Your mail app opens with the message already filled in — read it over and hit Send. It arrives from your address, so you can get a reply."</string>
-    <string name="settings_feedback_attach_log_label">"Attach the app log"</string>
-    <string name="settings_feedback_attach_log_info">"A file of technical records from this run and the previous one — it shows what the camera, encoder and network were actually doing.
+    <string name="settings_feedback_message_label">What to improve</string>
+    <string name="settings_feedback_message_placeholder">What's broken, what's missing, what drives you up the wall</string>
+    <string name="settings_feedback_message_info">Goes straight to the app's author. Your mail app opens with the message already filled in — read it over and hit Send. It arrives from your address, so you can get a reply.</string>
+    <string name="settings_feedback_attach_log_label">Attach the app log</string>
+    <string name="settings_feedback_attach_log_info">A file of technical records from this run and the previous one — it shows what the camera, encoder and network were actually doing.
 
 Your stream key, SRT passphrase and OBS password are stripped out. The server address stays: without it, connection problems can't be diagnosed.
 
-The attachment is visible in your mail app before you send — look it over or drop it."</string>
-    <string name="settings_feedback_send_button">"Send"</string>
-    <string name="settings_feedback_subject">"Bondcast — feedback"</string>
-    <string name="settings_feedback_no_mail_app">"No mail app found. Write to %1$s"</string>
-    <string name="settings_feedback_copied">"Address copied"</string>
-    <string name="settings_feedback_title">"Feedback"</string>
-    <string name="settings_feedback_open_button">"Write to the author"</string>
-    <string name="settings_feedback_send_failed">"Couldn't open the message. Write to %1$s"</string>
-    <string name="settings_feedback_chooser_title">"Send with"</string>
+The attachment is visible in your mail app before you send — look it over or drop it.</string>
+    <string name="settings_feedback_send_button">Send</string>
+    <string name="settings_feedback_subject">Bondcast — feedback</string>
+    <string name="settings_feedback_no_mail_app">No mail app found. Write to %1$s</string>
+    <string name="settings_feedback_copied">Address copied</string>
+    <string name="settings_feedback_title">Feedback</string>
+    <string name="settings_feedback_open_button">Write to the author</string>
+    <string name="settings_feedback_send_failed">Couldn't open the message. Write to %1$s</string>
+    <string name="settings_feedback_chooser_title">Send with</string>
 </resources>

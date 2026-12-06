@@ -20,10 +20,10 @@
     <string name="qr_scanner_unknown_label">Not a code I know</string>
     <string name="qr_scanner_unknown_hint">Use the OBS connect info or Bondcast settings</string>
 
-    <string name="qr_scanner_camera_open_title">Couldn\'t open the camera</string>
+    <string name="qr_scanner_camera_open_title">Couldn't open the camera</string>
     <string name="qr_scanner_camera_open_hint">Check the camera permission in system settings</string>
-    <string name="qr_scanner_camera_busy_title">Camera\'s busy</string>
-    <string name="qr_scanner_camera_busy_hint">Stop the stream — the scanner and the stream can\'t share the camera</string>
+    <string name="qr_scanner_camera_busy_title">Camera's busy</string>
+    <string name="qr_scanner_camera_busy_hint">Stop the stream — the scanner and the stream can't share the camera</string>
     <string name="qr_scanner_to_settings_button">Back to settings</string>
 
     <string name="qr_scanner_landing_label">Turnkey server</string>
