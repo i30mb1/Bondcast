@@ -1,0 +1,73 @@
+# Сборка iOS-приложения на Маке GitHub: Swift и линковку фреймворка Shared на Windows не проверить.
+# Публичный репозиторий — минуты macOS бесплатны.
+name: iOS
+
+on:
+  push:
+    branches: [master, kmp-ios]
+    paths-ignore: ['server/**', 'installer/**', '**.md']
+  pull_request:
+    paths-ignore: ['server/**', 'installer/**', '**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 17 — тулчейн модулей (jvmToolchain(17)), 21 — сам Gradle
+          java-version: |
+            17
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # HaishinKit 2.3 требует Xcode 26: берём самый новый из установленных
+      - name: Выбрать Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
+          echo "Xcode: $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      # Плагин Android читает SDK при настройке модулей, даже когда собирается только iOS
+      - name: local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Тесты общего кода на iOS-симуляторе
+        run: ./gradlew iosSimulatorArm64Test --continue
+
+      # Под устройство без подписи: так собирается ровно iosArm64, а у симулятора Xcode может
+      # попросить ещё и x86_64, которого у Kotlin-фреймворка нет
+      - name: Собрать приложение
+        run: |
+          xcodebuild build \
+            -project iosApp/Bondcast.xcodeproj \
+            -scheme Bondcast \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath iosApp/build \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee xcodebuild.log | grep -E "error:|warning: .*Bondcast/|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" xcodebuild.log
+
+      - name: Журнал сборки
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: |
+            xcodebuild.log
+            **/build/reports/tests/
+          if-no-files-found: ignore
