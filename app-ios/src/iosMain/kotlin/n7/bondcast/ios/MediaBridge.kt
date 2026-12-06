@@ -1,5 +1,6 @@
 package n7.bondcast.ios
 
+import platform.UIKit.UIImage
 import platform.UIKit.UIView
 
 /**
@@ -51,6 +52,12 @@ public interface MediaBridge {
 
     /** Статистика SRT-сокета; null — соединения нет или это RTMP. */
     public fun stats(): BridgeStats?
+
+    /**
+     * Прозрачный слой оверлеев (бейдж шагов и т.п.) размером с кадр — запекается в эфир поверх
+     * камеры. null — убрать. Приходит до двух раз в секунду, с фонового потока.
+     */
+    public fun setOverlay(image: UIImage?)
 
     /** Соединение оборвалось само (не через [disconnect]): текст причины или null. */
     public fun setOnDisconnected(listener: (String?) -> Unit)

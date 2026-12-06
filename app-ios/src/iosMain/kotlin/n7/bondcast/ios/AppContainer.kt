@@ -1,5 +1,10 @@
 package n7.bondcast.ios
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
@@ -49,6 +54,11 @@ internal class AppContainer(bridge: MediaBridge) {
             BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged)
         },
     )
+
+    // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение
+    private val settingsState = settingsRepository.settings
+        .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, null)
+    val overlayPump = OverlayPump(bridge, overlayCompositor, settingsState).apply { start() }
 
     private fun header(): String {
         val info = NSBundle.mainBundle.infoDictionary

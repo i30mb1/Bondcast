@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import HaishinKit
 import RTMPHaishinKit
 import Shared
@@ -40,6 +41,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private var onDisconnected: ((String?) -> Void)?
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
     private var closingOnPurpose = false
+    /// Слой оверлеев поверх камеры; живёт на ScreenActor, как всё в mixer.screen.
+    private let overlay = OverlayLayer()
 
     override init() {
         super.init()
@@ -201,6 +204,23 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     func stats() -> BridgeStats? { cachedStats }
 
+    func setOverlay(image: UIImage?) {
+        let cgImage = image?.cgImage
+        let size = videoSettings.videoSize
+        let mixer = self.mixer
+        let overlay = self.overlay
+        Task {
+            // Накладывать картинки умеет только режим offscreen (кадр собирается заново на GPU).
+            // Включаем его, лишь пока оверлей есть: без оверлея камера идёт в кодер напрямую, как раньше
+            let wanted: VideoMixerSettings.Mode = cgImage == nil ? .passthrough : .offscreen
+            if await overlay.mode != wanted {
+                await mixer.setVideoMixerSettings(VideoMixerSettings(mode: wanted))
+                await overlay.setMode(wanted)
+            }
+            await overlay.show(cgImage, size: size, on: mixer)
+        }
+    }
+
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
         onDisconnected = listener
     }
@@ -327,6 +347,43 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     private enum BridgeError: Error {
         case badRtmpUrl
+    }
+}
+
+/// Картинка оверлеев на экране микшера. Экран HaishinKit живёт на своём глобальном акторе.
+@ScreenActor
+private final class OverlayLayer {
+    private(set) var mode: VideoMixerSettings.Mode = .passthrough
+    private var object: ImageScreenObject?
+
+    /// Создаётся мостом вне ScreenActor; полей с состоянием при создании не трогает.
+    nonisolated init() {}
+
+    func setMode(_ mode: VideoMixerSettings.Mode) {
+        self.mode = mode
+    }
+
+    /// Слой во весь кадр: оверлеи нарисованы в пикселях кадра эфира, как на Android.
+    func show(_ image: CGImage?, size: CGSize, on mixer: MediaMixer) {
+        if mixer.screen.size != size { mixer.screen.size = size }
+        guard let image else {
+            object?.isVisible = false
+            return
+        }
+        let target: ImageScreenObject
+        if let object {
+            target = object
+        } else {
+            target = ImageScreenObject()
+            target.horizontalAlignment = .left
+            target.verticalAlignment = .top
+            // камера — первый ребёнок экрана, добавленный позже рисуется поверх
+            try? mixer.screen.addChild(target)
+            object = target
+        }
+        target.size = size
+        target.isVisible = true
+        target.ciImage = CIImage(cgImage: image)
     }
 }
 
