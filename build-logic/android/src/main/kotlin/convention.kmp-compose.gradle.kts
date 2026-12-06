@@ -1,3 +1,4 @@
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
@@ -14,6 +15,12 @@ plugins {
 }
 
 extensions.configure<KotlinMultiplatformExtension> {
+    // Без этого composeResources модуля не попадают в APK: сборка зелёная, а приложение падает
+    // с MissingResourceException на первой же картинке или строке (у плагина KMP-библиотеки
+    // Android-ресурсы по умолчанию выключены)
+    extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
+        androidResources { enable = true }
+    }
     sourceSets.commonMain.dependencies {
         implementation(catalog.findLibrary("cmp-runtime").get())
         implementation(catalog.findLibrary("cmp-foundation").get())

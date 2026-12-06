@@ -46,6 +46,7 @@ internal class StreamPackEngine(
     private var streamer: SingleStreamer? = null
     private var sink: SendTimeSrtSink? = null
     private var appliedSettings: StreamSettings? = null
+    private var hevcUnavailable = false
 
     // таргет вморожен в endpointFactory на момент создания streamer — смена свой-сервер↔Twitch требует пересоздания
     private var appliedTarget: Boolean? = null
@@ -57,38 +58,56 @@ internal class StreamPackEngine(
     @SuppressLint("MissingPermission")
     override suspend fun prepare(settings: StreamSettings): Unit = streamerLock.withLock {
         if (streamer != null && appliedTarget != settings.twitchDirectEnabled) {
-            runCatching { streamer?.release() }
-            streamer = null
-            sink = null
-            appliedSettings = null
+            releaseStreamer()
         }
-        val current = streamer ?: run {
-            val newSink = if (settings.twitchDirectEnabled) null else SendTimeSrtSink(Dispatchers.IO)
-            val factory = if (settings.twitchDirectEnabled) {
-                RtmpEndpointFactory()
-            } else {
-                // свой sink вместо штатного: без srcTime из MediaCodec PTS (см. SendTimeSrtSink)
-                CompositeEndpointFactory(
-                    TsMuxer().apply { addService(createDefaultTsServiceInfo()) },
-                    requireNotNull(newSink),
-                )
-            }
-            cameraSingleStreamer(context, endpointFactory = factory, defaultRotation = landscapeRotation()).also {
-                streamer = it
-                sink = newSink
-                appliedTarget = settings.twitchDirectEnabled
-                val camId = initialCameraId() ?: defaultCameraId()
-                val res = runCatching { it.setVideoSource(sourceFactory(camId)) }
-                Log.i("StreamCamera", "init setVideoSource($camId) -> ${res.exceptionOrNull()?.toString() ?: "ok"}")
-            }
-        }
+        val current = streamer ?: createStreamer(settings)
         if (appliedSettings == settings) return@withLock
         if (current.isStreamingFlow.value) return@withLock
-        current.setConfig(
+        // Twitch RTMP не понимает HEVC — форсим H.264 для прямого таргета; и если HEVC на этом
+        // устройстве уже не создался, не пробуем его на каждом переподключении
+        val wanted = if (settings.twitchDirectEnabled || hevcUnavailable) VideoCodec.H264.mime else settings.videoCodec.mime
+        // Кодера может не оказаться (программный HEVC на эмуляторе не тянет 1080p, на слабых
+        // телефонах его нет вовсе) — тогда prepare бросал и ронял приложение. Теперь откат на H.264,
+        // а не создался и он — запись в журнал, без падения. Пайплайн при этом НЕ пересоздаём:
+        // после release() у StreamPack продолжает работать сборщик конфигурации и роняет процесс.
+        val applied = runCatching { configure(current, settings, wanted) }
+            .recoverCatching { error ->
+                if (wanted == VideoCodec.H264.mime) throw error
+                Log.w("StreamCamera", "кодер $wanted недоступен, откат на H.264: $error")
+                hevcUnavailable = true
+                configure(current, settings, VideoCodec.H264.mime)
+            }
+        applied.onFailure { Log.e("StreamCamera", "кодер не настроен", it) }
+        if (applied.isSuccess) appliedSettings = settings
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun createStreamer(settings: StreamSettings): SingleStreamer {
+        val newSink = if (settings.twitchDirectEnabled) null else SendTimeSrtSink(Dispatchers.IO)
+        val factory = if (settings.twitchDirectEnabled) {
+            RtmpEndpointFactory()
+        } else {
+            // свой sink вместо штатного: без srcTime из MediaCodec PTS (см. SendTimeSrtSink)
+            CompositeEndpointFactory(
+                TsMuxer().apply { addService(createDefaultTsServiceInfo()) },
+                requireNotNull(newSink),
+            )
+        }
+        return cameraSingleStreamer(context, endpointFactory = factory, defaultRotation = landscapeRotation()).also {
+            streamer = it
+            sink = newSink
+            appliedTarget = settings.twitchDirectEnabled
+            val camId = initialCameraId() ?: defaultCameraId()
+            val res = runCatching { it.setVideoSource(sourceFactory(camId)) }
+            Log.i("StreamCamera", "init setVideoSource($camId) -> ${res.exceptionOrNull()?.toString() ?: "ok"}")
+        }
+    }
+
+    private suspend fun configure(streamer: SingleStreamer, settings: StreamSettings, mime: String) {
+        streamer.setConfig(
             AudioCodecConfig(startBitrate = 128_000),
             VideoCodecConfig(
-                // Twitch RTMP не понимает HEVC — форсим H.264 для прямого таргета
-                mimeType = if (settings.twitchDirectEnabled) VideoCodec.H264.mime else settings.videoCodec.mime,
+                mimeType = mime,
                 startBitrate = settings.videoBitrateKbps * 1000,
                 resolution = Size(settings.width, settings.height),
                 fps = settings.fps,
@@ -100,11 +119,19 @@ internal class StreamPackEngine(
                 gopDurationInS = GOP_DURATION_S,
             ),
         )
-        appliedSettings = settings
+    }
+
+    private suspend fun releaseStreamer() {
+        runCatching { streamer?.release() }
+        streamer = null
+        sink = null
+        appliedSettings = null
     }
 
     override suspend fun startStream(settings: StreamSettings) {
         prepare(settings)
+        // prepare не бросает, когда кодер не создался, — сообщаем об этом здесь, контроллер покажет ошибку
+        check(appliedSettings == settings) { "video encoder is not configured" }
         val current = requireNotNull(streamer)
         // open() блокирует до конца хендшейка (секунды при недоступном сервере) — держим его ВНЕ
         // streamerLock, иначе switchCamera/setVideoBitrate висят до таймаута коннекта

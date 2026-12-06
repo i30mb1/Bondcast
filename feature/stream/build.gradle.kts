@@ -3,11 +3,6 @@ plugins {
 }
 
 kotlin {
-    android {
-        // подписи камер для движка StreamPack — обычные Android-ресурсы в androidMain/res
-        androidResources { enable = true }
-    }
-
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:ui"))
