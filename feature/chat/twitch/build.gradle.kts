@@ -1,17 +1,38 @@
 plugins {
-    id("convention.android-library")
+    id("convention.kmp-library")
+    kotlin("plugin.serialization")
 }
 
-dependencies {
-    // домен — часть публичного API (TwitchChat.source: ChatSource)
-    api(project(":feature:chat:domain"))
+kotlin {
+    explicitApi()
 
-    implementation(libs.core.ktx)
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.okhttp)
-
-    testImplementation(libs.test.junit)
-    testImplementation(libs.test.kotlin.junit)
-    // в android.jar org.json — заглушки, для JVM-тестов нужна настоящая реализация
-    testImplementation(libs.test.json)
+    sourceSets {
+        commonMain.dependencies {
+            // домен — часть публичного API (TwitchChat.source: ChatSource)
+            api(project(":feature:chat:domain"))
+            implementation(project(":core:logging"))
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.websockets)
+        }
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+            // фабрики Android принимают OkHttpClient, как до переезда на Ktor
+            implementation(libs.okhttp)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
+        commonTest.dependencies {
+            // Helix и id.twitch.tv без сети: ответы подставляет MockEngine
+            implementation(libs.ktor.client.mock)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        getByName("androidHostTest").dependencies {
+            // живой WebSocket-сервер вместо EventSub: сокет проверяется по-настоящему
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.server.websockets)
+        }
+    }
 }
