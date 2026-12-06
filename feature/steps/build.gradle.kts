@@ -1,16 +1,18 @@
 plugins {
-    id("convention.android-library")
-    id("convention.compose")
+    id("convention.kmp-compose")
 }
 
-dependencies {
-    api(project(":feature:overlay"))
-    implementation(project(":core:ui"))
-
-    implementation(libs.core.ktx)
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.activity.compose)
-
-    testImplementation(libs.test.junit)
-    testImplementation(libs.test.kotlin.junit)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":feature:overlay"))
+            implementation(project(":core:ui"))
+            implementation(project(":core:logging"))
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.core.ktx)
+            implementation(libs.activity.compose)
+        }
+    }
 }

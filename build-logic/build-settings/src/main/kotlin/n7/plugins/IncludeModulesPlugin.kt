@@ -187,7 +187,8 @@ class IncludeModulesPlugin : Plugin<Settings> {
         .filter { it.hasBuildGradleFile() && ignoreModules.contains(it.name).not() }
         .map {
             ModuleData(
-                it.path.substringAfterLast("Bondcast").replace(File.separator, ":"),
+                // от корня сборки, а не от слова Bondcast в пути: в git worktree (релиз, агенты) путь другой
+                ":" + it.relativeTo(rootDir).path.replace(File.separator, ":"),
                 it,
                 getProjects(it),
             )

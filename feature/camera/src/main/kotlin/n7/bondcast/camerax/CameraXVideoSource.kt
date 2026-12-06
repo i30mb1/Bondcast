@@ -40,7 +40,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import n7.bondcast.overlay.OverlayCompositor
+import n7.bondcast.overlay.AndroidOverlayCanvas
 import n7.bondcast.overlay.OverlayFrame
+import n7.bondcast.overlay.OverlaySize
 
 internal class CameraXVideoSource(
     private val context: Context,
@@ -408,12 +410,20 @@ internal class CameraXVideoSource(
             Handler(thread.looper),
             { Log.w(TAG, "overlay error: $it") },
         )
+        val overlayCanvas = AndroidOverlayCanvas()
         effect.setOnDrawListener { frame ->
             val canvas = frame.overlayCanvas
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             // поворот/зеркало берём из самого кадра, а не из провайдера: провайдер сообщает
             // ориентацию для StreamPack (там 0, кадр уже развёрнут), а эффекту нужна фактическая
-            compositor.drawAll(OverlayFrame(canvas, frame.size, frame.rotationDegrees, frame.isMirroring))
+            compositor.drawAll(
+                OverlayFrame(
+                    overlayCanvas.wrap(canvas),
+                    OverlaySize(frame.size.width, frame.size.height),
+                    frame.rotationDegrees,
+                    frame.isMirroring,
+                ),
+            )
             true
         }
         overlayThread = thread

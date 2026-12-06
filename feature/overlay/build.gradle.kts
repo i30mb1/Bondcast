@@ -1,10 +1,7 @@
 plugins {
-    id("convention.android-library")
+    id("convention.kmp-library")
 }
 
-dependencies {
-    implementation(libs.core.ktx)
-
-    testImplementation(libs.test.junit)
-    testImplementation(libs.test.kotlin.junit)
+kotlin {
+    explicitApi()
 }
