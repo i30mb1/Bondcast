@@ -1,0 +1,96 @@
+package n7.bondcast.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import kotlinx.io.files.Path
+import n7.bondcast.feature.settings.generated.resources.Res
+import n7.bondcast.feature.settings.generated.resources.settings_feedback_copied
+import n7.bondcast.feature.settings.generated.resources.settings_feedback_subject
+import n7.bondcast.ui.rememberToast
+import org.jetbrains.compose.resources.stringResource
+import platform.Foundation.NSBundle
+import platform.Foundation.NSData
+import platform.Foundation.dataWithContentsOfFile
+import platform.MessageUI.MFMailComposeResult
+import platform.MessageUI.MFMailComposeViewController
+import platform.MessageUI.MFMailComposeViewControllerDelegateProtocol
+import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
+import platform.UIKit.UIPasteboard
+import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowScene
+import platform.darwin.NSObject
+import platform.Foundation.NSError
+
+@Composable
+public actual fun rememberFeedbackActions(): FeedbackActions {
+    val toast = rememberToast()
+    val subject = stringResource(Res.string.settings_feedback_subject)
+    val copied = stringResource(Res.string.settings_feedback_copied)
+    return remember(subject, copied) {
+        object : FeedbackActions {
+            override fun diagnostics(settings: StreamSettings): String = buildString {
+                appendLine(deviceSummary())
+                append(settings.summaryForMail())
+            }
+
+            override fun sendMail(message: String, log: Path?): FeedbackActions.Result {
+                // без настроенной почты в системном «Почта» окно письма не открыть
+                if (!MFMailComposeViewController.canSendMail()) return FeedbackActions.Result.NO_MAIL_APP
+                val host = topViewController() ?: return FeedbackActions.Result.FAILED
+                val composer = MFMailComposeViewController().apply {
+                    mailComposeDelegate = MailDismisser
+                    setToRecipients(listOf(FEEDBACK_EMAIL))
+                    setSubject(subject)
+                    setMessageBody(message, isHTML = false)
+                    log?.let { file ->
+                        NSData.dataWithContentsOfFile(file.toString())?.let { data ->
+                            addAttachmentData(data, mimeType = "text/plain", fileName = file.name)
+                        }
+                    }
+                }
+                host.presentViewController(composer, animated = true, completion = null)
+                return FeedbackActions.Result.SENT
+            }
+
+            override fun copyEmail() {
+                UIPasteboard.generalPasteboard.string = FEEDBACK_EMAIL
+                toast(copied)
+            }
+        }
+    }
+}
+
+/** Закрывает окно письма, чем бы оно ни кончилось. Объект-одиночка: делегат держится слабо. */
+private object MailDismisser : NSObject(), MFMailComposeViewControllerDelegateProtocol {
+    override fun mailComposeController(
+        controller: MFMailComposeViewController,
+        didFinishWithResult: MFMailComposeResult,
+        error: NSError?,
+    ) {
+        controller.dismissViewControllerAnimated(true, completion = null)
+    }
+}
+
+private fun deviceSummary(): String {
+    val info = NSBundle.mainBundle.infoDictionary
+    val version = info?.get("CFBundleShortVersionString") as? String ?: "?"
+    val build = info?.get("CFBundleVersion") as? String ?: "?"
+    val device = UIDevice.currentDevice
+    return buildString {
+        appendLine("Bondcast $version ($build)")
+        appendLine("устройство: ${device.model}")
+        append("${device.systemName} ${device.systemVersion}")
+    }
+}
+
+private fun topViewController(): UIViewController? {
+    val window = UIApplication.sharedApplication.connectedScenes
+        .filterIsInstance<UIWindowScene>()
+        .flatMap { scene -> scene.windows.filterIsInstance<UIWindow>() }
+        .firstOrNull { it.isKeyWindow() }
+    var top = window?.rootViewController
+    while (top?.presentedViewController != null) top = top.presentedViewController
+    return top
+}

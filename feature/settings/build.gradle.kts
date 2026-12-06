@@ -1,15 +1,18 @@
 plugins {
-    id("convention.android-library")
-    id("convention.compose")
+    id("convention.kmp-compose")
 }
 
-dependencies {
-    api(project(":core:logging"))
-    implementation(project(":core:ui"))
-    implementation(project(":feature:qr"))
-
-    implementation(libs.datastore.preferences)
-    implementation(libs.kotlinx.coroutines.android)
-
-    implementation(libs.activity.compose)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":core:logging"))
+            implementation(project(":core:ui"))
+            implementation(project(":feature:qr"))
+            implementation(libs.datastore.preferences)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.activity.compose)
+        }
+    }
 }

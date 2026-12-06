@@ -1,0 +1,158 @@
+package n7.bondcast.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.UIKitView
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readValue
+import platform.AVFoundation.AVAuthorizationStatusAuthorized
+import platform.AVFoundation.AVAuthorizationStatusNotDetermined
+import platform.AVFoundation.AVCaptureConnection
+import platform.AVFoundation.AVCaptureDevice
+import platform.AVFoundation.AVCaptureDeviceInput
+import platform.AVFoundation.AVCaptureMetadataOutput
+import platform.AVFoundation.AVCaptureMetadataOutputObjectsDelegateProtocol
+import platform.AVFoundation.AVCaptureOutput
+import platform.AVFoundation.AVCaptureSession
+import platform.AVFoundation.AVCaptureTorchModeOff
+import platform.AVFoundation.AVCaptureTorchModeOn
+import platform.AVFoundation.AVCaptureVideoPreviewLayer
+import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
+import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.AVMetadataMachineReadableCodeObject
+import platform.AVFoundation.AVMetadataObjectTypeQRCode
+import platform.AVFoundation.authorizationStatusForMediaType
+import platform.AVFoundation.hasTorch
+import platform.AVFoundation.requestAccessForMediaType
+import platform.AVFoundation.torchMode
+import platform.CoreGraphics.CGRectZero
+import platform.QuartzCore.CATransaction
+import platform.UIKit.UIView
+import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_global_queue
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.DISPATCH_QUEUE_PRIORITY_DEFAULT
+
+@OptIn(ExperimentalForeignApi::class)
+@Composable
+internal actual fun QrCamera(
+    torchOn: Boolean,
+    onReady: (hasTorch: Boolean) -> Unit,
+    onFailed: (busy: Boolean) -> Unit,
+    onCode: (String) -> Unit,
+    modifier: Modifier,
+    visible: Boolean,
+) {
+    val currentOnCode by rememberUpdatedState(onCode)
+    val currentOnReady by rememberUpdatedState(onReady)
+    val currentOnFailed by rememberUpdatedState(onFailed)
+    val scanner = remember { QrScannerSession { raw -> currentOnCode(raw) } }
+
+    LaunchedEffect(scanner) {
+        scanner.open(onReady = { currentOnReady(it) }, onFailed = { currentOnFailed(it) })
+    }
+    LaunchedEffect(scanner, torchOn) { scanner.setTorch(torchOn) }
+    DisposableEffect(scanner) { onDispose { scanner.close() } }
+
+    if (visible) {
+        UIKitView(factory = { PreviewView(scanner.previewLayer) }, modifier = modifier)
+    }
+}
+
+/** UIView, у которой слой превью всегда по размеру самой вьюхи. */
+@OptIn(ExperimentalForeignApi::class)
+private class PreviewView(private val preview: AVCaptureVideoPreviewLayer) : UIView(frame = CGRectZero.readValue()) {
+    init {
+        layer.addSublayer(preview)
+    }
+
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        preview.frame = bounds
+        CATransaction.commit()
+    }
+}
+
+/** Сеанс камеры: задняя камера, превью и распознавание QR средствами AVFoundation. */
+@OptIn(ExperimentalForeignApi::class)
+private class QrScannerSession(private val onCode: (String) -> Unit) {
+
+    private val session = AVCaptureSession()
+    val previewLayer = AVCaptureVideoPreviewLayer(session = session).apply {
+        videoGravity = AVLayerVideoGravityResizeAspectFill
+    }
+    private var device: AVCaptureDevice? = null
+
+    // делегат держим сами: AVFoundation хранит на него слабую ссылку
+    private val delegate = object : NSObject(), AVCaptureMetadataOutputObjectsDelegateProtocol {
+        override fun captureOutput(
+            output: AVCaptureOutput,
+            didOutputMetadataObjects: List<*>,
+            fromConnection: AVCaptureConnection,
+        ) {
+            didOutputMetadataObjects.filterIsInstance<AVMetadataMachineReadableCodeObject>()
+                .firstNotNullOfOrNull { it.stringValue }
+                ?.let(onCode)
+        }
+    }
+
+    fun open(onReady: (Boolean) -> Unit, onFailed: (Boolean) -> Unit) {
+        when (AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)) {
+            AVAuthorizationStatusAuthorized -> configure(onReady, onFailed)
+            AVAuthorizationStatusNotDetermined -> AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
+                dispatch_async(dispatch_get_main_queue()) {
+                    if (granted) configure(onReady, onFailed) else onFailed(false)
+                }
+            }
+            else -> onFailed(false)
+        }
+    }
+
+    private fun configure(onReady: (Boolean) -> Unit, onFailed: (Boolean) -> Unit) {
+        val camera = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
+        val input = camera?.let { AVCaptureDeviceInput.deviceInputWithDevice(it, null) }
+        if (camera == null || input == null || !session.canAddInput(input)) {
+            onFailed(true)
+            return
+        }
+        session.beginConfiguration()
+        session.addInput(input)
+        val output = AVCaptureMetadataOutput()
+        if (session.canAddOutput(output)) {
+            session.addOutput(output)
+            output.setMetadataObjectsDelegate(delegate, dispatch_get_main_queue())
+            output.metadataObjectTypes = listOf(AVMetadataObjectTypeQRCode)
+        }
+        session.commitConfiguration()
+        device = camera
+        // startRunning блокирует поток на время открытия камеры — не на главном
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
+            session.startRunning()
+        }
+        onReady(camera.hasTorch)
+    }
+
+    fun setTorch(on: Boolean) {
+        val camera = device ?: return
+        if (!camera.hasTorch) return
+        if (camera.lockForConfiguration(null)) {
+            camera.torchMode = if (on) AVCaptureTorchModeOn else AVCaptureTorchModeOff
+            camera.unlockForConfiguration()
+        }
+    }
+
+    fun close() {
+        setTorch(false)
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
+            session.stopRunning()
+        }
+    }
+}
