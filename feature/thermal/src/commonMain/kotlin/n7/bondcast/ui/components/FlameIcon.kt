@@ -14,9 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.unit.dp
-import n7.bondcast.feature.thermal.R
+import n7.bondcast.feature.thermal.generated.resources.*
 
 /** Пламя тонкой линией; [flicker] 0..1 — как сильно и быстро колышется (по нагреву). */
 @Composable
@@ -38,7 +38,7 @@ public fun FlameIcon(
     )
     val amp = 0.05f + flicker * 0.18f
     Icon(
-        painter = painterResource(R.drawable.flame),
+        painter = painterResource(Res.drawable.flame),
         contentDescription = null,
         tint = color,
         modifier = modifier

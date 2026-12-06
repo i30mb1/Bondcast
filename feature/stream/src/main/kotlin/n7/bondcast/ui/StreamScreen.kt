@@ -88,6 +88,7 @@ import n7.bondcast.stream.USB_CAMERA_ID
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.thermal.ThermalState
+import n7.bondcast.thermal.ThermalStatus
 import n7.bondcast.ui.components.AttentionLevel
 import n7.bondcast.ui.components.CameraIcon
 import n7.bondcast.ui.components.CameraPanel
@@ -284,8 +285,8 @@ public fun StreamScreen(
     }
     val overallHealth by remember { derivedStateOf { healthState.value?.overall } }
     val thermalAttention = when {
-        thermalState.status >= PowerManager.THERMAL_STATUS_SEVERE || thermalState.heat >= 0.95f -> AttentionLevel.BAD
-        thermalState.status >= PowerManager.THERMAL_STATUS_MODERATE || thermalState.heat >= 0.65f -> AttentionLevel.WARN
+        thermalState.status >= ThermalStatus.SEVERE || thermalState.heat >= 0.95f -> AttentionLevel.BAD
+        thermalState.status >= ThermalStatus.MODERATE || thermalState.heat >= 0.65f -> AttentionLevel.WARN
         else -> AttentionLevel.NONE
     }
     val obsAttention = when (obsPhase) {

@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+public fun thermalMonitor(context: Context, log: (String) -> Unit = {}): ThermalMonitor =
+    ThermalMonitorWithLogging(ThermalMonitorImpl(context), log)
+
 internal class ThermalMonitorImpl(private val context: Context) : ThermalMonitor {
 
     override fun states(): Flow<ThermalState> = callbackFlow {

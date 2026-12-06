@@ -1,10 +1,12 @@
 plugins {
-    id("convention.android-library")
-    id("convention.compose")
+    id("convention.kmp-compose")
 }
 
-dependencies {
-    implementation(project(":core:ui"))
-
-    implementation(libs.kotlinx.coroutines.android)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core:ui"))
+            implementation(libs.kotlinx.coroutines.core)
+        }
+    }
 }

@@ -1,6 +1,5 @@
 package n7.bondcast.ui.components
 
-import android.os.PowerManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,13 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
-import n7.bondcast.feature.thermal.R
+import n7.bondcast.feature.thermal.generated.resources.*
 import n7.bondcast.temperatureColor
 import n7.bondcast.thermal.ThermalState
+import n7.bondcast.thermal.ThermalStatus
+import n7.bondcast.ui.formatDecimal
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.StreetSectionLabel
@@ -52,27 +53,27 @@ public fun ThermalPanel(
         )
     }
     StreetPanelScaffold(
-        title = stringResource(R.string.thermal_panel_title),
+        title = stringResource(Res.string.thermal_panel_title),
         onClose = onClose,
         modifier = modifier,
         leading = leading,
-        info = stringResource(R.string.thermal_info_main),
+        info = stringResource(Res.string.thermal_info_main),
     ) {
         StreetStatCard(
-            label = stringResource(R.string.thermal_status_label),
+            label = stringResource(Res.string.thermal_status_label),
             value = thermalStatusText(state.status),
             modifier = Modifier.fillMaxWidth(),
             labelColor = temperatureColor(state.heat),
-            info = stringResource(R.string.thermal_info_status),
+            info = stringResource(Res.string.thermal_info_status),
             // фраза на всю ширину карточки в 22sp давит сильнее, чем короткие числа соседних
             // карточек (нагрузка/батарея) — тот же принцип, что и остальная унификация шрифтов
             valueFontSize = 16.sp,
         )
         val headroom = state.headroom
         val battery = state.batteryTempC
-        val loadLabel = stringResource(R.string.thermal_load_label)
-        val percentUnit = stringResource(R.string.thermal_unit_percent)
-        val infoLoad = stringResource(R.string.thermal_info_load)
+        val loadLabel = stringResource(Res.string.thermal_load_label)
+        val percentUnit = stringResource(Res.string.thermal_unit_percent)
+        val infoLoad = stringResource(Res.string.thermal_info_load)
         val loadCard: (@Composable RowScope.() -> Unit)? = headroom?.let {
             {
                 StreetStatCard(
@@ -85,14 +86,14 @@ public fun ThermalPanel(
                 )
             }
         }
-        val batteryLabel = stringResource(R.string.thermal_battery_label)
-        val celsiusUnit = stringResource(R.string.thermal_unit_celsius)
-        val infoBattery = stringResource(R.string.thermal_info_battery)
+        val batteryLabel = stringResource(Res.string.thermal_battery_label)
+        val celsiusUnit = stringResource(Res.string.thermal_unit_celsius)
+        val infoBattery = stringResource(Res.string.thermal_info_battery)
         val batteryCard: (@Composable RowScope.() -> Unit)? = battery?.let {
             {
                 StreetStatCard(
                     label = batteryLabel,
-                    value = "%.1f".format(it),
+                    value = formatDecimal(it, 1),
                     modifier = Modifier.weight(1f),
                     unit = celsiusUnit,
                     labelColor = DiscordColors.textSecondary,
@@ -107,34 +108,34 @@ public fun ThermalPanel(
             }
         }
 
-        StreetSectionLabel(stringResource(R.string.thermal_brightness_label))
+        StreetSectionLabel(stringResource(Res.string.thermal_brightness_label))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrightnessChip(stringResource(R.string.thermal_brightness_auto), null, brightness, onBrightness)
-            BrightnessChip(stringResource(R.string.thermal_brightness_50), 0.5f, brightness, onBrightness)
-            BrightnessChip(stringResource(R.string.thermal_brightness_25), 0.25f, brightness, onBrightness)
-            BrightnessChip(stringResource(R.string.thermal_brightness_10), 0.1f, brightness, onBrightness)
+            BrightnessChip(stringResource(Res.string.thermal_brightness_auto), null, brightness, onBrightness)
+            BrightnessChip(stringResource(Res.string.thermal_brightness_50), 0.5f, brightness, onBrightness)
+            BrightnessChip(stringResource(Res.string.thermal_brightness_25), 0.25f, brightness, onBrightness)
+            BrightnessChip(stringResource(Res.string.thermal_brightness_10), 0.1f, brightness, onBrightness)
         }
 
         // те же пороги, что красят пламя: до MODERATE телефон справляется сам
-        val needsCooling = state.status >= PowerManager.THERMAL_STATUS_MODERATE || state.heat >= 0.65f
+        val needsCooling = state.status >= ThermalStatus.MODERATE || state.heat >= 0.65f
         if (needsCooling) {
-            StreetSectionLabel(stringResource(R.string.thermal_cooldown_label))
-            AdviceRow(stringResource(R.string.thermal_advice_preview)) { onOpenCameras() }
-            AdviceRow(stringResource(R.string.thermal_advice_bitrate)) { onOpenStats() }
+            StreetSectionLabel(stringResource(Res.string.thermal_cooldown_label))
+            AdviceRow(stringResource(Res.string.thermal_advice_preview)) { onOpenCameras() }
+            AdviceRow(stringResource(Res.string.thermal_advice_bitrate)) { onOpenStats() }
         }
     }
 }
 
 @Composable
 private fun thermalStatusText(status: Int): String = when (status) {
-    PowerManager.THERMAL_STATUS_NONE -> stringResource(R.string.thermal_status_none)
-    PowerManager.THERMAL_STATUS_LIGHT -> stringResource(R.string.thermal_status_light)
-    PowerManager.THERMAL_STATUS_MODERATE -> stringResource(R.string.thermal_status_moderate)
-    PowerManager.THERMAL_STATUS_SEVERE -> stringResource(R.string.thermal_status_severe)
-    PowerManager.THERMAL_STATUS_CRITICAL -> stringResource(R.string.thermal_status_critical)
-    PowerManager.THERMAL_STATUS_EMERGENCY -> stringResource(R.string.thermal_status_emergency)
-    PowerManager.THERMAL_STATUS_SHUTDOWN -> stringResource(R.string.thermal_status_shutdown)
-    else -> stringResource(R.string.thermal_status_unknown)
+    ThermalStatus.NONE -> stringResource(Res.string.thermal_status_none)
+    ThermalStatus.LIGHT -> stringResource(Res.string.thermal_status_light)
+    ThermalStatus.MODERATE -> stringResource(Res.string.thermal_status_moderate)
+    ThermalStatus.SEVERE -> stringResource(Res.string.thermal_status_severe)
+    ThermalStatus.CRITICAL -> stringResource(Res.string.thermal_status_critical)
+    ThermalStatus.EMERGENCY -> stringResource(Res.string.thermal_status_emergency)
+    ThermalStatus.SHUTDOWN -> stringResource(Res.string.thermal_status_shutdown)
+    else -> stringResource(Res.string.thermal_status_unknown)
 }
 
 /** Совет-ссылка: тап открывает окно, где живёт нужная настройка. */
