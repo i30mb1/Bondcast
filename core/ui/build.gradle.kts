@@ -1,4 +1,3 @@
 plugins {
-    id("convention.android-library")
-    id("convention.compose")
+    id("convention.kmp-compose")
 }

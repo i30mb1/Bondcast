@@ -3,7 +3,10 @@ import com.android.build.api.dsl.LibraryExtension
 
 pluginManager.withPlugin("com.android.application") {
     extensions.configure(ApplicationExtension::class.java) {
-        compileSdk = 37
+        // 37.2: Compose Multiplatform 1.13 (androidx compose 1.13) требует не ниже 37.1
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         defaultConfig {
             minSdk = 29
             testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -31,7 +34,10 @@ pluginManager.withPlugin("com.android.application") {
 
 pluginManager.withPlugin("com.android.library") {
     extensions.configure(LibraryExtension::class.java) {
-        compileSdk = 37
+        // 37.2: Compose Multiplatform 1.13 (androidx compose 1.13) требует не ниже 37.1
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         defaultConfig {
             minSdk = 29
             testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

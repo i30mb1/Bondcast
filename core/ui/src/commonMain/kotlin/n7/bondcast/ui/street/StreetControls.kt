@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -57,7 +56,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import n7.bondcast.DiscordColors
-import n7.bondcast.core.ui.R
+import n7.bondcast.core.ui.generated.resources.Res
+import n7.bondcast.core.ui.generated.resources.close
+import org.jetbrains.compose.resources.painterResource
 import kotlin.random.Random
 
 public val StreetShape: RoundedCornerShape = RoundedCornerShape(4.dp)
@@ -569,7 +570,7 @@ private fun StreetCloseButton(onClose: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(R.drawable.close),
+            painter = painterResource(Res.drawable.close),
             contentDescription = null,
             tint = DiscordColors.textSecondary,
             modifier = Modifier.size(14.dp),

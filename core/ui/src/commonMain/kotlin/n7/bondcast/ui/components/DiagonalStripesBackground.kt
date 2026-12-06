@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -29,7 +30,7 @@ public fun Modifier.diagonalStripesBackground(
 ): Modifier = this.drawWithCache {
     val bandPx = stripeWidth.toPx()
     val periodPx = bandPx * 2f
-    val radians = Math.toRadians(angleDegrees.toDouble())
+    val radians = angleDegrees.toDouble() * PI / 180.0
     // CSS-конвенция угла: 0° — вверх, растёт по часовой стрелке
     val direction = Offset(sin(radians).toFloat(), -cos(radians).toFloat())
     val brush = Brush.linearGradient(

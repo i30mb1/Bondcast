@@ -13,7 +13,9 @@ extensions.configure<KotlinMultiplatformExtension> {
     extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
         val projectNameFormatted = project.path.drop(1).replace(Regex("[-:]"), ".")
         namespace = "$applicationID.$projectNameFormatted"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 29
         withHostTest {
             // общий код пишет в журнал, а в заглушках android.jar Log.i бросает
