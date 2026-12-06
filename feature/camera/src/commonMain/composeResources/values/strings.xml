@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Camera panel -->
+    <string name="camera_panel_title">Camera</string>
+
+    <string name="camera_panel_on_button">On</string>
+    <string name="camera_panel_off_button">Off</string>
+
+    <string name="camera_panel_preview_label">On-screen preview</string>
+    <string name="camera_panel_preview_info">The camera feed, right there on your phone screen. The viewer doesn't care either way — the stream keeps going without it.\n\nWhen to turn it off:\n• the phone's getting hot (the screen roasts about as hard as the encoder)\n• saving battery on a long stream</string>
+
+    <string name="camera_panel_pip_label">Second camera</string>
+    <string name="camera_panel_pip_info">Both cameras at once: one fills the frame, the other sits in an inset. Drag the inset around the preview — viewers see it exactly where you put it.\n\nGood to know:\n• stabilization, fps and noise reduction are unavailable in this mode\n• two cameras heat the phone up faster\n• only the built-in cameras, not USB</string>
+    <string name="camera_panel_pip_hint">"Front" and "Main" pick which camera fills the frame. Drag the inset across the preview to move it.</string>
+
+    <string name="camera_panel_stabilization_label">Stabilization</string>
+    <string name="camera_panel_stabilization_info">Smooths out shaky hands in software — steadier picture while you're moving.\n\nGood to know:\n• crops the frame edges a bit\n• doesn't fit every mode (resolution/fps)\n• pointless on a tripod</string>
+    <string name="camera_panel_stabilization_unsupported_hint">Didn't fit the current shooting mode (resolution/fps).</string>
+
+    <string name="camera_panel_noise_reduction_label">Noise reduction</string>
+    <string name="camera_panel_noise_reduction_info">The camera's built-in denoiser — cleans up grain and speckle, most visible in low light.\n\nGood to know:\n• turn it off to see how much noise the sensor really makes\n• can smear fine detail and fast motion a bit\n• won't save a badly underexposed shot</string>
+
+    <string name="camera_panel_ae_awb_lock_label">Lock exposure/white balance</string>
+    <string name="camera_panel_ae_awb_lock_info">Locks exposure and white balance — the picture stops "breathing" brightness and color while you pan.\n\nWhen to turn it on:\n• panning across a scene with mixed lighting\n• filming a screen/monitor (stops the flicker)\n\nTurn it off if the actual light in the scene keeps changing.</string>
+
+    <string name="camera_panel_exposure_label">Exposure</string>
+    <string name="camera_panel_exposure_decrease_button">−</string>
+    <string name="camera_panel_exposure_increase_button">+</string>
+    <string name="camera_panel_exposure_zero_ev">0 EV</string>
+    <string name="camera_panel_exposure_value_ev">%1$s EV</string>
+
+    <string name="camera_panel_night_mode_label">Night mode</string>
+    <string name="camera_panel_night_mode_suggestion_hint">Scene's dark — the camera thinks it's worth flipping on.</string>
+</resources>

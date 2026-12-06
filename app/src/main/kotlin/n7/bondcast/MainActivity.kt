@@ -36,6 +36,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import n7.bondcast.camerax.AndroidCameraHost
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.ui.SettingsScreen
@@ -228,6 +229,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             onTwitchLogout = { graph.twitchChat.session.logout() },
             twitchViewerCount = twitchViewers?.total,
             twitchViewerNames = twitchViewers?.names ?: emptyList(),
+            cameraHost = AndroidCameraHost,
         )
     }
 }

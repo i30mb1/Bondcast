@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- подписи камер для движка StreamPack (Android): общий экран берёт их из composeResources -->
+<resources>
+    <string name="stream_camera_front">"Front"</string>
+    <string name="stream_camera_front_numbered">"Front %1$d"</string>
+    <string name="stream_camera_main">"Main"</string>
+    <string name="stream_camera_main_numbered">"Main %1$d"</string>
+    <string name="stream_camera_ultra">"Ultra"</string>
+    <string name="stream_camera_tele">"Tele"</string>
+</resources>
