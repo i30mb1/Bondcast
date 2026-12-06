@@ -69,6 +69,11 @@ Kotlin Multiplatform (android + iosArm64 + iosSimulatorArm64): общий код
 - Видеотракт iOS — Swift (`iosApp/Bondcast/HaishinMediaBridge.swift`, HaishinKit по SPM) за
   Kotlin-интерфейсом `MediaBridge` (`app-ios`). Камера для общего экрана эфира — `CameraHost`
   (`feature/camera`): на Android `AndroidCameraHost` (CameraX/UVC), на iOS — поверх моста.
+- В iosMain не делать `object X : NSObject()` (одиночка-наследник Objective-C-класса): klib на
+  Windows собирается, а линковка фреймворка на Маке падает в генерации кода. Делегаты, которые
+  iOS держит слабо, — обычный класс и экземпляр в свойстве файла.
+- iOS-сборку проверяет CI на macOS (`.github/workflows/ios.yml`): Kotlin-тесты на симуляторе и
+  `xcodebuild` всего приложения. Только так видны ошибки линковки и Swift без Мака.
 - После переноса модуля на KMP прогонять Android-приложение на эмуляторе, не только сборку:
   ошибки ресурсов CMP видны только при запуске.
 

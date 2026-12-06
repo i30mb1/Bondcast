@@ -40,7 +40,7 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
                 if (!MFMailComposeViewController.canSendMail()) return FeedbackActions.Result.NO_MAIL_APP
                 val host = topViewController() ?: return FeedbackActions.Result.FAILED
                 val composer = MFMailComposeViewController().apply {
-                    mailComposeDelegate = MailDismisser
+                    mailComposeDelegate = mailDismisser
                     setToRecipients(listOf(FEEDBACK_EMAIL))
                     setSubject(subject)
                     setMessageBody(message, isHTML = false)
@@ -62,8 +62,14 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
     }
 }
 
-/** Закрывает окно письма, чем бы оно ни кончилось. Объект-одиночка: делегат держится слабо. */
-private object MailDismisser : NSObject(), MFMailComposeViewControllerDelegateProtocol {
+/**
+ * Делегат держится слабо — экземпляр живёт в свойстве файла. Не `object`: Kotlin/Native не умеет
+ * одиночек-наследников Objective-C-классов — klib собирается, а линковка фреймворка падает.
+ */
+private val mailDismisser = MailDismisser()
+
+/** Закрывает окно письма, чем бы оно ни кончилось. */
+private class MailDismisser : NSObject(), MFMailComposeViewControllerDelegateProtocol {
     override fun mailComposeController(
         controller: MFMailComposeViewController,
         didFinishWithResult: MFMailComposeResult,
