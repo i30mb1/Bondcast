@@ -11,7 +11,12 @@ import n7.srtla.protocol.GroupId
 import n7.srtla.scheduler.SrtlaScheduler
 import kotlin.concurrent.Volatile
 
-public fun srtlaClient(): SrtlaClient = SrtlaClientWithLogging(SrtlaClientWithMutex(SrtlaClientImpl()))
+/** @param cellularWaker держать сотовую связь, пока идёт бондинг; null — не трогать. */
+public fun srtlaClient(cellularWaker: CellularWaker? = null): SrtlaClient {
+    val impl: SrtlaClient = SrtlaClientImpl()
+    val woken = cellularWaker?.let { SrtlaClientWithCellularWake(impl, it) } ?: impl
+    return SrtlaClientWithLogging(SrtlaClientWithMutex(woken))
+}
 
 /** Бондинг на iOS: тот же шедулер из domain, io — на BSD-сокетах ([IosLinkIoLoop]). */
 internal class SrtlaClientImpl : SrtlaClient {

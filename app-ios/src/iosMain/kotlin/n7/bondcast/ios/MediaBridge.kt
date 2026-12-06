@@ -59,6 +59,14 @@ public interface MediaBridge {
      */
     public fun setOverlay(image: UIImage?)
 
+    /**
+     * Держать сотовую связь, пока идёт бондинг: UDP-соединение Network.framework к [host]:[port]
+     * с обязательным сотовым интерфейсом. Без него iOS при Wi-Fi может не держать сотовые данные.
+     */
+    public fun startCellularWake(host: String, port: Int)
+
+    public fun stopCellularWake()
+
     /** Соединение оборвалось само (не через [disconnect]): текст причины или null. */
     public fun setOnDisconnected(listener: (String?) -> Unit)
 }

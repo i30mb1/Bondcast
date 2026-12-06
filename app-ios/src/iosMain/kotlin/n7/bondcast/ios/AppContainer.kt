@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import n7.bondcast.bonding.CellularWaker
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
@@ -41,7 +42,13 @@ internal class AppContainer(bridge: MediaBridge) {
     val cameraHost = BridgeCameraHost(bridge)
     val streamController = StreamController(
         settingsRepository = settingsRepository,
-        srtlaClient = srtlaClient(),
+        srtlaClient = srtlaClient(
+            cellularWaker = object : CellularWaker {
+                override fun start(host: String, port: Int) = bridge.startCellularWake(host, port)
+
+                override fun stop() = bridge.stopCellularWake()
+            },
+        ),
         mitigations = thermalMitigations,
         // Фоновой службы, как на Android, у iOS нет: свернул приложение — камера останавливается
         // системой. Эфир живёт, пока приложение на экране.
