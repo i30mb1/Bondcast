@@ -53,7 +53,24 @@ claude mcp add android-skills -- npx -y android-skills-mcp
 
 ## Архитектура модулей
 
-Мультимодульная структура feature-first (`settings.gradle.kts`):
+Мультимодульная структура feature-first (`settings.gradle.kts`). Все модули, кроме оболочек, —
+Kotlin Multiplatform (android + iosArm64 + iosSimulatorArm64): общий код в `commonMain`,
+платформенный в `androidMain`/`iosMain`. Конвенции в `build-logic/android`: `convention.kmp-library`
+(без UI), `convention.kmp-compose` (экраны на Compose Multiplatform, ресурсы в
+`src/commonMain/composeResources`, в коде `Res.string.*`), `convention.kmp-jvm` (чистый домен,
+нужен ещё и бенчмарку), `convention.ios-app`. Оболочки: `:app` — Android, `:app-ios` — iOS
+(фреймворк `Shared` для Xcode-проекта `iosApp`).
+
+- Строки в `composeResources` — без Android-экранирования: `'`, `"` и `%` пишутся как есть
+  (CMP не снимает `'`, `%%` и обрамляющие кавычки и показал бы их на экране).
+- Проверка iOS-кода на Windows — `./gradlew compileKotlinIosArm64` (до klib). Линковка, Swift
+  и запуск — только на Маке: открыть `iosApp/Bondcast.xcodeproj`, шаг «Собрать общий код»
+  зовёт `:app-ios:embedAndSignAppleFrameworkForXcode`.
+- Видеотракт iOS — Swift (`iosApp/Bondcast/HaishinMediaBridge.swift`, HaishinKit по SPM) за
+  Kotlin-интерфейсом `MediaBridge` (`app-ios`). Камера для общего экрана эфира — `CameraHost`
+  (`feature/camera`): на Android `AndroidCameraHost` (CameraX/UVC), на iOS — поверх моста.
+- После переноса модуля на KMP прогонять Android-приложение на эмуляторе, не только сборку:
+  ошибки ресурсов CMP видны только при запуске.
 
 
 ## Ключевые паттерны
