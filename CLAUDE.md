@@ -62,7 +62,7 @@ Kotlin Multiplatform (android + iosArm64 + iosSimulatorArm64): общий код
 (фреймворк `Shared` для Xcode-проекта `iosApp`).
 
 - Строки в `composeResources` — без Android-экранирования: `'`, `"` и `%` пишутся как есть
-  (CMP не снимает `'`, `%%` и обрамляющие кавычки и показал бы их на экране).
+  (CMP не снимает `\'`, `%%` и обрамляющие кавычки и показал бы их на экране).
 - Проверка iOS-кода на Windows — `./gradlew compileKotlinIosArm64` (до klib). Линковка, Swift
   и запуск — только на Маке: открыть `iosApp/Bondcast.xcodeproj`, шаг «Собрать общий код»
   зовёт `:app-ios:embedAndSignAppleFrameworkForXcode`.
