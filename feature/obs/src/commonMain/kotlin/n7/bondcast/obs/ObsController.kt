@@ -1,6 +1,7 @@
 package n7.bondcast.obs
 
-import android.util.Log
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.WebSockets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,11 +22,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
-import okhttp3.OkHttpClient
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
+import kotlin.concurrent.Volatile
 import kotlin.math.min
+import kotlin.time.TimeSource
 
 /**
  * Пульт OBS: держит соединение, пока открыта панель, крутит реконнект с backoff
@@ -35,11 +39,14 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // ленивый: OkHttp не нужен, пока панель ни разу не открывали
-    private val okHttp by lazy {
-        OkHttpClient.Builder()
-            .pingInterval(15, TimeUnit.SECONDS) // полумёртвый Wi-Fi всплывёт как onFailure
-            .build()
+    // ленивый: HTTP-клиент не нужен, пока панель ни разу не открывали
+    private var httpCreated = false
+    private val http by lazy {
+        httpCreated = true
+        HttpClient {
+            // полумёртвый Wi-Fi всплывёт обрывом сокета, а не вечным ожиданием
+            install(WebSockets) { pingIntervalMillis = 15_000 }
+        }
     }
 
     private val _phase = MutableStateFlow<ObsPhase>(ObsPhase.Disconnected)
@@ -79,7 +86,7 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
     fun selectScene(name: String) {
         // оптимистично: событие CurrentProgramSceneChanged подтвердит или поправит
         _currentScene.value = name
-        send("SetCurrentProgramScene", JSONObject().put("sceneName", name))
+        send("SetCurrentProgramScene", buildJsonObject { put("sceneName", name) })
     }
 
     fun toggleStream() {
@@ -92,9 +99,10 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
 
     fun close() {
         scope.cancel()
+        if (httpCreated) http.close()
     }
 
-    private fun send(type: String, data: JSONObject? = null) {
+    private fun send(type: String, data: JsonObject? = null) {
         val current = client ?: return
         scope.launch {
             runCatching { current.request(type, data) }
@@ -112,7 +120,7 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
                     return@coroutineScope
                 }
                 setPhase(ObsPhase.Connecting)
-                val session = ObsClient(okHttp, settings.obsHost, settings.obsPort, settings.obsPassword)
+                val session = ObsClient(http, this, settings.obsHost, settings.obsPort, settings.obsPassword)
                 var failure: Throwable? = null
                 try {
                     session.connect()
@@ -196,12 +204,13 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
         _currentScene.value = current
         var prevBytes: Long? = null
         var prevAtMs = 0L
+        val clock = TimeSource.Monotonic.markNow()
         while (currentCoroutineContext().isActive) {
             runCatching {
                 val stats = parseStats(session.request("GetStats"))
                 val stream = parseStreamStatus(session.request("GetStreamStatus"))
                 val record = parseRecordStatus(session.request("GetRecordStatus"))
-                val now = System.currentTimeMillis()
+                val now = clock.elapsedNow().inWholeMilliseconds
                 // байты * 8 / мс = кбит/с
                 val kbps = prevBytes
                     ?.takeIf { stream.active && now > prevAtMs }

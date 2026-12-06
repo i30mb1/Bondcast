@@ -1,7 +1,6 @@
 package n7.bondcast.obs
 
-import java.security.MessageDigest
-import java.util.Base64
+import kotlin.io.encoding.Base64
 
 /**
  * Токен аутентификации obs-websocket v5:
@@ -12,7 +11,7 @@ internal fun obsAuthToken(password: String, salt: String, challenge: String): St
     return sha256Base64(secret + challenge)
 }
 
-private fun sha256Base64(input: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-    return Base64.getEncoder().encodeToString(digest)
-}
+private fun sha256Base64(input: String): String = Base64.encode(sha256(input.encodeToByteArray()))
+
+/** SHA-256 платформы: MessageDigest на Android, CommonCrypto на iOS. */
+internal expect fun sha256(data: ByteArray): ByteArray

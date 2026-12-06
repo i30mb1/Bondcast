@@ -1,12 +1,12 @@
 package n7.bondcast.obs
 
-import org.junit.Test
+import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ObsAuthTest {
 
     @Test
-    fun `токен считается по формуле base64(sha256(base64(sha256(password+salt)) + challenge))`() {
+    fun `токен считается по формуле obs-websocket v5`() {
         // эталон посчитан независимой реализацией (.NET SHA256 + Base64)
         val token = obsAuthToken(
             password = "supersecret",

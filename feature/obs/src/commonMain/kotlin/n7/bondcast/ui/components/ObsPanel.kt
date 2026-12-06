@@ -8,10 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import n7.bondcast.DiscordColors
-import n7.bondcast.feature.obs.R
+import n7.bondcast.feature.obs.generated.resources.*
+import n7.bondcast.ui.formatDecimal
 import n7.bondcast.obs.ObsPhase
 import n7.bondcast.obs.ObsRecordStatus
 import n7.bondcast.obs.ObsStats
@@ -40,22 +41,22 @@ public fun ObsPanel(
     val connected = phase is ObsPhase.Connected
     val leading: @Composable () -> Unit = { StatusDot(obsPhaseColor(phase)) }
     StreetPanelScaffold(
-        title = stringResource(R.string.obs_panel_title, phaseLabel(phase)),
+        title = stringResource(Res.string.obs_panel_title, phaseLabel(phase)),
         onClose = onClose,
         modifier = modifier,
         leading = leading,
-        info = stringResource(R.string.obs_panel_info),
+        info = stringResource(Res.string.obs_panel_info),
     ) {
         when (phase) {
             ObsPhase.AuthFailed -> Text(
-                text = stringResource(R.string.obs_auth_failed_error),
+                text = stringResource(Res.string.obs_auth_failed_error),
                 color = DiscordColors.textMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
 
             is ObsPhase.Retrying -> Text(
                 text = stringResource(
-                    R.string.obs_retrying_error,
+                    Res.string.obs_retrying_error,
                     phase.attempt,
                     phase.cause?.let { ": $it" } ?: "",
                 ),
@@ -67,7 +68,7 @@ public fun ObsPanel(
         }
 
         if (scenes.isNotEmpty()) {
-            Text(text = stringResource(R.string.obs_scenes_label).upper(), color = DiscordColors.accent, style = streetLabel)
+            Text(text = stringResource(Res.string.obs_scenes_label).upper(), color = DiscordColors.accent, style = streetLabel)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 scenes.forEach { scene ->
                     StreetChip(scene, scene == currentScene, Modifier.fillMaxWidth(), enabled = connected) {
@@ -77,10 +78,10 @@ public fun ObsPanel(
             }
         }
 
-        val streamStopButton = stringResource(R.string.obs_stream_stop_button)
-        val streamStartButton = stringResource(R.string.obs_stream_start_button)
-        val recordStopButton = stringResource(R.string.obs_record_stop_button)
-        val recordStartButton = stringResource(R.string.obs_record_start_button)
+        val streamStopButton = stringResource(Res.string.obs_stream_stop_button)
+        val streamStartButton = stringResource(Res.string.obs_stream_start_button)
+        val recordStopButton = stringResource(Res.string.obs_record_stop_button)
+        val recordStartButton = stringResource(Res.string.obs_record_start_button)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StreetChip(
                 text = if (streamStatus?.active == true) streamStopButton else streamStartButton,
@@ -103,14 +104,14 @@ public fun ObsPanel(
                 stats?.let {
                     InfoLine(
                         stringResource(
-                            R.string.obs_stats_cpu_fps_label,
-                            "%.1f".format(it.cpuUsage),
+                            Res.string.obs_stats_cpu_fps_label,
+                            formatDecimal(it.cpuUsage, 1),
                             it.activeFps.roundToInt(),
                         ),
                     )
                     InfoLine(
                         stringResource(
-                            R.string.obs_stats_dropped_frames_label,
+                            Res.string.obs_stats_dropped_frames_label,
                             it.renderSkippedFrames,
                             it.renderTotalFrames,
                             it.outputSkippedFrames,
@@ -119,11 +120,11 @@ public fun ObsPanel(
                     )
                 }
                 streamStatus?.takeIf { it.active }?.let {
-                    val bitrateSuffix = it.kbps?.let { k -> stringResource(R.string.obs_stats_stream_bitrate_suffix, k) } ?: ""
-                    InfoLine(stringResource(R.string.obs_stats_stream_label, it.timecode.substringBefore('.'), bitrateSuffix))
+                    val bitrateSuffix = it.kbps?.let { k -> stringResource(Res.string.obs_stats_stream_bitrate_suffix, k) } ?: ""
+                    InfoLine(stringResource(Res.string.obs_stats_stream_label, it.timecode.substringBefore('.'), bitrateSuffix))
                 }
                 recordStatus?.takeIf { it.active }?.let {
-                    InfoLine(stringResource(R.string.obs_stats_record_label, it.timecode.substringBefore('.')))
+                    InfoLine(stringResource(Res.string.obs_stats_record_label, it.timecode.substringBefore('.')))
                 }
             }
         }
@@ -132,11 +133,11 @@ public fun ObsPanel(
 
 @Composable
 private fun phaseLabel(phase: ObsPhase): String = when (phase) {
-    ObsPhase.Disconnected -> stringResource(R.string.obs_phase_disconnected_label)
-    ObsPhase.Connecting -> stringResource(R.string.obs_phase_connecting_label)
-    ObsPhase.Connected -> stringResource(R.string.obs_phase_connected_label)
-    ObsPhase.AuthFailed -> stringResource(R.string.obs_phase_auth_failed_label)
-    is ObsPhase.Retrying -> stringResource(R.string.obs_phase_retrying_label, phase.attempt)
+    ObsPhase.Disconnected -> stringResource(Res.string.obs_phase_disconnected_label)
+    ObsPhase.Connecting -> stringResource(Res.string.obs_phase_connecting_label)
+    ObsPhase.Connected -> stringResource(Res.string.obs_phase_connected_label)
+    ObsPhase.AuthFailed -> stringResource(Res.string.obs_phase_auth_failed_label)
+    is ObsPhase.Retrying -> stringResource(Res.string.obs_phase_retrying_label, phase.attempt)
 }
 
 @Composable

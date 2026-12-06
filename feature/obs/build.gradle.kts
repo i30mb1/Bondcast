@@ -1,17 +1,30 @@
 plugins {
-    id("convention.android-library")
-    id("convention.compose")
+    id("convention.kmp-compose")
+    kotlin("plugin.serialization")
 }
 
-dependencies {
-    implementation(project(":core:ui"))
-    implementation(project(":feature:settings"))
-
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.okhttp)
-
-    testImplementation(libs.test.junit)
-    testImplementation(libs.test.kotlin.junit)
-    // в android.jar org.json — заглушки, для JVM-тестов нужна настоящая реализация
-    testImplementation(libs.test.json)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core:ui"))
+            implementation(project(":core:logging"))
+            implementation(project(":feature:settings"))
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.ktor.client.core)
+            implementation(libs.ktor.client.websockets)
+        }
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+        }
+        getByName("androidHostTest").dependencies {
+            // живой WebSocket-сервер вместо OBS: клиент проверяется на настоящем сокете
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.server.websockets)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
+    }
 }
