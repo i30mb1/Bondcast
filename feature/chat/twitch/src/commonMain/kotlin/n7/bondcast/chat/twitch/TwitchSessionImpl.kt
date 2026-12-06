@@ -116,7 +116,8 @@ internal class TwitchSessionImpl(
     }
 
     private suspend fun finishLogin(success: TokenResult.Success) {
-        val validate = api.validate(success.access) ?: run {
+        // сеть пропала ровно в этот момент — это не повод ронять приложение, просто вход не удался
+        val validate = runCatching { api.validate(success.access) }.getOrNull() ?: run {
             _authState.value = TwitchAuthState.Failed("token validation failed")
             return
         }
@@ -136,9 +137,12 @@ internal class TwitchSessionImpl(
     private suspend fun freshAccessToken(): String? = refreshMutex.withLock {
         val current = tokens ?: return null
         if (nowMs() < current.expiresAtMs - SKEW_MS) return current.accessToken
-        when (val result = runCatching { api.refresh(current.refreshToken) }.getOrNull()) {
+        // null — сеть недоступна: токены оставляем и пробуем в следующий раз. Разлогиниваем только
+        // когда Twitch сам отверг refresh-токен (Failed) — иначе любой обрыв в метро выкидывал из аккаунта
+        val result = runCatching { api.refresh(current.refreshToken) }.getOrNull() ?: return null
+        when (result) {
             is TokenResult.Success -> {
-                val validate = api.validate(result.access)
+                val validate = runCatching { api.validate(result.access) }.getOrNull()
                 val rotated = TwitchTokens(
                     accessToken = result.access,
                     refreshToken = result.refresh, // одноразовый — обязательно перезаписываем
