@@ -1,12 +1,7 @@
 plugins {
-    id("convention.kotlin-jvm")
+    id("convention.kmp-jvm")
 }
 
 kotlin {
     explicitApi()
-}
-
-dependencies {
-    testImplementation(libs.test.kotlin.junit)
-    testImplementation(libs.test.junit)
 }
