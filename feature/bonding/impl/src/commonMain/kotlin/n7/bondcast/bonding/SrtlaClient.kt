@@ -1,6 +1,5 @@
 package n7.bondcast.bonding
 
-import android.content.Context
 import kotlinx.coroutines.flow.StateFlow
 
 public interface SrtlaClient {
@@ -12,5 +11,3 @@ public interface SrtlaClient {
 
     suspend fun stop()
 }
-
-public fun srtlaClient(context: Context): SrtlaClient = SrtlaClientWithLogging(SrtlaClientWithMutex(SrtlaClientImpl(context)))

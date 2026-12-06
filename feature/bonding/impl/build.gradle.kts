@@ -1,9 +1,16 @@
 plugins {
-    id("convention.android-library")
+    id("convention.kmp-library")
 }
 
-dependencies {
-    implementation(project(":feature:bonding:domain"))
-    implementation(libs.core.ktx)
-    implementation(libs.kotlinx.coroutines.android)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":feature:bonding:domain"))
+            implementation(project(":core:logging"))
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.core.ktx)
+        }
+    }
 }

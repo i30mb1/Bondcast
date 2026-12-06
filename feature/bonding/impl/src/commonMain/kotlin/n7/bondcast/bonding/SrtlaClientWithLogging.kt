@@ -1,6 +1,6 @@
 package n7.bondcast.bonding
 
-import android.util.Log
+import n7.bondcast.logging.Log
 import kotlinx.coroutines.flow.StateFlow
 
 internal class SrtlaClientWithLogging(private val delegate: SrtlaClient) : SrtlaClient {

@@ -11,6 +11,8 @@ import n7.bondcast.bonding.net.networkProvider
 import n7.srtla.protocol.GroupId
 import n7.srtla.scheduler.SrtlaScheduler
 
+public fun srtlaClient(context: Context): SrtlaClient = SrtlaClientWithLogging(SrtlaClientWithMutex(SrtlaClientImpl(context)))
+
 internal class SrtlaClientImpl(private val context: Context) : SrtlaClient {
 
     private var loop: LinkIoLoop? = null
