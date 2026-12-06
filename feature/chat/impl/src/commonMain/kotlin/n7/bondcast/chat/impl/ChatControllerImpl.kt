@@ -1,5 +1,8 @@
 package n7.bondcast.chat.impl
 
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,7 +102,7 @@ internal class ChatControllerImpl(
             delay(EXPIRE_TICK_MS)
             if (!autoErase) continue
             mutex.withLock {
-                val cutoff = System.currentTimeMillis() - AUTO_ERASE_AGE_MS
+                val cutoff = Clock.System.now().toEpochMilliseconds() - AUTO_ERASE_AGE_MS
                 if (buffer.removeAll { it.timestampMs < cutoff }) publish()
             }
         }

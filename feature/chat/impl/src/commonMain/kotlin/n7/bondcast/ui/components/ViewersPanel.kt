@@ -12,11 +12,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import n7.bondcast.DiscordColors
-import n7.bondcast.feature.chat.impl.R
+import n7.bondcast.feature.chat.impl.generated.resources.*
 import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.streetBody
 
@@ -45,7 +45,7 @@ public fun ViewersPanel(
     names: List<String>,
     onClose: () -> Unit,
 ) {
-    StreetPanelScaffold(title = stringResource(R.string.viewers_panel_title), onClose = onClose) {
+    StreetPanelScaffold(title = stringResource(Res.string.viewers_panel_title), onClose = onClose) {
         Text(
             text = pluralizeViewers(total),
             color = DiscordColors.accent,
@@ -53,7 +53,7 @@ public fun ViewersPanel(
         )
         if (names.isEmpty()) {
             Text(
-                text = stringResource(R.string.viewers_panel_empty_label),
+                text = stringResource(Res.string.viewers_panel_empty_label),
                 color = DiscordColors.textMuted,
                 style = streetBody,
             )
@@ -73,4 +73,4 @@ public fun ViewersPanel(
 }
 
 @Composable
-private fun pluralizeViewers(count: Int): String = pluralStringResource(R.plurals.viewers_panel_count, count, count)
+private fun pluralizeViewers(count: Int): String = pluralStringResource(Res.plurals.viewers_panel_count, count, count)

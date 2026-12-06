@@ -29,14 +29,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import n7.bondcast.ui.fullScreenDialogProperties
 import n7.bondcast.DiscordColors
-import n7.bondcast.feature.chat.impl.R
+import n7.bondcast.feature.chat.impl.generated.resources.*
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
@@ -61,7 +61,7 @@ public fun ChatPanel(
 ) {
     var channelDialog by remember { mutableStateOf(false) }
 
-    StreetPanelScaffold(title = stringResource(R.string.chat_panel_title), onClose = onClose) {
+    StreetPanelScaffold(title = stringResource(Res.string.chat_panel_title), onClose = onClose) {
         Text(
             text = twitchStatus,
             color = DiscordColors.textSecondary,
@@ -69,9 +69,9 @@ public fun ChatPanel(
         )
         StreetChip(
             text = if (twitchLoggedIn) {
-                stringResource(R.string.chat_panel_twitch_logout_button)
+                stringResource(Res.string.chat_panel_twitch_logout_button)
             } else {
-                stringResource(R.string.chat_panel_twitch_login_button)
+                stringResource(Res.string.chat_panel_twitch_login_button)
             },
             selected = twitchLoggedIn,
             modifier = Modifier.fillMaxWidth(),
@@ -79,32 +79,32 @@ public fun ChatPanel(
             if (twitchLoggedIn) onTwitchLogout() else onTwitchLogin()
         }
 
-        ToggleRow(stringResource(R.string.chat_panel_show_chat_label), settings.chatEnabled) {
+        ToggleRow(stringResource(Res.string.chat_panel_show_chat_label), settings.chatEnabled) {
             onUpdate(settings.copy(chatEnabled = it))
         }
         ChannelRow(settings.chatChannel) { channelDialog = true }
-        ToggleRow(stringResource(R.string.chat_panel_nicknames_label), settings.chatShowNicknames) {
+        ToggleRow(stringResource(Res.string.chat_panel_nicknames_label), settings.chatShowNicknames) {
             onUpdate(settings.copy(chatShowNicknames = it))
         }
-        ToggleRow(stringResource(R.string.chat_panel_badges_label), settings.chatShowBadges) {
+        ToggleRow(stringResource(Res.string.chat_panel_badges_label), settings.chatShowBadges) {
             onUpdate(settings.copy(chatShowBadges = it))
         }
-        ToggleRow(stringResource(R.string.chat_panel_hide_commands_label), settings.chatHideCommands) {
+        ToggleRow(stringResource(Res.string.chat_panel_hide_commands_label), settings.chatHideCommands) {
             onUpdate(settings.copy(chatHideCommands = it))
         }
-        StepperRow(stringResource(R.string.chat_panel_font_size_label), settings.chatFontSizeSp, "") {
+        StepperRow(stringResource(Res.string.chat_panel_font_size_label), settings.chatFontSizeSp, "") {
             onUpdate(settings.copy(chatFontSizeSp = (settings.chatFontSizeSp + it).coerceIn(10, 40)))
         }
-        StepperRow(stringResource(R.string.chat_panel_opacity_label), settings.chatOpacityPercent, "%", step = 5) {
+        StepperRow(stringResource(Res.string.chat_panel_opacity_label), settings.chatOpacityPercent, "%", step = 5) {
             onUpdate(settings.copy(chatOpacityPercent = (settings.chatOpacityPercent + it).coerceIn(0, 100)))
         }
-        StepperRow(stringResource(R.string.chat_panel_message_limit_label), settings.chatMessageLimit, "", step = 5) {
+        StepperRow(stringResource(Res.string.chat_panel_message_limit_label), settings.chatMessageLimit, "", step = 5) {
             onUpdate(settings.copy(chatMessageLimit = (settings.chatMessageLimit + it).coerceIn(5, 200)))
         }
-        ToggleRow(stringResource(R.string.chat_panel_fade_top_label), settings.chatFadeTopEnabled) {
+        ToggleRow(stringResource(Res.string.chat_panel_fade_top_label), settings.chatFadeTopEnabled) {
             onUpdate(settings.copy(chatFadeTopEnabled = it))
         }
-        ToggleRow(stringResource(R.string.chat_panel_auto_erase_label), settings.chatAutoEraseEnabled) {
+        ToggleRow(stringResource(Res.string.chat_panel_auto_erase_label), settings.chatAutoEraseEnabled) {
             onUpdate(settings.copy(chatAutoEraseEnabled = it))
         }
     }
@@ -139,8 +139,8 @@ private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         RowLabel(label, Modifier.weight(1f))
-        StreetChip(stringResource(R.string.chat_panel_on_label), value, Modifier.width(56.dp)) { onChange(true) }
-        StreetChip(stringResource(R.string.chat_panel_off_label), !value, Modifier.width(56.dp)) { onChange(false) }
+        StreetChip(stringResource(Res.string.chat_panel_on_label), value, Modifier.width(56.dp)) { onChange(true) }
+        StreetChip(stringResource(Res.string.chat_panel_off_label), !value, Modifier.width(56.dp)) { onChange(false) }
     }
 }
 
@@ -174,9 +174,9 @@ private fun ChannelRow(channel: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        RowLabel(stringResource(R.string.chat_panel_channel_label), Modifier.weight(1f))
+        RowLabel(stringResource(Res.string.chat_panel_channel_label), Modifier.weight(1f))
         Text(
-            text = channel.ifBlank { stringResource(R.string.chat_panel_channel_own_label) },
+            text = channel.ifBlank { stringResource(Res.string.chat_panel_channel_own_label) },
             color = DiscordColors.textSecondary,
             style = streetBody,
         )
@@ -190,7 +190,7 @@ private fun ChannelDialog(initial: String, onConfirm: (String) -> Unit, onDismis
     val focus = remember { FocusRequester() }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = fullScreenDialogProperties(),
     ) {
         Box(
             modifier = Modifier
@@ -208,7 +208,7 @@ private fun ChannelDialog(initial: String, onConfirm: (String) -> Unit, onDismis
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(text = stringResource(R.string.chat_panel_channel_dialog_title), color = DiscordColors.accent, style = streetLabel)
+                Text(text = stringResource(Res.string.chat_panel_channel_dialog_title), color = DiscordColors.accent, style = streetLabel)
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -220,7 +220,7 @@ private fun ChannelDialog(initial: String, onConfirm: (String) -> Unit, onDismis
                     Box(modifier = Modifier.weight(1f)) {
                         if (text.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.chat_panel_channel_dialog_hint),
+                                text = stringResource(Res.string.chat_panel_channel_dialog_hint),
                                 color = DiscordColors.textMuted,
                                 style = MaterialTheme.typography.bodyLarge,
                             )

@@ -1,6 +1,6 @@
 package n7.bondcast.chat.impl
 
-import android.util.Log
+import n7.bondcast.logging.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
