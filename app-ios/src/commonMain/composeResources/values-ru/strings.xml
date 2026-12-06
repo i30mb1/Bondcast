@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- те же строки, что у Android-оболочки (:app) -->
+<resources>
+    <string name="app_permission_rationale">Для стрима нужны камера и микрофон</string>
+    <string name="app_permission_grant_button">Выдать разрешения</string>
+    <string name="app_twitch_logged_in">Вошёл: %1$s</string>
+    <string name="app_twitch_awaiting_code">Код %1$s — открой %2$s</string>
+    <string name="app_twitch_login_failed">Ошибка входа: %1$s</string>
+    <string name="app_twitch_logged_out">Не выполнен вход в Twitch</string>
+</resources>

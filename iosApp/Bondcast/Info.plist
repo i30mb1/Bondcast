@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ru</string>
+	</array>
+	<key>CFBundleDisplayName</key>
+	<string>Bondcast</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<!--
+		Все ориентации, без замка: на iPad и в Split View окно бывает любым, а эфир всё равно
+		горизонтальный — его ориентацию задаёт мост, а не интерфейс.
+	-->
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+	</array>
+	<!-- Без этого на ProMotion экран шёл бы 60 Гц; Compose без ключа не запускается вовсе. -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<!-- Без описаний система не спросит разрешение, а сразу откажет. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Bondcast streams video from the camera to your server</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Bondcast streams sound from the microphone along with the video</string>
+	<key>NSMotionUsageDescription</key>
+	<string>To show your step count on the stream when the steps overlay is on</string>
+	<!--
+		Свой сервер обычно в домашней сети (SRS на компьютере, пульт OBS): без описания iOS
+		молча не пускает в локальную сеть, и подключение к 192.168.x.x не проходит.
+	-->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To connect to your streaming server and OBS on the local network</string>
+	<!--
+		Звук в фоне: заблокировал экран или ответил на звонок — микрофон и соединение не
+		обрываются сразу. Камера в фоне на iPhone всё равно останавливается системой.
+	-->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<!-- Пульт OBS — ws:// без TLS в своей сети, SRS-панель — http. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,107 @@
+package n7.bondcast.ios
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.UIKitView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import n7.bondcast.camerax.CameraCapabilities
+import n7.bondcast.camerax.CameraHost
+import n7.bondcast.camerax.PipLayout
+import platform.UIKit.UIApplication
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * [CameraHost] на iOS поверх [MediaBridge]. Врезки второй камеры (PiP) и шумодава пока нет:
+ * их переключатели на экране скрыты, потому что `supported` — false.
+ */
+internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
+
+    private var generation = 0
+    private val _capabilities = MutableStateFlow(CameraCapabilities())
+    override val capabilities: StateFlow<CameraCapabilities> = _capabilities.asStateFlow()
+
+    // iOS сама поднимает усиление в темноте, отдельной подсказки «включи ночной режим» нет
+    override val nightModeRecommended: StateFlow<Boolean> = MutableStateFlow(false)
+
+    override val pipSupported: StateFlow<Boolean> = MutableStateFlow(false)
+    override val pipWanted: StateFlow<Boolean> = MutableStateFlow(false)
+    override val pipLayout: StateFlow<PipLayout> = MutableStateFlow(PipLayout())
+
+    private val _stabilizationSupported = MutableStateFlow(false)
+    override val stabilizationSupported: StateFlow<Boolean> = _stabilizationSupported.asStateFlow()
+    private val _stabilizationWanted = MutableStateFlow(true)
+    override val stabilizationWanted: StateFlow<Boolean> = _stabilizationWanted.asStateFlow()
+    override val stabilizationActive: StateFlow<Boolean> get() = stabilizationWanted
+
+    override val noiseReductionSupported: StateFlow<Boolean> = MutableStateFlow(false)
+    override val noiseReductionWanted: StateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Мост открыл другую камеру — перечитываем, что она умеет. */
+    fun onCameraChanged() {
+        val caps = bridge.capabilities()
+        _stabilizationSupported.value = caps.stabilization
+        if (caps.stabilization) bridge.setStabilization(_stabilizationWanted.value)
+        _capabilities.value = CameraCapabilities(
+            generation = ++generation,
+            ready = caps.ready,
+            lowLightBoost = caps.lowLightBoost,
+            exposureRange = exposureSteps(caps.minExposureBias)..exposureSteps(caps.maxExposureBias),
+            exposureStepEv = EXPOSURE_STEP_EV,
+        )
+    }
+
+    override fun setPipWanted(value: Boolean): Unit = Unit
+    override fun setPipLayout(layout: PipLayout): Unit = Unit
+    override fun setPipMainIsBack(value: Boolean): Unit = Unit
+
+    override fun setStabilizationWanted(value: Boolean) {
+        _stabilizationWanted.value = value
+        bridge.setStabilization(value)
+    }
+
+    override fun setNoiseReductionWanted(value: Boolean): Unit = Unit
+
+    override fun setAeAwbLock(locked: Boolean): Unit = bridge.setAeAwbLock(locked)
+
+    override fun setLowLightBoost(enabled: Boolean): Unit = bridge.setLowLightBoost(enabled)
+
+    override fun setExposureIndex(index: Int) {
+        val range = _capabilities.value.exposureRange
+        bridge.setExposureBias(index.coerceIn(range) * EXPOSURE_STEP_EV)
+    }
+
+    @Composable
+    override fun Preview(cameraId: String?, aspectRatio: Float, gesturesEnabled: Boolean, modifier: Modifier) {
+        // пока превью на экране, экран не гаснет — как FLAG_KEEP_SCREEN_ON на Android
+        DisposableEffect(Unit) {
+            UIApplication.sharedApplication.idleTimerDisabled = true
+            onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+        }
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.aspectRatio(aspectRatio)) {
+                UIKitView(
+                    factory = { bridge.previewView() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    private companion object {
+        // треть EV — шаг, к которому привыкли по камерам; диапазон ограничен ±2 EV, как у Android-камер
+        const val EXPOSURE_STEP_EV = 1f / 3f
+        const val MAX_EXPOSURE_STEPS = 6
+
+        fun exposureSteps(ev: Float): Int =
+            (if (ev < 0) -floor(-ev / EXPOSURE_STEP_EV) else floor(ev / EXPOSURE_STEP_EV)).roundToInt()
+                .coerceIn(-MAX_EXPOSURE_STEPS, MAX_EXPOSURE_STEPS)
+    }
+}

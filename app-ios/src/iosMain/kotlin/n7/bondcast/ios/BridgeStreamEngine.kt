@@ -1,0 +1,157 @@
+package n7.bondcast.ios
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
+import n7.bondcast.logging.Log
+import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.VideoCodec
+import n7.bondcast.stream.CameraOption
+import n7.bondcast.stream.StreamEngine
+import n7.bondcast.stream.StreamStats
+import kotlin.concurrent.Volatile
+import kotlin.coroutines.resume
+
+/**
+ * [StreamEngine] на iOS поверх [MediaBridge]. Повторяет поведение Android-движка там, где оно
+ * видно контроллеру: prepare не бросает (иначе экран падал бы), а startStream сообщает, что
+ * кодер не настроен.
+ */
+internal class BridgeStreamEngine(
+    private val bridge: MediaBridge,
+    private val initialCameraId: () -> String?,
+    /** Мост открыл камеру — экрану пора перечитать её возможности. */
+    private val onCameraOpened: () -> Unit = {},
+) : StreamEngine {
+
+    @Volatile
+    private var appliedConfig: BridgeVideoConfig? = null
+
+    @Volatile
+    private var disconnected = CompletableDeferred<String?>()
+
+    @Volatile
+    private var cameraOpened = false
+
+    @Volatile
+    override var lastError: Throwable? = null
+        private set
+
+    init {
+        bridge.setOnDisconnected { reason ->
+            lastError = reason?.let(::IllegalStateException)
+            disconnected.complete(reason)
+        }
+    }
+
+    override suspend fun prepare(settings: StreamSettings) {
+        openCameraOnce()
+        val config = settings.toVideoConfig()
+        if (config == appliedConfig) return
+        val error = bridge.call { done -> bridge.configure(config, done) }
+        if (error == null) {
+            appliedConfig = config
+        } else {
+            Log.e(TAG, "кодер не настроен: $error")
+        }
+    }
+
+    override suspend fun startStream(settings: StreamSettings) {
+        prepare(settings)
+        check(appliedConfig == settings.toVideoConfig()) { "video encoder is not configured" }
+        disconnected = CompletableDeferred()
+        val target = BridgeTarget(
+            host = settings.host,
+            port = settings.port,
+            streamId = settings.streamId,
+            passphrase = settings.passphrase,
+            latencyMs = settings.latencyMs,
+            rtmpUrl = if (settings.twitchDirectEnabled) settings.twitchRtmpUrl else "",
+        )
+        val error = bridge.call { done -> bridge.connect(target, done) }
+        if (error != null) {
+            val failure = IllegalStateException(error)
+            lastError = failure
+            throw failure
+        }
+    }
+
+    override suspend fun awaitDisconnect() {
+        disconnected.await()
+    }
+
+    override suspend fun readStats(): StreamStats? = bridge.stats()?.let {
+        StreamStats(
+            sendRateKbps = it.sendRateKbps,
+            rttMs = it.rttMs,
+            pktLossTotal = it.pktLossTotal,
+            pktRetransTotal = it.pktRetransTotal,
+            pktDropTotal = it.pktDropTotal,
+            sndBufferMs = it.sndBufferMs,
+            bandwidthKbps = it.bandwidthKbps,
+            // VideoToolbox не отдаёт отставание кодера наружу — на iOS показатель не считается
+            encoderLagMs = 0,
+        )
+    }
+
+    override suspend fun setVideoBitrate(kbps: Int) {
+        bridge.setBitrate(kbps)
+    }
+
+    override fun availableCameras(): List<CameraOption> =
+        bridge.cameras().map { CameraOption(it.id, it.label, it.isFront) }
+
+    override suspend fun switchCamera(cameraId: String): Result<Unit> {
+        val error = bridge.call { done -> bridge.selectCamera(cameraId, done) }
+        if (error != null) return Result.failure(IllegalStateException(error))
+        onCameraOpened()
+        return Result.success(Unit)
+    }
+
+    override suspend fun stopStream() {
+        suspendCancellableCoroutine { cont -> bridge.disconnect { if (cont.isActive) cont.resume(Unit) } }
+        // после остановки кодер настраивается заново, как на Android
+        appliedConfig = null
+    }
+
+    override suspend fun release() {
+        stopStream()
+    }
+
+    /** Камера открывается при первой подготовке — тогда разрешения уже выданы. */
+    private suspend fun openCameraOnce() {
+        if (cameraOpened) return
+        val id = initialCameraId() ?: bridge.cameras().firstOrNull { !it.isFront }?.id ?: return
+        val error = bridge.call { done -> bridge.selectCamera(id, done) }
+        if (error != null) {
+            Log.e(TAG, "камера $id не открылась: $error")
+            return
+        }
+        cameraOpened = true
+        onCameraOpened()
+    }
+
+    private fun StreamSettings.toVideoConfig() = BridgeVideoConfig(
+        width = width,
+        height = height,
+        fps = fps,
+        bitrateKbps = videoBitrateKbps,
+        // Twitch RTMP не понимает HEVC — для прямого таргета H.264, как на Android
+        hevc = videoCodec == VideoCodec.H265 && !twitchDirectEnabled,
+        keyFrameIntervalSec = KEY_FRAME_INTERVAL_S,
+        audioBitrateKbps = AUDIO_BITRATE_KBPS,
+    )
+
+    private companion object {
+        const val TAG = "StreamCamera"
+
+        // те же 2 с, что у Android-движка: I-кадр дорог, а SRT с ARQ переживает потерю
+        const val KEY_FRAME_INTERVAL_S = 2
+        const val AUDIO_BITRATE_KBPS = 128
+    }
+}
+
+/** Вызов моста с колбэком как suspend: ждёт ответа ровно один раз. */
+private suspend fun MediaBridge.call(block: (done: (String?) -> Unit) -> Unit): String? =
+    suspendCancellableCoroutine { cont ->
+        block { error -> if (cont.isActive) cont.resume(error) }
+    }

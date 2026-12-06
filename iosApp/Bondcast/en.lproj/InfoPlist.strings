@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Bondcast streams video from the camera to your server";
+"NSMicrophoneUsageDescription" = "Bondcast streams sound from the microphone along with the video";
+"NSMotionUsageDescription" = "To show your step count on the stream when the steps overlay is on";
+"NSLocalNetworkUsageDescription" = "To connect to your streaming server and OBS on the local network";

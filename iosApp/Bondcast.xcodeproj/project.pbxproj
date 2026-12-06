@@ -1,0 +1,350 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */; };
+		C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */; };
+		437C57F44D909256DA27B66A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C29F6DB06F667967DF3A6186 /* Assets.xcassets */; };
+		7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */; };
+		BB641F468912DE53E423FD75 /* HaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 30C79C59855F9AA4FCD6F112 /* HaishinKit */; };
+		078DA9E74EC487D56BA55032 /* SRTHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 9EAFF6595769B7DEF640FEC5 /* SRTHaishinKit */; };
+		51CDF2CD2DC1C586EF47A130 /* RTMPHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1DCA916AE479CE4C0355F912 /* RTMPHaishinKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		D2A57DC1D883FD21FB995169 /* Bondcast.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bondcast.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BondcastIosApp.swift; sourceTree = "<group>"; };
+		898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaishinMediaBridge.swift; sourceTree = "<group>"; };
+		C29F6DB06F667967DF3A6186 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D453E70C62F6CFEE5F51E68F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A8625ECECC1B122A667FC435 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		504562E4C4D75EE2AA2F065C /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		20849E7DA979EF34595E79C9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB641F468912DE53E423FD75 /* HaishinKit in Frameworks */,
+				078DA9E74EC487D56BA55032 /* SRTHaishinKit in Frameworks */,
+				51CDF2CD2DC1C586EF47A130 /* RTMPHaishinKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		FAD58DE7366495DB4650CFEF = {
+			isa = PBXGroup;
+			children = (
+				AAE3C71672121C2397F9F81F /* Bondcast */,
+				86024CAD1E83101D97359D73 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		86024CAD1E83101D97359D73 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D2A57DC1D883FD21FB995169 /* Bondcast.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AAE3C71672121C2397F9F81F /* Bondcast */ = {
+			isa = PBXGroup;
+			children = (
+				F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */,
+				898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */,
+				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
+				D453E70C62F6CFEE5F51E68F /* Info.plist */,
+				210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */,
+			);
+			path = Bondcast;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* Bondcast */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4AFCBDE88685B507EF5F66F0 /* Build configuration list for PBXNativeTarget "Bondcast" */;
+			buildPhases = (
+				7B1F8FFBB1D9780FAD0813C6 /* Собрать общий код */,
+				BD7A5339FD4528164D3D3C9D /* Sources */,
+				20849E7DA979EF34595E79C9 /* Frameworks */,
+				FA52D8C2D2AE543C22B6DD44 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Bondcast;
+			packageProductDependencies = (
+				30C79C59855F9AA4FCD6F112 /* HaishinKit */,
+				9EAFF6595769B7DEF640FEC5 /* SRTHaishinKit */,
+				1DCA916AE479CE4C0355F912 /* RTMPHaishinKit */,
+			);
+			productName = Bondcast;
+			productReference = D2A57DC1D883FD21FB995169 /* Bondcast.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4DC844ABCCFC0D132D087C1C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					42AEFBAE01D2DFD981F7DA7D = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = 5392007BFEC50494A0BF277A /* Build configuration list for PBXProject "Bondcast" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ru,
+				Base,
+			);
+			mainGroup = FAD58DE7366495DB4650CFEF;
+			packageReferences = (
+				A46A1BCE0B67C45BEC8F435B /* XCRemoteSwiftPackageReference "HaishinKit.swift" */,
+			);
+			productRefGroup = 86024CAD1E83101D97359D73 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* Bondcast */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FA52D8C2D2AE543C22B6DD44 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				437C57F44D909256DA27B66A /* Assets.xcassets in Resources */,
+				7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7B1F8FFBB1D9780FAD0813C6 /* Собрать общий код */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Собрать общий код";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :app-ios:embedAndSignAppleFrameworkForXcode\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BD7A5339FD4528164D3D3C9D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */,
+				C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A8625ECECC1B122A667FC435 /* en */,
+				504562E4C4D75EE2AA2F065C /* ru */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		8EB0A40520C886C86AE2C430 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A5F9469A2DA3A61537912AC6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		0DC8EC404A26DC9E7EEA7A4B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../app-ios/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Bondcast/Info.plist;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.6;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Shared,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = n7.bondcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F54EC26E2147B7D2ED5C0D52 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../app-ios/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Bondcast/Info.plist;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.6;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Shared,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = n7.bondcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5392007BFEC50494A0BF277A /* Build configuration list for PBXProject "Bondcast" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8EB0A40520C886C86AE2C430 /* Debug */,
+				A5F9469A2DA3A61537912AC6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4AFCBDE88685B507EF5F66F0 /* Build configuration list for PBXNativeTarget "Bondcast" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0DC8EC404A26DC9E7EEA7A4B /* Debug */,
+				F54EC26E2147B7D2ED5C0D52 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A46A1BCE0B67C45BEC8F435B /* XCRemoteSwiftPackageReference "HaishinKit.swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/HaishinKit/HaishinKit.swift";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 2.3.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		30C79C59855F9AA4FCD6F112 /* HaishinKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A46A1BCE0B67C45BEC8F435B /* XCRemoteSwiftPackageReference "HaishinKit.swift" */;
+			productName = HaishinKit;
+		};
+		9EAFF6595769B7DEF640FEC5 /* SRTHaishinKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A46A1BCE0B67C45BEC8F435B /* XCRemoteSwiftPackageReference "HaishinKit.swift" */;
+			productName = SRTHaishinKit;
+		};
+		1DCA916AE479CE4C0355F912 /* RTMPHaishinKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A46A1BCE0B67C45BEC8F435B /* XCRemoteSwiftPackageReference "HaishinKit.swift" */;
+			productName = RTMPHaishinKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4DC844ABCCFC0D132D087C1C /* Project object */;
+}

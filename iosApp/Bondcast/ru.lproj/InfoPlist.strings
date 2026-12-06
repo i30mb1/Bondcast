@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Bondcast передаёт видео с камеры на ваш сервер";
+"NSMicrophoneUsageDescription" = "Bondcast передаёт звук с микрофона вместе с видео";
+"NSMotionUsageDescription" = "Чтобы показывать шаги в эфире, когда включён оверлей шагов";
+"NSLocalNetworkUsageDescription" = "Чтобы подключаться к вашему серверу и OBS в домашней сети";

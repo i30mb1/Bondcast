@@ -1,0 +1,355 @@
+import AVFoundation
+import HaishinKit
+import RTMPHaishinKit
+import Shared
+import SRTHaishinKit
+import UIKit
+import VideoToolbox
+
+/// Видеотракт iOS на HaishinKit: камера → VideoToolbox → MPEG-TS → SRT (или RTMP в Twitch).
+///
+/// Только «везёт кадры». Когда подключаться, с каким битрейтом и куда (при бондинге — на
+/// 127.0.0.1, во вход srtla-клиента), решает общий с Android код: StreamController и ABR.
+///
+/// Kotlin зовёт методы с любого потока и ждёт ответа в колбэке, поэтому каждый метод
+/// запускает Task и отвечает из него ровно один раз.
+final class HaishinMediaBridge: NSObject, MediaBridge {
+
+    private let mixer = MediaMixer()
+    private let preview: MTHKView = {
+        let view = MTHKView(frame: .zero)
+        // кадр эфира вписан целиком, как на Android: стример видит то, что видят зрители
+        view.videoGravity = .resizeAspect
+        return view
+    }()
+
+    private var srtConnection: SRTConnection?
+    private var srtStream: SRTStream?
+    private var rtmpConnection: RTMPConnection?
+    private var rtmpStream: RTMPStream?
+
+    private var videoSettings = VideoCodecSettings()
+    private var audioSettings = AudioCodecSettings()
+    private var frameRate: Double = 30
+    private var currentCamera: AVCaptureDevice?
+    private var microphoneAttached = false
+
+    /// Последний снимок статистики: Kotlin спрашивает синхронно, а HaishinKit отдаёт её async.
+    private var cachedStats: BridgeStats?
+    private var watcher: Task<Void, Never>?
+    private var onDisconnected: ((String?) -> Void)?
+    /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
+    private var closingOnPurpose = false
+
+    override init() {
+        super.init()
+        Task { @MainActor in
+            await self.mixer.addOutput(self.preview)
+            await self.applyOrientation()
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { await self?.applyOrientation() }
+        }
+    }
+
+    // MARK: - Камера
+
+    func cameras() -> [BridgeCamera] {
+        CameraCatalog.all().map { BridgeCamera(id: $0.uniqueID, label: CameraCatalog.label(for: $0), isFront: $0.position == .front) }
+    }
+
+    func selectCamera(id: String, done: @escaping (String?) -> Void) {
+        Task {
+            guard let device = AVCaptureDevice(uniqueID: id) else {
+                done("camera \(id) not found")
+                return
+            }
+            do {
+                try await mixer.attachVideo(device, track: 0) { unit in
+                    // стабилизация по умолчанию включена, как и на Android; экран может выключить
+                    unit.preferredVideoStabilizationMode = .auto
+                    unit.isVideoMirrored = device.position == .front
+                }
+                currentCamera = device
+                if !microphoneAttached {
+                    try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
+                    microphoneAttached = true
+                }
+                try await mixer.setFrameRate(frameRate)
+                await applyOrientation()
+                done(nil)
+            } catch {
+                done(String(describing: error))
+            }
+        }
+    }
+
+    func previewView() -> UIView { preview }
+
+    func capabilities() -> BridgeCameraCapabilities {
+        guard let device = currentCamera else {
+            return BridgeCameraCapabilities(ready: false, minExposureBias: 0, maxExposureBias: 0, lowLightBoost: false, stabilization: false)
+        }
+        return BridgeCameraCapabilities(
+            ready: true,
+            minExposureBias: device.minExposureTargetBias,
+            maxExposureBias: device.maxExposureTargetBias,
+            lowLightBoost: device.isLowLightBoostSupported,
+            stabilization: device.activeFormat.isVideoStabilizationModeSupported(.auto)
+        )
+    }
+
+    func setExposureBias(ev: Float) {
+        configureDevice { device in
+            let bias = min(max(ev, device.minExposureTargetBias), device.maxExposureTargetBias)
+            device.setExposureTargetBias(bias, completionHandler: nil)
+        }
+    }
+
+    func setAeAwbLock(locked: Bool) {
+        configureDevice { device in
+            if locked {
+                if device.isExposureModeSupported(.locked) { device.exposureMode = .locked }
+                if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
+            } else {
+                if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
+            }
+        }
+    }
+
+    func setLowLightBoost(enabled: Bool) {
+        configureDevice { device in
+            if device.isLowLightBoostSupported { device.automaticallyEnablesLowLightBoostWhenAvailable = enabled }
+        }
+    }
+
+    func setStabilization(enabled: Bool) {
+        Task {
+            try? await mixer.configuration(video: 0) { unit in
+                unit.preferredVideoStabilizationMode = enabled ? .auto : .off
+            }
+        }
+    }
+
+    // MARK: - Эфир
+
+    func configure(config: BridgeVideoConfig, done: @escaping (String?) -> Void) {
+        videoSettings = VideoCodecSettings(
+            videoSize: CGSize(width: Int(config.width), height: Int(config.height)),
+            bitRate: Int(config.bitrateKbps) * 1000,
+            profileLevel: config.hevc
+                ? kVTProfileLevel_HEVC_Main_AutoLevel as String
+                : kVTProfileLevel_H264_High_AutoLevel as String,
+            maxKeyFrameIntervalDuration: config.keyFrameIntervalSec,
+            expectedFrameRate: Double(config.fps),
+            codec: config.hevc ? .hevc : .h264
+        )
+        audioSettings = AudioCodecSettings(bitRate: Int(config.audioBitrateKbps) * 1000)
+        frameRate = Double(config.fps)
+        Task {
+            do {
+                try await mixer.setFrameRate(frameRate)
+                if let stream = srtStream {
+                    try await stream.setVideoSettings(videoSettings)
+                    try await stream.setAudioSettings(audioSettings)
+                }
+                done(nil)
+            } catch {
+                done(String(describing: error))
+            }
+        }
+    }
+
+    func connect(target: BridgeTarget, done: @escaping (String?) -> Void) {
+        Task {
+            await closeAll()
+            closingOnPurpose = false
+            do {
+                if target.rtmpUrl.isEmpty {
+                    try await connectSrt(target)
+                } else {
+                    try await connectRtmp(target.rtmpUrl)
+                }
+                startWatching()
+                done(nil)
+            } catch {
+                await closeAll()
+                done(String(describing: error))
+            }
+        }
+    }
+
+    func disconnect(done: @escaping () -> Void) {
+        Task {
+            closingOnPurpose = true
+            await closeAll()
+            done()
+        }
+    }
+
+    func setBitrate(kbps: Int32) {
+        videoSettings.bitRate = Int(kbps) * 1000
+        let settings = videoSettings
+        Task {
+            if let stream = srtStream { try? await stream.setVideoSettings(settings) }
+            if let stream = rtmpStream { try? await stream.setVideoSettings(settings) }
+        }
+    }
+
+    func stats() -> BridgeStats? { cachedStats }
+
+    func setOnDisconnected(listener: @escaping (String?) -> Void) {
+        onDisconnected = listener
+    }
+
+    // MARK: - Внутреннее
+
+    private func connectSrt(_ target: BridgeTarget) async throws {
+        var components = URLComponents()
+        components.scheme = "srt"
+        components.host = target.host
+        components.port = Int(target.port)
+        var query = [
+            URLQueryItem(name: "streamid", value: target.streamId),
+            // SRTO_LATENCY у libsrt — в миллисекундах, как и в настройках
+            URLQueryItem(name: "latency", value: String(target.latencyMs)),
+        ]
+        if !target.passphrase.isEmpty {
+            query.append(URLQueryItem(name: "passphrase", value: target.passphrase))
+        }
+        components.queryItems = query
+
+        let connection = SRTConnection()
+        let stream = SRTStream(connection: connection)
+        try await stream.setVideoSettings(videoSettings)
+        try await stream.setAudioSettings(audioSettings)
+        await mixer.addOutput(stream)
+        srtConnection = connection
+        srtStream = stream
+        try await connection.connect(components.url)
+        await stream.publish()
+    }
+
+    private func connectRtmp(_ url: String) async throws {
+        // rtmp://live.twitch.tv/app/<ключ>: последний сегмент — имя потока, остальное — адрес
+        guard let slash = url.lastIndex(of: "/") else { throw BridgeError.badRtmpUrl }
+        let base = String(url[..<slash])
+        let name = String(url[url.index(after: slash)...])
+        let connection = RTMPConnection()
+        let stream = RTMPStream(connection: connection)
+        try await stream.setVideoSettings(videoSettings)
+        try await stream.setAudioSettings(audioSettings)
+        await mixer.addOutput(stream)
+        rtmpConnection = connection
+        rtmpStream = stream
+        _ = try await connection.connect(base)
+        _ = try await stream.publish(name)
+    }
+
+    /// Раз в полсекунды: снимок статистики для Kotlin и проверка, что соединение живо.
+    private func startWatching() {
+        watcher?.cancel()
+        watcher = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                let alive: Bool
+                if let connection = srtConnection {
+                    alive = await connection.connected
+                    if let data = await connection.performanceData {
+                        cachedStats = BridgeStats(
+                            sendRateKbps: Int32(data.mbpsSendRate * 1000),
+                            rttMs: Int32(data.msRTT),
+                            pktLossTotal: data.pktSndLossTotal,
+                            pktRetransTotal: data.pktRetransTotal,
+                            pktDropTotal: data.pktSndDropTotal,
+                            sndBufferMs: data.msSndBuf,
+                            bandwidthKbps: Int32(data.mbpsBandwidth * 1000)
+                        )
+                    }
+                } else if let connection = rtmpConnection {
+                    alive = await connection.connected
+                } else {
+                    return
+                }
+                if !alive {
+                    if !closingOnPurpose { onDisconnected?("connection closed") }
+                    return
+                }
+            }
+        }
+    }
+
+    private func closeAll() async {
+        watcher?.cancel()
+        watcher = nil
+        cachedStats = nil
+        if let stream = srtStream {
+            await mixer.removeOutput(stream)
+            _ = try? await stream.close()
+        }
+        if let connection = srtConnection { await connection.close() }
+        if let stream = rtmpStream {
+            await mixer.removeOutput(stream)
+            _ = try? await stream.close()
+        }
+        if let connection = rtmpConnection { try? await connection.close() }
+        srtStream = nil
+        srtConnection = nil
+        rtmpStream = nil
+        rtmpConnection = nil
+    }
+
+    /// Эфир всегда горизонтальный: держат телефон вертикально — кадр всё равно ложится боком.
+    @MainActor
+    private func applyOrientation() async {
+        let orientation: AVCaptureVideoOrientation
+        switch UIDevice.current.orientation {
+        case .landscapeRight: orientation = .landscapeLeft
+        default: orientation = .landscapeRight
+        }
+        await mixer.setVideoOrientation(orientation)
+    }
+
+    private func configureDevice(_ change: @escaping @Sendable (AVCaptureDevice) -> Void) {
+        Task {
+            try? await mixer.configuration(video: 0) { unit in
+                guard let device = unit.device else { return }
+                try device.lockForConfiguration()
+                change(device)
+                device.unlockForConfiguration()
+            }
+        }
+    }
+
+    private enum BridgeError: Error {
+        case badRtmpUrl
+    }
+}
+
+/// Камеры телефона: фронтальная и тыловые объективы по отдельности, как на Android.
+private enum CameraCatalog {
+
+    static func all() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera],
+            mediaType: .video,
+            position: .unspecified
+        ).devices
+            // тыловые — первыми: основная камера стрима
+            .sorted { lhs, rhs in (lhs.position == .back ? 0 : 1) < (rhs.position == .back ? 0 : 1) }
+    }
+
+    static func label(for device: AVCaptureDevice) -> String {
+        let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
+        if device.position == .front { return russian ? "Фронт" : "Front" }
+        switch device.deviceType {
+        case .builtInUltraWideCamera: return russian ? "Ультра" : "Ultra"
+        case .builtInTelephotoCamera: return russian ? "Теле" : "Tele"
+        default: return russian ? "Осн" : "Main"
+        }
+    }
+}

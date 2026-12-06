@@ -1,0 +1,106 @@
+package n7.bondcast.ios
+
+import platform.UIKit.UIView
+
+/**
+ * Видеотракт iOS: камера → VideoToolbox → MPEG-TS → SRT (или RTMP напрямую в Twitch).
+ *
+ * Реализует Swift (iosApp/Bondcast/HaishinMediaBridge.swift) поверх HaishinKit и передаёт в
+ * [BondcastApp.onLaunch]. Из Kotlin эта библиотека не видна: она на Swift, а Kotlin/Native
+ * понимает только Objective-C. Всё остальное — контроллер эфира, бондинг, ABR, экраны — общий
+ * код с Android, мост только «везёт кадры».
+ *
+ * Методы с колбэком отвечают ровно один раз: `null` — получилось, иначе текст ошибки.
+ * Колбэк можно звать с любого потока. Suspend-функцию Swift реализовать не может, поэтому так.
+ */
+public interface MediaBridge {
+
+    /** Камеры для переключателя: фронтальная и тыловые (широкая, ультраширокая, теле). */
+    public fun cameras(): List<BridgeCamera>
+
+    /** Открыть камеру [id] (и микрофон, если ещё не открыт). */
+    public fun selectCamera(id: String, done: (String?) -> Unit)
+
+    /** Вид с превью. Один на всё приложение: экран вставляет его в разметку и вынимает обратно. */
+    public fun previewView(): UIView
+
+    /** Возможности текущей камеры; меняются после [selectCamera]. */
+    public fun capabilities(): BridgeCameraCapabilities
+
+    /** Поправка экспозиции, EV. */
+    public fun setExposureBias(ev: Float)
+
+    public fun setAeAwbLock(locked: Boolean)
+
+    /** Автоусиление при слабом свете (`automaticallyEnablesLowLightBoostWhenAvailable`). */
+    public fun setLowLightBoost(enabled: Boolean)
+
+    public fun setStabilization(enabled: Boolean)
+
+    /** Настроить кодер. Зовётся до [connect] и каждый раз, когда поменялись настройки. */
+    public fun configure(config: BridgeVideoConfig, done: (String?) -> Unit)
+
+    /** Подключиться и начать отправку. */
+    public fun connect(target: BridgeTarget, done: (String?) -> Unit)
+
+    /** Остановить отправку и закрыть соединение. Камера и превью продолжают работать. */
+    public fun disconnect(done: () -> Unit)
+
+    /** Битрейт видео на лету — так работает ABR. */
+    public fun setBitrate(kbps: Int)
+
+    /** Статистика SRT-сокета; null — соединения нет или это RTMP. */
+    public fun stats(): BridgeStats?
+
+    /** Соединение оборвалось само (не через [disconnect]): текст причины или null. */
+    public fun setOnDisconnected(listener: (String?) -> Unit)
+}
+
+public data class BridgeCamera(
+    val id: String,
+    val label: String,
+    val isFront: Boolean,
+)
+
+public data class BridgeCameraCapabilities(
+    val ready: Boolean,
+    val minExposureBias: Float,
+    val maxExposureBias: Float,
+    val lowLightBoost: Boolean,
+    val stabilization: Boolean,
+)
+
+public data class BridgeVideoConfig(
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val bitrateKbps: Int,
+    /** true — HEVC, false — H.264. */
+    val hevc: Boolean,
+    /** Интервал опорных кадров, с. */
+    val keyFrameIntervalSec: Int,
+    val audioBitrateKbps: Int,
+)
+
+/**
+ * Куда слать. [rtmpUrl] не пустой — Twitch напрямую по RTMP, остальное не используется;
+ * иначе SRT на [host]:[port] (при бондинге это 127.0.0.1 — локальный вход srtla-клиента).
+ */
+public data class BridgeTarget(
+    val host: String,
+    val port: Int,
+    val streamId: String,
+    val passphrase: String,
+    val latencyMs: Int,
+    val rtmpUrl: String,
+)
+
+public data class BridgeStats(
+    val sendRateKbps: Int,
+    val rttMs: Int,
+    val pktLossTotal: Int,
+    val pktRetransTotal: Int,
+    val pktDropTotal: Int,
+    val sndBufferMs: Int,
+    val bandwidthKbps: Int,
+)
