@@ -12,8 +12,8 @@ import kotlin.test.assertTrue
 class LogSharingPathTest {
 
     @Test
-    fun `каталог дампа совпадает с путём, объявленным FileProvider'у`() {
-        val paths = File("src/main/res/xml/bondcast_log_paths.xml")
+    fun `каталог дампа совпадает с путём из описания FileProvider`() {
+        val paths = File("src/androidMain/res/xml/bondcast_log_paths.xml")
         assertTrue(paths.exists(), "описание путей FileProvider'а не найдено: ${paths.absolutePath}")
 
         val declared = Regex("""<cache-path[^>]*path="([^"]+)"""").find(paths.readText())?.groupValues?.get(1)

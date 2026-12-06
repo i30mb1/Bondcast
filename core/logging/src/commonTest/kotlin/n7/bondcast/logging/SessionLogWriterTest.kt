@@ -1,19 +1,27 @@
 package n7.bondcast.logging
 
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.io.files.SystemTemporaryDirectory
+import kotlin.random.Random
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SessionLogWriterTest {
 
-    @get:Rule
-    val temp: TemporaryFolder = TemporaryFolder()
+    private val root = Path(SystemTemporaryDirectory, "session-log-test-${Random.nextLong().toULong()}")
+
+    @AfterTest
+    fun cleanup() {
+        SystemFileSystem.list(root).forEach { SystemFileSystem.delete(it, mustExist = false) }
+        SystemFileSystem.delete(root, mustExist = false)
+    }
 
     @Test
     fun `строки попадают в текущий файл`() {
-        val writer = SessionLogWriter(temp.root, maxFileBytes = 1024)
+        val writer = SessionLogWriter(root, maxFileBytes = 1024)
 
         writer.append("первая")
         writer.append("вторая")
@@ -25,8 +33,8 @@ class SessionLogWriterTest {
     }
 
     @Test
-    fun `при переполнении текущий файл уезжает в прошлый, запись продолжается в новый`() {
-        val writer = SessionLogWriter(temp.root, maxFileBytes = 64)
+    fun `при переполнении текущий файл уезжает в прошлый — запись продолжается в новый`() {
+        val writer = SessionLogWriter(root, maxFileBytes = 64)
 
         repeat(20) { writer.append("строка номер $it, достаточно длинная чтобы перелить") }
         writer.append("последняя")
@@ -38,22 +46,22 @@ class SessionLogWriterTest {
     }
 
     @Test
-    fun `файлов остаётся не больше двух, сколько бы ни было ротаций`() {
-        val writer = SessionLogWriter(temp.root, maxFileBytes = 64)
+    fun `файлов остаётся не больше двух сколько бы ни было ротаций`() {
+        val writer = SessionLogWriter(root, maxFileBytes = 64)
 
         repeat(200) { writer.append("строка номер $it, достаточно длинная чтобы перелить") }
         writer.close()
 
         // ровно двух может и не быть: если последняя строка сама вызвала ротацию, текущий
         // файл ещё не создан — важно, что каталог не растёт
-        val names = temp.root.listFiles()!!.map { it.name }
+        val names = SystemFileSystem.list(root).map { it.name }
         assertTrue(names.size <= 2, "накопились лишние файлы: $names")
         assertTrue(names.all { it == CURRENT_LOG_NAME || it == PREVIOUS_LOG_NAME }, "чужие файлы: $names")
     }
 
     @Test
     fun `files отдаёт прошлый файл первым — читать письмо надо по порядку`() {
-        val writer = SessionLogWriter(temp.root, maxFileBytes = 64)
+        val writer = SessionLogWriter(root, maxFileBytes = 64)
 
         repeat(20) { writer.append("старая строка номер $it, достаточно длинная чтобы перелить") }
         writer.append("МЕТКА-СВЕЖАЯ")
@@ -67,12 +75,12 @@ class SessionLogWriterTest {
 
     @Test
     fun `лог прошлого запуска не теряется при старте нового`() {
-        SessionLogWriter(temp.root, maxFileBytes = 1024).apply {
+        SessionLogWriter(root, maxFileBytes = 1024).apply {
             append("прошлый запуск")
             close()
         }
 
-        val second = SessionLogWriter(temp.root, maxFileBytes = 1024)
+        val second = SessionLogWriter(root, maxFileBytes = 1024)
         second.append("новый запуск")
         second.close()
 

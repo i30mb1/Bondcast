@@ -8,7 +8,7 @@ import android.util.Log
 import n7.bondcast.feature.settings.R
 import n7.bondcast.logging.deviceSummary
 import n7.bondcast.logging.logFileUri
-import java.io.File
+import kotlinx.io.files.Path
 
 private const val TAG = "Feedback"
 
@@ -47,7 +47,7 @@ internal fun feedbackIntent(
     context: Context,
     message: String,
     settings: StreamSettings,
-    log: File?,
+    log: Path?,
 ): Intent? {
     val base = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

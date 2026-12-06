@@ -4,21 +4,17 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
+import kotlinx.io.files.Path
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Подкаталог кэша, который отдаёт FileProvider (см. res/xml/bondcast_log_paths.xml). */
-internal const val SHARE_DIR_NAME = "share"
-
-internal const val SHARE_FILE_NAME = "bondcast-log.txt"
-
 private const val AUTHORITY_SUFFIX = ".logs"
 
 /** Uri для вложения в письмо. Почтовик читает файл по нему, копировать никуда не нужно. */
-public fun logFileUri(context: Context, file: File): Uri =
-    FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, file)
+public fun logFileUri(context: Context, file: Path): Uri =
+    FileProvider.getUriForFile(context, context.packageName + AUTHORITY_SUFFIX, File(file.toString()))
 
 /**
  * Шапка лога и одновременно блок диагностики в теле письма: без неё половина сообщений

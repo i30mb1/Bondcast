@@ -1,7 +1,6 @@
 package n7.bondcast.logging
 
-import android.content.Context
-import java.io.File
+import kotlinx.io.files.Path
 
 /**
  * Лог сеанса работы, который пользователь может приложить к письму с пожеланием.
@@ -24,10 +23,18 @@ public interface SessionLog {
      *   живёт здесь, а не в теле письма — человека сбивает с толку текст, который он не писал,
      *   в поле, куда он писал сам.
      * @param secrets значения из настроек, которых в письме быть не должно.
-     * @return файл во внутреннем кэше, готовый к отдаче через [logFileUri], или null, если
+     * @return файл во внутреннем кэше, готовый к отдаче почтовику, или null, если
      *   писать ещё нечего.
      */
-    public fun dump(header: String, secrets: List<String>): File?
+    public fun dump(header: String, secrets: List<String>): Path?
 }
 
-public fun sessionLog(context: Context): SessionLog = SessionLogImpl(context.applicationContext)
+/** Подкаталог кэша, куда кладётся почищенный дамп (на Android его отдаёт FileProvider). */
+internal const val SHARE_DIR_NAME = "share"
+
+internal const val SHARE_FILE_NAME = "bondcast-log.txt"
+
+internal const val LOG_DIR_NAME = "logs"
+
+/** Одно поколение лога. Два поколения — верхняя граница вложения, ~2 МБ. */
+internal const val MAX_FILE_BYTES = 1024L * 1024L

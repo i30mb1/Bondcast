@@ -7,14 +7,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.io.files.Path
 
 private const val TAG = "SessionLog"
 
-/** Одно поколение лога. Два поколения — верхняя граница вложения, ~2 МБ. */
-private const val MAX_FILE_BYTES = 1024L * 1024L
-
-private const val LOG_DIR_NAME = "logs"
+public fun sessionLog(context: Context): SessionLog = SessionLogImpl(context.applicationContext)
 
 internal class SessionLogImpl(private val context: Context) : SessionLog {
 
@@ -25,7 +22,7 @@ internal class SessionLogImpl(private val context: Context) : SessionLog {
 
     override fun start() {
         if (job != null) return
-        val target = SessionLogWriter(File(context.cacheDir, LOG_DIR_NAME), MAX_FILE_BYTES)
+        val target = SessionLogWriter(Path(context.cacheDir.path, LOG_DIR_NAME), MAX_FILE_BYTES)
         writer = target
         deviceSummary(context).lines().forEach(target::append)
         job = scope.launch {
@@ -50,16 +47,10 @@ internal class SessionLogImpl(private val context: Context) : SessionLog {
         runCatching { writer?.close() }
     }
 
-    override fun dump(header: String, secrets: List<String>): File? {
-        val files = writer?.files().orEmpty()
-        if (files.isEmpty()) return null
-        val shareDir = File(context.cacheDir, SHARE_DIR_NAME).apply { mkdirs() }
-        val out = File(shareDir, SHARE_FILE_NAME)
-        val body = files.joinToString("\n") { file -> runCatching { file.readText() }.getOrDefault("") }
-        val raw = if (header.isBlank()) body else header.trimEnd() + "\n\n" + body
-        return runCatching {
-            out.writeText(redactLog(raw, secrets))
-            out
-        }.getOrNull()
-    }
+    override fun dump(header: String, secrets: List<String>): Path? = dumpLogs(
+        files = writer?.files().orEmpty(),
+        out = Path(context.cacheDir.path, SHARE_DIR_NAME, SHARE_FILE_NAME),
+        header = header,
+        secrets = secrets,
+    )
 }

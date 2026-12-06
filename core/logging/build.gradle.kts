@@ -1,11 +1,22 @@
 plugins {
-    id("convention.android-library")
+    id("convention.kmp-library")
 }
 
-dependencies {
-    implementation(libs.core.ktx)
-    implementation(libs.kotlinx.coroutines.android)
+kotlin {
+    explicitApi()
 
-    testImplementation(libs.test.kotlin.junit)
-    testImplementation(libs.test.junit)
+    android {
+        // FileProvider для вложения лога в письмо: манифест и res/xml в androidMain
+        androidResources { enable = true }
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.kotlinx.io.core)
+            implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.core.ktx)
+        }
+    }
 }

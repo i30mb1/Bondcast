@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class LogRedactorTest {
 
     @Test
-    fun `секрет из настроек вырезается везде, где встретился`() {
+    fun `секрет из настроек вырезается везде где встретился`() {
         val log = """
             open passphrase=my-super-secret latency=1000
             retry passphrase=my-super-secret
@@ -31,7 +31,7 @@ class LogRedactorTest {
     }
 
     @Test
-    fun `ключ трансляции Twitch вырезается по шаблону, даже если его нет в списке`() {
+    fun `ключ трансляции Twitch вырезается по шаблону — даже если его нет в списке`() {
         val log = "rtmp://ingest.twitch.tv/app/live_123456789_aBcDeFgHiJkLmNoPqRsTuVwX"
 
         val cleaned = redactLog(log, emptyList())
