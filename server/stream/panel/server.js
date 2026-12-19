@@ -692,6 +692,7 @@ app.get('/api/connections', async (req, res) => {
   const rawName = String(req.query.name || 'livestream').trim() || 'livestream';
   const name = STREAM_NAME_RE.test(rawName) ? rawName : 'livestream';
 
+  const outside = entries.find((entry) => entry.isPublic)?.address;
   const hosts = await Promise.all(
     entries.map(async ({ address, label, isPublic, scope }) => {
       const bondcastUri = bondcastLink({
@@ -699,6 +700,7 @@ app.get('/api/connections', async (req, res) => {
         name,
         password: telemetryPassword,
         homes: isPublic ? lanAddresses : [],
+        outside: isPublic ? null : outside,
       });
       // Рендерим QR на сервере (не в браузере) — так шаг с QR не зависит от CDN.
       const qrDataUrl = await QRCode.toDataURL(bondcastUri, { width: 220, margin: 1 });

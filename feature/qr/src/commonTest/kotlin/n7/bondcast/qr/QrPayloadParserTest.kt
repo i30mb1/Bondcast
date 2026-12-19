@@ -96,6 +96,14 @@ class QrPayloadParserTest {
     }
 
     @Test
+    fun `домашний код с внешним адресом настраивает так же как внешний с домашним`() {
+        // обе строки из bondcast-link.test.js
+        fun code(host: String, extra: String) =
+            parser.parse("bondcast://config?host=$host&srtlaHost=$host&srtlaPort=5000&port=10080&name=phone&bonding=1&telemetry=k7m2pqrs&$extra")
+        assertEquals(code("203.0.113.7", "home=192.168.31.133"), code("192.168.31.133", "outside=203.0.113.7"))
+    }
+
+    @Test
     fun `в старом коде домашнего адреса нет`() {
         val config = parser.parse("bondcast://config?host=1.2.3.4&port=10080&name=phone") as QrPayload.ServerConfig
         assertEquals(null, config.homeHost)

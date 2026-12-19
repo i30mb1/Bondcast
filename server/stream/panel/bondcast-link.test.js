@@ -19,6 +19,14 @@ test('домашнего адреса нет — код прежний, байт
   assert.equal(bondcastLink({ ...base, homes: ['203.0.113.7', '8.8.8.8', 'мусор'] }), before);
 });
 
+test('домашний код несёт и внешний адрес, старому приложению он не мешает', () => {
+  const before = 'bondcast://config?host=192.168.31.133&srtlaHost=192.168.31.133&srtlaPort=5000&port=10080&name=phone&bonding=1&telemetry=k7m2pqrs';
+  const home = { ...base, address: '192.168.31.133' };
+  assert.equal(bondcastLink({ ...home, outside: '203.0.113.7' }), `${before}&outside=203.0.113.7`);
+  assert.equal(bondcastLink(home), before);
+  assert.ok(!bondcastLink({ ...home, password: null, outside: '203.0.113.7' }).includes('outside='));
+});
+
 test('без пароля домашний адрес не даём: телефону нечем его проверить', () => {
   const link = bondcastLink({ ...base, password: null, homes: ['192.168.31.133'] });
   assert.ok(!link.includes('home=') && !link.includes('telemetry='));
