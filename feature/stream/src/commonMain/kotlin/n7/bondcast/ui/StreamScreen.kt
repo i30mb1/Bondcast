@@ -71,10 +71,11 @@ import n7.bondcast.stream.HealthLevel
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.USB_CAMERA_ID
+import n7.bondcast.thermal.HeatAlert
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.thermal.ThermalState
-import n7.bondcast.thermal.ThermalStatus
+import n7.bondcast.thermal.alert
 import n7.bondcast.ui.components.AttentionLevel
 import n7.bondcast.ui.components.CameraIcon
 import n7.bondcast.ui.components.CameraPanel
@@ -252,10 +253,10 @@ public fun StreamScreen(
         }
     }
     val overallHealth by remember { derivedStateOf { healthState.value?.overall } }
-    val thermalAttention = when {
-        thermalState.status >= ThermalStatus.SEVERE || thermalState.heat >= 0.95f -> AttentionLevel.BAD
-        thermalState.status >= ThermalStatus.MODERATE || thermalState.heat >= 0.65f -> AttentionLevel.WARN
-        else -> AttentionLevel.NONE
+    val thermalAttention = when (thermalState.alert) {
+        HeatAlert.BAD -> AttentionLevel.BAD
+        HeatAlert.WARN -> AttentionLevel.WARN
+        HeatAlert.NONE -> AttentionLevel.NONE
     }
     val obsAttention = when (obsPhase) {
         ObsPhase.AuthFailed -> AttentionLevel.BAD
