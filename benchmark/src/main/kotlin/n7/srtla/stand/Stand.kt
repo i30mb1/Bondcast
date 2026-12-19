@@ -66,6 +66,14 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
         LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }, dead = { it >= 16.0 }),
         LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { if (it < 10) 60 else 3_000 }),
     ),
+    // главная сама сотовая и дрожит без всякой очереди: отставшую это выручать не должно
+    "jittercell" to listOf(LinkSpec("main", 30, jitterMs = 100, loss = 0.003, kbps = { 8_000 }), LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { 50 })),
+    // сети меняются местами каждые 7 с: та, что стояла в запасе, снова быстрая, а главная сузилась
+    "jitteralone" to listOf(LinkSpec("main", 30, jitterMs = 100, loss = 0.003, kbps = { 8_000 })),
+    "swap" to listOf(
+        LinkSpec("wifi", 5, jitterMs = 5, queueMs = 8_000, kbps = { if ((it / 7).toInt() % 2 == 0) 20_000 else 250 }),
+        LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { if ((it / 7).toInt() % 2 == 0) 250 else 5_000 }),
+    ),
     // сеть свободна, но раз в пару секунд замирает примерно на 150 мс
     "spikes" to listOf(
         LinkSpec("a", 25, kbps = { if (it % 2.3 < 0.12) 900 else 9_000 }),

@@ -122,11 +122,11 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
                     link.down.offer(scratch, n, now, sec(now))
                 }
                 while (true) {
-                    val data = link.up.poll(now) ?: break
+                    val data = link.up.poll(now, sec(now)) ?: break
                     runCatching { link.channel.write(ByteBuffer.wrap(data)) }
                 }
                 while (true) {
-                    val data = link.down.poll(now) ?: break
+                    val data = link.down.poll(now, sec(now)) ?: break
                     scheduler.onEvent(SchedulerEvent.LinkPacket(id, data, data.size), now, this)
                 }
             }
