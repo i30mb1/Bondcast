@@ -24,6 +24,7 @@ class DelaySpreadTest {
     }
 
     private fun usualMs() = spread.nanos(floorMs * 1_000_000) / 1_000_000
+    private fun calmMs() = spread.calmNanos(floorMs * 1_000_000) / 1_000_000
 
     @Test
     fun `дрожание сети видно через две секунды`() {
@@ -31,6 +32,9 @@ class DelaySpreadTest {
         assertEquals(0, usualMs())
         answers(2) { 50 + random.nextDouble() * 100 }
         assertTrue(usualMs() in 35..60, "${usualMs()}")
+        assertEquals(0, calmMs())
+        answers(6) { 50 + random.nextDouble() * 100 }
+        assertTrue(calmMs() in 30..60, "${calmMs()}")
     }
 
     @Test
@@ -46,8 +50,9 @@ class DelaySpreadTest {
         answers(6) { 50 + random.nextDouble() * 40 + it * 200 }
         assertTrue(usualMs() <= usual + 5, "было $usual, стало ${usualMs()}")
         answers(8) { 1_250.0 }
-        // обычное уже ушло вслед за очередью, поэтому у порога есть потолок
+        // обычное уже ушло вслед за очередью, поэтому у порога есть потолок, а автобитрейту дают самую спокойную секунду
         assertTrue(usualMs() > 1_000)
+        assertTrue(calmMs() <= usual + 5, "${calmMs()}")
     }
 
     @Test
@@ -55,5 +60,6 @@ class DelaySpreadTest {
         answers(5) { 50 + random.nextDouble() * 100 }
         spread.reset()
         assertEquals(0, usualMs())
+        assertEquals(0, calmMs())
     }
 }

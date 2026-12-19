@@ -91,12 +91,17 @@ internal class LinkState(
         if (silenceNanos(nowNanos) > nanos) unconfirmedPackets = 0
     }
 
-    /** Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. */
+    /**
+     * Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. Норма — самая
+     * спокойная секунда, а не самый быстрый пакет: иначе дрожание сотовой автобитрейт принимал бы за перегрузку.
+     */
     fun queueMs(nowNanos: Long): Int {
         val floor = min(floorNanos, prevFloorNanos)
         if (ackDelayNanos == 0L || floor == Long.MAX_VALUE) return 0
-        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor) / 1_000_000L).coerceAtLeast(0L).toInt()
+        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor - calmNanos(floor)) / 1_000_000L).coerceAtLeast(0L).toInt()
     }
+
+    private fun calmNanos(floor: Long): Long = min(spread.calmNanos(floor), params.reserve?.spreadMaxNanos ?: 0L)
 
     val measured: Boolean get() = ackDelayNanos != 0L
 

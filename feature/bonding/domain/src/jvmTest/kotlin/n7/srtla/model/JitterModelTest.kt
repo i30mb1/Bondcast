@@ -26,6 +26,11 @@ class JitterModelTest {
     }
 
     @Test
+    fun `от сети на 300 при дрожащей главной не хуже прежнего`() {
+        for (jitter in listOf(60, 100, 150)) compare("дрожит $jitter и 300") { listOf(wifi(jitterMs = jitter), cell { 300.0 }) }.check()
+    }
+
+    @Test
     fun `у дрожащей главной очередь растёт и запасная успевает`() {
         for (jitter in listOf(60, 100, 150)) {
             val pair = compare("дрожит $jitter и тает") { seed ->

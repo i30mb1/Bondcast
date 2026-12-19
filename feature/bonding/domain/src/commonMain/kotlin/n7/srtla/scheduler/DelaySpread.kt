@@ -39,6 +39,12 @@ internal class DelaySpread {
     /** На сколько обычная задержка выше наименьшей [floorNanos]. Пока сеть знаем меньше двух секунд — 0. */
     fun nanos(floorNanos: Long): Long = if (seconds < 2) 0L else (usualNanos - floorNanos).coerceAtLeast(0L)
 
+    /**
+     * То же по самой спокойной секунде: очередь, которая держится, сюда не попадёт, пока не пройдут все [SECONDS].
+     * Ей нужно дольше знать сеть: очередь бывает и с первой секунды эфира, тогда спокойных среди двух-трёх нет.
+     */
+    fun calmNanos(floorNanos: Long): Long = if (seconds < CALM_SECONDS) 0L else (sorted[0] - floorNanos).coerceAtLeast(0L)
+
     fun reset() {
         seconds = 0
         sum = 0L
@@ -47,6 +53,7 @@ internal class DelaySpread {
 
     private companion object {
         const val SECONDS = 16
+        const val CALM_SECONDS = 8
         const val SECOND_NANOS = 1_000_000_000L
     }
 }
