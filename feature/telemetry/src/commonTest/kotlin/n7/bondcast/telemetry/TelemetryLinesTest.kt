@@ -26,6 +26,12 @@ class TelemetryLinesTest {
     )
 
     @Test
+    fun `домашний линк помечен`() {
+        val line = secondLine(0, StreamPhase.Live(0), testSecond(links = listOf(testLink(1).copy(home = true))), heat = null, power = null)
+        assertTrue(""""w":20000,"hm":true}""" in line, line)
+    }
+
+    @Test
     fun `доставлено это подтверждённое сервером без выброшенного`() {
         val second = testSecond()
         val stats = testStats().copy(deliveredBytesTotal = 2_000_000, pktDropTotal = 900, confirmedBytesTotal = 654_321)

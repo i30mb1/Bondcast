@@ -82,4 +82,22 @@ class QrPayloadParserTest {
         assertTrue(parser.parse("just some text") is QrPayload.Unknown)
         assertTrue(parser.parse("https://example.com") is QrPayload.Unknown)
     }
+
+    @Test
+    fun `код с двумя адресами`() {
+        // строка из bondcast-link.test.js: её делает панель
+        val config = parser.parse(
+            "bondcast://config?host=203.0.113.7&srtlaHost=203.0.113.7&srtlaPort=5000&port=10080&name=phone&bonding=1" +
+                "&telemetry=k7m2pqrs&home=192.168.31.133,10.0.0.5",
+        ) as QrPayload.ServerConfig
+        assertEquals("203.0.113.7", config.host)
+        assertEquals("203.0.113.7", config.srtlaHost)
+        assertEquals("192.168.31.133,10.0.0.5", config.homeHost)
+    }
+
+    @Test
+    fun `в старом коде домашнего адреса нет`() {
+        val config = parser.parse("bondcast://config?host=1.2.3.4&port=10080&name=phone") as QrPayload.ServerConfig
+        assertEquals(null, config.homeHost)
+    }
 }
