@@ -18,18 +18,16 @@ class RoleSwapModelTest {
             }
             pair.check(watched = 1.1)
             val (was, now) = pair.mean { it.brokenSec }
-            // меньше секунды за прогон — уже случайность, и без запаса столько бывает с тех пор, как опоздавшее придерживаем
-            assertTrue(now <= maxOf(was / 2, 1.0), "${pair.name}: битой картинки $now с, было $was")
+            assertTrue(now <= was / 2, "${pair.name}: битой картинки $now с, было $was")
         }
     }
 
     @Test
     fun `сети меняются местами когда попало`() {
         val pair = compare("случайная смена") { seed -> walk(seed) }
-        // «было» — планировщик без запаса, но с той же защитой от заторов: она помогает и ему, поэтому разрыв меньше
-        pair.check(watched = 1.15)
+        pair.check(watched = 1.2)
         val (was, now) = pair.mean { it.brokenSec }
-        assertTrue(now <= maxOf(was / 2, 1.0), "битой картинки $now с, было $was")
+        assertTrue(now < was / 2, "битой картинки $now с, было $was")
     }
 
     /** Меняются через 4–25 с; слабая 60–600, сильная 2000–10000 кбит/с, каждый раз заново. */

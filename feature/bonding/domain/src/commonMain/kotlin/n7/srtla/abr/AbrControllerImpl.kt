@@ -19,10 +19,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
     private class Point(val sample: AbrSample) {
         val nanos get() = sample.nowNanos
 
-        val arrivedBytes = sample.arrivedBytes()
-
-        /** Потери сети без придержанных пакетов: о тех сервер сообщает позже, поэтому убывать счётчик не должен. */
-        var lossTotal = sample.pktLossTotal - sample.pktHeldTotal
+        val arrivedBytes get() = sample.deliveredBytesTotal
 
         /** Битрейт, заданный после этого замера. */
         var targetKbps = 0
@@ -35,15 +32,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
     private val wire = WireRate(config.extraKbps)
     private var target = config.maxKbps
 
-    /** Обычный RTT: минимум за окно, но не раньше [normSinceNanos]. */
-    private var rttNorm = 0
-    private var normSinceNanos = 0L
-
-    /** Обычная очередь линков. Не ноль, только пока линки не привыкли к новому пути: свою норму они помнят до 20 с. */
-    private var queueNorm = 0
-
-    /** Линк пропал: до этого момента прежняя норма RTT не годится, а новая ещё не видна. */
-    private var normUnknownUntil = 0L
+    private val path = PathDelay()
 
     /** Насколько задержка обычно выше нормы, когда всё доходит: сеть дрожит сама по себе. */
     private var wander = 0.0
@@ -70,10 +59,6 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
     private var episodeLagged = false
     private var lastBackNanos = 0L
 
-    /** Снижения подряд, после которых RTT не опустился: значит, очередь не наша. */
-    private var uselessCuts = 0
-    private var delayAtCut = 0.0
-
     /** Сколько раз снизили за эту перегрузку. */
     private var episodeCuts = 0
 
@@ -82,6 +67,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
 
     private var lossFloorKbps = 0
     private var lossHighNanos = 0L
+    private val hopelessLoss = HopelessLoss()
     private var bufferHighSince = 0L
 
     init {
@@ -97,9 +83,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         target = startKbps.coerceIn(config.minKbps, config.maxKbps)
         history.clear()
         wire.reset()
-        rttNorm = 0
-        normSinceNanos = 0L
-        normUnknownUntil = 0L
+        path.reset()
         wander = 0.0
         prevExcess = 0.0
         rampUp = target < config.maxKbps
@@ -110,20 +94,18 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         episodeStart = null
         episodeLagged = false
         lastBackNanos = 0L
-        uselessCuts = 0
-        delayAtCut = 0.0
         episodeCuts = 0
         pendingLostShare = 0.0
-        queueNorm = 0
         lossFloorKbps = 0
         lossHighNanos = 0L
+        hopelessLoss.reset()
         bufferHighSince = 0L
     }
 
     override fun onSample(sample: AbrSample): AbrDecision {
         pendingLostShare = max(pendingLostShare, sample.lostShare)
         // libsrt изредка отдаёт мусорный msSndBuf (в т.ч. отрицательный), а до первого ACK — нулевой RTT
-        if (sample.sndBufferMs < 0 || sample.rttMs <= 0 || sample.deliveredBytesTotal <= 0L) return hold("skip")
+        if (sample.sndBufferMs < 0 || sample.rttMs <= 0 || sample.deliveredBytesTotal <= 0L && sample.pktDropTotal == 0) return hold("skip")
         val prev = history.lastOrNull()?.sample
         if (prev != null && pendingLostShare == 0.0 && (sample.nowNanos <= prev.nowNanos || sample.sameStatsAs(prev))) {
             return hold("skip")
@@ -131,12 +113,11 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         // счётчик упал — это уже новое соединение
         if (prev != null && sample.deliveredBytesTotal + COUNTER_SLACK_BYTES < prev.deliveredBytesTotal) history.clear()
         val point = Point(sample)
-        history.lastOrNull()?.let { point.lossTotal = max(point.lossTotal, it.lossTotal) }
         history.addLast(point)
-        while (history.size > 2 && sample.nowNanos - history.first().nanos > NORM_WINDOW_NANOS) history.removeFirst()
+        while (history.size > 2 && sample.nowNanos - history.first().nanos > MEMORY_NANOS) history.removeFirst()
         point.flowKbps = deliveredKbps(FLOW_WINDOW_NANOS)
         if (prev == null || history.size < 2) {
-            rttNorm = sample.rttMs
+            path.start(sample)
             lastRaiseNanos = sample.nowNanos
             return hold("start")
         }
@@ -157,17 +138,19 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         val lostShare = pendingLostShare
         pendingLostShare = 0.0
         if (lostShare >= LOST_SHARE_MIN) {
-            normUnknownUntil = now + NORM_UNKNOWN_NANOS
+            path.onLinkLost(now)
             episodeLagged = true
             return cut(base * (1 - lostShare), base, now, "link -${(lostShare * 100).roundToInt()}%")
         }
-        updateNorm(sample)
+        val bufferLimit = max(config.latencyMs, MIN_DROP_MS)
+        // задержка, при которой на повтор не остаётся времени, редко бывает обычной — чаще это чья-то очередь
+        path.update(sample, trustMs = bufferLimit * 6 / 10)
 
         val delivered = deliveredKbps(RATE_WINDOW_NANOS)
         val lagging = delivered < base * KEEPS_UP
-        val rttExcess = (sample.rttMs - rttNorm).toDouble()
-        val excess = max(rttExcess, (sample.linkQueueMs - queueNorm).toDouble())
-        val bufferLimit = max(config.latencyMs, MIN_DROP_MS)
+        val excess = path.excess(sample)
+        // подтверждения и без очереди приходят через RTT: столько в буфере лежит всегда
+        val backlogMs = sample.sndBufferMs - path.rttMs
         val tolerable = bufferLimit / 4.0
         val high = min(HIGH_EXCESS_MS + WANDER_WEIGHT * wander, tolerable)
 
@@ -183,9 +166,9 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         val confirmed = lagging || prevExcess >= high || step >= RARE_POLL_NANOS
         prevExcess = excess
 
-        if (sample.sndBufferMs <= bufferLimit * 3 / 4) bufferHighSince = 0L else if (bufferHighSince == 0L) bufferHighSince = now
+        if (!path.measured || backlogMs <= bufferLimit * 3 / 4) bufferHighSince = 0L else if (bufferHighSince == 0L) bufferHighSince = now
         val bufferHigh = bufferHighSince != 0L && now - bufferHighSince >= BUFFER_HIGH_NANOS
-        val dropped = sample.pktDropTotal > prev.pktDropTotal
+        val dropped = path.measured && sample.pktDropTotal > prev.pktDropTotal
         val sinceCut = now - lastCutNanos
 
         if (excess >= high && confirmed && !falling && sinceCut >= (if (rising || blind) CUT_RISING_NANOS else CUT_FLAT_NANOS)) {
@@ -203,28 +186,30 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
                 min(base * 0.9, delivered * drain),
                 base,
                 now,
-                "rtt=${sample.rttMs}/$rttNorm queue=${sample.linkQueueMs}",
+                "rtt=${sample.rttMs}/${path.rttMs} queue=${sample.linkQueueMs}",
                 maxCut = if (excess < 150) 0.65 else 0.4,
+                growing = !standing,
             )
             // на нижней границе снижать нечего, и полная очередь там — не новая норма
-            val delay = rttNorm + excess
-            if (standing && target < before && delayAtCut > 0 && delay > delayAtCut * FALLING) uselessCuts++
-            delayAtCut = delay
+            path.onCut(excess, standing && target < before)
             return reason
         }
-        if ((bufferHigh || dropped) && sinceCut >= CUT_FLAT_NANOS) {
+        // Путь длинный: одна потеря держит подтверждения дольше, чем пакет живёт в буфере, и телефон выбрасывает то, что
+        // до сервера уже дошло. Пока очереди нет и подтверждения идут, буфер и выброс там ни о чём не говорят
+        val far = path.rttMs * 2 > bufferLimit && excess < high && !path.frozen(now)
+        if ((bufferHigh || dropped) && !far && sinceCut >= CUT_FLAT_NANOS) {
             episodeLagged = true
             return cut(min(base * 0.8, delivered * 0.85), base, now, if (dropped) "drop" else "sndBuf=${sample.sndBufferMs}")
         }
 
-        val calm = excess < high / 2 && !blind && !dropped && sample.sndBufferMs < bufferLimit / 2
+        val calm = excess < high / 2 && !blind && (!dropped || far) && backlogMs < bufferLimit / 2
         if (calm) {
-            uselessCuts = 0
+            path.onCalm()
             wire.learn(history.last().flowKbps, meanTarget())
         }
         val loss = lossShare()
         // сразу после пропажи линка потери — это его пакеты, по ним поток уже снижен
-        if (loss > LOSS_HIGH && now > normUnknownUntil) {
+        if (loss > LOSS_HIGH && !path.unknown(now)) {
             lossHighNanos = now
             // сеть с мелкой очередью не копит задержку, а сразу теряет. Но потери бывают и не от нас, поэтому,
             // пока поток доходит целиком, из-за них одних больше чем вдвое не снижаем
@@ -237,7 +222,12 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
             return "hold"
         }
         if (now - lossHighNanos >= LOSS_MEMORY_NANOS) lossFloorKbps = 0
-        if (!calm || now <= normUnknownUntil) return "hold"
+        val lostNow = hopelessLoss.update(sample.pktLossTotal > prev.pktLossTotal, dropped, now)
+        if (path.rttMs > bufferLimit) {
+            if (lostNow && sinceCut >= CUT_LOSS_NANOS) return cut(base * 0.8, base, now, "far loss", growing = false)
+            if (hopelessLoss.recent(now)) return "hold"
+        }
+        if (!calm || path.unknown(now)) return "hold"
         episodeStart?.let { start ->
             if (rising) return "hold"
             episodeStart = null
@@ -253,24 +243,10 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         return "hold"
     }
 
-    private fun updateNorm(sample: AbrSample) {
-        // снизили дважды, а задержка не опустилась: сменился путь, и это новая норма
-        if (uselessCuts >= USELESS_CUTS) {
-            uselessCuts = 0
-            normUnknownUntil = sample.nowNanos
-            queueNorm = sample.linkQueueMs
-        }
-        queueNorm = min(queueNorm, sample.linkQueueMs)
-        if (sample.nowNanos <= normUnknownUntil) normSinceNanos = sample.nowNanos
-        val seen = history.minOf { if (it.nanos >= normSinceNanos) it.sample.rttMs else Int.MAX_VALUE }
-        // задержка, при которой на повтор не остаётся времени, нормой не бывает — это чья-то очередь
-        rttNorm = min(seen, max(config.latencyMs, MIN_DROP_MS) * 6 / 10)
-    }
-
     /** Очередь рассосалась. true — битрейт вернули сразу к тому, что сеть тянет. */
     private fun restore(start: Point, sample: AbrSample): Boolean {
         // одного снижения хватило, и доставка не отставала — верим прежнему битрейту. Снижали ещё — уже только доставке
-        val again = lastBackNanos != 0L && sample.nowNanos - lastBackNanos < NORM_WINDOW_NANOS
+        val again = lastBackNanos != 0L && sample.nowNanos - lastBackNanos < MEMORY_NANOS
         val known = if (episodeLagged || episodeCuts > 1) {
             wire.toTarget(carriedKbps(start, again)).also { carriedKbps = it }
         } else {
@@ -307,7 +283,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         return max(mean * RESTORE, best * if (again) DRAIN_SHARE_AGAIN else DRAIN_SHARE)
     }
 
-    private fun cut(kbps: Double, base: Double, now: Long, why: String, maxCut: Double = 0.4): String {
+    private fun cut(kbps: Double, base: Double, now: Long, why: String, maxCut: Double = 0.4, growing: Boolean = true): String {
         if (episodeStart == null) {
             episodeStart = history.last()
             // цель, до которой кодер на простой сцене не доходил, сетью не проверена
@@ -319,8 +295,10 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         lastCutNanos = now
         lastRaiseNanos = now
         // одному замеру скорости целиком не верим: он короткий и может попасть на паузу в подтверждениях
-        // ниже минимума — только если сеть не тянет и его: рывок на полсекунды качеством не платит
-        val lowest = if (now - (episodeStart?.nanos ?: now) >= BELOW_MIN_AFTER_NANOS) config.floorKbps else config.minKbps
+        // ниже минимума — только пока сеть не тянет и его, то есть очередь растёт. Не везёт совсем ничего — это ещё и не
+        // слабая сеть, а остановка: отпустит и увезёт всё сразу, и за рывок на секунду-другую качеством платить незачем
+        val wait = if (deliveredKbps(RATE_WINDOW_NANOS) >= STOPPED_KBPS) BELOW_MIN_AFTER_NANOS else BELOW_MIN_STOPPED_NANOS
+        val lowest = if (growing && now - (episodeStart?.nanos ?: now) >= wait) config.floorKbps else config.minKbps
         val next = min(target, wire.toTarget(max(kbps, base * maxCut)).roundToInt())
         target = max(next, min(lowest, target)).coerceAtMost(config.maxKbps)
         return "down:$why"
@@ -376,14 +354,14 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
     private fun lossShare(): Double {
         val from = pointBefore(LOSS_WINDOW_NANOS)
         val last = history.last()
-        val lost = last.lossTotal - from.lossTotal
+        val lost = last.sample.pktLossTotal - from.sample.pktLossTotal
         val arrived = (last.arrivedBytes - from.arrivedBytes).coerceAtLeast(0L) / PACKET_BYTES
         return if (lost < LOSS_MIN_PACKETS) 0.0 else lost.toDouble() / (lost + arrived)
     }
 
     private companion object {
         const val MS = 1_000_000L
-        const val NORM_WINDOW_NANOS = 10_000 * MS
+        const val MEMORY_NANOS = 10_000 * MS
         const val RATE_WINDOW_NANOS = 550 * MS
 
         /** Период ключевых кадров: за меньшее окно поток скачет вместе с ними. */
@@ -398,12 +376,13 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         const val CUT_LOSS_NANOS = 1_000 * MS
         const val HOLD_AFTER_CUT_NANOS = 1_000 * MS
         const val RAISE_NANOS = 390 * MS
-        const val NORM_UNKNOWN_NANOS = 1_500 * MS
         const val DRAIN_NANOS = 3_000 * MS
         const val DRAIN_WINDOW_NANOS = 500 * MS
         const val DRAIN_SHARE = 0.8
         const val DRAIN_SHARE_AGAIN = 0.6
         const val BELOW_MIN_AFTER_NANOS = 600 * MS
+        const val BELOW_MIN_STOPPED_NANOS = 2_500 * MS
+        const val STOPPED_KBPS = 50.0
 
         const val HIGH_EXCESS_MS = 60
 
@@ -414,7 +393,6 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         const val RISING = 1.05
         const val FALLING = 0.95
         const val KEEPS_UP = 0.8
-        const val USELESS_CUTS = 2
         const val RESTORE = 0.85
         const val RESTORE_FULL = 0.95
         const val LOST_SHARE_MIN = 0.2

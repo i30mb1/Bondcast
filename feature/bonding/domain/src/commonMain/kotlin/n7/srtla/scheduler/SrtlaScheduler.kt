@@ -21,7 +21,6 @@ public class SrtlaScheduler(
     private val seenNaks = LongArray(SEEN_NAKS)
     private var seenNaksIdx = 0
     private val reserve: LinkReserve? = params.reserve?.let(::LinkReserve)
-    private val lateGate: LateGate? = params.late?.let(::LateGate)
 
     public val activeLinkCount: Int get() = links.values.count { it.reg == RegState.ACTIVE }
 
@@ -78,25 +77,13 @@ public class SrtlaScheduler(
         }
         if (sn >= 0) reserve?.review(links.values, nowNanos)
         val repeat = sn >= 0 && SrtInspector.isRetransmit(event.data, event.length)
-        val age = if (sn >= 0) lateGate?.ageNanos(event.data, event.length, nowNanos) ?: 0L else 0L
         // отказ сокета не увеличивает inFlight, поэтому без перебора сломанный линк остаётся
         // самым «свободным» и забирает весь поток, пока не истечёт connTimeout
-        var heldBy: LinkState? = null
         while (true) {
-            val link = selectConn(nowNanos, repeat)
-            if (link == null) {
-                if (heldBy != null) heldBy.heldPackets++
-                return
-            }
-            // служебные пакеты SRT проходят всегда: без них соединение разорвётся
-            if (sn >= 0 && lateGate?.admits(link, age, event.length, repeat, nowNanos) == false) {
-                link.refused = true
-                heldBy = link
-                continue
-            }
+            val link = selectConn(nowNanos, repeat) ?: return
             if (sink.sendOnLink(link.id, event.data, event.length)) {
                 if (sn < 0) return
-                link.logPacket(sn, event.length, nowNanos)
+                link.logPacket(sn, nowNanos)
                 reserve?.onDataSent(link, links.values, event.data, event.length, nowNanos, sink)
                 return
             }
@@ -188,7 +175,7 @@ public class SrtlaScheduler(
             link.join.probingSinceNanos = 0L
             // REG2 или ответ потерялся при обрыве, а SRT ACK по линку уже идут: таймаута больше не будет
             if (registration.retryJoin(link, nowNanos, sink)) continue
-            if (link.stalled(nowNanos) || link.late || link.lastSentNanos + params.idleNanos < nowNanos) {
+            if (link.stalled(nowNanos) || link.lastSentNanos + params.idleNanos < nowNanos) {
                 link.lastSentNanos = nowNanos
                 sink.sendOnLink(link.id, SrtlaCodec.keepalive(nowNanos))
             }
@@ -331,9 +318,6 @@ public class SrtlaScheduler(
 
     /** Очередь в сети линка, мс: насколько его подтверждения опаздывают против обычного. */
     public fun queueMsOf(linkId: Int, nowNanos: Long): Int = links[linkId]?.queueMs(nowNanos) ?: 0
-
-    /** Сколько пакетов не отдали никому, потому что они опоздали бы. Записаны на линк, который отказал последним. */
-    public fun heldOf(linkId: Int): Int = links[linkId]?.heldPackets ?: 0
 
     public fun regOf(linkId: Int): RegState? = links[linkId]?.reg
 

@@ -61,7 +61,9 @@ internal class BondModel(
     private val seconds: Int = 90,
     /** Камера со звуком и неровным кодером. null — ровно столько видео, сколько задано, и без звука. */
     private val camera: Camera? = null,
-    private val config: AbrConfig = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = LATENCY_MS),
+    private val config: AbrConfig = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000),
+    /** false — обычный SRT по одной сети: про очередь в линках автобитрейт ничего не знает. */
+    private val bonding: Boolean = true,
     /** Ход прогона, строка на замер автобитрейта: разобраться, почему вышло так. */
     private val trace: ((String) -> Unit)? = null,
 ) : SchedulerActionSink {
@@ -70,9 +72,15 @@ internal class BondModel(
     private val down = specs.map { ModelPipe(it, limited = false, random) }
     private val scheduler = SrtlaScheduler(ByteArray(PacketType.SRTLA_ID_LEN) { it.toByte() }, params)
     private var nowMs = 0.0
+
+    /** Эфир идёт с первой секунды, а если сеть далёкая — когда она зарегистрируется: раньше приложение не подключается. */
+    private var startMs = Int.MAX_VALUE
+
+    /** Сколько ждёт приёмник: сервер держит своих 1500 мс, а настройка телефона может только прибавить. */
+    private val serverMs = maxOf(SERVER_LATENCY_MS, config.latencyMs)
     private val nanos get() = (nowMs * 1e6).toLong() + 1_000_000_000L
 
-    private val maxPackets = seconds * MAX_KBPS / 8 * 1000 / PAYLOAD * 3
+    private val maxPackets = seconds * maxOf(MAX_KBPS, config.maxKbps) / 8 * 1000 / PAYLOAD * 3
     private val bytesOf = IntArray(maxPackets)
     private val sound = BooleanArray(maxPackets)
     private val bornAt = DoubleArray(maxPackets)
@@ -88,7 +96,9 @@ internal class BondModel(
     private var senderDrops = 0
     private var rttMs = 100.0
     private val packet = ByteArray(PAYLOAD + 16)
-    private var sentBytes = 0L
+
+    /** Что сервер подтвердил вовремя; выброшенное сюда не входит — как в ConfirmedBytes приложения. */
+    private var confirmedBytes = 0L
     private var maxQueueMs = 0.0
 
     private val got = BooleanArray(maxPackets)
@@ -115,7 +125,8 @@ internal class BondModel(
     override fun sendToLocal(data: ByteArray, length: Int) {
         when (SrtInspector.srtType(data, length)) {
             PacketType.SRT_ACK -> {
-                acked = maxOf(acked, SrtInspector.srtAckLastAck(data, length))
+                val upTo = SrtInspector.srtAckLastAck(data, length)
+                while (acked < upTo) confirmedBytes += bytesOf[acked++]
                 rttMs = readU32(data, 20) / 1000.0
                 val reply = ByteArray(16)
                 TestPackets.putU16(reply, 0, SRT_ACKACK)
@@ -160,12 +171,13 @@ internal class BondModel(
                 down[id].step(nowMs) { scheduler.onEvent(SchedulerEvent.LinkPacket(id, it, it.size), nanos, this) }
             }
             serverTimers(ms)
-            if (ms > START_MS) {
-                if (camera != null && ms >= START_MS + soundFrame * SOUND_FRAME_MS) {
+            if (startMs == Int.MAX_VALUE && ms >= 1_000 && (ms >= 10_000 || specs.indices.any(scheduler::isActive))) startMs = ms
+            if (ms > startMs) {
+                if (camera != null && ms >= startMs + soundFrame * SOUND_FRAME_MS) {
                     soundFrame++
                     encode(SOUND_BYTES, isSound = true, gop = frame / GOP)
                 }
-                if (ms >= START_MS + frame * 1000.0 / FPS) {
+                if (ms >= startMs + frame * 1000.0 / FPS) {
                     // ключевой кадр впятеро больше обычного, средний поток равен заданному
                     val key = frame % GOP == 0
                     encoderCredit += (camera?.videoKbps(nowMs / 1000, target) ?: target.toDouble()) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
@@ -186,13 +198,12 @@ internal class BondModel(
                         credit -= bytesOf[seq]
                     } else if (sent < encoded) {
                         credit -= bytesOf[sent]
-                        sentBytes += bytesOf[sent]
                         send(sent++, repeat = false)
                     } else {
                         break
                     }
                 }
-                while (acked < encoded && nowMs - bornAt[acked] > maxOf(LATENCY_MS, SERVER_LATENCY_MS) + 20) {
+                while (acked < encoded && nowMs - bornAt[acked] > serverMs + 20) {
                     // libsrt выбрасывает и то, что ещё не отправлял
                     if (acked == sent) sent++
                     acked++
@@ -205,13 +216,17 @@ internal class BondModel(
                     rateKbps[id] = ((linkBytes[id] - rateBytes[id]) * 8 / 1000).toInt()
                     rateBytes[id] = linkBytes[id]
                 }
-                if (ms > START_MS + 400) {
+                if (startMs != Int.MAX_VALUE && ms > startMs + 400) {
                     specs.indices.forEach { if (scheduler.isSpare(it)) spareTicks[it]++ }
-                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos), scheduler.heldOf(it)) })
+                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
                     val buffer = if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0
                     maxBuffer = maxOf(maxBuffer, buffer)
                     val decision = abr.onSample(
-                        AbrSample(nanos, rttMs.toInt().coerceAtLeast(1), buffer, (sentBytes - (sent - acked) * PAYLOAD).coerceAtLeast(0) + 1, losses, senderDrops, signal.queueMs, signal.lostShare, signal.heldTotal),
+                        AbrSample(
+                            nanos, rttMs.toInt().coerceAtLeast(1), buffer, confirmedBytes, losses, senderDrops,
+                            linkQueueMs = if (bonding) signal.queueMs else 0,
+                            lostShare = if (bonding) signal.lostShare else 0.0,
+                        ),
                     )
                     trace?.invoke(
                         "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d повторов %d".format(
@@ -232,12 +247,12 @@ internal class BondModel(
         val end = (0 until encoded).indexOfFirst { bornAt[it] > (seconds - 2) * 1000.0 }.let { if (it < 0) encoded else it }
         val lost = (0 until end).filter { !got[it] || missed[it] }
         return ModelResult(
-            watchedKbps = (end - lost.size) * PAYLOAD * 8.0 / ((seconds - 2) * 1000.0 - START_MS),
+            watchedKbps = (end - lost.size) * PAYLOAD * 8.0 / ((seconds - 2) * 1000.0 - startMs),
             targetKbps = targetSum / samples,
             missed = lost.size,
             brokenSec = lost.filter { !sound[it] }.groupBy { gopOf[it] }.values.sumOf { seqs ->
                 val first = seqs.first()
-                val gopStart = START_MS + gopOf[first] * GOP * 1000.0 / FPS
+                val gopStart = startMs + gopOf[first] * GOP * 1000.0 / FPS
                 (GOP * 1000.0 / FPS - (bornAt[first] - gopStart)).coerceAtLeast(0.0) / 1000
             },
             maxBufferMs = maxBuffer,
@@ -248,7 +263,7 @@ internal class BondModel(
             audioPercent = percent(end, lost, isSound = true),
             videoPercent = percent(end, lost, isSound = false),
             videoKbps = ((0 until end).sumOf { if (sound[it]) 0 else bytesOf[it] } - lost.sumOf { if (sound[it]) 0 else bytesOf[it] }) *
-                8.0 / ((seconds - 2) * 1000.0 - START_MS),
+                8.0 / ((seconds - 2) * 1000.0 - startMs),
             maxQueueMs = maxQueueMs.toInt(),
         )
     }
@@ -313,7 +328,7 @@ internal class BondModel(
         if (seq < received) return
         got[seq] = true
         // без дыр SRT отдаст и пакет, опоздавший на полминуты, но показывать его уже поздно
-        if (camera != null && nowMs > bornAt[seq] + clockOffset + SERVER_LATENCY_MS) missed[seq] = true
+        if (camera != null && nowMs > bornAt[seq] + clockOffset + serverMs) missed[seq] = true
         if (seq > highest) {
             for (hole in highest + 1 until seq) if (!got[hole]) lostSince[hole] = nowMs
             highest = seq
@@ -326,7 +341,7 @@ internal class BondModel(
             if (received > highest) break
             // показать пора следующий дошедший пакет, а дыра так и не закрылась
             val next = (received..highest).first { got[it] }
-            if (nowMs < bornAt[next] + clockOffset + SERVER_LATENCY_MS) break
+            if (nowMs < bornAt[next] + clockOffset + serverMs) break
             for (hole in received until next) missed[hole] = true
             received = next
         }
@@ -368,12 +383,10 @@ internal class BondModel(
 
         /** Запас темпа как в приложении: 15 % поверх битрейта и четверть OHEADBW. */
         const val APP_PACE_HEADROOM = 1.15 * 1.25
-        const val LATENCY_MS = 1_000
         const val SERVER_LATENCY_MS = 1_500
         const val REORDER_MS = 250
         const val NAK_REPEAT_MS = 150.0
         const val PACE_HEADROOM = 1.25
-        const val START_MS = 1_000
         const val FPS = 24
         const val GOP = 48
         const val KEY_WEIGHT = 5

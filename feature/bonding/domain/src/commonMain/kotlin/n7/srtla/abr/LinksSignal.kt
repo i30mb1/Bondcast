@@ -1,7 +1,7 @@
 package n7.srtla.abr
 
-/** Линк глазами автобитрейта: отвечает ли он, сколько несёт, какая в нём очередь и сколько пакетов из-за неё придержано. */
-public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0, val held: Int = 0)
+/** Линк глазами автобитрейта: отвечает ли он, сколько несёт и какая в нём накопилась очередь. */
+public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0)
 
 /**
  * Что линки говорят о перегрузке. RTT соединения при бондинге слеп: служебный пакет уходит по самому
@@ -21,13 +21,8 @@ public class LinksSignal {
     public var queueMs: Int = 0
         private set
 
-    /** Сколько пакетов придержано с начала эфира. Линк уходит вместе со своим счётчиком, а эта сумма не убывает. */
-    public var heldTotal: Int = 0
-        private set
-
     /** Звать на каждый замер, пять раз в секунду. */
     public fun update(links: List<LinkLoad>) {
-        for (link in links) heldTotal += (link.held - (previous.find { it.id == link.id }?.held ?: 0)).coerceAtLeast(0)
         val before = previous.filter { it.alive }
         previous = links
         val total = before.sumOf { carried[it.id] ?: 0.0 }

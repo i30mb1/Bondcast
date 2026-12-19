@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class ProvenCeilingTest {
     private val auto = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000, floorKbps = 150, extraKbps = 200)
 
-    /** Канал с очередью без дна. Что не успело за полторы секунды, libsrt выбрасывает — и считает доставленным. */
+    /** Канал с очередью без дна. Что не успело за полторы секунды, libsrt выбрасывает. */
     private class Net(config: AbrConfig) {
         val abr: AbrController = abrController(config).also { it.reset(config.startKbps) }
         var target = config.startKbps
@@ -25,8 +25,6 @@ class ProvenCeilingTest {
         private var nanos = 1_000_000_000_000L
         private var delivered = 1_000_000.0
         private var drops = 0
-        var held = 0
-        var loss = 0
         val targets = ArrayList<Int>()
         val queueMs get() = if (capacityKbps == 0.0) queueKbit else queueKbit * 1_000 / capacityKbps
 
@@ -40,11 +38,10 @@ class ProvenCeilingTest {
                 val packets = (extra * 125 / 1_360).toInt() + 1
                 queueKbit -= packets * 1_360 / 125.0
                 drops += packets
-                delivered += packets * 1_360.0
             }
             nanos += 200_000_000L
             val rtt = 60 + queueMs.toInt().coerceAtMost(5_000)
-            val decision = abr.onSample(AbrSample(nanos, rtt, rtt, delivered.toLong(), loss, drops, pktHeldTotal = held))
+            val decision = abr.onSample(AbrSample(nanos, rtt, rtt, delivered.toLong(), 0, drops))
             target = decision.targetKbps
             targets.add(target)
         }
@@ -117,19 +114,6 @@ class ProvenCeilingTest {
         net.capacityKbps = 250.0
         net.run(20.0)
         assertTrue(net.target <= 300, "${net.target}")
-    }
-
-    @Test
-    fun `придержанные пакеты не потери`() {
-        val net = Net(auto)
-        net.run(10.0)
-        net.targets.clear()
-        repeat(50) {
-            net.loss += 40
-            net.held += 40
-            net.run(0.2)
-        }
-        assertTrue(net.targets.all { it == 4_500 }, "${net.targets.distinct()}")
     }
 
     @Test

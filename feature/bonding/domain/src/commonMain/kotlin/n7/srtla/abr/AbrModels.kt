@@ -4,7 +4,7 @@ public data class AbrSample(
     val nowNanos: Long,
     val rttMs: Int,
     val sndBufferMs: Int,
-    /** Сколько байт ушло и подтверждено с начала соединения, без повторов. Выброшенное по опозданию тоже тут. */
+    /** Сколько байт сервер подтвердил с начала соединения. Выброшенного по опозданию тут нет: вычитать его не надо. */
     val deliveredBytesTotal: Long,
     val pktLossTotal: Int,
     val pktDropTotal: Int,
@@ -12,18 +12,10 @@ public data class AbrSample(
     val linkQueueMs: Int = 0,
     /** Доля потока, которую нёс только что пропавший линк бондинга, см. [LinksSignal]. */
     val lostShare: Double = 0.0,
-    /** Сколько пакетов бондинг не отдал сети, чтобы не опоздали. Сервер считает их потерями, но это не потери. */
-    val pktHeldTotal: Int = 0,
 )
 
 /** Столько с заголовками весит полный пакет SRT с TS. */
 internal const val PACKET_BYTES = 1_360L
-
-/**
- * Сколько дошло на самом деле. Выбросив опоздавшее, libsrt сдвигает и номер подтверждённого, поэтому в
- * deliveredBytesTotal выброшенное выглядит доставленным: на прогулке 19.12.2026 — полтора мегабита вместо ста килобит.
- */
-internal fun AbrSample.arrivedBytes(): Long = deliveredBytesTotal - pktDropTotal * PACKET_BYTES
 
 public data class AbrDecision(
     val targetKbps: Int,
