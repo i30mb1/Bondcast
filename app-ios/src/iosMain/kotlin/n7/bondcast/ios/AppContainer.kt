@@ -18,6 +18,7 @@ import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.stream.networkArrivals
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
@@ -63,6 +64,7 @@ internal class AppContainer(bridge: MediaBridge) {
             BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged)
         },
         observer = telemetry,
+        networkArrivals = networkArrivals(),
     )
 
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение
