@@ -19,6 +19,7 @@ const { createObsPicture, mountObsPicture } = require('./obs-picture');
 const { createEncoderFile } = require('./obs-encoder-file');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
+const { ownPageOnly } = require('./own-page');
 
 // Единый логгер стека: сюда пишет и сама панель, и коллектор докеровских логов
 // (см. attachCollector ниже). Папка /logs bind-монтирована с хоста — файл оттуда
@@ -496,6 +497,8 @@ app.post('/api/netcheck/report', async (req, res) => {
 });
 
 app.use(auth);
+// Разделы, которые меняют OBS: с чужих сайтов их кнопки не нажать (own-page.js).
+app.use(['/api/obs', '/api/enhance'], ownPageOnly);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {
