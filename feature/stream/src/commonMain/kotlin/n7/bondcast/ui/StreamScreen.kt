@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import n7.bondcast.DiscordColors
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
+import n7.bondcast.ui.KeepScreenOn
 import n7.bondcast.ui.ScreenBrightness
 import n7.bondcast.chat.impl.ChatController
 import n7.bondcast.feature.stream.generated.resources.*
@@ -230,6 +231,10 @@ public fun StreamScreen(
     }
 
     ScreenBrightness(brightness)
+
+    // Пока идёт эфир, телефон не блокируется: блокировка рвала бы стрим. Именно по фазе, а не
+    // по превью — превью выключают ради охлаждения, а эфир при этом продолжается.
+    KeepScreenOn(phase !is StreamPhase.Idle)
 
     LaunchedEffect(settings) {
         val current = settings ?: return@LaunchedEffect

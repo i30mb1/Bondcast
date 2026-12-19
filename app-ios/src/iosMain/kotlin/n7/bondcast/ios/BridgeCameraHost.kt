@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
@@ -14,7 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import n7.bondcast.camerax.CameraCapabilities
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
-import platform.UIKit.UIApplication
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -80,11 +78,8 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
 
     @Composable
     override fun Preview(cameraId: String?, aspectRatio: Float, gesturesEnabled: Boolean, modifier: Modifier) {
-        // пока превью на экране, экран не гаснет — как FLAG_KEEP_SCREEN_ON на Android
-        DisposableEffect(Unit) {
-            UIApplication.sharedApplication.idleTimerDisabled = true
-            onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
-        }
+        // Замок экрана снимает KeepScreenOn на экране эфира — по фазе эфира, а не по превью:
+        // превью выключают ради охлаждения, и тогда телефон блокировался прямо в эфире.
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.aspectRatio(aspectRatio)) {
                 UIKitView(
