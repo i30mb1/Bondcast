@@ -230,6 +230,10 @@ async function checkForUpdate() {
 checkForUpdate();
 setInterval(checkForUpdate, 30 * 60 * 1000);
 
+// Адрес сетевой карты, если start.bat нашёл включённый VPN (см. get-bind-ip.ps1), иначе 0.0.0.0.
+const BIND_IP = process.env.BIND_IP || '0.0.0.0';
+const BEHIND_VPN = BIND_IP !== '0.0.0.0';
+
 const SPECS = {
   srs: {
     name: 'srs',
@@ -243,7 +247,7 @@ const SPECS = {
         '1935/tcp': [{ HostPort: '1935' }],
         '1985/tcp': [{ HostPort: '1985' }],
         '8080/tcp': [{ HostPort: '8080' }],
-        '10080/udp': [{ HostPort: '10080' }],
+        '10080/udp': [{ HostIp: BIND_IP, HostPort: '10080' }],
       },
       Binds: [`${hostPath('srs\\srs.conf')}:/usr/local/srs/conf/srs.conf`],
       NetworkMode: NETWORK,
@@ -259,7 +263,7 @@ const SPECS = {
     ExposedPorts: { '5000/udp': {} },
     HostConfig: {
       RestartPolicy: { Name: 'unless-stopped' },
-      PortBindings: { '5000/udp': [{ HostPort: '5000' }] },
+      PortBindings: { '5000/udp': [{ HostIp: BIND_IP, HostPort: '5000' }] },
       NetworkMode: NETWORK,
     },
   },
@@ -715,6 +719,11 @@ function memoizeAsync(fn, ttlMs) {
 // спрашиваем публичный сервис (бесплатный, без ключа). Используется и в /api/connections
 // (для списка адресов), и в /api/reachability (для пометки про VPN).
 const fetchPublicIp = memoizeAsync(async () => {
+  // Контейнер выходит в интернет через VPN и увидел бы чужой адрес. Настоящий start.bat
+  // уже узнал мимо туннеля и положил в HOST_IPS.
+  if (BEHIND_VPN) {
+    return (process.env.HOST_IPS || '').split(',').map((a) => a.trim()).find((a) => a && !isPrivateIp(a)) || null;
+  }
   try {
     const res = await fetch('https://api.ipify.org?format=json');
     return (await res.json()).ip;
@@ -1145,6 +1154,7 @@ async function bundleHeader() {
   lines.push(`HOST_IPS: ${process.env.HOST_IPS || '(пусто)'}`);
   lines.push(`LAN_IPS: ${process.env.LAN_IPS || '(пусто)'}`);
   lines.push(`GATEWAY_IPS: ${process.env.GATEWAY_IPS || '(пусто)'}`);
+  lines.push(`BIND_IP: ${BIND_IP}${BEHIND_VPN ? ' (на компьютере включён VPN)' : ''}`);
   lines.push(`PANEL_USER: ${shown(process.env.PANEL_USER)}  PANEL_PASS: ${shown(process.env.PANEL_PASS)}  NOALBS_STATS_TOKEN: ${shown(process.env.NOALBS_STATS_TOKEN)}`);
   lines.push('');
   lines.push('--- Контейнеры ---');
@@ -1260,6 +1270,11 @@ app.get('/api/status', async (req, res) => {
   res.json(results);
 });
 
+// Привязка к адресу сетевой карты (BIND_IP) отваливается, когда компьютер получил другой адрес.
+const startError = (e) => (BEHIND_VPN && /bind|requested address|not available/i.test(e.message)
+  ? `адрес компьютера изменился (был ${BIND_IP}) — запусти ярлык «Запустить трансляцию» заново`
+  : e.message);
+
 app.post('/api/containers/:name/start', checkAllowed, async (req, res) => {
   try {
     await docker.getContainer(req.params.name).start();
@@ -1268,7 +1283,7 @@ app.post('/api/containers/:name/start', checkAllowed, async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     logger.log('panel', 'error', `запуск контейнера ${req.params.name}: ${e.message}`);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: startError(e) });
   }
 });
 
@@ -1294,7 +1309,7 @@ app.post('/api/containers/:name/recreate', checkAllowed, async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     logger.log('panel', 'error', `пересоздание контейнера ${name}: ${e.message}`);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: startError(e) });
   }
 });
 

@@ -47,6 +47,30 @@ for /f "delims=" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%
 set "GATEWAY_IPS="
 for /f "delims=" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0get-gateway-ips.ps1"') do set "GATEWAY_IPS=%%a"
 
+:: Адрес, на котором публикуем UDP-порты приёма: 0.0.0.0, а при включённом VPN - адрес
+:: сетевой карты, иначе ответы телефону уходят в туннель (см. get-bind-ip.ps1).
+set "BIND_IP=0.0.0.0"
+for /f "delims=" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0get-bind-ip.ps1"') do set "BIND_IP=%%a"
+
+:: Заодно через сетевую карту виден настоящий публичный адрес, а не выход VPN. Не вышло -
+:: VPN не выпускает трафик мимо себя, и привязка к карте тоже не поможет.
+set "DIRECT_IP="
+if not "%BIND_IP%"=="0.0.0.0" (
+  rem Literal addresses first: VPN DNS may return fake IPs that are unreachable past the tunnel.
+  for %%h in (1.1.1.1 1.0.0.1) do if "!DIRECT_IP!"=="" (
+    for /f "tokens=1,2 delims==" %%a in ('curl -4 -s --interface %BIND_IP% --max-time 5 https://%%h/cdn-cgi/trace') do if "%%a"=="ip" set "DIRECT_IP=%%b"
+  )
+  if "!DIRECT_IP!"=="" for /f "delims=" %%a in ('curl -s --interface %BIND_IP% --max-time 5 https://api.ipify.org') do set "DIRECT_IP=%%a"
+  if "!DIRECT_IP!"=="" set "BIND_IP=0.0.0.0"
+)
+if not "%BIND_IP%"=="0.0.0.0" (
+  echo.
+  echo VPN is on - receiving the stream past it, through the network card %BIND_IP%.
+  echo If you turn the VPN on or off later, or move to another network,
+  echo run the desktop shortcut again.
+  echo.
+)
+
 :: Смещение местного времени в минутах - панель живёт в контейнере с UTC-часами,
 :: без этого время в логах не сойдётся с тем, когда человек реально стримил.
 set "TZ_OFFSET_MIN=0"
@@ -64,7 +88,11 @@ if not "%HOST_IP_OVERRIDE%"=="" (
   set "HOST_IPS=%HOST_IP_OVERRIDE%"
 ) else (
   set "HOST_IPS="
-  for /f "delims=" %%a in ('curl -s --max-time 5 https://api.ipify.org') do set "HOST_IPS=%%a"
+  if not "!DIRECT_IP!"=="" (
+    set "HOST_IPS=!DIRECT_IP!"
+  ) else (
+    for /f "delims=" %%a in ('curl -s --max-time 5 https://api.ipify.org') do set "HOST_IPS=%%a"
+  )
   rem Отмечаем, что это именно публичный IP, а не LAN-фолбэк ниже - проверка
   rem статичности имеет смысл только для него.
   rem ВНИМАНИЕ: внутри скобочных блоков комментарий пишется через rem, а не "::".

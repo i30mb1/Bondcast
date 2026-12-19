@@ -47,6 +47,7 @@ Source: "..\docker-compose.yml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\start.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\get-host-ips.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\get-gateway-ips.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\get-bind-ip.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\launch-obs.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\update.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\net-check.ps1"; DestDir: "{app}"; Flags: ignoreversion
