@@ -30,7 +30,7 @@ services:
     # Наружу 10081 не публикуем, к нему ходит только srtla-rec.
     # Тот же тег стоит в SPECS в panel/server.js — менять вместе; сменился патч — поднять srtlaN.
     build: ./srs
-    image: bondcast-srs:6.0-r3-srtla1
+    image: bondcast-srs:6.0-r3-srtla2
     container_name: srs
     command: ["./objs/srs", "-c", "conf/srs.conf"]
     restart: unless-stopped

@@ -23,6 +23,6 @@ COPY --from=srt /standsrt /usr/local/bin/
 COPY --from=belabox /s/srtla_rec /usr/local/bin/srtla_rec_belabox
 # новые SRS и приёмник — ровно те образы, что идут в работу: их собирает server/stream
 COPY --from=srtla-rec:latest /usr/local/bin/srtla_rec /usr/local/bin/srtla_rec_irl
-COPY --from=bondcast-srs:6.0-r3-srtla1 /usr/local/srs/objs/srs /usr/local/srs/objs/srs_bonded
+COPY --from=bondcast-srs:6.0-r3-srtla2 /usr/local/srs/objs/srs /usr/local/srs/objs/srs_bonded
 COPY entry.sh /entry.sh
 ENTRYPOINT ["bash", "/entry.sh"]

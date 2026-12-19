@@ -240,7 +240,7 @@ const SPECS = {
   srs: {
     name: 'srs',
     // Тот же тег, что в docker-compose.yml (почему именно r3 — там же). Менять вместе.
-    Image: 'bondcast-srs:6.0-r3-srtla1',
+    Image: 'bondcast-srs:6.0-r3-srtla2',
     Cmd: ['./objs/srs', '-c', 'conf/srs.conf'],
     ExposedPorts: { '1935/tcp': {}, '1985/tcp': {}, '8080/tcp': {}, '10080/udp': {} },
     HostConfig: {

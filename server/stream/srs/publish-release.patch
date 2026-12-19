@@ -1,0 +1,13 @@
+diff --git a/trunk/src/app/srs_app_srt_conn.cpp b/trunk/src/app/srs_app_srt_conn.cpp
+index 46b194a..a052a35 100644
+--- a/trunk/src/app/srs_app_srt_conn.cpp
++++ b/trunk/src/app/srs_app_srt_conn.cpp
+@@ -450,6 +450,8 @@ srs_error_t SrsMpegtsSrtConn::acquire_publish()
+     }
+ 
+     if ((err = srt_source_->on_publish()) != srs_success) {
++        // The source is marked busy already. Release it, or nobody could ever publish this stream again.
++        srt_source_->on_unpublish();
+         return srs_error_wrap(err, "srt source publish");
+     }
+ 
