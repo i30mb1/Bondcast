@@ -4,6 +4,11 @@
     <string name="app_permission_rationale">"Streaming needs the camera and mic"</string>
     <string name="app_permission_grant_button">"Grant permissions"</string>
 
+    <string name="app_local_network_title">"No access to your home network"</string>
+    <string name="app_local_network_text">"Your server or OBS is on the home network, and Android blocks it without permission: the stream won't connect. Allow \"Nearby devices\" in the app's permissions."</string>
+    <string name="app_local_network_settings">"Open settings"</string>
+    <string name="app_local_network_later">"Later"</string>
+
     <string name="app_twitch_logged_in">"Logged in: %1$s"</string>
     <string name="app_twitch_awaiting_code">"Code %1$s — open %2$s"</string>
     <string name="app_twitch_login_failed">"Login failed: %1$s"</string>

@@ -4,6 +4,11 @@
     <string name="app_permission_rationale">"Для стрима нужны камера и микрофон"</string>
     <string name="app_permission_grant_button">"Выдать разрешения"</string>
 
+    <string name="app_local_network_title">"Нет доступа к домашней сети"</string>
+    <string name="app_local_network_text">"Сервер или OBS у тебя в домашней сети, а без разрешения Android туда не пускает: эфир не подключится. Разреши «Устройства поблизости» в разрешениях приложения."</string>
+    <string name="app_local_network_settings">"Открыть настройки"</string>
+    <string name="app_local_network_later">"Позже"</string>
+
     <string name="app_twitch_logged_in">"Вошёл: %1$s"</string>
     <string name="app_twitch_awaiting_code">"Код %1$s — открой %2$s"</string>
     <string name="app_twitch_login_failed">"Ошибка входа: %1$s"</string>

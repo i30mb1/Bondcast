@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import n7.bondcast.camerax.AndroidCameraHost
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 
@@ -183,6 +184,8 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         graph.twitchChat.viewers.setActive(twitchAuth is TwitchAuthState.LoggedIn, settings?.chatChannel.orEmpty())
     }
 
+    val localNetwork = rememberLocalNetworkAccess()
+    val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings
     if (currentSettings != null && !currentSettings.onboardingCompleted) {
         // первый запуск — сразу настройки в режиме новичка, отдельный визард не нужен
@@ -195,7 +198,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             onTwitchLogout = { graph.twitchChat.session.logout() },
             onFetchTwitchStreamKey = { graph.twitchChat.session.streamKey() },
             sessionLog = graph.sessionLog,
-            telemetry = graph.telemetry,
+            telemetry = telemetry,
         )
     } else if (showSettings && currentSettings != null) {
         SettingsScreen(
@@ -210,10 +213,11 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             onTwitchLogout = { graph.twitchChat.session.logout() },
             onFetchTwitchStreamKey = { graph.twitchChat.session.streamKey() },
             sessionLog = graph.sessionLog,
-            telemetry = graph.telemetry,
+            telemetry = telemetry,
         )
     } else {
         StreamScreenAwake(graph.streamController)
+        LocalNetworkGate(localNetwork, needed = currentSettings?.usesLocalNetwork == true)
         StreamScreen(
             controller = graph.streamController,
             settings = currentSettings,

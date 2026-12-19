@@ -92,6 +92,7 @@
     <string name="settings_telemetry_ok">Работает</string>
     <string name="settings_telemetry_wrong_password">Неверный пароль. Отсканируй QR-код в панели ещё раз.</string>
     <string name="settings_telemetry_no_answer">Сервер не отвечает. Открой порт %1$d TCP на роутере и проверь, что сервер запущен и обновлён.</string>
+    <string name="settings_telemetry_no_local_access">Нет доступа к домашней сети. Разреши его в настройках телефона: Приложения, Bondcast, «Устройства поблизости».</string>
     <string name="settings_telemetry_unexpected">По этому адресу отвечает не приёмник данных. Обнови сервер.</string>
     <string name="settings_telemetry_no_password">Нужен пароль: отсканируй QR-код в панели.</string>
     <string name="settings_telemetry_pending">Ждёт отправки: %1$d КБ</string>

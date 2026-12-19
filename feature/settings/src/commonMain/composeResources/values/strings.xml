@@ -92,6 +92,7 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_telemetry_ok">Works</string>
     <string name="settings_telemetry_wrong_password">Wrong password. Scan the panel's QR code again.</string>
     <string name="settings_telemetry_no_answer">The server isn't answering. Open port %1$d TCP on your router and check that the server is running and up to date.</string>
+    <string name="settings_telemetry_no_local_access">No access to your home network. Allow it in phone settings: Apps, Bondcast, "Nearby devices".</string>
     <string name="settings_telemetry_unexpected">Something else is answering at this address. Update the server.</string>
     <string name="settings_telemetry_no_password">Password needed: scan the QR code in the panel.</string>
     <string name="settings_telemetry_pending">Waiting to be sent: %1$d KB</string>

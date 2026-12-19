@@ -25,6 +25,9 @@ public enum class TelemetryCheck {
     WRONG_PASSWORD,
     NO_ANSWER,
 
+    /** Адрес домашний, а в домашнюю сеть приложение не пустили. */
+    NO_LOCAL_ACCESS,
+
     /** Ответил, но не так, как приёмник данных: там что-то другое или старый сервер. */
     UNEXPECTED,
 }

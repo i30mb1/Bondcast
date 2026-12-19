@@ -1,0 +1,95 @@
+package n7.bondcast
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CompletableDeferred
+
+/** Разрешение ходить в домашнюю сеть. До Android 17 оно не нужно: хватало доступа в интернет. */
+internal class LocalNetworkAccess(private val context: Context) {
+
+    private var answer: CompletableDeferred<Boolean>? = null
+    internal var ask: () -> Unit = {}
+
+    val granted: Boolean
+        get() = Build.VERSION.SDK_INT < ANDROID_17 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    /** Спрашивает, если ещё не разрешено. После двух отказов система отвечает «нет» сама, без окна. */
+    suspend fun request(): Boolean {
+        if (granted) return true
+        // двое спросили разом — окно одно, ответ общий
+        val waiting = answer ?: CompletableDeferred<Boolean>().also {
+            answer = it
+            ask()
+        }
+        return waiting.await()
+    }
+
+    internal fun onAnswer(allowed: Boolean) {
+        answer?.complete(allowed)
+        answer = null
+    }
+
+    private companion object {
+        const val ANDROID_17 = 37
+    }
+}
+
+@Composable
+internal fun rememberLocalNetworkAccess(): LocalNetworkAccess {
+    val context = LocalContext.current
+    val access = remember(context) { LocalNetworkAccess(context) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), access::onAnswer)
+    access.ask = { launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
+    return access
+}
+
+/**
+ * Сервер или OBS в домашней сети — просим доступ до эфира, а не посреди него. Отказали — говорим,
+ * чем это кончится: сама система о причине молчит, эфир просто не подключится.
+ */
+@Composable
+internal fun LocalNetworkGate(access: LocalNetworkAccess, needed: Boolean) {
+    val context = LocalContext.current
+    var denied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(needed) { denied = needed && !access.request() }
+    if (!denied) return
+    AlertDialog(
+        onDismissRequest = { denied = false },
+        title = { Text(stringResource(R.string.app_local_network_title)) },
+        text = { Text(stringResource(R.string.app_local_network_text)) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    denied = false
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                    )
+                },
+            ) { Text(stringResource(R.string.app_local_network_settings)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { denied = false }) { Text(stringResource(R.string.app_local_network_later)) }
+        },
+    )
+}

@@ -91,6 +91,8 @@ internal fun TelemetryCard(
                 result == TelemetryCheck.NO_ANSWER ->
                     stringResource(Res.string.settings_telemetry_no_answer, address?.port ?: TELEMETRY_PORT) to
                         MaterialTheme.colorScheme.error
+                result == TelemetryCheck.NO_LOCAL_ACCESS ->
+                    stringResource(Res.string.settings_telemetry_no_local_access) to MaterialTheme.colorScheme.error
                 result == TelemetryCheck.UNEXPECTED ->
                     stringResource(Res.string.settings_telemetry_unexpected) to MaterialTheme.colorScheme.error
                 // не проверяли — говорим, как дела у отправки

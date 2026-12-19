@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 17: без него до сервера и OBS по домашнему адресу не достучаться. Спрашиваем,
+         только когда в настройках такой адрес (LocalNetworkAccess) -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- шагомер для оверлея в кадре; спрашиваем только когда его включают -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
