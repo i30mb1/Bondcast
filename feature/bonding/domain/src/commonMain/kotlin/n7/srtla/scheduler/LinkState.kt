@@ -49,6 +49,7 @@ internal class LinkState(
     val spare = SpareState()
     val join = JoinState()
     private val spread = DelaySpread()
+    private val queueDelay = QueueDelay()
 
     fun reset() {
         confirmedIdx = sentIdx
@@ -57,6 +58,7 @@ internal class LinkState(
         spare.reset()
         join.replyNanos = 0L
         spread.reset()
+        queueDelay.reset()
         unconfirmedPackets = 0
         ackDelayNanos = 0L
         floorNanos = Long.MAX_VALUE
@@ -99,8 +101,8 @@ internal class LinkState(
      */
     fun queueMs(nowNanos: Long): Int {
         val floor = min(floorNanos, prevFloorNanos)
-        if (ackDelayNanos == 0L || floor == Long.MAX_VALUE) return 0
-        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor - calmNanos(floor)) / 1_000_000L).coerceAtLeast(0L).toInt()
+        if (queueDelay.nanos == 0L || floor == Long.MAX_VALUE) return 0
+        return ((max(queueDelay.nanos, silenceNanos(nowNanos)) - floor - calmNanos(floor)) / 1_000_000L).coerceAtLeast(0L).toInt()
     }
 
     private fun calmNanos(floor: Long): Long = min(spread.calmNanos(floor), params.reserve?.spreadMaxNanos ?: 0L)
@@ -163,6 +165,7 @@ internal class LinkState(
 
     private fun onDelay(delay: Long, nowNanos: Long) {
         spread.add(delay, nowNanos)
+        queueDelay.add(delay, nowNanos)
         lastDelayNanos = delay
         lastDelayAtNanos = nowNanos
         ackDelayNanos = if (ackDelayNanos == 0L) delay else ackDelayNanos + (delay - ackDelayNanos) / ACK_DELAY_SMOOTHING
