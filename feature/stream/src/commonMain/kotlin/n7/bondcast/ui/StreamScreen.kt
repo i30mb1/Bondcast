@@ -69,6 +69,7 @@ import n7.bondcast.steps.StepsCounter
 import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.stream.StreamController
+import n7.bondcast.stream.isAutoMinBitrate
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.USB_CAMERA_ID
 import n7.bondcast.thermal.HeatAlert
@@ -802,7 +803,11 @@ private fun StatsPanel(
             ) {
                 StreetChip("−", false, Modifier.weight(1f)) { controller.setMinBitrate(liveMin - 100) }
                 Text(
-                    text = stringResource(Res.string.stream_abr_min_text, liveMin),
+                    text = if (isAutoMinBitrate(liveMin)) {
+                        stringResource(Res.string.stream_abr_min_auto)
+                    } else {
+                        stringResource(Res.string.stream_abr_min_text, liveMin)
+                    },
                     color = DiscordColors.textSecondary,
                     style = streetBody,
                     textAlign = TextAlign.Center,

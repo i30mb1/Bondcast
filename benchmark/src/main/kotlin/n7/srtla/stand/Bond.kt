@@ -20,8 +20,8 @@ import java.nio.channels.Selector
  * Стендовый двойник LinkIoLoop: планировщик настоящий, а вместо сетей телефона — [EmulatedPipe].
  * Повторяет его порядок работы (один поток, тик раз в 200 мс), чтобы мерить то же, что в приложении.
  */
-class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParams = WindowParams.DEFAULT) : SchedulerActionSink {
-    private class Link(val spec: LinkSpec, val channel: DatagramChannel, seed: Long) {
+class Bond(specs: List<LinkSpec>, private val server: InetSocketAddress, params: WindowParams = WindowParams.DEFAULT, private val trace: Boolean = false) : SchedulerActionSink {
+    private class Link(val spec: LinkSpec, var channel: DatagramChannel, seed: Long) {
         val up = EmulatedPipe(spec, limited = true, seed)
         val down = EmulatedPipe(spec, limited = false, seed + 1)
         var dataSent = 0
@@ -39,13 +39,14 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
         register(selector, SelectionKey.OP_READ)
     }
     private val links = specs.mapIndexed { i, spec ->
-        val channel = DatagramChannel.open().apply {
-            configureBlocking(false)
-            connect(server)
-            register(selector, SelectionKey.OP_READ)
-        }
-        Link(spec, channel, SEED + i * 10L)
+        Link(spec, openChannel(), SEED + i * 10L)
     }
+    private fun openChannel() = DatagramChannel.open().apply {
+        configureBlocking(false)
+        connect(server)
+        register(selector, SelectionKey.OP_READ)
+    }
+
     private val scheduler = SrtlaScheduler(GroupId.random(), params)
     private val startNanos = System.nanoTime()
     private var ticks = 0
@@ -90,6 +91,14 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
     /** Сколько времени линки были в запасе, %. */
     fun spares(): String = links.joinToString("/") { "${it.spareTicks * 100 / ticks.coerceAtLeast(1)}%" }
 
+    /** Ход регистрации и рукопожатия по линкам. */
+    private fun traceSetup(way: String, link: Int, data: ByteArray, length: Int) {
+        if (!trace) return
+        val type = SrtInspector.srtType(data, length)
+        val name = SETUP_NAMES[type] ?: return
+        println("T|%.2f|%s %s %s %s".format(sec(System.nanoTime()), links[link].spec.name, way, name, if (type == 0x8000) data[39].toString() else ""))
+    }
+
     private fun sec(now: Long) = (now - startNanos) / 1e9
 
     private fun loop() {
@@ -119,14 +128,18 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
                     if (n <= 0) break
                     buf.flip()
                     buf.get(scratch, 0, n)
-                    link.down.offer(scratch, n, now, sec(now))
+                    link.down.offer(scratch, n, now, sec(now), link.channel)
                 }
                 while (true) {
-                    val data = link.up.poll(now, sec(now)) ?: break
-                    runCatching { link.channel.write(ByteBuffer.wrap(data)) }
+                    val parcel = link.up.poll(now, sec(now)) ?: break
+                    runCatching { (parcel.tag as DatagramChannel).write(ByteBuffer.wrap(parcel.data)) }
                 }
                 while (true) {
-                    val data = link.down.poll(now, sec(now)) ?: break
+                    val parcel = link.down.poll(now, sec(now)) ?: break
+                    // ответы на прежний сокет слушать некому
+                    if (parcel.tag !== link.channel) continue
+                    val data = parcel.data
+                    traceSetup("←", id, data, data.size)
                     scheduler.onEvent(SchedulerEvent.LinkPacket(id, data, data.size), now, this)
                 }
             }
@@ -143,7 +156,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
                     lastRate = now
                 }
                 loads = links.mapIndexed { id, link ->
-                    LinkLoad(id, scheduler.isAlive(id, now), link.kbps, scheduler.queueMsOf(id, now))
+                    LinkLoad(id, scheduler.isAlive(id, now), link.kbps, scheduler.queueMsOf(id, now), scheduler.heldOf(id))
                 }
             }
         }
@@ -154,7 +167,8 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
         val now = System.nanoTime()
         if (link.spec.broken(sec(now))) return false
         link.rateBytes += length
-        val delivered = link.up.offer(data, length, now, sec(now))
+        traceSetup("→", linkId, data, length)
+        val delivered = link.up.offer(data, length, now, sec(now), link.channel)
         if (SrtInspector.srtDataSeqnum(data, length) >= 0) {
             link.dataSent++
             if (!delivered) link.dataLost++
@@ -163,11 +177,22 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
         return true
     }
 
+    override fun reopenLink(linkId: Int): Boolean {
+        // прежний не закрываем: с него ещё доедет то, что стояло в очереди модема
+        links[linkId].channel.keyFor(selector)?.cancel()
+        links[linkId].channel = openChannel()
+        return true
+    }
+
     override fun sendToLocal(data: ByteArray, length: Int) {
         caller?.let { local.send(ByteBuffer.wrap(data, 0, length), it) }
     }
 
     private companion object {
+        val SETUP_NAMES = mapOf(
+            0x9200 to "REG1", 0x9201 to "REG2", 0x9202 to "REG3", 0x9210 to "REG_ERR", 0x9211 to "REG_NGP",
+            0x8000 to "рукопожатие", 0x8005 to "закрытие",
+        )
         const val TICK_NANOS = 200_000_000L
         const val RATE_NANOS = 1_000_000_000L
         const val SOCKET_BUFFER = 4 * 1024 * 1024

@@ -40,11 +40,15 @@ class SrtlaSchedulerTest {
     }
 
     @Test
-    fun firstLinkSendsReg1ThenActivatesOnReg3() {
+    fun firstLinkAsksThenSendsReg1ThenActivatesOnReg3() {
         val s = newScheduler()
         val up = s.onEvent(SchedulerEvent.LinkUp(1, Transport.WIFI), t0)
         assertEquals(1, up.sends().size)
-        assertEquals(PacketType.SRTLA_REG1, up.sends().first().type())
+        assertEquals(PacketType.SRTLA_REG2, up.sends().first().type())
+
+        val noGroup = TestPackets.regNgp()
+        val afterNoGroup = s.onEvent(SchedulerEvent.LinkPacket(1, noGroup, noGroup.size), t0)
+        assertEquals(PacketType.SRTLA_REG1, afterNoGroup.sends().single().type())
 
         val reg2 = TestPackets.reg2(TestPackets.receiverId(senderId))
         val afterReg2 = s.onEvent(SchedulerEvent.LinkPacket(1, reg2, reg2.size), t0)
@@ -65,6 +69,29 @@ class SrtlaSchedulerTest {
         val reg3 = TestPackets.reg3()
         s.onEvent(SchedulerEvent.LinkPacket(2, reg3, reg3.size), t0)
         assertTrue(s.isActive(2))
+    }
+
+    /** Иначе libsrt, уже соединившись, отвечает на него отказом, и сервер рвёт эфир. */
+    @Test
+    fun lateReplyToFirstHandshakeStepDoesNotReachLibsrt() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+        fun handshake(step: Int) = ByteArray(64).also {
+            TestPackets.putU16(it, 0, PacketType.SRT_HANDSHAKE)
+            TestPackets.putU32(it, 36, step)
+        }
+        fun reply(link: Int, step: Int) = s.onEvent(SchedulerEvent.LinkPacket(link, handshake(step), 64), t0).locals().size
+
+        assertEquals(2, s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(1), 64), t0).sends().size)
+        assertEquals(1, reply(link = 1, step = 1))
+        s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(-1), 64), t0)
+        assertEquals(1, reply(link = 1, step = -1))
+        assertEquals(0, reply(link = 2, step = 1))
+
+        // новая попытка — новый первый шаг, его ответ нужен
+        s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(1), 64), t0)
+        assertEquals(1, reply(link = 2, step = 1))
     }
 
     @Test
@@ -152,31 +179,6 @@ class SrtlaSchedulerTest {
         val keepalives = out.sends().filter { it.type() == PacketType.SRTLA_KEEPALIVE }
         assertEquals(2, keepalives.size)
         assertTrue(keepalives.all { it.data.size == 10 })
-    }
-
-    @Test
-    fun reg1RotatesToNextLinkWhenRegistrationStalls() {
-        val s = newScheduler()
-        // первый линк (cellular) не может достучаться до сервера
-        val up1 = s.onEvent(SchedulerEvent.LinkUp(1, Transport.CELLULAR), t0)
-        assertEquals(PacketType.SRTLA_REG1, up1.sends().first().type())
-        assertEquals(1, up1.sends().first().linkId)
-        // второй линк поднялся, пока регистрация висит на первом — молчит
-        val up2 = s.onEvent(SchedulerEvent.LinkUp(2, Transport.WIFI), t0)
-        assertTrue(up2.sends().isEmpty())
-
-        // ответа нет — по дедлайну регистрация переезжает на следующий линк
-        val later = t0 + params.connTimeoutNanos + 1
-        val out = s.onEvent(SchedulerEvent.Tick(later), later)
-        val reg1s = out.sends().filter { it.type() == PacketType.SRTLA_REG1 }
-        assertEquals(1, reg1s.size)
-        assertEquals(2, reg1s.first().linkId)
-
-        // REG2 с рабочего линка завершает регистрацию: оба линка получают REG2
-        val reg2 = TestPackets.reg2(TestPackets.receiverId(senderId))
-        val afterReg2 = s.onEvent(SchedulerEvent.LinkPacket(2, reg2, reg2.size), later)
-        assertEquals(2, afterReg2.sends().size)
-        assertTrue(afterReg2.sends().all { it.type() == PacketType.SRTLA_REG2 })
     }
 
     @Test

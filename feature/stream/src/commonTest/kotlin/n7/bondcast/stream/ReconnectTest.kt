@@ -39,6 +39,10 @@ class ReconnectTest {
 
         /** Замеры соединения, которому столько мс; null — их нет, как у RTMP. */
         var stats: (ageMs: Long) -> StreamStats? = { null }
+
+        /** Сколько длится безнадёжная попытка. 3 с — обычное SRT, 12 с — через бондинг, см. BONDING_HANDSHAKE_MS. */
+        var handshakeMs = 3_000L
+        var handshakeRepeats = false
         private val connected = MutableStateFlow(false)
         private var connectedAt = 0L
         private val now get() = test.testScheduler.currentTime
@@ -51,8 +55,11 @@ class ReconnectTest {
                 when (server) {
                     Server.REJECTS -> error("отказ")
                     Server.SILENT -> {
-                        delay(3_000)
-                        error("не отвечает")
+                        // libsrt повторяет рукопожатие каждые 250 мс: ожившую сеть подхватит и начатая попытка
+                        val until = now + handshakeMs
+                        while (now < until && !(handshakeRepeats && server == Server.UP)) delay(250)
+                        if (server != Server.UP || !handshakeRepeats) error("не отвечает")
+                        connected.value = true
                     }
                     Server.UP, Server.CLOSES_AT_ONCE, Server.CLOSES_IN_A_SECOND -> connected.value = true
                 }
@@ -288,6 +295,22 @@ class ReconnectTest {
         deliveredBytesTotal = deliveredBytes,
         encoderLagMs = 0,
     )
+
+    /** Обрывы прогулки 19.12.2026: сколько мс после обрыва сотовая молчала и сколько тогда прошло до эфира. */
+    @Test
+    fun `на прогулке эфир вернулся бы вместе с сетью`() {
+        for ((silentMs, wasMs) in listOf(59_100L to 72_300L, 17_900L to 20_200L, 23_500L to 73_000L)) stand {
+            handshakeMs = 12_000
+            handshakeRepeats = true
+            breakAfterMinute(then = Server.SILENT)
+            links.value = listOf(link(1, alive = false))
+            pass(silentMs)
+            server = Server.UP
+            links.value = listOf(link(1, alive = true))
+            pass(500)
+            assertIs<StreamPhase.Live>(controller.phase.value, "молчала $silentMs мс, в тот раз ждали $wasMs")
+        }
+    }
 
     private fun link(id: Int, alive: Boolean) =
         LinkInfo(id, Transport.CELLULAR, RegState.ACTIVE, alive, sendRateKbps = 0, queueMs = 0, inFlight = 0, window = 0)

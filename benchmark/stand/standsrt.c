@@ -28,13 +28,14 @@ static void sleep_until(int64_t at) {
     nanosleep(&t, NULL);
 }
 
-static SRTSOCKET dial(const char *host, int port, const char *sid, int latency) {
+static SRTSOCKET dial_for(const char *host, int port, const char *sid, int latency, int timeout) {
     SRTSOCKET s = srt_create_socket();
     int tt = SRTT_LIVE, payload = CHUNK;
     srt_setsockflag(s, SRTO_TRANSTYPE, &tt, sizeof tt);
     srt_setsockflag(s, SRTO_PAYLOADSIZE, &payload, sizeof payload);
     srt_setsockflag(s, SRTO_LATENCY, &latency, sizeof latency);
     srt_setsockflag(s, SRTO_STREAMID, sid, (int)strlen(sid));
+    srt_setsockflag(s, SRTO_CONNTIMEO, &timeout, sizeof timeout);
     struct sockaddr_in a = {0};
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
@@ -45,6 +46,27 @@ static SRTSOCKET dial(const char *host, int port, const char *sid, int latency) 
         return SRT_INVALID_SOCK;
     }
     return s;
+}
+
+static SRTSOCKET dial(const char *host, int port, const char *sid, int latency) {
+    return dial_for(host, port, sid, latency, 3000);
+}
+
+// live host port streamid latencyMs timeoutMs kbps — одна попытка выйти в эфир и поток до обрыва
+static int run_live(char **v) {
+    SRTSOCKET s = dial_for(v[0], atoi(v[1]), v[2], atoi(v[3]), atoi(v[4]));
+    if (s == SRT_INVALID_SOCK) return 1;
+    puts("U");
+    fflush(stdout);
+    unsigned char b[CHUNK];
+    memset(b, 0xFF, sizeof b);
+    for (int p = 0; p < 7; p++) b[p * 188] = 0x47;
+    int64_t step = (int64_t)(CHUNK * 8e6 / atof(v[5]));
+    for (int64_t at = now_ns();; at += step) {
+        sleep_until(at);
+        if (srt_sendmsg2(s, (char *)b, CHUNK, NULL) != SRT_ERROR) continue;
+        if (srt_getsockstate(s) != SRTS_CONNECTED) return 2;
+    }
 }
 
 // send host port streamid latencyMs kbps seconds inputbwScale oheadbw
@@ -154,6 +176,7 @@ int main(int c, char **v) {
     srt_setloglevel(2);
     if (c >= 10 && !strcmp(v[1], "send")) return run_send(v + 2);
     if (c >= 7 && !strcmp(v[1], "recv")) return run_recv(v + 2);
+    if (c >= 8 && !strcmp(v[1], "live")) return run_live(v + 2);
     fprintf(stderr, "send host port sid latency kbps sec scale oheadbw | recv host port sid latency out\n");
     return 64;
 }

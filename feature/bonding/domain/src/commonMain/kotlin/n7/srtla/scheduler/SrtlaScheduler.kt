@@ -1,6 +1,5 @@
 package n7.srtla.scheduler
 
-import n7.srtla.protocol.GroupId
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
 import n7.srtla.protocol.SrtlaCodec
@@ -15,21 +14,19 @@ public class SrtlaScheduler(
         require(localGroupId.size == PacketType.SRTLA_ID_LEN) { "group id must be ${PacketType.SRTLA_ID_LEN} bytes" }
     }
 
-    private var groupId: ByteArray = localGroupId.copyOf()
-    private var groupEstablished: Boolean = false
-    private var pendingReg2: LinkState? = null
-    private var pendingReg2DeadlineNanos: Long = 0L
-    private var lastReg1LinkId: Int = -1
+    private val registration = GroupRegistration(localGroupId, params)
+    private val setup = SessionSetup()
     private val links = LinkedHashMap<Int, LinkState>()
     private val pktLogSize: Int = params.pktLogSize
     private val seenNaks = LongArray(SEEN_NAKS)
     private var seenNaksIdx = 0
     private val reserve: LinkReserve? = params.reserve?.let(::LinkReserve)
+    private val lateGate: LateGate? = params.late?.let(::LateGate)
 
     public val activeLinkCount: Int get() = links.values.count { it.reg == RegState.ACTIVE }
 
     /** Установлена ли srtla-группа (получен REG2 от сервера). */
-    public val isEstablished: Boolean get() = groupEstablished
+    public val isEstablished: Boolean get() = registration.established
 
     /** Горячий путь: пишет действия прямо в sink, без List и объектов SchedulerAction на пакет. */
     public fun onEvent(event: SchedulerEvent, nowNanos: Long, sink: SchedulerActionSink) {
@@ -65,49 +62,41 @@ public class SrtlaScheduler(
     private fun onLinkUp(event: SchedulerEvent.LinkUp, nowNanos: Long, sink: SchedulerActionSink) {
         val link = LinkState(event.linkId, event.transport, event.priority, params)
         links[event.linkId] = link
-        if (groupEstablished) {
-            link.reg = RegState.WAIT_REG3
-            link.lastSentNanos = nowNanos
-            sink.sendOnLink(link.id, SrtlaCodec.reg2(groupId))
-        } else {
-            selectPendingReg2(nowNanos, sink)
-        }
-    }
-
-    /**
-     * Выбирает следующий линк для регистрации группы (REG1) по кругу от прошлого кандидата —
-     * мёртвый линк не должен монополизировать регистрацию.
-     */
-    private fun selectPendingReg2(nowNanos: Long, sink: SchedulerActionSink) {
-        if (groupEstablished || pendingReg2 != null || links.isEmpty()) return
-        val ordered = links.values.toList()
-        val lastIdx = ordered.indexOfFirst { it.id == lastReg1LinkId }
-        val candidate = ordered[(lastIdx + 1) % ordered.size]
-        pendingReg2 = candidate
-        pendingReg2DeadlineNanos = nowNanos + params.connTimeoutNanos
-        lastReg1LinkId = candidate.id
-        candidate.reg = RegState.WAIT_REG2
-        candidate.lastSentNanos = nowNanos
-        sink.sendOnLink(candidate.id, SrtlaCodec.reg1(groupId))
+        registration.onLinkUp(link, nowNanos, sink)
     }
 
     private fun onLinkDown(event: SchedulerEvent.LinkDown) {
-        val link = links.remove(event.linkId) ?: return
-        if (pendingReg2 === link) pendingReg2 = null
+        links.remove(event.linkId)
     }
 
     private fun onLocalSrtPacket(event: SchedulerEvent.LocalSrtPacket, nowNanos: Long, sink: SchedulerActionSink) {
         for (link in links.values) link.refused = false
         val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
+        if (sn < 0) {
+            val type = SrtInspector.srtType(event.data, event.length)
+            if (setup.isSetup(type)) return setup.onLocal(type, event.data, event.length, links.values, nowNanos, sink)
+        }
         if (sn >= 0) reserve?.review(links.values, nowNanos)
         val repeat = sn >= 0 && SrtInspector.isRetransmit(event.data, event.length)
+        val age = if (sn >= 0) lateGate?.ageNanos(event.data, event.length, nowNanos) ?: 0L else 0L
         // отказ сокета не увеличивает inFlight, поэтому без перебора сломанный линк остаётся
         // самым «свободным» и забирает весь поток, пока не истечёт connTimeout
+        var heldBy: LinkState? = null
         while (true) {
-            val link = selectConn(nowNanos, repeat) ?: return
+            val link = selectConn(nowNanos, repeat)
+            if (link == null) {
+                if (heldBy != null) heldBy.heldPackets++
+                return
+            }
+            // служебные пакеты SRT проходят всегда: без них соединение разорвётся
+            if (sn >= 0 && lateGate?.admits(link, age, event.length, repeat, nowNanos) == false) {
+                link.refused = true
+                heldBy = link
+                continue
+            }
             if (sink.sendOnLink(link.id, event.data, event.length)) {
                 if (sn < 0) return
-                link.logPacket(sn, nowNanos)
+                link.logPacket(sn, event.length, nowNanos)
                 reserve?.onDataSent(link, links.values, event.data, event.length, nowNanos, sink)
                 return
             }
@@ -121,35 +110,20 @@ public class SrtlaScheduler(
         val len = event.length
         val type = SrtInspector.srtType(data, len)
 
-        if (type == PacketType.SRTLA_REG_NGP) {
-            val noActive = links.values.none { !it.timedOut(nowNanos) }
-            if (noActive && pendingReg2 == null) {
-                // сервер группу не нашёл, а линк живой (пакет только что пришёл) — регистрируемся с него
-                pendingReg2 = link
-                pendingReg2DeadlineNanos = nowNanos + params.connTimeoutNanos
-                lastReg1LinkId = link.id
-                link.reg = RegState.WAIT_REG2
-                link.lastSentNanos = nowNanos
-                sink.sendOnLink(link.id, SrtlaCodec.reg1(groupId))
+        // отказы линк живым не делают: сервер его не знает, и всё отданное ему пропало бы
+        when (type) {
+            PacketType.SRTLA_REG_NGP -> return registration.onNoGroup(link, links.values, nowNanos, sink)
+            PacketType.SRTLA_REG_ERR -> return registration.onError(link, links.values, nowNanos, sink)
+            PacketType.SRTLA_REG_NAK, PacketType.SRTLA_REG1 -> return
+            PacketType.SRTLA_REG2 -> {
+                if (registration.onReg2(link, SrtlaCodec.reg2Id(data, len), links.values, nowNanos, sink)) {
+                    setup.onLinkReady(link, nowNanos, sink)
+                }
+                return
             }
-            return
         }
 
-        if (type == PacketType.SRTLA_REG2) {
-            if (pendingReg2 !== link) return
-            val received = SrtlaCodec.reg2Id(data, len) ?: return
-            if (!GroupId.firstHalfMatches(received, groupId)) return
-            groupId = received
-            groupEstablished = true
-            pendingReg2 = null
-            for (l in links.values) {
-                l.reg = RegState.WAIT_REG3
-                l.lastSentNanos = nowNanos
-                sink.sendOnLink(l.id, SrtlaCodec.reg2(groupId))
-            }
-            return
-        }
-
+        val wasDown = link.timedOut(nowNanos)
         link.lastRcvdNanos = nowNanos
 
         when (type) {
@@ -188,7 +162,8 @@ public class SrtlaScheduler(
             }
 
             PacketType.SRTLA_REG3 -> {
-                link.reg = RegState.ACTIVE
+                registration.onReg3(link)
+                if (wasDown) setup.onLinkReady(link, nowNanos, sink)
                 // задержку линка надо знать до первых данных: по ней выбирают, кому их дать
                 if (reserve != null && !link.measured) {
                     link.lastSentNanos = nowNanos
@@ -196,37 +171,24 @@ public class SrtlaScheduler(
                 }
             }
 
-            PacketType.SRTLA_REG_ERR, PacketType.SRTLA_REG_NAK, PacketType.SRTLA_REG1 -> Unit
-
-            else -> sink.sendToLocal(data, len)
+            else -> if (!setup.isLate(type, data, len)) sink.sendToLocal(data, len)
         }
+        if (setup.onServer(type, data, len)) registration.verify(links.values, nowNanos, sink)
     }
 
     private fun onTick(nowNanos: Long, sink: SchedulerActionSink) {
-        // дедлайн фиксируется в момент выбора кандидата и НЕ сдвигается ресендами:
-        // иначе мёртвый линк держит регистрацию вечно
-        if (pendingReg2 != null && pendingReg2DeadlineNanos < nowNanos) {
-            pendingReg2 = null
-        }
-        selectPendingReg2(nowNanos, sink)
+        registration.onTick(links.values, nowNanos, sink)
         for (link in links.values) {
             link.retryIfSilentFor(params.stallRetryNanos, nowNanos)
             if (link.timedOut(nowNanos)) {
                 if (link.lastRcvdNanos > 0L) link.reset()
-                // после reset() линк остаётся timedOut до первого входящего пакета,
-                // поэтому ресенд REG2 обязан троттлиться — иначе шторм на каждый тик
-                if (groupEstablished && link.lastSentNanos + params.reg2ResendNanos < nowNanos) {
-                    link.reg = RegState.WAIT_REG3
-                    link.lastSentNanos = nowNanos
-                    sink.sendOnLink(link.id, SrtlaCodec.reg2(groupId))
-                }
-                // при неустановленной группе REG1 шлёт только выбранный кандидат (ротация выше)
-            } else if (groupEstablished && link.reg == RegState.WAIT_REG3 && link.lastReg2Nanos + params.reg2ResendNanos < nowNanos) {
-                // REG2 или ответ потерялся при обрыве, а SRT ACK по линку уже идут: таймаута больше не будет
-                link.lastReg2Nanos = nowNanos
-                link.lastSentNanos = nowNanos
-                sink.sendOnLink(link.id, SrtlaCodec.reg2(groupId))
-            } else if (link.stalled(nowNanos) || link.lastSentNanos + params.idleNanos < nowNanos) {
+                registration.probe(link, nowNanos, sink)
+                continue
+            }
+            link.join.probingSinceNanos = 0L
+            // REG2 или ответ потерялся при обрыве, а SRT ACK по линку уже идут: таймаута больше не будет
+            if (registration.retryJoin(link, nowNanos, sink)) continue
+            if (link.stalled(nowNanos) || link.late || link.lastSentNanos + params.idleNanos < nowNanos) {
                 link.lastSentNanos = nowNanos
                 sink.sendOnLink(link.id, SrtlaCodec.keepalive(nowNanos))
             }
@@ -369,6 +331,9 @@ public class SrtlaScheduler(
 
     /** Очередь в сети линка, мс: насколько его подтверждения опаздывают против обычного. */
     public fun queueMsOf(linkId: Int, nowNanos: Long): Int = links[linkId]?.queueMs(nowNanos) ?: 0
+
+    /** Сколько пакетов не отдали никому, потому что они опоздали бы. Записаны на линк, который отказал последним. */
+    public fun heldOf(linkId: Int): Int = links[linkId]?.heldPackets ?: 0
 
     public fun regOf(linkId: Int): RegState? = links[linkId]?.reg
 
