@@ -108,9 +108,13 @@ class SilentServerTest {
     private fun stand(relayMoves: Boolean = true, block: suspend Stand.() -> Unit) = runTest {
         val stand = Stand(this, relayMoves)
         SettingsRepository(stand.store).save(StreamSettings(bondingEnabled = true, srtlaHost = "stream.example.org"))
-        stand.block()
-        stand.controller.stop()
-        runCurrent()
+        try {
+            stand.block()
+        } finally {
+            // иначе при упавшей проверке runTest вечно крутит виртуальное время опроса
+            stand.controller.stop()
+            runCurrent()
+        }
         assertEquals(StreamPhase.Idle, stand.controller.phase.value)
     }
 
