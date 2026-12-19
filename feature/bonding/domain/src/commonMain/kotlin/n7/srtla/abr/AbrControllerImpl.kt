@@ -140,7 +140,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         if (lostShare >= LOST_SHARE_MIN) {
             path.onLinkLost(now)
             episodeLagged = true
-            return cut(base * (1 - lostShare), base, now, "link -${(lostShare * 100).roundToInt()}%")
+            return cut(base * (1 - lostShare), base, now, "link -${(lostShare * 100).roundToInt()}%", growing = false)
         }
         val bufferLimit = max(config.latencyMs, MIN_DROP_MS)
         // задержка, при которой на повтор не остаётся времени, редко бывает обычной — чаще это чья-то очередь
@@ -217,7 +217,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
             val floor = if (lagging) wire.ofTarget(config.minKbps).roundToInt() else lossFloorKbps
             if (sinceCut >= CUT_LOSS_NANOS && base > floor) {
                 episodeLagged = true
-                return cut(max(base * 0.8, floor.toDouble()), base, now, "loss=${(loss * 100).roundToInt()}%")
+                return cut(max(base * 0.8, floor.toDouble()), base, now, "loss=${(loss * 100).roundToInt()}%", growing = false)
             }
             return "hold"
         }

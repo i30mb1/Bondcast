@@ -58,7 +58,7 @@ class WalkModelTest {
     fun `случайные сотовые`() {
         street(800).check(280, 54, 60)
         street(1_500).check(680, 68, 42)
-        street(3_000).check(1_130, 81, 31)
+        street(3_000).check(1_130, 78, 31)
         street(6_000).check(1_880, 84, 26)
     }
 

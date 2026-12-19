@@ -92,6 +92,20 @@ class ProvenCeilingTest {
         assertTrue(net.targets.min() == 1_200, "${net.targets.min()}")
     }
 
+    /** Было: до 436. Приёмник belabox просит повторить и то, что пришло не по порядку: очереди при этом нет. */
+    @Test
+    fun `от одних потерь ниже минимума не опускаемся`() {
+        val abr = abrController(auto).also { it.reset(auto.startKbps) }
+        var target = auto.startKbps
+        var delivered = 1_000_000.0
+        val targets = (1..100).map { i ->
+            delivered += (target * 1.1 + 200) * 0.2 * 125 * 0.75
+            target = abr.onSample(AbrSample(i * 200_000_000L, 60 + i % 3, 84 + i % 5, delivered.toLong(), i * 12, 0)).targetKbps
+            target
+        }
+        assertEquals(800, targets.min(), "$targets")
+    }
+
     @Test
     fun `короткая остановка быстро забывается`() {
         val net = Net(auto)
