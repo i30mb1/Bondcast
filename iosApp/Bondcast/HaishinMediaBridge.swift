@@ -75,8 +75,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             await self.mixer.addOutput(self.preview)
-            // тот же кадр идёт и в слой для PiP: он живёт в разметке рядом с превью
-            await self.mixer.addOutput(self.pipSource)
+            // Слой PiP живёт в разметке всегда, но кадры получает только пока нужен эфиру
+            // в фоне: иначе каждый кадр зря уходил бы во второй приёмник (см. startPictureInPicture).
             self.preview.addSubview(self.pipSource)
             await self.applyOrientation()
         }
@@ -148,6 +148,23 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     func previewView() -> UIView { preview }
+
+    /// Показывать кадры на экране или нет.
+    ///
+    /// Снимаем превью с выходов микшера, а не просто убираем вид с экрана: иначе на каждый
+    /// кадр всё равно делались бы `makeCIImage` и проход Core Image на GPU, и выключение
+    /// превью ради охлаждения почти ничего бы не экономило. Так же сделано в Moblin:
+    /// подача кадров в превью у них стоит под явным условием (VideoUnit.swift:916).
+    func setPreviewEnabled(enabled: Bool) {
+        let view = preview
+        Task {
+            if enabled {
+                await mixer.addOutput(view)
+            } else {
+                await mixer.removeOutput(view)
+            }
+        }
+    }
 
     /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
     /// В эфир при этом уходит незеркальный кадр, как на Android.
@@ -414,6 +431,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
     private func startPictureInPicture() {
         guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
+        // кадры второму приёмнику — только на время эфира
+        let view = pipSource
+        Task { await mixer.addOutput(view) }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: pipSource.layer,
             playbackDelegate: self
@@ -427,6 +447,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private func stopPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
+        let source = pipSource
+        Task { await mixer.removeOutput(source) }
     }
 
     /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при

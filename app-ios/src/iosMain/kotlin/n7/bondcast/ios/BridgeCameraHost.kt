@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
@@ -80,6 +81,13 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
     override fun Preview(cameraId: String?, aspectRatio: Float, gesturesEnabled: Boolean, modifier: Modifier) {
         // Замок экрана снимает KeepScreenOn на экране эфира — по фазе эфира, а не по превью:
         // превью выключают ради охлаждения, и тогда телефон блокировался прямо в эфире.
+        //
+        // Пока превью на экране — видеотракт шлёт в него кадры; ушло с экрана (выключили ради
+        // охлаждения или открыли настройки) — перестаёт, и телефон не греет зря.
+        DisposableEffect(Unit) {
+            bridge.setPreviewEnabled(true)
+            onDispose { bridge.setPreviewEnabled(false) }
+        }
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.aspectRatio(aspectRatio)) {
                 UIKitView(
