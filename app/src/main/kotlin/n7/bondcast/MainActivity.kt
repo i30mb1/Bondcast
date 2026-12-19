@@ -213,6 +213,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             telemetry = graph.telemetry,
         )
     } else {
+        StreamScreenAwake(graph.streamController)
         StreamScreen(
             controller = graph.streamController,
             settings = currentSettings,

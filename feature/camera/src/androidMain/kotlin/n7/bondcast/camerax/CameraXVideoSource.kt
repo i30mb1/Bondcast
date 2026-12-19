@@ -83,7 +83,6 @@ internal class CameraXVideoSource(
     override suspend fun setOutput(surface: Surface) {
         outputSurface = surface
         Log.i(TAG, "setOutput streaming=${_isStreamingFlow.value} valid=${surface.isValid}")
-        CameraXPreviewBus.onWantChanged = { mainHandler.post { bind() } }
         // claim ДО bind(): при свитче камеры StreamPack держит старый источник живым ещё какое-то
         // время, и его resetOutput()/release() не должны затирать то, что публикует этот источник
         CameraControlBus.claim(this)
@@ -96,7 +95,6 @@ internal class CameraXVideoSource(
 
     override suspend fun resetOutput() {
         outputSurface = null
-        CameraXPreviewBus.onWantChanged = null
         CameraXPreviewBus.offerRequest(null)
         CameraControlBus.release(this)
         mainHandler.post { unbind() }
@@ -117,7 +115,6 @@ internal class CameraXVideoSource(
     }
 
     override suspend fun release() {
-        CameraXPreviewBus.onWantChanged = null
         CameraXPreviewBus.offerRequest(null)
         CameraControlBus.release(this)
         mainHandler.post {
@@ -187,17 +184,15 @@ internal class CameraXVideoSource(
                         }
                 }
 
-                val displayPreview = if (CameraXPreviewBus.wantPreview) {
-                    Preview.Builder().setResolutionSelector(resolutionSelector).build().apply {
-                        setSurfaceProvider(mainExecutor) { request -> CameraXPreviewBus.offerRequest(request) }
-                    }
-                } else {
-                    CameraXPreviewBus.offerRequest(null)
-                    null
+                // Превью экрана держим в сессии всегда, даже когда экран погашен: добавить или убрать
+                // его — значит пересобрать камеру, а это 2,6 с без картинки в эфире на каждое
+                // включение экрана. Пустует не сессия, а поверхность: см. CameraXPreviewBus.onScreenShown.
+                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).build().apply {
+                    setSurfaceProvider(mainExecutor) { request -> CameraXPreviewBus.offerRequest(request) }
                 }
 
                 val frameRateRange = fps?.let { cameraInfo?.pickFrameRateRange(it) }
-                val useCases = listOfNotNull(encoderUseCase, displayPreview)
+                val useCases = listOf(encoderUseCase, displayPreview)
                 // Эффект ставим ВСЕГДА, даже когда рисовать нечего (а сейчас нечего: StreamOverlay
                 // никто не регистрирует, hasOverlays() всегда false). Дело не в оверлеях: его
                 // GL-проход — единственное место, где поворот из targetRotation реально применяется
@@ -253,7 +248,7 @@ internal class CameraXVideoSource(
                     CameraControlBus.onPipLayoutChanged = null
                     boundUseCases = useCases
                     CameraControlBus.publishCamera(this, camera)
-                    Log.i(TAG, "bound cameraId=$cameraId size=$size preview=${displayPreview != null} fps=$frameRateRange")
+                    Log.i(TAG, "bound cameraId=$cameraId size=$size fps=$frameRateRange")
                 }.onFailure { Log.w(TAG, "bind failed: $it") }
             }, mainExecutor)
         }

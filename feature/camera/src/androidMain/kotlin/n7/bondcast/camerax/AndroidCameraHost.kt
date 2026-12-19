@@ -1,11 +1,7 @@
 package n7.bondcast.camerax
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.WindowManager
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.Camera
 import androidx.camera.core.NightModeIndicator
@@ -13,14 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Observer
 import kotlinx.coroutines.CoroutineScope
@@ -105,20 +99,11 @@ public object AndroidCameraHost : CameraHost {
             return
         }
 
-        val context = LocalContext.current
-        val window = remember(context) { context.findActivity()?.window }
         val surfaceRequest by CameraXPreviewBus.request.collectAsState()
-        // Складной раскрыли/сложили, окно поменяло размер: превью просим заново (выкл → вкл = ребинд),
-        // иначе CameraX продолжает отдавать кадр в старую поверхность и на экране чёрное.
+        // Складной раскрыли/сложили, окно поменяло размер, экран включили: поверхность превью просим
+        // заново, иначе CameraX продолжает отдавать кадр в старую и на экране чёрное.
         val configuration = LocalConfiguration.current
-        DisposableEffect(configuration.screenWidthDp, configuration.screenHeightDp) {
-            CameraXPreviewBus.setWantPreview(true)
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            onDispose {
-                CameraXPreviewBus.setWantPreview(false)
-                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        LaunchedEffect(configuration.screenWidthDp, configuration.screenHeightDp) { CameraXPreviewBus.onScreenShown() }
         surfaceRequest?.let { request ->
             Box(modifier = modifier, contentAlignment = Alignment.Center) {
                 Box(modifier = Modifier.aspectRatio(aspectRatio)) {
@@ -156,14 +141,5 @@ public object AndroidCameraHost : CameraHost {
         val observer = Observer<Int> { trySend(it) }
         liveData.observeForever(observer)
         awaitClose { liveData.removeObserver(observer) }
-    }
-
-    private fun Context.findActivity(): Activity? {
-        var current: Context = this
-        while (current is ContextWrapper) {
-            if (current is Activity) return current
-            current = current.baseContext
-        }
-        return null
     }
 }
