@@ -5,6 +5,7 @@ import n7.bondcast.stream.StreamPhase
 import n7.bondcast.thermal.ThermalState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Эталоны — примеры из docs/telemetry.md: их же читает сервер. */
 class TelemetryLinesTest {
@@ -23,6 +24,14 @@ class TelemetryLinesTest {
         """{"k":"s","t":0,"ph":"live","br":3600,"snd":3710,"rtt":48,"rttx":80,"buf":110,"bufx":300,"bw":9000,"dl":123456,"lost":10,"ret":12,"drop":0,"enc":35,"q":12,"qx":40,"th":1,"hr":0.62,"bt":37.5,"ba":81,"ch":false,"links":[{"id":1,"n":"WIFI","r":"ACTIVE","a":true,"kb":2100,"q":8,"fl":14,"w":20000}]}""",
         secondLine(0, StreamPhase.Live(0), testSecond(links = listOf(testLink(1))), ThermalState(1, 0.6217f, 37.5f), PowerState(81, false)),
     )
+
+    @Test
+    fun `доставлено это подтверждённое сервером без выброшенного`() {
+        val second = testSecond()
+        val stats = testStats().copy(deliveredBytesTotal = 2_000_000, pktDropTotal = 900, confirmedBytesTotal = 654_321)
+        val line = secondLine(0, StreamPhase.Live(0), second.copy(stats = stats), heat = null, power = null)
+        assertTrue(""""dl":654321,""" in line, line)
+    }
 
     @Test
     fun `чего не знаем — того в строке нет`() = assertEquals(

@@ -32,6 +32,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import n7.bondcast.bonding.LinkInfo
 import n7.bondcast.bonding.SrtlaClient
+import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
@@ -86,7 +87,7 @@ public class StreamController(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    val engine: StreamEngine = engineFactory { _desiredCamera.value?.id }
+    val engine: StreamEngine = StreamEngineWithAckWatchdog(engineFactory { _desiredCamera.value?.id }, timeSource)
 
     private val _phase = MutableStateFlow<StreamPhase>(StreamPhase.Idle)
     val phase: StateFlow<StreamPhase> = _phase.asStateFlow()
@@ -272,7 +273,13 @@ public class StreamController(
                         val port = localPort
                             ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort))
                                 .also { localPort = it }
-                        settings.copy(host = "127.0.0.1", port = port, latencyMs = latency, videoBitrateKbps = maxKbps)
+                        val entrance = srtlaClient.newEntrance() ?: SrtlaEntrance("127.0.0.1", port)
+                        settings.copy(
+                            host = entrance.host,
+                            port = entrance.port,
+                            latencyMs = latency,
+                            videoBitrateKbps = maxKbps,
+                        )
                     } else {
                         settings.copy(latencyMs = latency, videoBitrateKbps = maxKbps)
                     }
