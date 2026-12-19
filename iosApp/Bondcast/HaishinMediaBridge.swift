@@ -75,8 +75,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             await self.mixer.addOutput(self.preview)
-            // тот же кадр идёт и в слой для PiP: он живёт в разметке рядом с превью
-            await self.mixer.addOutput(self.pipSource)
+            // Слой PiP живёт в разметке всегда, но кадры получает только пока нужен эфиру
+            // в фоне: иначе каждый кадр зря уходил бы во второй приёмник (см. startPictureInPicture).
             self.preview.addSubview(self.pipSource)
             await self.applyOrientation()
         }
@@ -113,13 +113,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             do {
                 try await mixer.attachVideo(device, track: 0) { unit in
                     // стабилизация по умолчанию включена, как и на Android; экран может выключить
-                    unit.preferredVideoStabilizationMode = .auto
+                    unit.preferredVideoStabilizationMode = Self.lowLatencyStabilization(for: device)
                     // Зеркалить захват нельзя: HaishinKit раскатывает флаг на коннекты
                     // AVCaptureVideoDataOutput, а оттуда кадр идёт и в превью, и в кодер —
                     // зрители получали бы надписи задом наперёд. Зеркалим только превью.
                 }
                 currentCamera = device
                 await mirrorPreview(device.position == .front)
+                NSLog("[Camera] стабилизация: %@", Self.name(Self.lowLatencyStabilization(for: device)))
                 if !microphoneAttached {
                     // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
                     // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
@@ -134,6 +135,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                     microphoneAttached = true
                 }
                 try await mixer.setFrameRate(frameRate)
+                await applyCameraFrameRate()
                 await applyOrientation()
                 // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
                 // Повторный вызов безопасен — внутри выход по isRunning.
@@ -146,6 +148,23 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     func previewView() -> UIView { preview }
+
+    /// Показывать кадры на экране или нет.
+    ///
+    /// Снимаем превью с выходов микшера, а не просто убираем вид с экрана: иначе на каждый
+    /// кадр всё равно делались бы `makeCIImage` и проход Core Image на GPU, и выключение
+    /// превью ради охлаждения почти ничего бы не экономило. Так же сделано в Moblin:
+    /// подача кадров в превью у них стоит под явным условием (VideoUnit.swift:916).
+    func setPreviewEnabled(enabled: Bool) {
+        let view = preview
+        Task {
+            if enabled {
+                await mixer.addOutput(view)
+            } else {
+                await mixer.removeOutput(view)
+            }
+        }
+    }
 
     /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
     /// В эфир при этом уходит незеркальный кадр, как на Android.
@@ -199,8 +218,61 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     func setStabilization(enabled: Bool) {
         Task {
             try? await mixer.configuration(video: 0) { unit in
-                unit.preferredVideoStabilizationMode = enabled ? .auto : .off
+                guard let device = unit.device else { return }
+                unit.preferredVideoStabilizationMode = enabled ? Self.lowLatencyStabilization(for: device) : .off
             }
+        }
+    }
+
+    /// Частота кадров самой камере, в обход `mixer.setFrameRate`.
+    ///
+    /// `MediaMixer.setFrameRate` доходит до устройства только в режиме `.passthrough`; с
+    /// оверлеями микшер уходит в `.offscreen` и там меняет лишь частоту своего displayLink,
+    /// а сенсор продолжает снимать на частоте формата — обычно 30 при наших 24. Лишние кадры
+    /// проходят весь тракт и выбрасываются, грея телефон впустую. Способ показан в
+    /// документации самого HaishinKit (MediaMixer.setFrameRate).
+    ///
+    /// Звать нужно и после смены пресета: по заголовку AVCaptureDevice.h смена `sessionPreset`
+    /// сбрасывает `activeVideoMinFrameDuration` к значению формата.
+    private func applyCameraFrameRate() async {
+        try? await mixer.configuration(video: 0) { unit in
+            // формат может не уметь нужную частоту — внутри тогда подбирается другой
+            try? unit.setFrameRate(self.frameRate)
+            guard let device = unit.device else { return }
+            let actual = 1.0 / CMTimeGetSeconds(device.activeVideoMinFrameDuration)
+            NSLog("[Camera] камера снимает %.0f к/с, в эфир %.0f", actual, self.frameRate)
+        }
+    }
+
+    /// Стабилизация, которая не ломает эфир задержкой.
+    ///
+    /// `.auto` брать нельзя: система выбирает кинематографический режим, а он, по документации
+    /// Apple, «вносит намного большую задержку в тракт захвата» и ест заметно больше памяти.
+    /// На живом телефоне это видно глазом — картинка на экране отстаёт от происходящего.
+    ///
+    /// Берём самый дешёвый из доступных: сперва низколатентный (iOS 17+), затем стандартный.
+    /// Если формат не умеет ни того, ни другого — лучше без стабилизации, чем со скрытым
+    /// откатом в `.off`: неподдерживаемый режим система молча превращает именно в него.
+    private static func lowLatencyStabilization(for device: AVCaptureDevice) -> AVCaptureVideoStabilizationMode {
+        let format = device.activeFormat
+        if #available(iOS 17.0, *), format.isVideoStabilizationModeSupported(.previewOptimized) {
+            return .previewOptimized
+        }
+        if format.isVideoStabilizationModeSupported(.standard) {
+            return .standard
+        }
+        return .off
+    }
+
+    private static func name(_ mode: AVCaptureVideoStabilizationMode) -> String {
+        switch mode {
+        case .off: return "выключена"
+        case .standard: return "стандартная"
+        case .cinematic: return "кинематографическая"
+        case .cinematicExtended: return "расширенная кинематографическая"
+        case .previewOptimized: return "низколатентная"
+        case .auto: return "авто"
+        @unknown default: return "неизвестная (\(mode.rawValue))"
         }
     }
 
@@ -226,6 +298,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             await mixer.setSessionPreset(preset)
             do {
                 try await mixer.setFrameRate(frameRate)
+                // после смены пресета частота камеры сбрасывается к значению формата
+                await applyCameraFrameRate()
                 if let stream = srtStream {
                     try await stream.setVideoSettings(videoSettings)
                     try await stream.setAudioSettings(audioSettings)
@@ -357,6 +431,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
     private func startPictureInPicture() {
         guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
+        // кадры второму приёмнику — только на время эфира
+        let view = pipSource
+        Task { await mixer.addOutput(view) }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: pipSource.layer,
             playbackDelegate: self
@@ -370,6 +447,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private func stopPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
+        let source = pipSource
+        Task { await mixer.removeOutput(source) }
     }
 
     /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при

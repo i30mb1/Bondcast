@@ -25,6 +25,13 @@ public interface MediaBridge {
     /** Вид с превью. Один на всё приложение: экран вставляет его в разметку и вынимает обратно. */
     public fun previewView(): UIView
 
+    /**
+     * Показывать кадры на экране или нет. Выключенное превью снимается с выходов видеотракта
+     * целиком — иначе кадры всё равно обрабатывались бы на GPU, и выключение ради охлаждения
+     * почти ничего бы не давало.
+     */
+    public fun setPreviewEnabled(enabled: Boolean)
+
     /** Возможности текущей камеры; меняются после [selectCamera]. */
     public fun capabilities(): BridgeCameraCapabilities
 
@@ -118,5 +125,34 @@ public data class BridgeStats(
     val pktDropTotal: Int,
     val sndBufferMs: Int,
     val bandwidthKbps: Int,
+    /** Отправлено без повторов минус то, что ещё в пути. Выброшенное по опозданию не вычитать. */
     val deliveredBytesTotal: Long,
-)
+    /**
+     * Сколько подтверждений пришло от сервера с начала соединения — `pktRecvACKTotal` из статистики libsrt. По нему
+     * общий код замечает, что сервер закрыл соединение, а телефон об этом не узнал. null — мост его не отдаёт, тогда
+     * то же самое угадывается по застывшему RTT и полному буферу.
+     */
+    val acksTotal: Int?,
+) {
+    // Swift не видит значений по умолчанию: без этого конструктора нынешний мост перестал бы собираться
+    public constructor(
+        sendRateKbps: Int,
+        rttMs: Int,
+        pktLossTotal: Int,
+        pktRetransTotal: Int,
+        pktDropTotal: Int,
+        sndBufferMs: Int,
+        bandwidthKbps: Int,
+        deliveredBytesTotal: Long,
+    ) : this(
+        sendRateKbps = sendRateKbps,
+        rttMs = rttMs,
+        pktLossTotal = pktLossTotal,
+        pktRetransTotal = pktRetransTotal,
+        pktDropTotal = pktDropTotal,
+        sndBufferMs = sndBufferMs,
+        bandwidthKbps = bandwidthKbps,
+        deliveredBytesTotal = deliveredBytesTotal,
+        acksTotal = null,
+    )
+}

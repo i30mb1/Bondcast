@@ -5,6 +5,7 @@ import n7.bondcast.stream.StreamPhase
 import n7.bondcast.thermal.ThermalState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Эталоны — примеры из docs/telemetry.md: их же читает сервер. */
 class TelemetryLinesTest {
@@ -30,6 +31,14 @@ class TelemetryLinesTest {
         val line = secondLine(0, StreamPhase.Live(0), testSecond(links = links), heat = null, power = null)
         assertEquals(1, line.split("\"hd\":").size - 1)
         assertEquals(true, line.endsWith(""""w":20000,"hd":34}]}"""))
+    }
+
+    @Test
+    fun `доставлено это подтверждённое сервером без выброшенного`() {
+        val second = testSecond()
+        val stats = testStats().copy(deliveredBytesTotal = 2_000_000, pktDropTotal = 900, confirmedBytesTotal = 654_321)
+        val line = secondLine(0, StreamPhase.Live(0), second.copy(stats = stats), heat = null, power = null)
+        assertTrue(""""dl":654321,""" in line, line)
     }
 
     @Test

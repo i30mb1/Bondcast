@@ -39,6 +39,8 @@ internal class SrtlaClientImpl(private val context: Context) : SrtlaClient {
         port
     }
 
+    override suspend fun newEntrance(): SrtlaEntrance? = withContext(Dispatchers.IO) { loop?.newEntrance() }
+
     override suspend fun stop(): Unit = withContext(Dispatchers.IO) {
         startEpoch++
         loop?.stop()

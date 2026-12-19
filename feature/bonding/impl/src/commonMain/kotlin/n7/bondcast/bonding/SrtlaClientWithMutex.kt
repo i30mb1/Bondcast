@@ -12,5 +12,7 @@ internal class SrtlaClientWithMutex(private val delegate: SrtlaClient) : SrtlaCl
 
     override suspend fun start(target: SrtlaTarget): Int = mutex.withLock { delegate.start(target) }
 
+    override suspend fun newEntrance(): SrtlaEntrance? = mutex.withLock { delegate.newEntrance() }
+
     override suspend fun stop(): Unit = mutex.withLock { delegate.stop() }
 }

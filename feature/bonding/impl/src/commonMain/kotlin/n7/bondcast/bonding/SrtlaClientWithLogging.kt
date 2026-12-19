@@ -14,6 +14,9 @@ internal class SrtlaClientWithLogging(private val delegate: SrtlaClient) : Srtla
         return port
     }
 
+    override suspend fun newEntrance(): SrtlaEntrance? =
+        delegate.newEntrance()?.also { Log.i(TAG, "local relay moved to ${it.host}:${it.port}") }
+
     override suspend fun stop() {
         Log.i(TAG, "stop bonding")
         delegate.stop()
