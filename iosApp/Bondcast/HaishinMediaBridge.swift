@@ -19,13 +19,23 @@ import VideoToolbox
 final class HaishinMediaBridge: NSObject, MediaBridge {
 
     private let mixer = MediaMixer()
-    /// Превью на `AVSampleBufferDisplayLayer`, а не на Metal: только такой слой принимает
-    /// `AVPictureInPictureController`, а он — единственный способ не дать iOS заморозить
-    /// приложение в фоне (см. [startPictureInPicture]).
-    private let preview: PiPHKView = {
-        let view = PiPHKView(frame: .zero)
+    /// Превью на Metal: рисует последний пришедший кадр сразу. `PiPHKView` для экрана не годится —
+    /// он складывает кадры в `AVSampleBufferDisplayLayer`, а тот показывает их по временным
+    /// меткам, и картинка на экране заметно отстаёт от происходящего.
+    private let preview: MTHKView = {
+        let view = MTHKView(frame: .zero)
         // кадр эфира вписан целиком, как на Android: стример видит то, что видят зрители
         view.videoGravity = .resizeAspect
+        return view
+    }()
+    /// Слой для «картинки в картинке»: на экране не показывается, нужен только как источник
+    /// для [AVPictureInPictureController] — тот принимает исключительно AVSampleBufferDisplayLayer.
+    private let pipSource: PiPHKView = {
+        let view = PiPHKView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
+        view.videoGravity = .resizeAspect
+        // не `isHidden`: скрытый слой система не отрисовывает, и PiP от него отказывается
+        view.alpha = 0.01
+        view.isUserInteractionEnabled = false
         return view
     }()
     /// Живёт, пока идёт эфир: держит приложение выполняющимся в фоне.
@@ -65,6 +75,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             await self.mixer.addOutput(self.preview)
+            // тот же кадр идёт и в слой для PiP: он живёт в разметке рядом с превью
+            await self.mixer.addOutput(self.pipSource)
+            self.preview.addSubview(self.pipSource)
             await self.applyOrientation()
         }
         NotificationCenter.default.addObserver(
@@ -138,7 +151,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// В эфир при этом уходит незеркальный кадр, как на Android.
     @MainActor
     private func mirrorPreview(_ mirrored: Bool) {
-        preview.transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+        let flip = CGAffineTransform(scaleX: -1, y: 1)
+        preview.transform = mirrored ? flip : .identity
+        // слой PiP лежит внутри превью и унаследовал бы зеркало: возвращаем его обратно,
+        // чтобы в «картинке в картинке» было то же, что в эфире
+        pipSource.transform = mirrored ? flip : .identity
     }
 
     func capabilities() -> BridgeCameraCapabilities {
@@ -341,7 +358,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private func startPictureInPicture() {
         guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
         let source = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: preview.layer,
+            sampleBufferDisplayLayer: pipSource.layer,
             playbackDelegate: self
         )
         let controller = AVPictureInPictureController(contentSource: source)
