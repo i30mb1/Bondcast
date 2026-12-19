@@ -80,6 +80,7 @@ public class ServerTroubles(
         .transformLatest { failed ->
             if (failed == 0) emit(null) else watch(persistent = failed == PERSISTENT)
         }
+        .distinctUntilChanged()
         .onEach { if (it != null) Log.w(TAG, "эфир не выходит: $it") }
         .stateIn(scope, SharingStarted.Eagerly, null)
 

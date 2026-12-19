@@ -70,12 +70,12 @@
 
     <!-- Why the stream won't go live (ServerTroubleCard.kt) -->
     <string name="stream_trouble_silent_title">The server isn't answering</string>
-    <string name="stream_trouble_silent_text">Check the server computer: is it on, on this network, and is start.bat running? If it is, open the panel, it shows what's broken. The phone keeps trying on its own.</string>
-    <string name="stream_trouble_silent_access_text">Check the server computer: is it on, on this network, and is start.bat running? Also check that Bondcast has access: Settings → Privacy &amp; Security → Local Network. The phone keeps trying on its own.</string>
+    <string name="stream_trouble_silent_text">Check the server computer: is it on, on this network, and is the server started (start.bat)? If so, open the panel, it shows what's broken. The phone keeps trying on its own.</string>
+    <string name="stream_trouble_silent_access_text">Check the server computer: is it on, on this network, and is the server started (start.bat)? Also check that Bondcast has access: Settings → Privacy &amp; Security → Local Network. The phone keeps trying on its own.</string>
     <string name="stream_trouble_password_title">The server password has changed</string>
     <string name="stream_trouble_password_text">Scan the panel's code again: settings → the camera icon next to the server address. Then tap "End stream" and go live again.</string>
     <string name="stream_trouble_refuses_title">The server isn't taking the stream</string>
     <string name="stream_trouble_refuses_text">The computer answers, but the stream doesn't get through. Open the panel on the computer: it shows what's broken and what to click.</string>
     <string name="stream_trouble_access_title">No access to your home network</string>
-    <string name="stream_trouble_access_text">The server is nearby, but Android blocks the app from reaching it. Allow "Nearby devices": phone settings → Apps → Bondcast → Permissions.</string>
+    <string name="stream_trouble_access_text">Android blocks the app from reaching the server on your home network. Allow "Nearby devices": phone settings → Apps → Bondcast → Permissions.</string>
 </resources>
