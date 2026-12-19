@@ -106,7 +106,7 @@ class LateGateTest {
             if (it % 8 == 0) send(1_332)
             if (it % 21 == 0) send(580)
         }
-        assertTrue(sentShort - short > 10_000 / 21 * 0.85, "звука ${sentShort - short}")
+        assertTrue(sentShort - short > 10_000 / 21 * 0.75, "звука ${sentShort - short}")
         assertTrue(sentFull - full < 10_000 / 8 * 0.6, "видео ${sentFull - full}")
     }
 

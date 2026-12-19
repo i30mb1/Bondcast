@@ -138,7 +138,9 @@ internal class LinkState(
     fun expectedNanos(nowNanos: Long): Long {
         val delay = delayNanos(nowNanos)
         if (!measured || delay - normNanos() < QUEUE_SEEN_NANOS) return delay
-        return max(delay, normNanos() + backlog.drainNanos(nowNanos))
+        val queued = normNanos() + backlog.drainNanos(nowNanos)
+        // последний подтверждённый мог простоять всю заминку, а перед новым пакетом её уже нет
+        return if (backlog.flowing(nowNanos)) queued else max(delay, queued)
     }
 
     fun queueNanos(nowNanos: Long): Long =
