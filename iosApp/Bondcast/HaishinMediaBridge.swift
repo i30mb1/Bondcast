@@ -72,6 +72,17 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         ) { [weak self] _ in
             Task { await self?.applyOrientation() }
         }
+        // Звонок или будильник гасят аудиосессию, и сама она обратно не включается: HaishinKit
+        // возобновляет только свой захват, а сессию поднять некому — эфир продолжался бы молча.
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main
+        ) { [weak self] note in
+            guard
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                AVAudioSession.InterruptionType(rawValue: raw) == .ended
+            else { return }
+            self?.reactivateAudioSession()
+        }
     }
 
     // MARK: - Камера
@@ -326,6 +337,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private func stopPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
+    }
+
+    /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при
+    /// перенастройке захвата подменяет её своей и теряет наши опции (`mixWithOthers` и прочие).
+    private func reactivateAudioSession() {
+        guard audioSessionActive else { return }
+        audioSessionActive = false
+        activateAudioSession()
     }
 
     private func connectSrt(_ target: BridgeTarget) async throws {
