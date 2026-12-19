@@ -105,17 +105,17 @@ public class SrtlaScheduler(
         val age = if (sn >= 0) lateGate?.ageNanos(event.data, event.length, nowNanos) ?: 0L else 0L
         // отказ сокета не увеличивает inFlight, поэтому без перебора сломанный линк остаётся
         // самым «свободным» и забирает весь поток, пока не истечёт connTimeout
-        var held = false
+        var heldBy: LinkState? = null
         while (true) {
             val link = selectConn(nowNanos, repeat)
             if (link == null) {
-                if (held) heldPackets++
+                if (heldBy != null) heldBy.heldPackets++
                 return
             }
             // служебные пакеты SRT проходят всегда: без них соединение разорвётся
             if (sn >= 0 && lateGate?.admits(link, age, event.length, repeat, nowNanos) == false) {
                 link.refused = true
-                held = true
+                heldBy = link
                 continue
             }
             if (sink.sendOnLink(link.id, event.data, event.length)) {
@@ -383,12 +383,8 @@ public class SrtlaScheduler(
     /** Очередь в сети линка, мс: насколько его подтверждения опаздывают против обычного. */
     public fun queueMsOf(linkId: Int, nowNanos: Long): Int = links[linkId]?.queueMs(nowNanos) ?: 0
 
-    /** Сколько пакетов не отдали никому: опоздали бы по любому линку. */
-    public var heldPackets: Int = 0
-        private set
-
-    /** Сколько пакетов не отдали этому линку, потому что они опоздали бы. Ушли по другому — тоже считаются. */
-    public fun lateOf(linkId: Int): Int = links[linkId]?.latePackets ?: 0
+    /** Сколько пакетов не отдали никому, потому что они опоздали бы. Записаны на линк, который отказал последним. */
+    public fun heldOf(linkId: Int): Int = links[linkId]?.heldPackets ?: 0
 
     public fun regOf(linkId: Int): RegState? = links[linkId]?.reg
 

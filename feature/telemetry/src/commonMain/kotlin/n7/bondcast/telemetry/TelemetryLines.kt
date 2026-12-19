@@ -76,6 +76,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
                     put("fl", link.inFlight)
                     put("w", link.window)
                     if (link.spare) put("sp", true)
+                    if (link.held > 0) put("hd", link.held)
                 }
             }
         }

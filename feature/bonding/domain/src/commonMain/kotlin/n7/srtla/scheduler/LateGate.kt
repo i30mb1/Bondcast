@@ -40,14 +40,13 @@ internal class LateGate(private val params: LateParams) {
     fun admits(link: LinkState, ageNanos: Long, length: Int, repeat: Boolean, nowNanos: Long): Boolean {
         // свободный линк вдруг замолчал — это замирание, а не очередь: отпустит и увезёт всё разом, и отказ только
         // прибавил бы повторов. Но ждём недолго: отпустит медленным — всё отданное станет очередью
-        val frozen = link.measured && link.lastQueueNanos < params.openNanos && link.queueNanos(nowNanos) < params.freezeNanos
+        val frozen = link.wasFree(params.calmNanos) && link.queueNanos(nowNanos) < params.freezeNanos
         val expected = if (frozen) link.normNanos() else link.expectedNanos(nowNanos)
         val queue = if (link.measured) expected - link.normNanos() else 0L
         link.full = queue > if (link.full) params.openNanos else params.closeNanos
         val inTime = ageNanos + expected <= params.deadlineNanos
         val admitted = inTime && (!link.full || repeat || length < params.shortBytes)
         link.late = !admitted
-        if (!admitted) link.latePackets++
         return admitted
     }
 }

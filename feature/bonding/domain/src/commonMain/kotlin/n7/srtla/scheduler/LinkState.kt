@@ -29,7 +29,9 @@ internal class LinkState(
 
     /** Последний пакет линку не отдали: опоздал бы. Пока так, шлём keepalive — узнать, что очередь ушла. */
     var late: Boolean = false
-    var latePackets: Int = 0
+
+    /** Сколько пакетов не ушло никуда, а последним отказал этот линк. */
+    var heldPackets: Int = 0
 
     // отдельно от pktLog: там запись стирает общий SRT ACK, а он приходит раньше подтверждения линка
     private val sentSeqnums = IntArray(params.sentLogSize) { -1 }
@@ -142,8 +144,9 @@ internal class LinkState(
     fun queueNanos(nowNanos: Long): Long =
         if (measured) (delayNanos(nowNanos) - normNanos()).coerceAtLeast(0L) else 0L
 
-    /** Очередь, которую застал последний подтверждённый пакет. Линк замолчал — она остаётся какой была. */
-    val lastQueueNanos: Long get() = if (measured) (lastDelayNanos - normNanos()).coerceAtLeast(0L) else 0L
+    /** Последний подтверждённый пакет очереди не застал: линк работал свободно. Обычный разброс — не очередь. */
+    fun wasFree(calmNanos: Long): Boolean =
+        measured && lastDelayNanos - normNanos() < min(spreadNanos(), params.reserve?.spreadMaxNanos ?: 0L) + calmNanos
 
     /** Самый свежий замер, без сглаживания, показал, что очередь рассосалась. */
     fun drained(limitNanos: Long, nowNanos: Long): Boolean =

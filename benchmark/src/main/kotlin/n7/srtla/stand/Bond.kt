@@ -143,7 +143,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParam
                     lastRate = now
                 }
                 loads = links.mapIndexed { id, link ->
-                    LinkLoad(id, scheduler.isAlive(id, now), link.kbps, scheduler.queueMsOf(id, now))
+                    LinkLoad(id, scheduler.isAlive(id, now), link.kbps, scheduler.queueMsOf(id, now), scheduler.heldOf(id))
                 }
             }
         }

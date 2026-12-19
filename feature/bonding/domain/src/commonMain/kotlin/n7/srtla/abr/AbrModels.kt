@@ -4,7 +4,7 @@ public data class AbrSample(
     val nowNanos: Long,
     val rttMs: Int,
     val sndBufferMs: Int,
-    /** Сколько байт дошло до сервера с начала соединения, без повторов. */
+    /** Сколько байт ушло и подтверждено с начала соединения, без повторов. Выброшенное по опозданию тоже тут. */
     val deliveredBytesTotal: Long,
     val pktLossTotal: Int,
     val pktDropTotal: Int,

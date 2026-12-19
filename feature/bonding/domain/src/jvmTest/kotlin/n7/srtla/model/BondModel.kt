@@ -207,11 +207,11 @@ internal class BondModel(
                 }
                 if (ms > START_MS + 400) {
                     specs.indices.forEach { if (scheduler.isSpare(it)) spareTicks[it]++ }
-                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
+                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos), scheduler.heldOf(it)) })
                     val buffer = if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0
                     maxBuffer = maxOf(maxBuffer, buffer)
                     val decision = abr.onSample(
-                        AbrSample(nanos, rttMs.toInt().coerceAtLeast(1), buffer, (sentBytes - (sent - acked) * PAYLOAD).coerceAtLeast(0) + 1, losses, senderDrops, signal.queueMs, signal.lostShare, scheduler.heldPackets),
+                        AbrSample(nanos, rttMs.toInt().coerceAtLeast(1), buffer, (sentBytes - (sent - acked) * PAYLOAD).coerceAtLeast(0) + 1, losses, senderDrops, signal.queueMs, signal.lostShare, signal.heldTotal),
                     )
                     trace?.invoke(
                         "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d повторов %d".format(

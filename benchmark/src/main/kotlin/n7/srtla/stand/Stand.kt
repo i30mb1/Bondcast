@@ -71,6 +71,10 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
         LinkSpec("a", 25, kbps = { if (it % 2.3 < 0.12) 900 else 9_000 }),
         LinkSpec("b", 45, kbps = { if (it % 3.1 < 0.12) 900 else 9_000 }),
     ),
+    // прогулка 19.12.2026: сотовая одна, ничего не теряет, но копит очередь без дна. 600 — меньше прежнего минимума
+    "street" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 12.0..24.0) 600 else 6_000 })),
+    // одна заминка на секунду: на той же прогулке она уронила битрейт с 4056 до 800
+    "hiccup" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 14.0..15.0) 0 else 9_000 })),
     // сеть сузилась и такой осталась: сколько раз автобитрейт упрётся в потолок снова
     "step" to listOf(LinkSpec("a", 25, kbps = { if (it > 12.0) 1_200 else 3_500 }), LinkSpec("b", 40, kbps = { if (it > 12.0) 1_200 else 3_500 })),
     "squeeze" to listOf(
@@ -92,7 +96,12 @@ fun main(args: Array<String>) {
     val abrOn = opt["abr"] == "1"
     val trace = opt["trace"] == "1"
 
-    val params = if (opt["reserve"] == "0") WindowParams(reserve = null) else WindowParams.DEFAULT
+    val over = opt["over"]?.toDouble() ?: 1.0
+    val floor = opt["floor"]?.toInt() ?: 150
+
+    var params = WindowParams.DEFAULT
+    if (opt["reserve"] == "0") params = params.copy(reserve = null)
+    if (opt["late"] == "0") params = params.copy(late = null)
     val bond = Bond(specs, InetSocketAddress("127.0.0.1", 5_000), params).also { it.start() }
     repeat(50) { if (!bond.established) Thread.sleep(100) }
     if (!bond.established) fail("бондинг не зарегистрировался")
@@ -106,7 +115,7 @@ fun main(args: Array<String>) {
         "standsrt", "recv", "127.0.0.1", opt.getValue("playPort"), opt.getValue("play"), "120", received.path,
     ).redirectErrorStream(true).redirectOutput(File("/tmp/recv.log")).start()
 
-    val abrConfig = AbrConfig(minKbps = 800, maxKbps = kbps, latencyMs = latency)
+    val abrConfig = AbrConfig(minKbps = 800, maxKbps = kbps, latencyMs = latency, floorKbps = floor)
     val abr = if (abrOn) abrController(abrConfig).apply { reset(abrConfig.startKbps) } else null
     val links = LinksSignal()
     val pace = SendPace().apply { onBitrate(abrConfig.startKbps, System.nanoTime()) }
@@ -134,6 +143,7 @@ fun main(args: Array<String>) {
                         pktDropTotal = f[4].toInt(),
                         linkQueueMs = links.queueMs,
                         lostShare = links.lostShare,
+                        pktHeldTotal = links.heldTotal,
                     ),
                 )
                 if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")
@@ -141,7 +151,7 @@ fun main(args: Array<String>) {
                 val paceChanged = pace.onStats(f[5].toInt(), f[1].toDouble().toInt(), now) or
                     (decision.changed && pace.onBitrate(decision.targetKbps, now))
                 runCatching {
-                    if (decision.changed) commands.write("b${decision.targetKbps}\n")
+                    if (decision.changed) commands.write("b${(decision.targetKbps * over).toInt()}\n")
                     if (paceChanged) commands.write("p${pace.kbps}\n")
                     commands.flush()
                 }
@@ -192,7 +202,7 @@ private fun report(
     println(
         String.format(
             Locale.ROOT,
-            "RESULT|%s|%s|%s|%s|%s|%.1f|%.1f|%.2f|%.1f|%.0f|%.0f|%.0f|%.0f|%s",
+            "RESULT|%s|%s|%s|%s|%s|%.1f|%.1f|%.2f|%.1f|%.1f|%.0f|%.0f|%.0f|%.0f|%s",
             opt["server"],
             scenario,
             opt["latency"] ?: "1000",
@@ -201,6 +211,7 @@ private fun report(
             100.0 * bond.retransmitted / bond.originals.coerceAtLeast(1),
             100.0 * wasted / bond.originals.coerceAtLeast(1),
             100.0 * missing.size / inWindow.size,
+            100.0 * sorted.count { it > LATE_MS } / inWindow.size,
             damaged.toDouble() / FPS,
             rates.drop(WARMUP_SEC * STATS_PER_SECOND).average(),
             rtts.drop(WARMUP_SEC * STATS_PER_SECOND).average(),
@@ -212,6 +223,9 @@ private fun report(
 }
 
 private const val STATS_PER_SECOND = 5
+
+/** Обычная задержка стенда — 1650 мс. Пакет на секунду позже SRT ещё отдаст, но эфир на нём уже стоял. */
+private const val LATE_MS = 2_650.0
 
 private fun fail(message: String): Nothing {
     println("FAIL $message")

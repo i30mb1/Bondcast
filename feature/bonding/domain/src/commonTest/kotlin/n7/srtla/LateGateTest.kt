@@ -75,7 +75,7 @@ class LateGateTest {
         scheduler.onEvent(SchedulerEvent.LinkUp(0, Transport.CELLULAR), nanos, sink)
         run(500)
         run(2_000) { if (it % 8 == 0) send(1_332) }
-        assertEquals(0, scheduler.heldPackets)
+        assertEquals(0, scheduler.heldOf(0))
     }
 
     @Test
@@ -83,14 +83,17 @@ class LateGateTest {
         start()
         kbps = 300.0
         var worst = 0.0
+        var sum = 0.0
         run(30_000) {
             if (it % 8 == 0) send(1_332)
             worst = maxOf(worst, queueMs())
+            sum += queueMs()
         }
-        // после каждой разгрузки линк на полторы секунды получает лишнее — но не минуты, как раньше
+        // отдаём впятеро больше, чем сеть везёт, и битрейт никто не снижает: раньше за это время копилось две минуты.
+        // Совсем без очереди не выйдет: после разгрузки линку снова верим, пока не увидим, что он не справляется
         assertTrue(worst < 8_000, "$worst")
-        assertTrue(queueMs() < 4_000, "${queueMs()}")
-        assertTrue(scheduler.heldPackets > 1_000)
+        assertTrue(sum / 30_000 < 3_000, "${sum / 30_000}")
+        assertTrue(scheduler.heldOf(0) > 1_000)
     }
 
     @Test
@@ -112,7 +115,7 @@ class LateGateTest {
         start()
         kbps = 0.001
         run(1_000) { if (it % 8 == 0) send(1_332) }
-        assertEquals(0, scheduler.heldPackets)
+        assertEquals(0, scheduler.heldOf(0))
     }
 
     @Test
@@ -122,9 +125,9 @@ class LateGateTest {
         run(5_000) { if (it % 8 == 0) send(1_332) }
         kbps = 8_000.0
         run(3_000)
-        val held = scheduler.heldPackets
+        val held = scheduler.heldOf(0)
         run(2_000) { if (it % 8 == 0) send(1_332) }
-        assertEquals(held, scheduler.heldPackets)
+        assertEquals(held, scheduler.heldOf(0))
     }
 
     @Test
@@ -132,14 +135,14 @@ class LateGateTest {
         start()
         // у нового сокета метки с нуля: по старым часам его пакеты были бы старше на весь эфир
         run(1_000) { if (it % 8 == 0) send(1_332, socket = 8, clockMs = it.toDouble() + 1) }
-        assertEquals(0, scheduler.heldPackets)
+        assertEquals(0, scheduler.heldOf(0))
     }
 
     @Test
     fun `залежавшийся в буфере пакет не отправляем`() {
         start()
         send(1_332, ageMs = 1_400)
-        assertEquals(1, scheduler.heldPackets)
+        assertEquals(1, scheduler.heldOf(0))
     }
 
     @Test

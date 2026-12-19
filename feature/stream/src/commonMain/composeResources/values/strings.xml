@@ -26,6 +26,7 @@
     <string name="stream_abr_on">On</string>
     <string name="stream_abr_off">Off</string>
     <string name="stream_abr_min_text">min %1$d</string>
+    <string name="stream_abr_min_auto">min: auto</string>
 
     <string name="stream_stat_bitrate_label">Outgoing bitrate</string>
     <string name="stream_stat_bitrate_target">target %1$d kbps</string>
@@ -49,7 +50,7 @@
     <string name="stream_info_bandwidth">SRT's estimate of how much more the pipe could carry on top of what you're already sending. It's a rough guide, not a health indicator — that's why it has no color.\n\nHow to read it:\n• keep your bitrate around 30% below this number\n• on mobile and with bonding this number jitters around — don't take it too literally</string>
     <string name="stream_info_encoder">How far encoding is lagging behind real time — is the phone actually keeping up compressing frames from the camera.\nClimbing = the phone can't keep up (overheating, or the bitrate is too ambitious), and the viewer gets stutters. The network is NOT the culprit here.\n\nWhat to do:\n• lower "Max bitrate"\n• let the phone cool down, turn off the preview\n• drop the resolution or frame rate</string>
     <string name="stream_info_max_bitrate">The quality ceiling: we never go above this bitrate. ABR and thermal throttling both operate UNDER it.\n\nChangeable live (in 500 kbps steps), no need to hit Stop:\n• network holding up confidently — raise it for a sharper picture\n• consistently struggling — lower it</string>
-    <string name="stream_info_abr">Steers the bitrate itself on the fly: pipe can't keep up, it backs off; things ease up, it climbs back toward "Max bitrate." A gentle quality dip instead of a frozen frame.\n\nHow to use it:\n• on/off and "min" are changeable live\n• "min" is the floor — it won't cut below that\n• turn it off and the bitrate just holds steady at "Max bitrate"</string>
+    <string name="stream_info_abr">Steers the bitrate itself on the fly: pipe can't keep up, it backs off; things ease up, it climbs back toward "Max bitrate." A gentle quality dip instead of a frozen frame.\n\nHow to use it:\n• on/off and "min" are changeable live\n• "min: auto" — on a network that's barely breathing it drops as low as it takes to keep the sound alive\n• your own "min" number is a hard floor — it won't cut below that\n• turn it off and the bitrate just holds steady at "Max bitrate"</string>
 
     <!-- LinksPanel transport labels -->
     <string name="stream_link_spare">standby</string>

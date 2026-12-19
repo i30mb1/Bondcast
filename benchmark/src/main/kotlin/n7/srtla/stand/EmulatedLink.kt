@@ -40,7 +40,7 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
         if (limited) {
             val start = maxOf(now, busyUntil)
             if (start - now > spec.queueMs * 1_000_000L) return drop()
-            busyUntil = start + length * 8L * 1_000_000L / spec.kbps(sec)
+            busyUntil = servedAt(start, length * 8.0, now, sec)
             out = busyUntil
         }
         // плавное блуждание вместо независимых бросков: у сотовой сети задержка ползёт, а не мигает
@@ -49,6 +49,22 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
         lastOut = out
         queue.add(InFlight(out, data.copyOf(length)))
         return true
+    }
+
+    /**
+     * Когда сеть увезёт пакет, начав в [start]. Скорость берём на каждый момент, а не одну на весь пакет: иначе
+     * накопившаяся очередь ехала бы с той скоростью, при которой в неё встали, а замершая сеть — никогда.
+     */
+    private fun servedAt(start: Long, bits: Double, now: Long, sec: Double): Long {
+        var at = start
+        var left = bits
+        while (true) {
+            val kbps = spec.kbps(sec + (at - now) / 1e9)
+            val perStep = kbps * STEP_NANOS / 1e6
+            if (left <= perStep) return at + (left / kbps * 1e6).toLong()
+            left -= perStep
+            at += STEP_NANOS
+        }
     }
 
     fun poll(now: Long): ByteArray? {
@@ -63,6 +79,7 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
     }
 
     private companion object {
+        const val STEP_NANOS = 1_000_000L
         const val JITTER_STEP = 0.08
     }
 }
