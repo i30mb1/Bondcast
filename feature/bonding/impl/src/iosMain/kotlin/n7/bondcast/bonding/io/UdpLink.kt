@@ -19,6 +19,7 @@ internal class UdpLink(
 
     // для логов: последнее залогированное состояние и троттлинг ошибок чтения/отправки
     var lastLoggedReg: RegState = RegState.NONE
+    var lastLoggedSpare: Boolean = false
     var lastReadErrorNanos: Long = 0
     var lastSendErrorNanos: Long = 0
 }

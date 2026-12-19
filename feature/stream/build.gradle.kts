@@ -21,6 +21,7 @@ kotlin {
         commonTest.dependencies {
             // хранилище настроек в памяти
             implementation(libs.datastore.preferences)
+            implementation(libs.kotlinx.coroutines.test)
         }
         androidMain.dependencies {
             implementation(libs.streampack.core)

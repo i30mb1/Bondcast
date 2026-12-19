@@ -21,4 +21,13 @@ class LinkWatcherTest {
         assertEquals(listOf("link_back 1"), events(1 to true, 2 to true))
         assertEquals(listOf("link_down 2"), events(1 to true))
     }
+
+    @Test
+    fun `сеть ушла в запас и вернулась`() {
+        events(1 to true, 2 to true)
+        fun second(spare: Boolean) = watcher.update(listOf(testLink(1), testLink(2, spare = spare))).map { "${it.event} ${it.link.id}" }
+        assertEquals(listOf("link_spare 2"), second(spare = true))
+        assertEquals(emptyList(), second(spare = true))
+        assertEquals(listOf("link_work 2"), second(spare = false))
+    }
 }

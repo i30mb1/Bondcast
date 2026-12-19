@@ -4,7 +4,7 @@ import n7.bondcast.bonding.LinkInfo
 
 internal class LinkChange(val event: String, val link: LinkInfo)
 
-/** Из списков линков делает события: сеть появилась, пропала, зависла, ожила. */
+/** Из списков линков делает события: сеть появилась, пропала, зависла, ожила, ушла в запас и вернулась. */
 internal class LinkWatcher {
     private var previous = emptyMap<Int, LinkInfo>()
 
@@ -24,6 +24,8 @@ internal class LinkWatcher {
                     old == null -> add(LinkChange("link_up", link))
                     old.alive && !link.alive -> add(LinkChange("link_dead", link))
                     !old.alive && link.alive && link.id in answered -> add(LinkChange("link_back", link))
+                    !old.spare && link.spare -> add(LinkChange("link_spare", link))
+                    old.spare && !link.spare -> add(LinkChange("link_work", link))
                 }
                 if (link.alive) answered += link.id
             }

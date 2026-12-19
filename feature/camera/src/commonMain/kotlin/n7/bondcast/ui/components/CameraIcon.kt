@@ -2,10 +2,8 @@ package n7.bondcast.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,24 +54,16 @@ public fun CameraIcon(
                 },
         )
         if (showBadge) {
-            val transition = rememberInfiniteTransition(label = "camBadge")
-            val pulse by transition.animateFloat(
-                initialValue = 0.45f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 720),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "pulse",
-            )
+            // выскакивает один раз и стоит: вечная пульсация перерисовывала бы весь экран эфира
+            val pop = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(8.dp)
                     .graphicsLayer {
-                        alpha = pulse
-                        scaleX = pulse
-                        scaleY = pulse
+                        scaleX = pop.value
+                        scaleY = pop.value
                     }
                     .clip(CircleShape)
                     .background(DiscordColors.yellow),

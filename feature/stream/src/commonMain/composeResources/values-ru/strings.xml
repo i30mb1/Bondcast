@@ -52,6 +52,7 @@
     <string name="stream_info_abr">Сам подруливает битрейт под сеть на лету: канал не тянет — снижает, отпустило — поднимает обратно к «Макс битрейт». Мягко приседает качеством вместо стоп-кадра.\n\nКак пользоваться:\n• вкл/выкл и «мин» меняются прямо в эфире\n• «мин» — нижняя граница, ниже неё не режет\n• выключишь — держит ровно «Макс битрейт»</string>
 
     <!-- LinksPanel transport labels -->
+    <string name="stream_link_spare">в запасе</string>
     <string name="stream_transport_wifi">WiFi</string>
     <string name="stream_transport_cellular">Сотовая</string>
     <string name="stream_transport_ethernet">Ethernet</string>
