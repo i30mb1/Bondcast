@@ -15,6 +15,7 @@ const { createLogger } = require('./logger');
 const { createSceneSwitcher } = require('./scene-switcher');
 const { createSrtHealth, parseStatsLine } = require('./srt-health');
 const { createTelemetry } = require('./telemetry');
+const { createReceiver } = require('./receiver');
 const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-check');
 const { createObsPicture, mountObsPicture } = require('./obs-picture');
 const { createEncoderFile } = require('./obs-encoder-file');
@@ -643,6 +644,12 @@ function startCollectors() {
 startCollectors();
 
 telemetry.routes(app);
+
+const receiver = createReceiver({
+  containerState: () => containerPortState(5000, 'tcp'),
+  answers: async () => Boolean(await telemetry.getPassword()),
+});
+app.get('/api/receiver', async (req, res) => res.json(await receiver.state()));
 
 app.get('/api/connections', async (req, res) => {
   // os.networkInterfaces() тут бесполезен — панель сама сидит в Docker-сети и видит

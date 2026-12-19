@@ -231,14 +231,15 @@ docker rm -f srs srtla-rec stream-panel bondcast-telemetry overlay asr-worker en
 :: can't help there: it needs the panel to be up in the first place.
 :: 8765 (captions worker) is checked but marked "warn" - it isn't published on a plain
 :: start (profiles: captions), so a clash there must not stop the whole stack.
-:: Same for 5000/tcp: it only carries stream stats from the phone, the stream itself is 5000/udp.
+:: 5000/tcp is NOT optional, although the video itself goes over 5000/udp: over TCP the phone
+:: checks that this is really its server, and without the answer it never goes to the home address.
 :: Stale report from a previous run goes first, so a failing script can't make us open
 :: yesterday's page as if it were fresh.
 title Bondcast Stream - checking ports...
 echo Checking that the ports we need are free...
 del /q "%~dp0ports-busy.generated.html" >nul 2>nul
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-ports.ps1" ^
-  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,8765:tcp:warn,5000:tcp:warn" ^
+  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,5000:tcp,8765:tcp:warn" ^
   -FixDocker -Template "%~dp0ports-busy.html" -Out "%~dp0ports-busy.generated.html"
 if errorlevel 1 (
   echo.
@@ -262,18 +263,17 @@ echo Please don't close this window.
 :: image, built lazily from the panel's dashboard ("Build" button under Captions)
 :: only when someone actually wants subtitles, not on every plain startup.
 :: Same for enhance-worker (picture enhancement on NVIDIA, ~3 GB).
-docker compose build --progress=plain srs srtla-rec panel
-if errorlevel 1 if "%UPDATE_MODE%"=="1" goto updateFailed
+if "%UPDATE_MODE%"=="1" goto updateBuild
+docker compose build --progress=plain srs srtla-rec panel telemetry
 if errorlevel 1 (
   echo.
   echo Build failed. See output above.
   pause
   exit /b 1
 )
-call :buildTelemetry
-if "%UPDATE_MODE%"=="1" goto updateUp
 :: Сервисы названы поимённо, без telemetry: одна ошибка в общем "up -d" (занят 5000/tcp)
-:: оставила бы без запуска и остальные контейнеры. Он поднимается следом, отдельно.
+:: оставила бы без запуска и остальные контейнеры, а с ними и панель, которая покажет, что
+:: делать. Он поднимается следом, отдельно.
 docker compose up -d srs srtla-rec panel overlay
 if errorlevel 1 (
   echo.
@@ -282,6 +282,12 @@ if errorlevel 1 (
   exit /b 1
 )
 call :startTelemetry
+if errorlevel 1 (
+  echo The phone checks this service to recognize the server: without it the stream may never start.
+  echo Free the port, then run this shortcut again. The panel opens next and has a button for it, too.
+  echo.
+  pause
+)
 
 title Bondcast Stream - almost ready...
 echo Waiting for the panel to come up...
@@ -296,7 +302,14 @@ echo Done! Opening the panel in your browser...
 start "" "http://localhost:8081"
 exit /b 0
 
-:updateUp
+:updateBuild
+docker compose build --progress=plain srs srtla-rec panel
+if errorlevel 1 goto updateFailed
+:: Приёмник данных - отдельно: не собрался новый - остаётся работать прежний, а панель и
+:: остальное обновить всё равно надо. Не работает он совсем - об этом скажет панель.
+docker compose build --progress=plain telemetry
+if errorlevel 1 echo The data receiver did not build, the previous version stays.
+
 :: Идёт ли эфир - от этого зависит, можно ли трогать SRS. Обновление может принести
 :: ему новый образ, и тогда "up -d" пересоздаст контейнер, а вслед за ним перезапустит
 :: srtla-rec - restart: true в docker-compose.yml. Это обрыв эфира на несколько секунд.
@@ -352,22 +365,12 @@ exit /b 0
 curl -s -o nul -X POST -H "Content-Type: application/json" -d "{\"status\":\"error\",\"percent\":100,\"message\":\"restart-failed\"}" http://localhost:8081/api/update/progress
 exit /b 1
 
-:buildTelemetry
-:: Данные об эфире стриму не нужны: не собралось или не поднялось - говорим об этом и
-:: идём дальше. Что не работает, видно и в панели, в разделе «Данные об эфире».
-docker compose build --progress=plain telemetry
-if errorlevel 1 echo Stream stats service did not build - the stream itself is not affected.
-exit /b 0
-
 :startTelemetry
 docker compose up -d --no-deps telemetry
-if errorlevel 1 (
-  echo.
-  echo Stream stats are off, the error is above. Usually port 5000/TCP is taken by another program.
-  echo The stream itself is not affected.
-  echo.
-)
-exit /b 0
+if not errorlevel 1 exit /b 0
+echo.
+echo The data receiver did not start, the error is above. Usually port 5000/TCP is taken by another program.
+exit /b 1
 
 :checkDocker
 powershell -NoProfile -Command ^

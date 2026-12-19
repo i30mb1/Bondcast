@@ -931,7 +931,10 @@ async function runServiceFix(btn) {
     // Сервис поднимается не мгновенно — перепроверяем именно этот порт (дважды, с
     // запасом), чтобы шаг позеленел сам, без ручного «Проверить снова».
     const meta = PORTS_TO_CHECK.find((p) => p.port === Number(port));
-    [1500, 6000].forEach((delay) => setTimeout(() => checkPort(meta ? [meta] : undefined), delay));
+    [1500, 6000].forEach((delay) => setTimeout(() => {
+      receiverPoll();
+      checkPort(meta ? [meta] : undefined);
+    }, delay));
   } catch (e) {
     btn.disabled = false;
     btn.textContent = original;
@@ -1477,6 +1480,7 @@ function ipStepHtml(host) {
 function connectProblem() {
   if (!hostsLoaded || !activeFlowId) return '';
   if (!latestHosts.length) return 'адрес неизвестен';
+  if (activeFlowId === 'bondcast' && receiverProblem()) return receiverProblem();
   const viaInternet = activeFlowId === 'invite' || effectiveNetMode() === 'internet';
   if (!viaInternet) return '';
   const port = activeFlowId === 'bondcast' ? 5000 : (activeFlowId === 'other-app' && selectedThirdPartyApp === 'prism' ? 1935 : 10080);
@@ -1592,6 +1596,7 @@ function bondcastFlowBody() {
       </div>
     </div>`;
   return gateSteps([
+    { key: 'receiver', html: receiverStepHtml() },
     ...phoneSteps(currentStreamName, 'Телефон подключён', [
       { key: 'install', html: installStepHtml() },
       { key: 'net-mode', html: netModeStepHtml() },
@@ -1808,6 +1813,7 @@ function renderFlowList() {
 
 renderFlowList();
 refreshConnections();
+receiverPoll();
 refreshInviteConnections();
 checkPort();
 

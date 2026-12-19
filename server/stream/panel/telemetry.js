@@ -76,7 +76,7 @@ function createTelemetry({ baseUrl, fetchStreams, log = () => {}, now = Date.now
     downUntil = value ? 0 : now() + RETRY_MS;
     if (value === online) return;
     // Первый ответ — не новость, а вот пропажу и возвращение в логе надо видеть.
-    if (online !== null || !value) log(value ? 'info' : 'warn', value ? 'данные об эфире: сервис снова отвечает' : 'данные об эфире: сервис не отвечает, эфиру это не мешает');
+    if (online !== null || !value) log(value ? 'info' : 'warn', value ? 'данные об эфире: сервис снова отвечает' : 'данные об эфире: сервис не отвечает — без него телефон дома не узнает сервер, эфир может не начаться');
     online = value;
   }
 
