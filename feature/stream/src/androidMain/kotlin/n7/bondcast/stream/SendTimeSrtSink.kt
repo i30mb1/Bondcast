@@ -17,8 +17,6 @@ import io.github.thibaultbee.streampack.core.elements.endpoints.composites.sinks
 import io.github.thibaultbee.streampack.core.elements.endpoints.composites.sinks.SinkConfiguration
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Копия штатного SrtSink из StreamPack 3.1.2 с одним отличием: srcTime в libsrt НЕ передаётся.
@@ -34,10 +32,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
 
     private var socket: CoroutineSrtSocket? = null
 
-    // пишется из потока завершения сокет-корутины (invokeOnCompletion), читается из потока подачи
-    // энкодера (write) — без @Volatile обрыв виден с задержкой, реконнект стартует позже
-    @Volatile
-    private var completionException: Throwable? = null
+    private val life = SocketLife()
 
     @Volatile
     private var isOnError: Boolean = false
@@ -90,8 +85,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         return confirmed.total(buffer, stats.byteSndDropTotal)
     }
 
-    private val _isOpenFlow = MutableStateFlow(false)
-    override val isOpenFlow = _isOpenFlow.asStateFlow()
+    override val isOpenFlow = life.isOpen
 
     override fun configure(config: SinkConfiguration) {
         bitrate = config.streamConfigs.sumOf { it.startBitrate.toLong() }
@@ -117,20 +111,16 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         socket?.let {
             it.setSockFlag(SockOpt.PAYLOADSIZE, PAYLOAD_SIZE)
             it.setSockFlag(SockOpt.TRANSTYPE, Transtype.LIVE)
-            completionException = null
+            life.onConnecting()
             isOnError = false
             it.socketContext.invokeOnCompletion { t ->
-                completionException = t
-                _isOpenFlow.tryEmit(false)
+                // прежний сокет мог досказать своё уже после начала новой попытки — её это не касается
+                if (socket === it) life.onDied(t)
             }
             it.connect(mediaDescriptor.srtUrl)
+            if (!it.isConnected) life.onDied(life.death)
         }
-        // не эмитим true безусловно: если сокет умер в окне между invokeOnCompletion и этой строкой
-        // (сервер сразу рвёт по streamId/passphrase), emit(true) затирал бы уже пришедший false и
-        // awaitDisconnect висел бы на true навсегда
-        val alive = completionException == null && socket?.isConnected == true
-        _isOpenFlow.emit(alive)
-        if (!alive) throw ClosedException(completionException ?: IllegalStateException("SRT socket closed during open"))
+        life.onConnected()?.let { throw ClosedException(it) }
     }
 
     private fun buildMsgCtrl(packet: Packet): MsgCtrl {
@@ -152,7 +142,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
             return -1
         }
 
-        completionException?.let {
+        life.death?.let {
             isOnError = true
             throw ClosedException(it)
         }
@@ -173,9 +163,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
             return socket.send(packet.buffer, buildMsgCtrl(packet)).also { confirmed.onSent(it) }
         } catch (t: Throwable) {
             isOnError = true
-            if (completionException != null) {
-                throw ClosedException(completionException!!)
-            }
+            life.death?.let { throw ClosedException(it) }
             close()
             throw ClosedException(t)
         }
@@ -198,7 +186,12 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
     }
 
     override suspend fun close() {
-        socket?.close()
+        try {
+            socket?.close()
+        } finally {
+            // без этого залипший флаг не дал бы открыть ни одного нового соединения
+            life.onClosed()
+        }
     }
 
     companion object {
