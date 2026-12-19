@@ -224,7 +224,7 @@ class ReconnectTest {
 
     @Test
     fun `эфир рвётся каждые восемь секунд и пауза не растёт`() = stand {
-        stats = { age -> stats(deliveredBytes = age * KBPS_1000) }
+        stats = { age -> stats(confirmedBytes = age * KBPS_1000) }
         controller.start()
         repeat(12) {
             pass(1_000)
@@ -238,7 +238,7 @@ class ReconnectTest {
 
     @Test
     fun `отказ через секунду не даёт шторма хотя сервер успел принять данные`() = stand {
-        stats = { age -> stats(deliveredBytes = age * KBPS_1000) }
+        stats = { age -> stats(confirmedBytes = age * KBPS_1000) }
         breakAfterMinute(then = Server.CLOSES_IN_A_SECOND)
         pass(600_000)
         assertTrue(gaps().drop(10).all { it >= 6_000 }, "${gaps()}")
@@ -247,8 +247,8 @@ class ReconnectTest {
     @Test
     fun `выброшенное по опозданию не считается доставленным`() = stand {
         server = Server.UP
-        // сервер молчит с самого начала: счётчик растёт только за счёт выброшенного
-        stats = { age -> stats(deliveredBytes = age * KBPS_1000, dropped = (age * KBPS_1000 / 1_360).toInt() + 1) }
+        // сервер молчит с самого начала: подтверждено ноль, и растёт только выброшенное
+        stats = { age -> stats(confirmedBytes = 0, dropped = (age * KBPS_1000 / 1_360).toInt() + 1) }
         controller.start()
         repeat(6) {
             while (controller.phase.value !is StreamPhase.Live) pass(100)
@@ -260,11 +260,8 @@ class ReconnectTest {
 
     @Test
     fun `обрыв не отменяет уже доставленного`() = stand {
-        // три секунды эфира, потом сеть умерла, и выбрасывается даже то, что отправить не успели
-        stats = { age ->
-            val sent = minOf(age, 3_000) * KBPS_1000
-            stats(deliveredBytes = sent, dropped = ((age - 3_000).coerceAtLeast(0) * KBPS_1000 / 1_360).toInt())
-        }
+        // три секунды эфира, потом сеть умерла, и счёт подтверждённого пошёл назад
+        stats = { age -> stats(confirmedBytes = (minOf(age, 3_000) - (age - 3_000).coerceIn(0, 3_000)) * KBPS_1000) }
         controller.start()
         repeat(6) {
             while (controller.phase.value !is StreamPhase.Live) pass(100)
@@ -284,7 +281,7 @@ class ReconnectTest {
         assertTrue(gaps().all { it >= 500 }, "${gaps()}")
     }
 
-    private fun stats(deliveredBytes: Long, dropped: Int = 0) = StreamStats(
+    private fun stats(confirmedBytes: Long, dropped: Int = 0) = StreamStats(
         sendRateKbps = 1_000,
         rttMs = 60,
         pktLossTotal = 0,
@@ -292,7 +289,7 @@ class ReconnectTest {
         pktDropTotal = dropped,
         sndBufferMs = 50,
         bandwidthKbps = 5_000,
-        confirmedBytesTotal = deliveredBytes,
+        confirmedBytesTotal = confirmedBytes,
         encoderLagMs = 0,
     )
 
