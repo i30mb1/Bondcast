@@ -97,6 +97,7 @@ import n7.bondcast.ui.components.StepsOverlaySection
 import n7.bondcast.ui.components.StickerBadge
 import n7.bondcast.ui.components.ThermalPanel
 import n7.bondcast.ui.components.ViewersPanel
+import n7.bondcast.ui.components.color
 import n7.bondcast.ui.components.diagonalStripesBackground
 import n7.bondcast.ui.components.healthColor
 import n7.bondcast.ui.street.StreetChip
@@ -261,17 +262,6 @@ public fun StreamScreen(
         is ObsPhase.Retrying -> AttentionLevel.WARN
         else -> AttentionLevel.NONE
     }
-    val live = phase is StreamPhase.Live
-    val flameFlicker = when (thermalAttention) {
-        AttentionLevel.BAD -> 1f
-        AttentionLevel.WARN -> 0.6f
-        else -> 0.28f
-    }
-    val statsAgitation = when (statsAttention) {
-        AttentionLevel.BAD -> 1f
-        AttentionLevel.WARN -> 0.55f
-        else -> 0.25f
-    }
 
     // Кадр вписан в соотношение эфира, а не растянут на весь экран: экран телефона в ландшафте шире
     // 16:9 (2800x1260 ≈ 2.22:1), и fillMaxSize обрезал кадр по бокам — стример видел не то, что
@@ -425,7 +415,7 @@ public fun StreamScreen(
                 attention = statsAttention,
                 appearDelay = index++ * 45L,
             ) {
-                StatsIcon(color = glyphColor(statsActive), live = live, agitation = statsAgitation)
+                StatsIcon(color = glyphColor(statsActive, statsAttention), level = statsAttention)
             }
             val thermalActive = panels.isOpen(PANEL_THERMAL)
             RailButton(
@@ -434,7 +424,14 @@ public fun StreamScreen(
                 attention = thermalAttention,
                 appearDelay = index++ * 45L,
             ) {
-                FlameIcon(color = glyphColor(thermalActive), flicker = flameFlicker)
+                FlameIcon(
+                    color = glyphColor(thermalActive, thermalAttention),
+                    fill = when (thermalAttention) {
+                        AttentionLevel.NONE -> 0f
+                        AttentionLevel.WARN -> 0.5f
+                        AttentionLevel.BAD -> 1f
+                    },
+                )
             }
             if (obsConfigured) {
                 val obsActive = panels.isOpen(PANEL_OBS)
@@ -444,7 +441,7 @@ public fun StreamScreen(
                     attention = obsAttention,
                     appearDelay = index++ * 45L,
                 ) {
-                    ObsIcon(color = glyphColor(obsActive))
+                    ObsIcon(color = glyphColor(obsActive, obsAttention))
                 }
             }
             RailButton(
@@ -600,7 +597,8 @@ public fun StreamScreen(
     }
 }
 
-private fun glyphColor(active: Boolean): Color = if (active) DiscordColors.onAccent else DiscordColors.textSecondary
+private fun glyphColor(active: Boolean, attention: AttentionLevel = AttentionLevel.NONE): Color =
+    if (active) DiscordColors.onAccent else attention.color ?: DiscordColors.textSecondary
 
 /** Соотношение кадра эфира, пока настройки не загрузились. */
 private const val DEFAULT_STREAM_ASPECT = 16f / 9f

@@ -2,12 +2,6 @@ package n7.bondcast.ui.components
 
 import kotlin.time.Clock
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,14 +29,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -56,10 +49,9 @@ import n7.bondcast.ui.street.streetButton
 import n7.bondcast.ui.street.streetLabel
 import n7.bondcast.ui.street.upper
 
-internal enum class AttentionLevel { NONE, WARN, BAD }
-
 /** Кнопки рейла скруглены сильнее, чем угловатый [StreetShape] панелей и чипов. */
-internal val RailButtonShape: RoundedCornerShape = RoundedCornerShape(16.dp)
+internal val RAIL_BUTTON_RADIUS: Dp = 16.dp
+internal val RailButtonShape: RoundedCornerShape = RoundedCornerShape(RAIL_BUTTON_RADIUS)
 
 @Composable
 internal fun RailButton(
@@ -74,9 +66,7 @@ internal fun RailButton(
     val interaction = remember { MutableInteractionSource() }
     SpringAppear(delayMillis = appearDelay) {
         Box(contentAlignment = Alignment.Center) {
-            if (attention != AttentionLevel.NONE) {
-                AttentionGlow(attention, Modifier.matchParentSize())
-            }
+            AttentionGlow(attention, Modifier.matchParentSize())
             Box(
                 modifier = modifier
                     .pressBounce(interaction)
@@ -103,28 +93,6 @@ internal fun RailButton(
             }
         }
     }
-}
-
-/** Пульсирующее красное свечение вокруг кнопки: WARN — медленно, BAD — быстро. */
-@Composable
-private fun AttentionGlow(level: AttentionLevel, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "attention")
-    val duration = if (level == AttentionLevel.BAD) 650 else 1300
-    val maxAlpha = if (level == AttentionLevel.BAD) 0.9f else 0.5f
-    val glow by transition.animateFloat(
-        initialValue = 0.1f,
-        targetValue = maxAlpha,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = duration, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "glow",
-    )
-    Box(
-        modifier
-            .blur(11.dp, BlurredEdgeTreatment.Unbounded)
-            .background(DiscordColors.danger.copy(alpha = glow), RailButtonShape),
-    )
 }
 
 /** Значок настроек: шестерёнка тонкой линией. */
