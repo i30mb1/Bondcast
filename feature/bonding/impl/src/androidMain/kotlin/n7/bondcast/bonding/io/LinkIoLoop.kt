@@ -3,6 +3,7 @@ package n7.bondcast.bonding.io
 import android.net.Network
 import android.util.Log
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.bonding.net.NetworkProvider
 import n7.srtla.protocol.PacketType
@@ -15,13 +16,13 @@ import n7.srtla.scheduler.Transport
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
-import java.net.StandardSocketOptions
 import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 private sealed interface NetworkEvent {
     class Available(val network: Network, val transport: Transport) : NetworkEvent
@@ -36,7 +37,14 @@ internal class LinkIoLoop(
     private val onLinksSnapshot: (List<LinkInfo>) -> Unit = {},
 ) : SchedulerActionSink {
     private val selector: Selector = Selector.open()
-    private val local: DatagramChannel = DatagramChannel.open()
+    private var local: DatagramChannel = openLocalEntrance(InetAddress.getByName("127.0.0.1"))
+
+    // открытый, но ещё не подхваченный io-потоком вход; пакеты до этого ждут в сокете
+    private val nextLocal = AtomicReference<DatagramChannel?>()
+
+    /** Куда подключаться SRT: последний открытый вход. */
+    @Volatile
+    private var entrance = local.entrance()
     private val links = LinkedHashMap<Int, BondingLink>()
     private val networkToId = HashMap<Network, Int>()
     private val pendingEvents = ConcurrentLinkedQueue<NetworkEvent>()
@@ -58,9 +66,6 @@ internal class LinkIoLoop(
     fun start(): Int {
         try {
             remote = InetSocketAddress(InetAddress.getByName(target.host), target.port)
-            local.configureBlocking(false)
-            local.setOption(StandardSocketOptions.SO_RCVBUF, LOCAL_BUFFER_BYTES)
-            local.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
             local.register(selector, SelectionKey.OP_READ)
 
             running = true
@@ -79,13 +84,35 @@ internal class LinkIoLoop(
                 isDaemon = true
                 start()
             }
-            return (local.localAddress as InetSocketAddress).port
+            return entrance.port
         } catch (t: Throwable) {
             running = false
             runCatching { provider.stop() }
             closeQuietly()
             throw t
         }
+    }
+
+    /** Открывает вход на новом адресе, прежний закроет io-поток. Не открылся — остаёмся на прежнем. */
+    fun newEntrance(): SrtlaEntrance {
+        val channel = try {
+            openLocalEntrance(nextLoopback())
+        } catch (t: Throwable) {
+            Log.w(TAG, "новый локальный вход не открылся, остаёмся на ${entrance.host}", t)
+            return entrance
+        }
+        entrance = channel.entrance()
+        nextLocal.getAndSet(channel)?.let { unused -> runCatching { unused.close() } }
+        runCatching { selector.wakeup() }
+        return entrance
+    }
+
+    private fun switchLocal() {
+        val channel = nextLocal.getAndSet(null) ?: return
+        channel.register(selector, SelectionKey.OP_READ)
+        runCatching { local.close() }
+        local = channel
+        callerAddress = null
     }
 
     fun stop() {
@@ -105,6 +132,7 @@ internal class LinkIoLoop(
             if (!running) break
             val now = clock()
             drainNetworkEvents(now)
+            switchLocal()
             val keys = selector.selectedKeys()
             val iterator = keys.iterator()
             while (iterator.hasNext()) {
@@ -308,15 +336,20 @@ internal class LinkIoLoop(
         links.clear()
         networkToId.clear()
         runCatching { local.close() }
+        nextLocal.getAndSet(null)?.let { unused -> runCatching { unused.close() } }
         runCatching { selector.close() }
         onLinksSnapshot(emptyList())
+    }
+
+    private fun DatagramChannel.entrance(): SrtlaEntrance {
+        val address = localAddress as InetSocketAddress
+        return SrtlaEntrance(requireNotNull(address.address.hostAddress), address.port)
     }
 
     private companion object {
         const val TAG = "SrtlaIo"
         const val TICK_MS = 200L
         const val LOCAL_BATCH = 64
-        const val LOCAL_BUFFER_BYTES = 1024 * 1024
         const val JOIN_TIMEOUT_MS = 500L
         const val TICK_NANOS = 200_000_000L
         const val RATE_NANOS = 1_000_000_000L
