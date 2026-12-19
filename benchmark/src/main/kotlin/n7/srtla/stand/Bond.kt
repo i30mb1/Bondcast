@@ -1,0 +1,150 @@
+package n7.srtla.stand
+
+import n7.srtla.protocol.GroupId
+import n7.srtla.protocol.SrtInspector
+import n7.srtla.scheduler.SchedulerActionSink
+import n7.srtla.scheduler.SchedulerEvent
+import n7.srtla.scheduler.SrtlaScheduler
+import n7.srtla.scheduler.Transport
+import java.net.InetSocketAddress
+import java.net.SocketAddress
+import java.net.StandardSocketOptions
+import java.nio.ByteBuffer
+import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
+
+/**
+ * Стендовый двойник LinkIoLoop: планировщик настоящий, а вместо сетей телефона — [EmulatedPipe].
+ * Повторяет его порядок работы (один поток, тик раз в 200 мс), чтобы мерить то же, что в приложении.
+ */
+class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSink {
+    private class Link(val spec: LinkSpec, val channel: DatagramChannel, seed: Long) {
+        val up = EmulatedPipe(spec, limited = true, seed)
+        val down = EmulatedPipe(spec, limited = false, seed + 1)
+        var dataSent = 0
+        var dataLost = 0
+    }
+
+    private val selector = Selector.open()
+    private val local = DatagramChannel.open().apply {
+        bind(InetSocketAddress("127.0.0.1", 0))
+        configureBlocking(false)
+        setOption(StandardSocketOptions.SO_RCVBUF, SOCKET_BUFFER)
+        register(selector, SelectionKey.OP_READ)
+    }
+    private val links = specs.mapIndexed { i, spec ->
+        val channel = DatagramChannel.open().apply {
+            configureBlocking(false)
+            connect(server)
+            register(selector, SelectionKey.OP_READ)
+        }
+        Link(spec, channel, SEED + i * 10L)
+    }
+    private val scheduler = SrtlaScheduler(GroupId.random())
+    private val startNanos = System.nanoTime()
+    private var caller: SocketAddress? = null
+    private val scratch = ByteArray(2048)
+
+    @Volatile
+    private var running = true
+
+    @Volatile
+    var retransmitted = 0
+        private set
+
+    @Volatile
+    var originals = 0
+        private set
+
+    /** Сколько пакетов с данными линки потеряли на самом деле — всё сверх этого переспрошено зря. */
+    val reallyLost: Int get() = links.sumOf { it.dataLost }
+    val localPort: Int get() = (local.localAddress as InetSocketAddress).port
+    val established: Boolean get() = scheduler.isEstablished
+
+    private val thread = Thread(::loop, "bond").apply { isDaemon = true }
+
+    fun start() = thread.start()
+
+    fun stop() {
+        running = false
+        thread.join(1_000)
+    }
+
+    fun shares(): String {
+        val total = links.sumOf { it.dataSent }.coerceAtLeast(1)
+        return links.joinToString("/") { "${it.dataSent * 100 / total}%" }
+    }
+
+    private fun sec(now: Long) = (now - startNanos) / 1e9
+
+    private fun loop() {
+        val buf = ByteBuffer.allocateDirect(2048)
+        links.indices.forEach { scheduler.onEvent(SchedulerEvent.LinkUp(it, Transport.CELLULAR), System.nanoTime(), this) }
+        var lastTick = System.nanoTime()
+        while (running) {
+            selector.select(1)
+            selector.selectedKeys().clear()
+            val now = System.nanoTime()
+            while (true) {
+                buf.clear()
+                caller = local.receive(buf) ?: break
+                buf.flip()
+                val n = buf.remaining()
+                buf.get(scratch, 0, n)
+                if (SrtInspector.srtDataSeqnum(scratch, n) >= 0) {
+                    if (isRetransmit(scratch)) retransmitted++ else originals++
+                }
+                scheduler.onEvent(SchedulerEvent.LocalSrtPacket(scratch, n), now, this)
+            }
+            for ((id, link) in links.withIndex()) {
+                while (true) {
+                    buf.clear()
+                    val n = runCatching { link.channel.read(buf) }.getOrDefault(0)
+                    if (n <= 0) break
+                    buf.flip()
+                    buf.get(scratch, 0, n)
+                    link.down.offer(scratch, n, now, sec(now))
+                }
+                while (true) {
+                    val data = link.up.poll(now) ?: break
+                    runCatching { link.channel.write(ByteBuffer.wrap(data)) }
+                }
+                while (true) {
+                    val data = link.down.poll(now) ?: break
+                    scheduler.onEvent(SchedulerEvent.LinkPacket(id, data, data.size), now, this)
+                }
+            }
+            if (now - lastTick >= TICK_NANOS) {
+                scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
+                lastTick = now
+            }
+        }
+    }
+
+    override fun sendOnLink(linkId: Int, data: ByteArray, length: Int): Boolean {
+        val link = links[linkId]
+        val now = System.nanoTime()
+        if (link.spec.broken(sec(now))) return false
+        val delivered = link.up.offer(data, length, now, sec(now))
+        if (SrtInspector.srtDataSeqnum(data, length) >= 0) {
+            link.dataSent++
+            if (!delivered) link.dataLost++
+        }
+        // телефон о потере в сети не знает: сокет пакет принял
+        return true
+    }
+
+    override fun sendToLocal(data: ByteArray, length: Int) {
+        caller?.let { local.send(ByteBuffer.wrap(data, 0, length), it) }
+    }
+
+    /** Бит R во втором слове заголовка SRT. */
+    private fun isRetransmit(data: ByteArray) = data[4].toInt() and 0x04 != 0
+
+    private companion object {
+        const val TICK_NANOS = 200_000_000L
+        const val SOCKET_BUFFER = 4 * 1024 * 1024
+        const val SEED = 20261219L
+    }
+}

@@ -30,3 +30,11 @@ tasks.register<JavaExec>("jmh") {
         ?.filter { it.isNotBlank() }
     args = extra ?: listOf("-prof", "gc")
 }
+
+// Классы стенда качества сигнала для контейнера, см. stand/README.md
+tasks.register<Sync>("standLibs") {
+    group = "benchmark"
+    description = "Собирает классы стенда для контейнера bondcast-stand"
+    from(tasks.named("jar"), configurations.runtimeClasspath)
+    into(layout.buildDirectory.dir("stand"))
+}
