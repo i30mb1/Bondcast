@@ -35,6 +35,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private var frameRate: Double = 30
     private var currentCamera: AVCaptureDevice?
     private var microphoneAttached = false
+    /// Ориентация, уже отданная микшеру; nil — ещё ни разу, значит ставим и при неизвестной.
+    @MainActor
+    private var appliedOrientation: AVCaptureVideoOrientation?
 
     /// Последний снимок статистики: Kotlin спрашивает синхронно, а HaishinKit отдаёт её async.
     private var cachedStats: BridgeStats?
@@ -50,6 +53,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     override init() {
         super.init()
         Task { @MainActor in
+            // Без этого UIDevice.orientation всегда .unknown, а уведомление о повороте не приходит:
+            // кадр так и остался бы в той ориентации, что выставлена при запуске.
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             await self.mixer.addOutput(self.preview)
             await self.applyOrientation()
         }
@@ -85,6 +91,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 }
                 try await mixer.setFrameRate(frameRate)
                 await applyOrientation()
+                // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
+                // Повторный вызов безопасен — внутри выход по isRunning.
+                await mixer.startRunning()
                 done(nil)
             } catch {
                 done(String(describing: error))
@@ -155,7 +164,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         )
         audioSettings = AudioCodecSettings(bitRate: Int(config.audioBitrateKbps) * 1000)
         frameRate = Double(config.fps)
+        let preset: AVCaptureSession.Preset = config.height >= 1080 ? .hd1920x1080 : .hd1280x720
         Task {
+            // Пресет захвата по размеру кадра эфира: у HaishinKit по умолчанию 720p, и при
+            // настройках 1080p камера отдавала бы 1280x720, а кодер растягивал их до 1920x1080.
+            await mixer.setSessionPreset(preset)
             do {
                 try await mixer.setFrameRate(frameRate)
                 if let stream = srtStream {
@@ -352,13 +365,21 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     /// Эфир всегда горизонтальный: держат телефон вертикально — кадр всё равно ложится боком.
+    ///
+    /// Плашмя (faceUp/faceDown) и вертикально ориентация неизвестна — оставляем прошлую, иначе
+    /// кадр переворачивался бы каждый раз, когда телефон кладут на стол.
     @MainActor
     private func applyOrientation() async {
         let orientation: AVCaptureVideoOrientation
         switch UIDevice.current.orientation {
         case .landscapeRight: orientation = .landscapeLeft
-        default: orientation = .landscapeRight
+        case .landscapeLeft: orientation = .landscapeRight
+        // при запуске ориентация ещё неизвестна — кадр кладём вправо, как было раньше
+        case _ where appliedOrientation == nil: orientation = .landscapeRight
+        default: return
         }
+        guard orientation != appliedOrientation else { return }
+        appliedOrientation = orientation
         await mixer.setVideoOrientation(orientation)
     }
 

@@ -28,14 +28,14 @@
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!--
-		Все ориентации, без замка: на iPad и в Split View окно бывает любым, а эфир всё равно
-		горизонтальный — его ориентацию задаёт мост, а не интерфейс.
+		На айфоне только ландшафт — как screenOrientation="sensorLandscape" у Android: эфир
+		горизонтальный, и в портрете экран эфира встаёт боком, а кадр ложится полосой посередине.
+		На iPad (ключ ниже) замка нет: там окно бывает любым, в том числе в Split View.
 	-->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
-		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
