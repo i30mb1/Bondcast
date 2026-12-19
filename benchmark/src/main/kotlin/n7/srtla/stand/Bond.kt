@@ -131,11 +131,11 @@ class Bond(specs: List<LinkSpec>, private val server: InetSocketAddress, params:
                     link.down.offer(scratch, n, now, sec(now), link.channel)
                 }
                 while (true) {
-                    val parcel = link.up.poll(now) ?: break
+                    val parcel = link.up.poll(now, sec(now)) ?: break
                     runCatching { (parcel.tag as DatagramChannel).write(ByteBuffer.wrap(parcel.data)) }
                 }
                 while (true) {
-                    val parcel = link.down.poll(now) ?: break
+                    val parcel = link.down.poll(now, sec(now)) ?: break
                     // ответы на прежний сокет слушать некому
                     if (parcel.tag !== link.channel) continue
                     val data = parcel.data
