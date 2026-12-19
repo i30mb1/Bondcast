@@ -7,7 +7,7 @@ import n7.srtla.scheduler.RegState
 internal class UdpLink(
     val id: Int,
     val candidate: LinkCandidate,
-    val socket: UdpSocket,
+    var socket: UdpSocket,
 ) {
     val transport get() = candidate.transport
 

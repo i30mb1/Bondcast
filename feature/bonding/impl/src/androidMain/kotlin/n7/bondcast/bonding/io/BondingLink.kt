@@ -10,9 +10,23 @@ internal class BondingLink(
     val id: Int,
     val network: Network,
     val transport: Transport,
-    val channel: DatagramChannel,
-    val key: SelectionKey,
+    channel: DatagramChannel,
+    key: SelectionKey,
 ) {
+    var channel: DatagramChannel = channel
+        private set
+    var key: SelectionKey = key
+        private set
+
+    /** Другой сокет той же сети; прежний закрывается вместе с ответами, которые ещё в пути. */
+    fun replaceSocket(newChannel: DatagramChannel, newKey: SelectionKey) {
+        runCatching { key.cancel() }
+        runCatching { channel.close() }
+        channel = newChannel
+        key = newKey
+        newKey.attach(this)
+    }
+
     // учёт трафика для UI; пишется только из io-потока
     var bytesSent: Long = 0
     var lastRateBytes: Long = 0
