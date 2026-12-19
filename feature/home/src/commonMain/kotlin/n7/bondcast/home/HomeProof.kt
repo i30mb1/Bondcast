@@ -37,8 +37,20 @@ internal class HomeProof(private val password: String, private val nonce: String
             .firstOrNull { it.startsWith("$SIGN_HEADER:", ignoreCase = true) }
             ?.substringAfter(':')?.trim()
         // с другого начала, чем вопрос: иначе его же подпись можно было бы вернуть телефону как ответ
-        if (sign == null || !sign.equals(hmac("v1-home\n$nonce\n$body"), ignoreCase = true)) return HomeAnswer.Stranger
+        if (sign == null || !sign.equals(hmac("v1-home\n$nonce\n$body"), ignoreCase = true)) {
+            return if (refusesPassword(head)) HomeAnswer.WrongPassword else HomeAnswer.Stranger
+        }
         return HomeAnswer.Ours(homeAddresses(ADDRESS.findAll(body).map { it.groupValues[1] }.toList()))
+    }
+
+    /**
+     * Так наш сервер отвечает на вопрос, подписанный другим паролем. Роутер или камера на 401 обязаны сказать, как войти
+     * (WWW-Authenticate), а наш молчит. Доверия этот ответ не прибавляет: эфир туда всё равно не пойдёт, меняется только
+     * подсказка человеку.
+     */
+    private fun refusesPassword(head: String): Boolean {
+        val lines = head.lines()
+        return lines.first().split(' ').getOrNull(1) == "401" && lines.none { it.startsWith("WWW-Authenticate:", ignoreCase = true) }
     }
 
     private fun hmac(text: String): String = Buffer().writeUtf8(text).hmacSha256(password.encodeUtf8()).hex()

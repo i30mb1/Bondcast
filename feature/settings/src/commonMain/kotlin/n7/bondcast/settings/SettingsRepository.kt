@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import n7.bondcast.home.HomeServer
+import n7.bondcast.home.homeAddresses
 
 /** Имя файла настроек: на Android — files/datastore/stream_settings.preferences_pb, как и раньше. */
 internal const val SETTINGS_STORE_NAME = "stream_settings"
@@ -122,13 +124,16 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 
     /**
-     * Сервер назвал другие домашние адреса. Только этот ключ и только если пароль всё ещё от того сервера: иначе запись
-     * вернула бы настройки, которые человек тем временем поменял.
+     * Сервер назвал другие домашние адреса. Только этот ключ и только если пароль и адреса всё ещё те, с которыми искали:
+     * иначе запись вернула бы настройки, которые человек тем временем поменял.
+     *
+     * @param known сервер, каким его знал поиск до этой новости.
      */
-    public suspend fun saveHome(password: String, hosts: List<String>) {
+    public suspend fun saveHome(known: HomeServer, hosts: List<String>) {
         dataStore.edit { preferences ->
-            val known = !preferences[HOME_HOST].isNullOrBlank()
-            if (known && preferences[TELEMETRY_PASSWORD] == password) preferences[HOME_HOST] = hosts.joinToString(",")
+            val now = homeAddresses(preferences[HOME_HOST].orEmpty()) - known.outsideHost
+            val untouched = now.isNotEmpty() && now.toSet() == known.hosts.toSet()
+            if (untouched && preferences[TELEMETRY_PASSWORD] == known.password) preferences[HOME_HOST] = hosts.joinToString(",")
         }
     }
 

@@ -70,19 +70,31 @@ class HomeAddressTest {
     @Test
     fun `сервер назвал новый адрес и остальное не тронуто`() = runTest {
         repository.save(both)
-        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        repository.saveHome(both.homeServer!!, listOf("192.168.31.140"))
         assertEquals(both.copy(homeHost = "192.168.31.140"), saved())
+    }
+
+    @Test
+    fun `только что введённый адрес новость не перезаписывает`() = runTest {
+        // идёт эфир с прежними настройками, а человек в это время отсканировал новый код
+        val known = both.homeServer!!
+        repository.save(both.copy(homeHost = "192.168.31.150"))
+        repository.saveHome(known, listOf("192.168.31.140"))
+        assertEquals("192.168.31.150", saved().homeHost)
+        // а от поиска с этим же адресом — принимает: он его уже проверил
+        repository.saveHome(saved().homeServer!!, listOf("192.168.31.150", "192.168.31.140"))
+        assertEquals("192.168.31.150,192.168.31.140", saved().homeHost)
     }
 
     @Test
     fun `запоздалая новость не портит другие настройки`() = runTest {
         // уже отсканировали код другого сервера
         repository.save(both.copy(telemetryPassword = "другой"))
-        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        repository.saveHome(both.homeServer!!, listOf("192.168.31.140"))
         assertEquals(both.homeHost, saved().homeHost)
         // или перешли на один адрес
         repository.save(both.copy(homeHost = ""))
-        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        repository.saveHome(both.homeServer!!, listOf("192.168.31.140"))
         assertEquals("", saved().homeHost)
     }
 }

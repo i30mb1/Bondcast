@@ -50,10 +50,19 @@ class HomeProofTest {
             // настоящая подпись, а адреса подменили
             signed("9de4462baf7c1e76dd1804b6808b7ed0d220bb121139a9e1722d60e0102990f8", """{"home":["192.168.31.66"]}"""),
             byteArrayOf(0, -1, 22, 3, 1),
+            // камера или роутер просят войти
+            "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Basic realm=\"cam\"\r\n\r\n".encodeToByteArray(),
         )
         for (answer in strangers) assertEquals(HomeAnswer.Stranger, proof.read(answer), answer.decodeToString())
         assertEquals(HomeAnswer.Silent, proof.read(null))
         assertEquals(HomeAnswer.Silent, proof.read(ByteArray(0)))
+    }
+
+    @Test
+    fun `пароль на сервере сменили и это не молчание`() {
+        // так отвечает server-stream-telemetry ingest.js на чужую подпись
+        val refusal = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nCache-Control: no-store\r\n\r\n"
+        assertEquals(HomeAnswer.WrongPassword, proof.read(refusal.encodeToByteArray()))
     }
 
     @Test

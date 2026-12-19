@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.min
 
 /**
  * Ищет сервер в одной сети: спрашивает все домашние адреса и внешний сразу, ждать их по очереди незачем.
@@ -18,17 +19,28 @@ public class HomeSearch internal constructor(
     private val check: HomeCheck,
     private val onNews: (HomeServer, List<String>) -> Unit,
 ) {
-    /** [host] — домашний адрес, по которому ответил наш сервер. [answered] — ответил хоть кто-то из наших. */
-    public data class Result(val host: String?, val answered: Boolean)
+    /**
+     * @param host домашний адрес, по которому ответил наш сервер. @param answered ответил хоть кто-то из наших.
+     * @param wrongPassword сервер есть, но пароль у него уже другой.
+     */
+    public data class Result(val host: String?, val answered: Boolean, val wrongPassword: Boolean = false)
 
-    private class Learned(val password: String, val hosts: List<String>)
+    /** [from] — что стояло в настройках, когда сервер назвал [hosts]. */
+    private class Learned(val password: String, val from: List<String>, val hosts: List<String>)
 
     private class Asked(val host: String, val atHome: Boolean, val answer: HomeAnswer)
 
     private val learned = MutableStateFlow<Learned?>(null)
 
-    private fun known(server: HomeServer, learned: Learned?): List<String> =
-        learned?.takeIf { it.password == server.password }?.hosts ?: server.hosts
+    /** Чему научились у этого сервера. Не важнее настроек: человек мог отсканировать код заново, потому что там устарело. */
+    private fun learnedFrom(server: HomeServer): Learned? = learned.value?.takeIf { it.password == server.password }
+
+    /**
+     * Что сейчас должно стоять в настройках: либо последняя новость, либо то, что человек поменял после неё. Идущий эфир
+     * держит настройки, с которыми начался, поэтому [Learned.from] — тоже «до новости», а не правка.
+     */
+    private fun saved(server: HomeServer): List<String> =
+        learnedFrom(server)?.takeIf { server.hosts == it.from || server.hosts == it.hosts }?.hosts ?: server.hosts
 
     /**
      * @param atHome false — сотовая: домашних адресов там быть не может, только узнаём новости.
@@ -36,10 +48,13 @@ public class HomeSearch internal constructor(
      */
     public suspend fun find(server: HomeServer, network: HomeNetwork, atHome: Boolean, timeoutMs: Long, graceMs: Long = timeoutMs): Result {
         var answered = false
+        var wrongPassword = false
+        val named = LinkedHashSet<String>()
+        val asked = HashSet<String>()
+        val confirmed = LinkedHashSet<String>()
         val host = withTimeoutOrNull(timeoutMs) {
             coroutineScope {
                 val answers = Channel<Asked>(Channel.UNLIMITED)
-                val asked = HashSet<String>()
                 var waiting = 0
 
                 fun ask(host: String, port: Int, atHome: Boolean) {
@@ -51,33 +66,43 @@ public class HomeSearch internal constructor(
                     if (atHome) hosts.filter(asked::add).forEach { ask(it, server.homePort, atHome = true) }
                 }
 
-                askHome(known(server, learned.value))
+                askHome(server.hosts + learnedFrom(server)?.hosts.orEmpty())
                 ask(server.outsideHost, server.outsidePort, atHome = false)
                 var limit = timeoutMs
-                var found: String? = null
-                while (waiting > 0 && found == null) {
+                val silent = asked.toMutableSet()
+                // Адрес нашёлся — всё, кроме одного случая: новость вычеркнула бы адрес из настроек, который ещё не успел
+                // ответить. Так бывает раз на смену адреса, и ждём недолго
+                fun endangered() = named.isNotEmpty() && saved(server).any { it in silent && it !in named }
+                while (waiting > 0 && (confirmed.isEmpty() || endangered())) {
                     val got = withTimeoutOrNull(limit) { answers.receive() } ?: break
                     waiting--
+                    if (got.atHome) silent -= got.host
+                    if (got.answer == HomeAnswer.WrongPassword) wrongPassword = true
                     val ours = got.answer as? HomeAnswer.Ours ?: continue
                     answered = true
-                    if (got.atHome) found = got.host else limit = graceMs
-                    learn(server, confirmed = found, ours.home)
+                    if (got.atHome) confirmed += got.host
+                    limit = if (confirmed.isEmpty()) graceMs else min(graceMs, LAST_WORD_MS)
+                    named += ours.home
                     askHome(ours.home)
                 }
                 coroutineContext.cancelChildren()
-                found
+                confirmed.firstOrNull()
             }
-        }
-        return Result(host, answered)
+        } ?: confirmed.firstOrNull()
+        learn(server, confirmed, named, asked)
+        return Result(host, answered, wrongPassword)
     }
 
-    private fun learn(server: HomeServer, confirmed: String?, named: List<String>) {
+    /** Новости — в конце поиска: раньше неизвестно, отвечает ли адрес из настроек, а отвечающий стирать нельзя. */
+    private fun learn(server: HomeServer, confirmed: Set<String>, named: Set<String>, asked: Set<String>) {
         if (named.isEmpty()) return
-        // по этому адресу только что ответили — даже если сам сервер о нём не знает, терять его нельзя
-        val hosts = homeAddresses(listOfNotNull(confirmed) + named)
-        if (hosts.toSet() == known(server, learned.value).toSet()) return
-        learned.value = Learned(server.password, hosts)
-        onNews(server, hosts)
+        val before = saved(server)
+        // По confirmed только что ответили — даже если сам сервер о нём не знает, терять его нельзя. Не спрошенные (новость
+        // пришла по сотовой) тоже остаются: их мог только что вписать человек, а вычеркнет их проверка дома
+        val hosts = homeAddresses(confirmed.toList() + named + before.filter { it !in asked })
+        if (hosts.toSet() == before.toSet()) return
+        learned.value = Learned(server.password, from = server.hosts, hosts)
+        onNews(server.copy(hosts = before), hosts)
     }
 
     /** Ждёт, пока сервер назовёт новые домашние адреса, но не дольше [timeoutMs]. */
@@ -85,8 +110,15 @@ public class HomeSearch internal constructor(
         val before = learned.value
         withTimeoutOrNull(timeoutMs) { learned.first { it !== before } }
     }
+
+    private companion object {
+        const val LAST_WORD_MS = 200L
+    }
 }
 
-/** @param onNews сервер назвал другие домашние адреса; запомнить их — дело приложения. Зовут из любого потока. */
+/**
+ * @param onNews сервер назвал другие домашние адреса; запомнить их — дело приложения. В [HomeServer.hosts] — какие были до
+ * этого: стоят уже не они — значит, человек только что вписал свои, и его правка важнее. Зовут из любого потока.
+ */
 public fun homeSearch(onNews: (HomeServer, List<String>) -> Unit): HomeSearch =
     HomeSearch(HomeCheckWithLogging(HomeCheckImpl()), onNews)

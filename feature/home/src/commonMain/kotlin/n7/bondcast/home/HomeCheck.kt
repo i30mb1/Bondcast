@@ -6,7 +6,10 @@ public sealed interface HomeAnswer {
     /** Наш сервер. [home] — какие домашние адреса у него сейчас; пусто — не знает. */
     public data class Ours(val home: List<String>) : HomeAnswer
 
-    /** Кто-то ответил, но пароля не знает. */
+    /** Наш сервер, но пароль у него другой: код отсканирован до того, как пароль сменили. */
+    public data object WrongPassword : HomeAnswer
+
+    /** Кто-то ответил, но на наш сервер не похож. */
     public data object Stranger : HomeAnswer
 
     public data object Silent : HomeAnswer

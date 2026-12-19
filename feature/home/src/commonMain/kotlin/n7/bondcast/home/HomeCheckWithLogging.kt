@@ -21,6 +21,7 @@ internal class HomeCheckWithLogging(private val origin: HomeCheck) : HomeCheck {
             if (changed) {
                 val who = when (answer) {
                     is HomeAnswer.Ours -> "наш сервер, домашние адреса ${answer.home}"
+                    HomeAnswer.WrongPassword -> "наш сервер, но с другим паролем"
                     HomeAnswer.Stranger -> "чужое устройство"
                     HomeAnswer.Silent -> "молчит"
                 }

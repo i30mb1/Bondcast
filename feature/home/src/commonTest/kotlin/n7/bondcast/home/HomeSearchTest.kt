@@ -52,12 +52,13 @@ class HomeSearchTest {
         val fresh = "192.168.31.140"
         val network = FakeNetwork("wifi", mapOf(OUTSIDE to ours(home = listOf(fresh), delayMs = 60), fresh to ours(home = listOf(fresh))))
         assertEquals(fresh, find(network).host)
-        took(70)
+        // прежнему адресу дают договорить: стирать отвечающий нельзя
+        took(270)
         assertEquals(listOf(listOf(fresh)), news)
-        // дальше спрашивает уже новый, даже пока настройки не перечитаны
+        // дальше новый спрашивает сразу, даже пока настройки не перечитаны
         network.asked.clear()
         assertEquals(fresh, find(network).host)
-        assertEquals(listOf(fresh), network.asked - OUTSIDE)
+        took(280)
         assertEquals(1, news.size)
     }
 
@@ -82,6 +83,12 @@ class HomeSearchTest {
     }
 
     @Test
+    fun `сменённый пароль отличается от молчания`() = runTest {
+        val refusal = FakeNetwork.Device { "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".encodeToByteArray() }
+        assertEquals(HomeSearch.Result(host = null, answered = false, wrongPassword = true), find(FakeNetwork("wifi", mapOf(HOME to refusal))))
+    }
+
+    @Test
     fun `посторонний не может подсунуть новый адрес`() = runTest {
         val liar = ours(password = "чужой", home = listOf("192.168.31.66"))
         find(FakeNetwork("cafe", mapOf(HOME to liar, OUTSIDE to liar)))
@@ -103,5 +110,52 @@ class HomeSearchTest {
         find(network, other)
         assertEquals(listOf("10.0.0.9", "198.51.100.1"), network.asked)
         assertFalse(news.isEmpty())
+    }
+
+    @Test
+    fun `адрес из нового кода спрашиваем вместе с выученным`() = runTest {
+        // сервер когда-то назвал 140, потом компьютер получил 150, и человек отсканировал код заново
+        val (old, typed) = "192.168.31.140" to "192.168.31.150"
+        find(FakeNetwork("lte", mapOf(OUTSIDE to ours(home = listOf(old)))), atHome = false)
+        val network = FakeNetwork("wifi", mapOf(typed to ours(home = listOf(typed))))
+        assertEquals(typed, find(network, SERVER.copy(hosts = listOf(typed))).host)
+        assertTrue(old in network.asked, "выученный тоже может оказаться верным")
+    }
+
+    @Test
+    fun `отставшая новость не стирает введённый адрес пока он отвечает`() = runTest {
+        // start.bat давно не запускали, и сервер называет прежний адрес
+        val (stale, typed) = "192.168.31.140" to "192.168.31.150"
+        val server = SERVER.copy(hosts = listOf(typed))
+        val network = FakeNetwork(
+            "wifi",
+            mapOf(typed to ours(home = listOf(stale), delayMs = 100), OUTSIDE to ours(home = listOf(stale), delayMs = 20)),
+        )
+        assertEquals(typed, find(network, server).host)
+        assertTrue(news.all { typed in it }, "$news")
+        // и с сотовой тоже: дома его ещё не спрашивали, а приговор без проверки не выносим
+        news.clear()
+        find(FakeNetwork("lte", mapOf(OUTSIDE to ours(home = listOf(stale)))), server, atHome = false)
+        assertTrue(news.all { typed in it }, "$news")
+    }
+
+    @Test
+    fun `отвечают и выученный и введённый и остаются оба`() = runTest {
+        // у компьютера и кабель, и Wi-Fi; сервер знает только один адрес
+        val (cable, typed) = "192.168.31.140" to "192.168.31.150"
+        find(FakeNetwork("lte", mapOf(OUTSIDE to ours(home = listOf(cable)))), atHome = false)
+        news.clear()
+        val network = FakeNetwork("wifi", mapOf(cable to ours(home = listOf(cable)), typed to ours(home = listOf(cable), delayMs = 40)))
+        assertEquals(cable, find(network, SERVER.copy(hosts = listOf(typed))).host)
+        assertEquals(setOf(cable, typed), news.single().toSet())
+        took(130)
+    }
+
+    @Test
+    fun `введённый адрес замолчал и новость его заменяет`() = runTest {
+        val (fresh, typed) = "192.168.31.140" to "192.168.31.150"
+        val network = FakeNetwork("wifi", mapOf(OUTSIDE to ours(home = listOf(fresh)), fresh to ours(home = listOf(fresh))))
+        assertEquals(fresh, find(network, SERVER.copy(hosts = listOf(typed))).host)
+        assertEquals(listOf(listOf(fresh)), news)
     }
 }
