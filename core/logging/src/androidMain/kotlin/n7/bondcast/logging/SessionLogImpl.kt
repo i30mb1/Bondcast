@@ -29,7 +29,8 @@ internal class SessionLogImpl(private val context: Context) : SessionLog {
             runCatching {
                 // --pid своего процесса: чужие логи приложению всё равно не отдадут начиная
                 // с Android 4.1, а так в файл не попадает шум всей системы
-                val started = ProcessBuilder("logcat", "-v", "time", "--pid=${android.os.Process.myPid()}")
+                // PipelineWatcher — по строке на каждый кадр кодера, больше половины журнала эфира
+                val started = ProcessBuilder("logcat", "-v", "time", "--pid=${android.os.Process.myPid()}", "PipelineWatcher:S", "*:V")
                     .redirectErrorStream(true)
                     .start()
                 process = started
