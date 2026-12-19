@@ -101,9 +101,12 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 try await mixer.attachVideo(device, track: 0) { unit in
                     // стабилизация по умолчанию включена, как и на Android; экран может выключить
                     unit.preferredVideoStabilizationMode = .auto
-                    unit.isVideoMirrored = device.position == .front
+                    // Зеркалить захват нельзя: HaishinKit раскатывает флаг на коннекты
+                    // AVCaptureVideoDataOutput, а оттуда кадр идёт и в превью, и в кодер —
+                    // зрители получали бы надписи задом наперёд. Зеркалим только превью.
                 }
                 currentCamera = device
+                await mirrorPreview(device.position == .front)
                 if !microphoneAttached {
                     // Сессию поднимаем до микрофона: иначе захват звука настраивается
                     // на категорию по умолчанию, где запись не разрешена.
@@ -124,6 +127,13 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     func previewView() -> UIView { preview }
+
+    /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
+    /// В эфир при этом уходит незеркальный кадр, как на Android.
+    @MainActor
+    private func mirrorPreview(_ mirrored: Bool) {
+        preview.transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+    }
 
     func capabilities() -> BridgeCameraCapabilities {
         guard let device = currentCamera else {
