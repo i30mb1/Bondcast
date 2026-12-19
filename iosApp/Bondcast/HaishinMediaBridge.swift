@@ -108,6 +108,12 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 currentCamera = device
                 await mirrorPreview(device.position == .front)
                 if !microphoneAttached {
+                    // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
+                    // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
+                    // чужая музыка. Запрещаем до того, как поднимем свою.
+                    try? await mixer.configuration { session in
+                        session.automaticallyConfiguresApplicationAudioSession = false
+                    }
                     // Сессию поднимаем до микрофона: иначе захват звука настраивается
                     // на категорию по умолчанию, где запись не разрешена.
                     activateAudioSession()
