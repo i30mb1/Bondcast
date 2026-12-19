@@ -13,7 +13,7 @@ for spec in "$@"; do
   # shellcheck disable=SC2086
   docker run --rm --cpus 2 -v "${LIBS:-$root/benchmark/build/stand}:/libs:ro" \
     -v "$root/server/stream/srs/srs.conf:/srs.conf:ro" \
-    bondcast-stand "$server" scenario="$scenario" $rest 2>&1 |
+    "${IMAGE:-bondcast-stand}" "$server" scenario="$scenario" $rest 2>&1 |
     awk -v spec="$spec" '/^RESULT/ {sub(/^RESULT\|/, ""); print; ok = 1; next} /^[AT]\|/ {print; next} {tail = tail "\n   " $0} END {if (!ok) print "СБОЙ: " spec tail}' &
   i=$((i + 1))
   if [ $((i % jobs)) -eq 0 ]; then wait; fi

@@ -3,6 +3,7 @@ package n7.srtla.protocol
 public object SrtInspector {
 
     public const val MAX_NAK_RANGE: Long = 1L shl 16
+    private const val REXMIT_BIT = 0x04
 
     public fun srtType(buf: ByteArray, len: Int): Int {
         if (len < 2) return 0
@@ -13,6 +14,13 @@ public object SrtInspector {
         if (len < 4) return -1
         val word = Bytes.i32be(buf, 0)
         return if (word < 0) -1 else word
+    }
+
+    /** Пакет с данными отправлен повторно: бит R во втором слове заголовка. */
+    public fun isRetransmit(buf: ByteArray, len: Int): Boolean = len >= 8 && buf[0] >= 0 && buf[4].toInt() and REXMIT_BIT != 0
+
+    internal fun markRetransmit(buf: ByteArray) {
+        buf[4] = (buf[4].toInt() or REXMIT_BIT).toByte()
     }
 
     public fun srtAckLastAck(buf: ByteArray, len: Int): Int {

@@ -417,6 +417,11 @@ internal class IosLinkIoLoop(
                 Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
                 link.lastLoggedReg = reg
             }
+            val spare = scheduler.isSpare(link.id)
+            if (spare != link.lastLoggedSpare) {
+                Log.i(TAG, "link #${link.id} ${link.transport}: ${if (spare) "в запас" else "в работу"}, очередь ${scheduler.queueMsOf(link.id, now)} мс")
+                link.lastLoggedSpare = spare
+            }
             LinkInfo(
                 id = link.id,
                 transport = link.transport,
@@ -426,6 +431,7 @@ internal class IosLinkIoLoop(
                 queueMs = scheduler.queueMsOf(link.id, now),
                 inFlight = scheduler.inFlightOf(link.id),
                 window = scheduler.windowOf(link.id),
+                spare = spare,
             )
         }
         onLinksSnapshot(infos)
@@ -434,7 +440,7 @@ internal class IosLinkIoLoop(
     /** Однострочная сводка для диагностики по логам. */
     private fun logSummary() {
         val linksSummary = links.values.joinToString(" | ") { link ->
-            "#${link.id} ${link.transport} ${link.candidate.name} ${scheduler.regOf(link.id)} ${link.sendRateKbps}kbps"
+            "#${link.id} ${link.transport} ${link.candidate.name} ${scheduler.regOf(link.id)} ${link.sendRateKbps}kbps${if (scheduler.isSpare(link.id)) " запас" else ""}"
         }.ifEmpty { "нет линков" }
         Log.i(
             TAG,

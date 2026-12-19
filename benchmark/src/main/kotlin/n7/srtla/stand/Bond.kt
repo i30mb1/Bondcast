@@ -7,6 +7,7 @@ import n7.srtla.scheduler.SchedulerActionSink
 import n7.srtla.scheduler.SchedulerEvent
 import n7.srtla.scheduler.SrtlaScheduler
 import n7.srtla.scheduler.Transport
+import n7.srtla.scheduler.WindowParams
 import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.net.StandardSocketOptions
@@ -19,7 +20,7 @@ import java.nio.channels.Selector
  * Стендовый двойник LinkIoLoop: планировщик настоящий, а вместо сетей телефона — [EmulatedPipe].
  * Повторяет его порядок работы (один поток, тик раз в 200 мс), чтобы мерить то же, что в приложении.
  */
-class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSink {
+class Bond(specs: List<LinkSpec>, server: InetSocketAddress, params: WindowParams = WindowParams.DEFAULT) : SchedulerActionSink {
     private class Link(val spec: LinkSpec, val channel: DatagramChannel, seed: Long) {
         val up = EmulatedPipe(spec, limited = true, seed)
         val down = EmulatedPipe(spec, limited = false, seed + 1)
@@ -27,6 +28,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         var dataLost = 0
         var rateBytes = 0
         var kbps = 0
+        var spareTicks = 0
     }
 
     private val selector = Selector.open()
@@ -44,8 +46,9 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         }
         Link(spec, channel, SEED + i * 10L)
     }
-    private val scheduler = SrtlaScheduler(GroupId.random())
+    private val scheduler = SrtlaScheduler(GroupId.random(), params)
     private val startNanos = System.nanoTime()
+    private var ticks = 0
     private var caller: SocketAddress? = null
     private val scratch = ByteArray(2048)
 
@@ -84,6 +87,9 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         return links.joinToString("/") { "${it.dataSent * 100 / total}%" }
     }
 
+    /** Сколько времени линки были в запасе, %. */
+    fun spares(): String = links.joinToString("/") { "${it.spareTicks * 100 / ticks.coerceAtLeast(1)}%" }
+
     private fun sec(now: Long) = (now - startNanos) / 1e9
 
     private fun loop() {
@@ -102,7 +108,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
                 val n = buf.remaining()
                 buf.get(scratch, 0, n)
                 if (SrtInspector.srtDataSeqnum(scratch, n) >= 0) {
-                    if (isRetransmit(scratch)) retransmitted++ else originals++
+                    if (SrtInspector.isRetransmit(scratch, n)) retransmitted++ else originals++
                 }
                 scheduler.onEvent(SchedulerEvent.LocalSrtPacket(scratch, n), now, this)
             }
@@ -116,17 +122,19 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
                     link.down.offer(scratch, n, now, sec(now))
                 }
                 while (true) {
-                    val data = link.up.poll(now) ?: break
+                    val data = link.up.poll(now, sec(now)) ?: break
                     runCatching { link.channel.write(ByteBuffer.wrap(data)) }
                 }
                 while (true) {
-                    val data = link.down.poll(now) ?: break
+                    val data = link.down.poll(now, sec(now)) ?: break
                     scheduler.onEvent(SchedulerEvent.LinkPacket(id, data, data.size), now, this)
                 }
             }
             if (now - lastTick >= TICK_NANOS) {
                 scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
                 lastTick = now
+                ticks++
+                for ((id, link) in links.withIndex()) if (scheduler.isSpare(id)) link.spareTicks++
                 if (now - lastRate >= RATE_NANOS) {
                     for (link in links) {
                         link.kbps = (link.rateBytes * 8_000_000L / (now - lastRate)).toInt()
@@ -158,9 +166,6 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
     override fun sendToLocal(data: ByteArray, length: Int) {
         caller?.let { local.send(ByteBuffer.wrap(data, 0, length), it) }
     }
-
-    /** Бит R во втором слове заголовка SRT. */
-    private fun isRetransmit(data: ByteArray) = data[4].toInt() and 0x04 != 0
 
     private companion object {
         const val TICK_NANOS = 200_000_000L
