@@ -333,11 +333,12 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
             target < config.minKbps && target > limitKbps * 0.7 -> 0.05
             target < config.minKbps -> 0.2
             careful || nearLimit -> 0.02
-            // недавно сеть несла вдвое больше, и очереди нет: ползти к этому незачем. Но у того, что она
-            // везла в перегрузку, притормаживаем: может, шире она так и не стала
-            target < limitKbps * 0.5 && target !in (carriedKbps * 0.7).toInt()..(carriedKbps * 1.3).toInt() -> 0.14
             rampUp -> 0.25
-            else -> 0.07
+            // столько сеть везла в перегрузку: может, шире она так и не стала
+            target in (carriedKbps * 0.7).toInt()..(carriedKbps * 1.3).toInt() -> 0.07
+            // недавно сеть несла вдвое больше, и очереди нет: ползти к этому незачем
+            target < limitKbps * 0.5 -> 0.14
+            else -> 0.10
         }
         // опрашивают реже — шаг крупнее, чтобы скорость подъёма была той же
         val times = (sampleStep.toDouble() / RAISE_NANOS).coerceIn(1.0, 3.0)

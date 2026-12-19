@@ -35,7 +35,8 @@ internal class LinkReserve(private val params: ReserveParams) {
 
     private fun alive(link: LinkState, nowNanos: Long): Boolean {
         if (!link.spare.working || !link.measured || !usable(link, nowNanos)) return false
-        return link.queueNanos(nowNanos) < params.mainQueueNanos && link.delayNanos(nowNanos) < params.mainDelayNanos
+        return link.queueNanos(nowNanos) < params.mainQueueNanos + min(link.spreadNanos(), params.spreadMaxNanos) &&
+            link.delayNanos(nowNanos) < params.mainDelayNanos
     }
 
     /**
@@ -44,9 +45,18 @@ internal class LinkReserve(private val params: ReserveParams) {
      */
     fun worth(link: LinkState, links: Collection<LinkState>, nowNanos: Long): Boolean {
         if (link.spare.working || link.spare.packetNanos == 0L) return true
+        if (unknown(link, nowNanos)) return true
         val limit = max(mainDelay(links, nowNanos), if (strained) params.lagNanos else 0L)
         return link.spare.backlogNanos(nowNanos) + link.spare.packetNanos <= limit
     }
+
+    /**
+     * Главному плохо, а скорость запасного помним с тех пор, как он сам стоял. Обычной пробы не будет, ей нужен
+     * живой главный, поэтому пробой служит сам поток: три пакета, и [onDataSent] замкнёт их keepalive. Больше
+     * нельзя: свежий замер говорит, что сеть пуста, но не говорит, что быстра, а на 50 кбит/с каждый пакет — 0,2 с.
+     */
+    private fun unknown(link: LinkState, nowNanos: Long) =
+        strained && link.drained(params.mainQueueNanos, nowNanos) && link.unanswered < params.probeSmall
 
     /**
      * Несёт ли линк поток при живом главном. Новому в начале эфира, пока ответ на пробу в пути, даём немного
@@ -95,7 +105,8 @@ internal class LinkReserve(private val params: ReserveParams) {
 
     private fun lagging(link: LinkState, links: Collection<LinkState>, nowNanos: Long): Boolean {
         if (!link.measured) return false
-        val limit = link.delayNanos(nowNanos) - params.lagNanos
+        // сам линк судим по сглаженной: одного быстрого ответа мало, чтобы не считать его отставшим
+        val limit = link.steadyDelayNanos(nowNanos) - params.lagNanos
         var faster = false
         var proven = 0.0
         for (other in links) {
@@ -137,7 +148,7 @@ internal class LinkReserve(private val params: ReserveParams) {
     private fun retire(link: LinkState, nowNanos: Long) {
         val spare = link.spare
         spare.working = false
-        spare.onQueue(link.queueNanos(nowNanos), link.unanswered, nowNanos)
+        spare.onQueue(link.steadyDelayNanos(nowNanos) - link.normNanos(), link.unanswered, nowNanos)
         if (nowNanos - spare.workSinceNanos > params.forgiveNanos) spare.holdNanos = 0L
         fail(link, nowNanos)
     }
@@ -154,7 +165,7 @@ internal class LinkReserve(private val params: ReserveParams) {
     fun onDataSent(carrier: LinkState, links: Collection<LinkState>, data: ByteArray, length: Int, nowNanos: Long, sink: SchedulerActionSink) {
         if (SrtInspector.isRetransmit(data, length)) return
         demand.add(1, nowNanos)
-        if (!carrier.spare.working) carrier.spare.onPacket(nowNanos)
+        if (!carrier.spare.working) onSpareSent(carrier, nowNanos, sink)
         for (link in links) {
             val spare = link.spare
             if (spare.working || link === carrier || length > copy.size || !usable(link, nowNanos)) continue
@@ -177,7 +188,18 @@ internal class LinkReserve(private val params: ReserveParams) {
         SrtInspector.markRetransmit(copy)
         if (!sink.sendOnLink(link.id, copy, length)) return fail(link, nowNanos)
         link.lastSentNanos = nowNanos
-        if (--link.spare.probeLeft > 0) return
+        if (--link.spare.probeLeft == 0) closeProbe(link, nowNanos, sink)
+    }
+
+    private fun onSpareSent(link: LinkState, nowNanos: Long, sink: SchedulerActionSink) {
+        val spare = link.spare
+        spare.onPacket(nowNanos)
+        if (strained && link.measured && spare.probeLeft == 0 && spare.probeStampNanos == 0L && link.unanswered == params.probeSmall) {
+            closeProbe(link, nowNanos, sink)
+        }
+    }
+
+    private fun closeProbe(link: LinkState, nowNanos: Long, sink: SchedulerActionSink) {
         link.spare.probeStampNanos = nowNanos
         if (!sink.sendOnLink(link.id, SrtlaCodec.keepalive(nowNanos))) fail(link, nowNanos)
     }
@@ -188,7 +210,8 @@ internal class LinkReserve(private val params: ReserveParams) {
         if (spare.probeStampNanos == 0L || sentAtNanos != spare.probeStampNanos) return
         spare.probeStampNanos = 0L
         val queue = (nowNanos - sentAtNanos - link.normNanos()).coerceAtLeast(0L)
-        spare.packetNanos = queue / (if (spare.probeBig) params.probeBig else params.probeSmall)
+        // не 0: он значит «скорость неизвестна»
+        spare.packetNanos = max(1L, queue / (if (spare.probeBig) params.probeBig else params.probeSmall))
         when {
             queue > params.probeQueueNanos -> fail(link, nowNanos)
             spare.probeBig -> work(link, nowNanos)

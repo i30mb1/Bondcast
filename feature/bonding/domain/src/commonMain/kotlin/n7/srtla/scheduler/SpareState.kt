@@ -36,7 +36,7 @@ internal class SpareState {
     fun backlogNanos(nowNanos: Long): Long = max(0L, busyUntilNanos - nowNanos)
 
     fun onQueue(queueNanos: Long, packets: Int, nowNanos: Long) {
-        packetNanos = queueNanos / max(1, packets)
+        packetNanos = max(1L, queueNanos / max(1, packets))
         busyUntilNanos = nowNanos + queueNanos
     }
 
