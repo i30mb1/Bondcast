@@ -16,6 +16,7 @@ class TelemetryApiWithHomeAddressTest {
 
     private var atHome = true
     private var forgotten = 0
+    private val failed = ArrayList<String?>()
     private var result: SendResult = SendResult.Received(1, matched = true)
     private val sentTo = ArrayList<TelemetryAddress>()
 
@@ -33,6 +34,9 @@ class TelemetryApiWithHomeAddressTest {
         },
         object : HomeRoute {
             override suspend fun hostFor(server: HomeServer): String? = home.host.takeIf { atHome }
+            override fun failed(host: String?) {
+                failed += host
+            }
             override fun forget() {
                 forgotten++
             }
@@ -47,14 +51,16 @@ class TelemetryApiWithHomeAddressTest {
         atHome = false
         send()
         assertEquals(listOf(home, outside), sentTo)
-        assertEquals(0, forgotten)
+        assertEquals(emptyList(), failed)
     }
 
     @Test
     fun `не дошло и следующая попытка выбирает адрес заново`() = runTest {
         result = SendResult.Failed
         assertEquals(SendResult.Failed, send())
-        assertEquals(1, forgotten)
+        atHome = false
+        send()
+        assertEquals(listOf<String?>(home.host, null), failed)
     }
 
     @Test

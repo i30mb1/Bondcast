@@ -32,7 +32,7 @@ public class StreamEngineWithHomeAddress(
             throw e
         } catch (e: Exception) {
             homeFailures = if (home == null) 0 else homeFailures + 1
-            route.forget()
+            route.failed(home)
             throw e
         }
     }

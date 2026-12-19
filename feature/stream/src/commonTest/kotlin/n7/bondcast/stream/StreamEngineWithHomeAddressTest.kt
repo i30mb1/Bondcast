@@ -15,6 +15,7 @@ class StreamEngineWithHomeAddressTest {
     private var home: String? = "192.168.31.133"
     private var asked = 0
     private var forgotten = 0
+    private val failed = ArrayList<String?>()
     private var broken = false
     private val started = ArrayList<Pair<String, Int>>()
 
@@ -36,6 +37,9 @@ class StreamEngineWithHomeAddressTest {
         },
         object : HomeRoute {
             override suspend fun hostFor(server: HomeServer): String? = home.also { asked++ }
+            override fun failed(host: String?) {
+                failed += host
+            }
             override fun forget() {
                 forgotten++
             }
@@ -57,7 +61,9 @@ class StreamEngineWithHomeAddressTest {
         assertEquals(1, forgotten)
         broken = true
         assertFails { engine.startStream(settings) }
-        assertEquals(2, forgotten)
+        home = null
+        assertFails { engine.startStream(settings) }
+        assertEquals(listOf<String?>("192.168.31.133", null), failed)
     }
 
     @Test

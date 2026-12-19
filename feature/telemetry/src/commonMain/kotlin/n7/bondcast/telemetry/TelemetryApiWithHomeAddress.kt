@@ -13,21 +13,22 @@ internal class TelemetryApiWithHomeAddress(
     private val route: HomeRoute,
 ) : TelemetryApi {
 
-    override suspend fun send(server: TelemetryServer, session: String, offset: Long, body: ByteArray, timeoutMs: Long): SendResult =
-        origin.send(nearest(server), session, offset, body, timeoutMs).also {
+    override suspend fun send(server: TelemetryServer, session: String, offset: Long, body: ByteArray, timeoutMs: Long): SendResult {
+        val home = homeOf(server)
+        return origin.send(server.at(home), session, offset, body, timeoutMs).also {
             // по выбранному адресу не дошло — перед повтором выберем заново
-            if (it == SendResult.Failed) route.forget()
+            if (it == SendResult.Failed) route.failed(home)
         }
+    }
 
     override suspend fun ping(server: TelemetryServer): TelemetryCheck {
         // человек нажал «Проверить» — ему нужен ответ про сейчас
         route.forget()
-        return origin.ping(nearest(server))
+        return origin.ping(server.at(homeOf(server)))
     }
 
-    private suspend fun nearest(server: TelemetryServer): TelemetryServer {
-        val home = server.home ?: return server
-        val host = route.hostFor(home) ?: return server
-        return server.copy(address = TelemetryAddress(host, home.homePort))
-    }
+    private suspend fun homeOf(server: TelemetryServer): String? = server.home?.let { route.hostFor(it) }
+
+    private fun TelemetryServer.at(host: String?): TelemetryServer =
+        if (host == null || home == null) this else copy(address = TelemetryAddress(host, home.homePort))
 }
