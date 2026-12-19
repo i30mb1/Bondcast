@@ -19,6 +19,7 @@ class TelemetryApiWithHomeAddressTest {
     private val failed = ArrayList<String?>()
     private var result: SendResult = SendResult.Received(1, matched = true)
     private val sentTo = ArrayList<TelemetryAddress>()
+    private val checks = HashMap<TelemetryAddress, TelemetryCheck>()
 
     private val api = TelemetryApiWithHomeAddress(
         object : TelemetryApi {
@@ -29,7 +30,7 @@ class TelemetryApiWithHomeAddressTest {
 
             override suspend fun ping(server: TelemetryServer): TelemetryCheck {
                 sentTo += server.address
-                return TelemetryCheck.OK
+                return checks[server.address] ?: TelemetryCheck.OK
             }
         },
         object : HomeRoute {
@@ -68,6 +69,18 @@ class TelemetryApiWithHomeAddressTest {
         assertEquals(TelemetryCheck.OK, api.ping(server))
         assertEquals(listOf(home), sentTo)
         assertEquals(1, forgotten)
+    }
+
+    @Test
+    fun `дома пароль сменился а внешний адрес не открывается`() = runTest {
+        // сервер домашний адрес не подтвердил: ответ с другим паролем подтверждением не бывает
+        atHome = false
+        checks[outside] = TelemetryCheck.NO_ANSWER
+        checks[home] = TelemetryCheck.WRONG_PASSWORD
+        assertEquals(TelemetryCheck.WRONG_PASSWORD, api.ping(server))
+        // остальным ответам неподтверждённого адреса веры нет
+        checks[home] = TelemetryCheck.UNEXPECTED
+        assertEquals(TelemetryCheck.NO_ANSWER, api.ping(server))
     }
 
     @Test

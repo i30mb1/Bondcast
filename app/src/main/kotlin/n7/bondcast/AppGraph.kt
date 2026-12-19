@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
@@ -18,6 +19,8 @@ import n7.bondcast.service.StreamService
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
+import n7.bondcast.stream.LocalAccess
+import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.telemetry.telemetry
@@ -58,6 +61,12 @@ internal class AppGraph(application: Application) {
             homeRoute,
             observer = telemetry,
         )
+    val serverTroubles = ServerTroubles(
+        streamController.phase,
+        settingsRepository.settings,
+        homeProbe(application, homeSearch),
+        access = { if (application.mayUseLocalNetwork()) LocalAccess.GRANTED else LocalAccess.DENIED },
+    )
 }
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph

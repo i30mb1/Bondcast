@@ -1,5 +1,8 @@
 package n7.bondcast.telemetry
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import n7.bondcast.home.HomeRoute
 import n7.bondcast.settings.TelemetryAddress
 import n7.bondcast.settings.TelemetryCheck
@@ -24,7 +27,20 @@ internal class TelemetryApiWithHomeAddress(
     override suspend fun ping(server: TelemetryServer): TelemetryCheck {
         // человек нажал «Проверить» — ему нужен ответ про сейчас
         route.forget()
-        return origin.ping(server.at(homeOf(server)))
+        val home = homeOf(server)
+        val answer = origin.ping(server.at(home))
+        return if (answer == TelemetryCheck.NO_ANSWER && home == null && refusesPasswordAtHome(server)) TelemetryCheck.WRONG_PASSWORD else answer
+    }
+
+    /**
+     * Пароль на сервере сменили, а внешний адрес из дома не открывается: без этого вопроса вышло бы «сервер не отвечает», и
+     * человек пошёл бы чинить роутер. Данных по этим адресам не шлём, верим только отказу.
+     */
+    private suspend fun refusesPasswordAtHome(server: TelemetryServer): Boolean = coroutineScope {
+        server.home?.hosts.orEmpty()
+            .map { host -> async { origin.ping(server.at(host)) == TelemetryCheck.WRONG_PASSWORD } }
+            .awaitAll()
+            .any { it }
     }
 
     private suspend fun homeOf(server: TelemetryServer): String? = server.home?.let { route.hostFor(it) }

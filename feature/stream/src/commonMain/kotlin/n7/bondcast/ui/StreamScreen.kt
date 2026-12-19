@@ -68,6 +68,7 @@ import n7.bondcast.steps.StepsBadge
 import n7.bondcast.steps.StepsCounter
 import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
+import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.isAutoMinBitrate
 import n7.bondcast.stream.StreamPhase
@@ -93,6 +94,7 @@ import n7.bondcast.ui.components.OverlaysIcon
 import n7.bondcast.ui.components.OverlaysPanel
 import n7.bondcast.ui.components.RailButton
 import n7.bondcast.ui.components.RailFadeColumn
+import n7.bondcast.ui.components.ServerTroubleCard
 import n7.bondcast.ui.components.StatsIcon
 import n7.bondcast.ui.components.StatusDot
 import n7.bondcast.ui.components.StepsOverlaySection
@@ -132,6 +134,7 @@ public fun StreamScreen(
     twitchViewerCount: Int?,
     twitchViewerNames: List<String>,
     cameraHost: CameraHost,
+    serverTrouble: ServerTrouble?,
 ) {
     val phase by controller.phase.collectAsState()
     val currentCamera by controller.currentCamera.collectAsState()
@@ -378,6 +381,7 @@ public fun StreamScreen(
                 onViewersClick = { panels.toggle(PANEL_VIEWERS) },
             )
             ConnectionHealthChip(overall = overallHealth)
+            ServerTroubleCard(serverTrouble)
         }
 
         val streaming = phase !is StreamPhase.Idle

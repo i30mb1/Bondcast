@@ -11,6 +11,7 @@ import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.Log
@@ -20,6 +21,8 @@ import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
+import n7.bondcast.stream.LocalAccess
+import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
@@ -77,6 +80,12 @@ internal class AppContainer(bridge: MediaBridge) {
         },
         observer = telemetry,
         networkArrivals = networkArrivals(),
+    )
+    val serverTroubles = ServerTroubles(
+        streamController.phase,
+        settingsRepository.settings,
+        homeProbe(homeSearch, ::homeInterface),
+        access = { LocalAccess.UNKNOWN },
     )
 
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение

@@ -39,8 +39,7 @@ internal class LocalNetworkAccess(private val context: Context) {
         private set
 
     val granted: Boolean
-        get() = Build.VERSION.SDK_INT < ANDROID_17 ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        get() = context.mayUseLocalNetwork()
 
     /** Спрашивает, если ещё не разрешено. После двух отказов система отвечает «нет» сама, без окна. */
     suspend fun request(): Boolean {
@@ -58,11 +57,12 @@ internal class LocalNetworkAccess(private val context: Context) {
         answer?.complete(allowed)
         answer = null
     }
-
-    private companion object {
-        const val ANDROID_17 = 37
-    }
 }
+
+internal fun Context.mayUseLocalNetwork(): Boolean = Build.VERSION.SDK_INT < ANDROID_17 ||
+    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+private const val ANDROID_17 = 37
 
 @Composable
 internal fun rememberLocalNetworkAccess(): LocalNetworkAccess {
@@ -78,13 +78,17 @@ internal fun rememberLocalNetworkAccess(): LocalNetworkAccess {
  * чем это кончится: сама система о причине молчит, эфир просто не подключится.
  *
  * @param wanted доступ пригодится. @param needed без него эфира не будет; когда есть и внешний адрес, об отказе молчим.
+ * @param blocked эфир уже не вышел, и дело в этом: с домашним Wi-Fi внешний адрес часто не открывается. Окно показываем
+ * один раз, а не на каждую попытку; системное не спрашиваем — на него уже ответили.
  */
 @Composable
-internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, needed: Boolean) {
+internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, needed: Boolean, blocked: Boolean) {
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(wanted, needed) { denied = wanted && !access.request() && needed }
-    if (!denied || access.allowed) return
+    LaunchedEffect(blocked) { if (blocked) denied = true }
+    // allowed — состояние, по нему окно закроется само; granted — разрешили тем временем в настройках телефона
+    if (!denied || access.allowed || access.granted) return
     AlertDialog(
         onDismissRequest = { denied = false },
         title = { Text(stringResource(R.string.app_local_network_title)) },

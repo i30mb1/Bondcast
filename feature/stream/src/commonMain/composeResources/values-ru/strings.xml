@@ -67,4 +67,15 @@
     <string name="stream_camera_main_numbered">Осн %1$d</string>
     <string name="stream_camera_ultra">Ультра</string>
     <string name="stream_camera_tele">Теле</string>
+
+    <!-- Почему эфир не выходит (ServerTroubleCard.kt) -->
+    <string name="stream_trouble_silent_title">Сервер не отвечает</string>
+    <string name="stream_trouble_silent_text">Проверь компьютер с сервером: включён ли он, в этой ли сети и запущен ли start.bat. Если запущен — открой панель, она покажет, что не работает. Телефон продолжает пробовать сам.</string>
+    <string name="stream_trouble_silent_access_text">Проверь компьютер с сервером: включён ли он, в этой ли сети и запущен ли start.bat. И разрешён ли Bondcast доступ: Настройки → Конфиденциальность и безопасность → Локальная сеть. Телефон продолжает пробовать сам.</string>
+    <string name="stream_trouble_password_title">Пароль на сервере сменился</string>
+    <string name="stream_trouble_password_text">Отсканируй код из панели заново: настройки → значок камеры у адреса сервера. Потом нажми «Завершить» и снова выйди в эфир.</string>
+    <string name="stream_trouble_refuses_title">Сервер не принимает эфир</string>
+    <string name="stream_trouble_refuses_text">Компьютер отвечает, а эфир до него не доходит. Открой панель на компьютере: она покажет, что не работает и что нажать.</string>
+    <string name="stream_trouble_access_title">Нет доступа к домашней сети</string>
+    <string name="stream_trouble_access_text">Сервер рядом, но Android не пускает к нему приложение. Разреши «Устройства поблизости»: настройки телефона → Приложения → Bondcast → Разрешения.</string>
 </resources>

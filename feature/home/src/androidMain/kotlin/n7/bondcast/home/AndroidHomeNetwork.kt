@@ -21,16 +21,28 @@ public class AndroidHomeNetwork(private val network: Network) : HomeNetwork {
 }
 
 public fun homeRoute(context: Context, search: HomeSearch): HomeRoute {
-    val manager = requireNotNull(context.applicationContext.getSystemService(ConnectivityManager::class.java))
-    return HomeRouteImpl(
-        search,
-        network = {
-            manager.activeNetwork?.takeIf { network ->
-                val capabilities = manager.getNetworkCapabilities(network)
-                capabilities != null && HOME_TRANSPORTS.any(capabilities::hasTransport)
-            }?.let(::AndroidHomeNetwork)
-        },
-    )
+    val manager = context.connectivity()
+    return HomeRouteImpl(search, network = { manager.activeNetwork?.takeIf(manager::mayBeHome)?.let(::AndroidHomeNetwork) })
+}
+
+/**
+ * Спрашивает через Wi-Fi или кабель, даже если главная сеть сейчас сотовая: так бывает, когда дома пропал интернет, а
+ * бондинг всё равно идёт через обе.
+ */
+public fun homeProbe(context: Context, search: HomeSearch): HomeProbe {
+    val manager = context.connectivity()
+    return homeProbe(search) {
+        @Suppress("DEPRECATION") // замена — подписка на сети, а вопрос разовый
+        (listOfNotNull(manager.activeNetwork) + manager.allNetworks).firstOrNull(manager::mayBeHome)?.let(::AndroidHomeNetwork)
+    }
+}
+
+private fun Context.connectivity(): ConnectivityManager =
+    requireNotNull(applicationContext.getSystemService(ConnectivityManager::class.java))
+
+private fun ConnectivityManager.mayBeHome(network: Network): Boolean {
+    val capabilities = getNetworkCapabilities(network) ?: return false
+    return HOME_TRANSPORTS.any(capabilities::hasTransport)
 }
 
 private val HOME_TRANSPORTS = listOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_ETHERNET)

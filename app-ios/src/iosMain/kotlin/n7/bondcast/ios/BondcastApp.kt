@@ -130,6 +130,7 @@ private fun App(graph: AppContainer) {
             telemetry = graph.telemetry,
         )
     } else {
+        val serverTrouble by graph.serverTroubles.trouble.collectAsState()
         StreamScreen(
             controller = graph.streamController,
             settings = current,
@@ -149,6 +150,7 @@ private fun App(graph: AppContainer) {
             twitchViewerCount = twitchViewers?.total,
             twitchViewerNames = twitchViewers?.names ?: emptyList(),
             cameraHost = graph.cameraHost,
+            serverTrouble = serverTrouble,
         )
     }
 }
