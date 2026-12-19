@@ -1,0 +1,47 @@
+// Подпись и заголовки приёма — ровно то, что описано в docs/telemetry.md.
+const crypto = require('crypto');
+
+// Id эфира становится именем файла, поэтому проверка строгая: ни точек, ни слешей.
+const ID_RE = /^[a-z0-9-]{8,40}$/;
+const NUMBER_RE = /^\d{1,15}$/;
+const SIGN_RE = /^[0-9a-f]{64}$/;
+
+// Без похожих знаков (0/o, 1/l/i): пароль иногда вводят руками с экрана.
+const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PASSWORD_LENGTH = 16; // ≈79 бит: перехваченную подпись перебором не вскрыть
+
+function generatePassword() {
+  let out = '';
+  for (let i = 0; i < PASSWORD_LENGTH; i++) out += PASSWORD_ALPHABET[crypto.randomInt(PASSWORD_ALPHABET.length)];
+  return out;
+}
+
+function signature(password, { session, offset, time }, body) {
+  return crypto
+    .createHmac('sha256', Buffer.from(password, 'utf8'))
+    .update(`v1\n${session}\n${offset}\n${time}\n`)
+    .update(body)
+    .digest();
+}
+
+// null — заголовки неверны. Смещение и время остаются и строкой: подписана именно она.
+function parseHeaders(headers) {
+  const session = headers['x-bondcast-session'];
+  const offset = headers['x-bondcast-offset'];
+  const time = headers['x-bondcast-time'];
+  const sign = headers['x-bondcast-sign'];
+  if (!ID_RE.test(session || '') || !NUMBER_RE.test(offset || '') || !NUMBER_RE.test(time || '') || !SIGN_RE.test(sign || '')) return null;
+  return { session, offset, time, sign };
+}
+
+// timingSafeEqual: время ответа не подсказывает, сколько первых байт подписи угадано.
+function verify(password, parsed, body) {
+  return crypto.timingSafeEqual(signature(password, parsed, body), Buffer.from(parsed.sign, 'hex'));
+}
+
+// Отпечаток имени потока: само имя — ключ к эфиру, в файлы оно не попадает.
+function streamHash(name) {
+  return crypto.createHash('sha256').update(String(name), 'utf8').digest('hex').slice(0, 8);
+}
+
+module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, parseHeaders, verify, streamHash };

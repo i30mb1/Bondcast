@@ -69,6 +69,33 @@ services:
         restart: true
     logging: *logging
 
+  # Данные об эфире (docs/telemetry.md): принимает с телефона, что происходит со связью,
+  # отдаёт панели, по переключателю пишет пришедшее видео. Отдельный контейнер, а не
+  # панель: порт открыт в интернет, а у панели есть доступ к Docker. Стриму он не нужен —
+  # start.bat поднимает его последним, и занятый 5000/tcp запуску не мешает.
+  # Те же параметры — в SPECS в panel/server.js, менять вместе.
+  telemetry:
+    build: ./telemetry
+    image: bondcast-telemetry:latest
+    container_name: bondcast-telemetry
+    restart: unless-stopped
+    networks: [bondcast-net]
+    ports:
+      # Тот же номер, что у бондинга, но TCP: в приложении для него отдельного поля нет.
+      # 5001 (чтение для панели) наружу не публикуется.
+      - "${BIND_IP:-0.0.0.0}:5000:5000/tcp"
+    environment:
+      - TZ_OFFSET_MIN=${TZ_OFFSET_MIN:-0}
+    volumes:
+      # Пароль, эфиры и видео — рядом со start.bat, чтобы их можно было просто взять.
+      - ./telemetry-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 100
+    logging: *logging
+
   panel:
     build: ./panel
     image: stream-panel:latest

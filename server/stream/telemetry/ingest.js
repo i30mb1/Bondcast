@@ -1,0 +1,176 @@
+// Внешний слушатель: единственное, что в этом контейнере видно из интернета.
+// Правила ответа — docs/telemetry.md. До проверки подписи сервер ничего не пишет и
+// ничего о себе не говорит: ни что за эфиры лежат, ни сколько места осталось.
+const http = require('http');
+const { parseHeaders, verify } = require('./sign');
+
+const MAX_BODY = 256 * 1024;
+const PING_ID = 'ping-check';
+const MAX_CONNECTIONS = 100;
+const MAX_PER_ADDRESS = 20;
+const RATES = {
+  // Запросов в секунду с адреса, ещё до подписи.
+  address: { rate: 20, burst: 60 },
+  // Docker Desktop прячет всех клиентов за адресом своей сети — тут «адрес» это весь интернет сразу.
+  shared: { rate: 200, burst: 400 },
+  // Неверных подписей с адреса.
+  failure: { rate: 0.5, burst: 30 },
+  // Кусков одного эфира: запас на догон после долгого обрыва.
+  session: { rate: 10, burst: 60 },
+};
+
+const PRIVATE_RE = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i;
+
+// Ведро токенов на ключ. Ключи приходят снаружи, поэтому их число ограничено.
+function createBuckets({ rate, burst }, now, maxKeys = 5000) {
+  const buckets = new Map();
+  return (key) => {
+    const t = now();
+    const b = buckets.get(key) || { left: burst, at: t };
+    b.left = Math.min(burst, b.left + ((t - b.at) / 1000) * rate);
+    b.at = t;
+    const ok = b.left >= 1;
+    if (ok) b.left -= 1;
+    buckets.delete(key); // в конец очереди: выкидываем того, кто дольше всех молчал
+    buckets.set(key, b);
+    if (buckets.size > maxKeys) buckets.delete(buckets.keys().next().value);
+    return ok;
+  };
+}
+
+// null — тело больше предела, undefined — клиент отвалился на полпути.
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        chunks.length = 0;
+        resolve(null);
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('close', () => resolve(undefined));
+    req.on('error', () => resolve(undefined));
+  });
+}
+
+function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS }) {
+  const r = { ...RATES, ...rates };
+  const takeAddress = createBuckets(r.address, now);
+  const takeShared = createBuckets(r.shared, now);
+  const takeFailure = createBuckets(r.failure, now);
+  const takeSession = createBuckets(r.session, now);
+  let lastFailureLog = 0;
+
+  function reply(res, status, body) {
+    const text = body ? JSON.stringify(body) : '';
+    res.writeHead(status, {
+      ...(text ? { 'Content-Type': 'application/json' } : {}),
+      'Content-Length': Buffer.byteLength(text),
+      'Cache-Control': 'no-store',
+    });
+    res.end(text);
+  }
+
+  // Отказ, не принимая тело. Отвечаем, когда клиент дослал своё (в никуда, в память не
+  // копим): закрытое раньше соединение сбрасывается, и ответ теряется вместе с ним.
+  // Кто шлёт дольше двух секунд — обойдётся без вежливости.
+  function refuse(req, res, status) {
+    let done = false;
+    const finish = (late) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (res.destroyed) return;
+      reply(res, status);
+      if (late) res.on('finish', () => req.socket.destroy());
+    };
+    const timer = setTimeout(() => finish(true), 2000);
+    req.on('end', () => finish(false));
+    req.on('close', () => finish(false));
+    if (req.readableEnded) finish(false);
+    else req.resume();
+  }
+
+  async function handle(req, res) {
+    const receivedAt = now();
+    const address = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+    const take = PRIVATE_RE.test(address) ? takeShared : takeAddress;
+    if (!take(address)) return refuse(req, res, 429);
+
+    const isPing = req.url === '/v1/ping';
+    if (req.method !== 'POST' || (!isPing && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
+    const head = parseHeaders(req.headers);
+    if (!head) return refuse(req, res, 400);
+    if (Number(req.headers['content-length']) > MAX_BODY) return refuse(req, res, 413);
+
+    const body = await readBody(req);
+    if (body === undefined) return undefined;
+    if (body === null) return refuse(req, res, 413);
+
+    if (!verify(store.getPassword(), head, body)) {
+      if (!takeFailure(address)) return refuse(req, res, 429);
+      if (receivedAt - lastFailureLog > 60000) {
+        lastFailureLog = receivedAt;
+        log(`подпись не сошлась (${address}) — в приложении другой пароль`);
+      }
+      return reply(res, 401);
+    }
+    req.socket.trusted = true;
+
+    const offset = Number(head.offset);
+    if (isPing) {
+      return head.session === PING_ID && offset === 0 && body.length === 0 ? reply(res, 200, { ok: true }) : reply(res, 400);
+    }
+    if (body.length === 0 || head.session === PING_ID) return reply(res, 400);
+    if (!takeSession(head.session)) return reply(res, 429);
+    const { status, size } = await store.append({ id: head.session, offset, sentAt: Number(head.time), receivedAt, body, from: address });
+    return status === 200 || status === 409 ? reply(res, status, { size }) : reply(res, status);
+  }
+
+  const server = http.createServer({
+    maxHeaderSize: 8 * 1024,
+    headersTimeout: 10 * 1000,
+    // 256 КБ за минуту — это 35 кбит/с: медленнее живая сеть не бывает, медленнее только атака.
+    requestTimeout: 60 * 1000,
+    keepAliveTimeout: 30 * 1000,
+    connectionsCheckingInterval: 5 * 1000,
+  }, (req, res) => {
+    handle(req, res).catch((e) => {
+      log(`сбой приёма: ${e.message}`);
+      if (!res.headersSent) reply(res, 500);
+      else req.socket.destroy();
+    });
+  });
+
+  const sockets = new Set(); // порядок вставки = возраст
+  server.on('connection', (socket) => {
+    const address = (socket.remoteAddress || '').replace(/^::ffff:/, '');
+    socket.address4 = address;
+    socket.on('error', () => socket.destroy());
+    const own = PRIVATE_RE.test(address) ? 0 : [...sockets].filter((s) => s.address4 === address).length;
+    if (own >= maxPerAddress) {
+      socket.destroy();
+      return;
+    }
+    // Мест нет — освобождает самое старое соединение без верной подписи. Просто отказывать
+    // новым нельзя: сотня молчащих соединений закрыла бы дверь и самому стримеру.
+    if (sockets.size >= maxConnections) {
+      const list = [...sockets];
+      const victim = list.find((s) => !s.trusted) || list[0];
+      sockets.delete(victim); // сразу, а не по 'close': иначе десять новых разом выгнали бы одного и того же
+      victim.destroy();
+    }
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  server.on('clientError', (e, socket) => socket.destroy());
+
+  return server;
+}
+
+module.exports = { createIngest, MAX_BODY, PING_ID };

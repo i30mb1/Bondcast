@@ -32,6 +32,13 @@
     --green: #2fbf5b;
     --warn: #d99a20;
     --danger: #ff5252;
+    /* Ряды графиков («Данные об эфире»): порядок закреплён, соседние различимы и при
+       дальтонизме, все не бледнее 3:1 на карточке. */
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
 
     --fs-xs: 12px;
     --fs-s: 13px;
@@ -490,6 +497,67 @@
   .row-label b { display: block; }
   .row-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 
+  /* --- «Данные об эфире» (telemetry.js) --- */
+  .tele-steps { margin: 0; padding: 0; list-style: none; counter-reset: tele; display: flex; flex-direction: column; gap: 12px; color: var(--text-secondary); }
+  .tele-steps li { counter-increment: tele; display: flex; gap: 12px; align-items: flex-start; }
+  .tele-steps li::before {
+    content: counter(tele); width: 22px; height: 22px; margin-top: -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent);
+    font-size: var(--fs-xs); font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .tele-steps b { color: var(--text); }
+  .tele-link, .tele-link:hover:not(:disabled) { display: inline; height: auto; padding: 0; background: none; color: var(--accent); white-space: normal; line-height: inherit; }
+  .tele-sessions { display: flex; flex-direction: column; gap: 4px; }
+  .tele-sessions + button { margin-top: 8px; }
+  .tele-session, .tele-video { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: var(--r-s); border: 1px solid transparent; background: var(--step); }
+  .tele-session { width: 100%; height: auto; min-height: 44px; color: var(--text-secondary); font-weight: 400; text-align: left; justify-content: flex-start; white-space: normal; line-height: 1.35; }
+  .tele-session.is-active, .tele-session.is-active:hover { background: var(--accent-dim); border-color: var(--accent); }
+  .tele-session-txt { flex: 1; min-width: 0; }
+  .tele-session-txt b { display: block; color: var(--text); font-weight: 600; }
+  .tele-session-txt .row-meta { overflow-wrap: anywhere; }
+  .tele-video { flex-wrap: wrap; }
+  .tele-video .tele-session-txt { min-width: 140px; }
+  .tele-danger, .tele-danger:hover:not(:disabled) { background: var(--danger); color: #1a0505; }
+  .tele-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--divider); padding-top: 16px; }
+  .tele-head-txt { flex: 1; min-width: 220px; }
+  .tele-head-txt > b { font-size: var(--fs-m); }
+  .tele-menu { position: relative; }
+  .tele-menu-btn { display: flex; align-items: center; height: var(--h-s); padding: 0 14px; border-radius: var(--r-s); background: var(--elevated); font-weight: 600; cursor: pointer; list-style: none; }
+  .tele-menu-btn::-webkit-details-marker { display: none; }
+  .tele-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; padding: 4px; background: var(--elevated); border: 1px solid var(--divider); border-radius: var(--r-s); box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+  .tele-menu-list a { display: block; padding: 8px 12px; border-radius: 5px; color: var(--text); text-decoration: none; white-space: nowrap; }
+  .tele-menu-list a:hover { background: var(--divider); }
+  .tele-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 8px; }
+  .tele-tile { background: var(--step); border-radius: var(--r-s); padding: 10px 12px; }
+  .tele-tile span { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+  .tele-tile b { font-size: var(--fs-m); font-weight: 600; }
+  .tele-range { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .tele-range > :empty { display: none; }
+  .tele-charts { position: relative; display: flex; flex-direction: column; gap: 16px; user-select: none; }
+  .tele-chart { position: relative; }
+  /* Вертикальный жест пальцем — прокрутка страницы, горизонтальный — выделение куска. */
+  .tele-chart canvas { display: block; width: 100%; cursor: crosshair; touch-action: pan-y; }
+  /* Фон — чтобы линия под курсором не перечёркивала подписи. */
+  .tele-chart-head { position: relative; z-index: 1; background: var(--card); display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; min-height: 20px; }
+  .tele-chart-head > b { font-weight: 600; }
+  .tele-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-left: auto; font-size: var(--fs-xs); color: var(--text-secondary); }
+  .tele-key { display: inline-flex; align-items: center; gap: 6px; }
+  .tele-key i { width: 12px; height: 3px; border-radius: 2px; }
+  .tele-key b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .tele-lanes { position: absolute; left: 44px; top: 0; pointer-events: none; }
+  .tele-lanes span { display: block; height: 24px; font-size: 11px; line-height: 12px; color: var(--text-muted); }
+  .tele-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text-muted); pointer-events: none; }
+  .tele-drag { position: absolute; top: 0; bottom: 0; background: var(--accent-dim); border: solid var(--accent); border-width: 0 1px; pointer-events: none; }
+  .tele-tip {
+    position: absolute; z-index: 15; pointer-events: none; width: max-content; max-width: 280px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+    background: var(--elevated); border: 1px solid var(--divider); border-radius: var(--r-s); font-size: var(--fs-xs); box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  }
+  .tele-tip > b { font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+  .tele-tip-event { display: flex; gap: 8px; align-items: baseline; }
+  .tele-events { max-height: 260px; overflow-y: auto; border-radius: var(--r-s); background: var(--input-bg); padding: 4px; }
+  .tele-events:empty { display: none; }
+  .tele-event { width: 100%; height: auto; min-height: 28px; padding: 5px 8px; gap: 10px; background: none; color: var(--text-secondary); font-weight: 400; text-align: left; justify-content: flex-start; align-items: baseline; white-space: normal; line-height: 1.35; }
+  .tele-event time { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-muted); flex-shrink: 0; }
+
   .update-banner {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
     background: var(--accent-dim); border: 1px solid rgba(59,130,246,0.35); border-radius: var(--r-l);
@@ -680,6 +748,24 @@
     </div>
   </div>
 
+  <!-- ======================= Данные об эфире =======================
+       Содержимое рисует telemetry.js: эфиры и графики, запись видео, пароль и порт. -->
+  <div class="section-panel" data-section-panel="telemetry">
+    <div class="feature-card">
+      <div class="feature-card-head">
+        <div class="feature-card-icon" data-icon="chart"></div>
+        <div class="feature-card-title">
+          <b>Данные об эфире</b>
+          <div class="row-meta">Что было со связью, секунда за секундой</div>
+        </div>
+      </div>
+      <div class="flow-warn" id="telemetryError" hidden></div>
+      <div class="feature-card-body" id="telemetryBody"><div class="status-line"><span class="spinner"></span>Загружаю…</div></div>
+    </div>
+    <div class="card stack" id="telemetryVideo" hidden></div>
+    <div class="card stack" id="telemetryAccess" hidden></div>
+  </div>
+
   <!-- ======================= Логи =======================
        Пункт есть всегда, но живой лог внутри появляется только с #debug —
        рядовому стримеру хватает кнопки «Скачать логи». -->
@@ -718,5 +804,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="telemetry.js"></script>
 </body>
 </html>

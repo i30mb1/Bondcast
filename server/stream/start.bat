@@ -221,7 +221,7 @@ if "%UPDATE_MODE%"=="1" goto build
 :: "overlay" belongs in this list too - it publishes 8082 like the rest, and leaving it
 :: behind is exactly how the two-compose-projects clash described at the top of
 :: docker-compose.yml shows up in practice.
-docker rm -f srs srtla-rec stream-panel overlay asr-worker enhance-worker >nul 2>nul
+docker rm -f srs srtla-rec stream-panel bondcast-telemetry overlay asr-worker enhance-worker >nul 2>nul
 
 :: Preflight: is anything else already sitting on the ports we publish? Without this,
 :: "docker compose up" below just dies with an English wall of text ("Bind for
@@ -231,13 +231,14 @@ docker rm -f srs srtla-rec stream-panel overlay asr-worker enhance-worker >nul 2
 :: can't help there: it needs the panel to be up in the first place.
 :: 8765 (captions worker) is checked but marked "warn" - it isn't published on a plain
 :: start (profiles: captions), so a clash there must not stop the whole stack.
+:: Same for 5000/tcp: it only carries stream stats from the phone, the stream itself is 5000/udp.
 :: Stale report from a previous run goes first, so a failing script can't make us open
 :: yesterday's page as if it were fresh.
 title Bondcast Stream - checking ports...
 echo Checking that the ports we need are free...
 del /q "%~dp0ports-busy.generated.html" >nul 2>nul
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-ports.ps1" ^
-  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,8765:tcp:warn" ^
+  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,8765:tcp:warn,5000:tcp:warn" ^
   -FixDocker -Template "%~dp0ports-busy.html" -Out "%~dp0ports-busy.generated.html"
 if errorlevel 1 (
   echo.
@@ -269,14 +270,18 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+call :buildTelemetry
 if "%UPDATE_MODE%"=="1" goto updateUp
-docker compose up -d
+:: Сервисы названы поимённо, без telemetry: одна ошибка в общем "up -d" (занят 5000/tcp)
+:: оставила бы без запуска и остальные контейнеры. Он поднимается следом, отдельно.
+docker compose up -d srs srtla-rec panel overlay
 if errorlevel 1 (
   echo.
   echo Something went wrong. See the output above.
   pause
   exit /b 1
 )
+call :startTelemetry
 
 title Bondcast Stream - almost ready...
 echo Waiting for the panel to come up...
@@ -306,7 +311,7 @@ if "%SRS_LIVE%"=="1" goto updateKeepSrs
 :: Пересоздаём только изменившееся. Если srs/srtla-rec когда-то пересоздавала сама
 :: панель через Docker API, compose может споткнуться о занятое имя - тогда
 :: обновляем хотя бы панель, остальное подтянется при следующем обычном запуске.
-docker compose up -d
+docker compose up -d srs srtla-rec panel overlay
 if not errorlevel 1 goto updateSrsConf
 docker compose up -d --no-deps panel
 if not errorlevel 1 goto updateSrsConf
@@ -317,10 +322,12 @@ goto updateFailed
 :: Их новый образ и конфиг подтянутся при следующем запуске ярлыком - тот сносит
 :: и поднимает всё заново.
 docker compose up -d --no-deps panel overlay
-if not errorlevel 1 exit /b 0
-goto updateFailed
+if errorlevel 1 goto updateFailed
+call :startTelemetry
+exit /b 0
 
 :updateSrsConf
+call :startTelemetry
 :: srs.conf примонтирован в контейнер файлом, и SRS читает его только при старте.
 :: Новый конфиг для compose - не изменение сервиса: "up -d" контейнер не трогает, и
 :: настройка из обновления (например, буфер приёма SRT) молча не применялась бы до
@@ -344,6 +351,23 @@ exit /b 0
 :: расшифровывает его app.js.
 curl -s -o nul -X POST -H "Content-Type: application/json" -d "{\"status\":\"error\",\"percent\":100,\"message\":\"restart-failed\"}" http://localhost:8081/api/update/progress
 exit /b 1
+
+:buildTelemetry
+:: Данные об эфире стриму не нужны: не собралось или не поднялось - говорим об этом и
+:: идём дальше. Что не работает, видно и в панели, в разделе «Данные об эфире».
+docker compose build --progress=plain telemetry
+if errorlevel 1 echo Stream stats service did not build - the stream itself is not affected.
+exit /b 0
+
+:startTelemetry
+docker compose up -d --no-deps telemetry
+if errorlevel 1 (
+  echo.
+  echo Stream stats are off, the error is above. Usually port 5000/TCP is taken by another program.
+  echo The stream itself is not affected.
+  echo.
+)
+exit /b 0
 
 :checkDocker
 powershell -NoProfile -Command ^

@@ -1,0 +1,50 @@
+// Данные об эфире: приём с телефона (наружу, 5000/tcp), выдача панели и запись видео.
+// Что и зачем — docs/telemetry.md.
+const { createStore } = require('./store');
+const { createIngest } = require('./ingest');
+const { createApi } = require('./api');
+const { createRecorder } = require('./recorder');
+
+const DATA_DIR = process.env.DATA_DIR || '/data';
+const PUBLIC_PORT = Number(process.env.PUBLIC_PORT) || 5000;
+const INTERNAL_PORT = Number(process.env.INTERNAL_PORT) || 5001;
+const tzOffsetMin = Number(process.env.TZ_OFFSET_MIN) || 0;
+
+const log = (message) => console.log(message);
+
+async function main() {
+  const store = createStore({ dir: DATA_DIR, tzOffsetMin, log });
+  store.getPassword();
+  await store.init();
+  const recorder = createRecorder({
+    dir: DATA_DIR,
+    srsApi: process.env.SRS_API || 'http://srs:1985',
+    srsHttp: process.env.SRS_HTTP || 'http://srs:8080',
+    freeSpace: store.freeSpace,
+    tzOffsetMin,
+    log,
+  });
+  const ingest = createIngest({ store, log });
+  const api = createApi({ store, recorder, log });
+  ingest.listen(PUBLIC_PORT);
+  api.listen(INTERNAL_PORT);
+  log(`приём данных об эфире на :${PUBLIC_PORT}, эфиров на диске ${store.list().length}`);
+
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    ingest.close();
+    api.close();
+    await recorder.close().catch(() => {});
+    await store.flush().catch(() => {});
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+main().catch((e) => {
+  console.error(`не запустилось: ${e.message}`);
+  process.exit(1);
+});

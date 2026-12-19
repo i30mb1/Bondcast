@@ -61,6 +61,9 @@ Source: "..\ports-busy.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\srs\*"; DestDir: "{app}\srs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\srtla-rec\*"; DestDir: "{app}\srtla-rec"; Flags: ignoreversion recursesubdirs createallsubdirs
+; telemetry - только код. Пароль, эфиры и видео лежат отдельно, в {app}\telemetry-data:
+; папку создаёт Docker при первом запуске, обновление её не трогает, в установщик она не входит.
+Source: "..\telemetry\*"; DestDir: "{app}\telemetry"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; node_modules намеренно не копируется - ставится внутри Docker-образа панели
 ; через npm install (см. panel/Dockerfile), таскать его сюда незачем.
 Source: "..\panel\*"; DestDir: "{app}\panel"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\node_modules\*"
@@ -243,7 +246,7 @@ end;
 // (управление не из локальной сети), панель сама объясняет его отдельно (см.
 // OBS_WEBSOCKET_HOWTO в app.js) и там же явно предупреждает включить пароль в OBS
 // перед пробросом наружу - открывать его молча по умолчанию для всех не стоит.
-procedure EnsureFirewallRuleFor(RuleName, Port: String);
+procedure EnsureFirewallRuleFor(RuleName, Port, Protocol: String);
 var
   ResultCode: Integer;
   RuleExists: Boolean;
@@ -254,19 +257,19 @@ begin
   if RuleExists then
     Exit;
 
-  WizardForm.StatusLabel.Caption := 'Открываю порт ' + Port + '/UDP в брандмауэре Windows...';
+  WizardForm.StatusLabel.Caption := 'Открываю порт ' + Port + '/' + Protocol + ' в брандмауэре Windows...';
   WizardForm.Update;
 
   // Сам установщик ставится без прав администратора (PrivilegesRequired=lowest) -
   // добавление правила в firewall требует их, поэтому UAC запрашивается точечно
   // именно на эту команду через verb "runas", не элевейтя остальной инсталлятор.
   if not ShellExec('runas', ExpandConstant('{cmd}'),
-       '/c netsh advfirewall firewall add rule name="' + RuleName + '" dir=in action=allow protocol=UDP localport=' + Port,
+       '/c netsh advfirewall firewall add rule name="' + RuleName + '" dir=in action=allow protocol=' + Protocol + ' localport=' + Port,
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
-    MsgBox('Не удалось автоматически открыть порт ' + Port + '/UDP в брандмауэре Windows (отменено или не хватило прав).' + #13#10#13#10 +
+    MsgBox('Не удалось автоматически открыть порт ' + Port + '/' + Protocol + ' в брандмауэре Windows (отменено или не хватило прав).' + #13#10#13#10 +
       'Если телефон не будет подключаться - открой его вручную: Win+R -> wf.msc -> Enter -> ' +
-      '"Правила для входящих подключений" -> "Создать правило..." -> "Для порта" -> UDP, порт ' + Port + ' -> ' +
+      '"Правила для входящих подключений" -> "Создать правило..." -> "Для порта" -> ' + Protocol + ', порт ' + Port + ' -> ' +
       '"Разрешить подключение" -> отметить все профили -> задать имя -> Готово.',
       mbInformation, MB_OK);
   end;
@@ -274,8 +277,12 @@ end;
 
 procedure EnsureFirewallRule();
 begin
-  EnsureFirewallRuleFor('Bondcast Stream (SRTLA 5000/UDP)', '5000');
-  EnsureFirewallRuleFor('Bondcast Stream (Direct SRT 10080/UDP)', '10080');
+  EnsureFirewallRuleFor('Bondcast Stream (SRTLA 5000/UDP)', '5000', 'UDP');
+  EnsureFirewallRuleFor('Bondcast Stream (Direct SRT 10080/UDP)', '10080', 'UDP');
+  // Данные об эфире эфиру не нужны и выключены, пока их не включат в приложении: ради них
+  // не выскакиваем с запросом прав посреди тихого обновления. Панель проверит порт сама.
+  if not WizardSilent then
+    EnsureFirewallRuleFor('Bondcast Stream (Data 5000/TCP)', '5000', 'TCP');
 end;
 
 procedure InitializeWizard();

@@ -90,6 +90,9 @@ const PORT_INFO = {
   8765: 'распознавание речи в субтитры',
 };
 
+// Номер тот же, что у приёма видео, а назначение другое — смотрим ещё и на протокол.
+const TCP_INFO = { 5000: 'данные об эфире с телефона; сама трансляция идёт без него' };
+
 const COMMON_CULPRITS = `Частые виновники: второй запущенный экземпляр этого же сервера,
   свой srtla/SRS вне Docker, OBS с включённым сервером, NDI Tools, IIS, Unreal/Unity,
   локальные веб-серверы разработчика (XAMPP, node, python -m http.server).`;
@@ -191,7 +194,7 @@ function render() {
     <div class="card">
       ${item.severity === 'warn' ? '<span class="tag">не мешает запуску</span>' : ''}
       <h2>Порт ${esc(item.port)}/${esc(String(item.proto).toUpperCase())}</h2>
-      <p class="why">${esc(PORT_INFO[item.port] || 'нужен серверу трансляции')}</p>
+      <p class="why">${esc((item.proto === 'tcp' && TCP_INFO[item.port]) || PORT_INFO[item.port] || 'нужен серверу трансляции')}</p>
       ${whoBlock(item)}
       ${howto(item)}
     </div>`).join('');

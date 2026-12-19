@@ -10,3 +10,6 @@ ports-busy.generated.html
 
 # Логи стека — машинно-специфичны, пишет панель (panel/logger.js)
 logs/
+
+# Данные об эфирах, пароль к ним и записи видео — пишет контейнер telemetry
+telemetry-data/

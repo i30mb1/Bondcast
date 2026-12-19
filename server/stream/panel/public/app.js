@@ -19,6 +19,7 @@ const ICONS = {
   redo: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 3.8v4.4h-4.4"/>',
   close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chart: '<path d="M4 4v13.5a2 2 0 0 0 2 2h14"/><path d="M7.5 14l3.5-4.5 3.2 3L19 6.5"/>',
 };
 
 function icon(name) {
@@ -182,7 +183,8 @@ const SECTIONS = [
   { id: 'subs', icon: 'captions', title: 'Субтитры', sep: true, group: 'Функции', feature: true },
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
-  { id: 'logs', icon: 'logs', title: 'Логи', sep: true },
+  { id: 'telemetry', icon: 'chart', title: 'Данные об эфире', sep: true },
+  { id: 'logs', icon: 'logs', title: 'Логи' },
 ];
 
 // Был ли эфир хоть раз за эту сессию — чтобы отличить «ещё не подключали» от
@@ -243,6 +245,8 @@ function setSection(id) {
   localStorage.setItem(SECTION_KEY, id);
   applySections();
   renderSectionNav();
+  // «Данные об эфире» (telemetry.js) держат живой поток, только пока раздел открыт.
+  document.dispatchEvent(new Event('sectionchange'));
 }
 
 function applySections() {
@@ -1253,6 +1257,8 @@ let latestHosts = [];
 // флага страница открывалась с красным «Адрес компьютера неизвестен», которое
 // через секунду само пропадало (а в «Картинке в OBS» висело до следующего опроса).
 let hostsLoaded = false;
+// Есть ли в QR-коде пароль данных об эфире — см. telePoll() в telemetry.js.
+let connectionsHaveTelemetry = false;
 let currentStreamName = getOrCreateStreamName();
 
 async function refreshConnections() {
@@ -1260,6 +1266,7 @@ async function refreshConnections() {
     const res = await fetch(`/api/connections?name=${encodeURIComponent(currentStreamName)}`);
     const data = await res.json();
     latestHosts = data.hosts || [];
+    connectionsHaveTelemetry = Boolean(data.telemetry);
   } catch (e) {
     latestHosts = [];
   }
@@ -3466,7 +3473,7 @@ if (debugEnabled) {
   // Фильтры — чипсы, а не select: наборы короткие и целиком помещаются на экран,
   // держать их за кликом «раскрой список» незачем (тот же приём, что в «Заглушке
   // при обрыве»). Первый чипс в каждом ряду — «не фильтровать», пустое значение.
-  const DIAG_SERVICES = ['', 'panel', 'srs', 'srtla-rec', 'overlay', 'asr-worker', 'enhance-worker', 'ui'];
+  const DIAG_SERVICES = ['', 'panel', 'srs', 'srtla-rec', 'bondcast-telemetry', 'overlay', 'asr-worker', 'enhance-worker', 'ui'];
   const DIAG_LEVELS = [['', 'любой'], ['INFO', 'info и выше'], ['WARN', 'warn и выше'], ['ERROR', 'только error']];
   let diagServiceValue = '';
   let diagLevelValue = '';

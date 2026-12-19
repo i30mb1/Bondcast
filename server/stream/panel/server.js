@@ -12,7 +12,8 @@ const { WebSocketServer } = require('ws');
 const { OBSWebSocket } = require('obs-websocket-js');
 const { createLogger } = require('./logger');
 const { createSceneSwitcher } = require('./scene-switcher');
-const { createSrtHealth } = require('./srt-health');
+const { createSrtHealth, parseStatsLine } = require('./srt-health');
+const { createTelemetry } = require('./telemetry');
 const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-check');
 
 // Единый логгер стека: сюда пишет и сама панель, и коллектор докеровских логов
@@ -30,7 +31,8 @@ const docker = process.env.DOCKER_SOCKET ? new Docker({ socketPath: process.env.
 
 // Панель умеет управлять только этими контейнерами — сознательно не даём
 // произвольный docker-контроль через API, раз панель торчит в сеть.
-const ALLOWED = ['srs', 'srtla-rec'];
+const TELEMETRY_CONTAINER = 'bondcast-telemetry';
+const ALLOWED = ['srs', 'srtla-rec', TELEMETRY_CONTAINER];
 
 // Параметры для пересоздания контейнера с нуля, если его удалили (docker rm),
 // а не просто остановили. Повторяют сервисы из корневого docker-compose.yml.
@@ -267,6 +269,24 @@ const SPECS = {
       NetworkMode: NETWORK,
     },
   },
+  [TELEMETRY_CONTAINER]: {
+    name: TELEMETRY_CONTAINER,
+    Image: 'bondcast-telemetry:latest',
+    Env: [`TZ_OFFSET_MIN=${process.env.TZ_OFFSET_MIN || 0}`],
+    ExposedPorts: { '5000/tcp': {} },
+    HostConfig: {
+      RestartPolicy: { Name: 'unless-stopped' },
+      PortBindings: { '5000/tcp': [{ HostIp: BIND_IP, HostPort: '5000' }] },
+      Binds: [`${hostPath('telemetry-data')}:/data`],
+      NetworkMode: NETWORK,
+      // Единственный наш HTTP, открытый в интернет, — те же ограничения, что в docker-compose.yml.
+      ReadonlyRootfs: true,
+      CapDrop: ['ALL'],
+      SecurityOpt: ['no-new-privileges:true'],
+      Memory: 512 * 1024 * 1024,
+      PidsLimit: 100,
+    },
+  },
 };
 
 async function ensureNetwork() {
@@ -497,7 +517,7 @@ function checkLoggable(req, res, next) {
 // хронологию. Именно она нужна при расследовании: «телефон отвалился → что в
 // этот момент сказал srtla-rec → что SRS». Через docker logs по отдельности
 // такую картину не собрать.
-const COLLECTED = ['srs', 'srtla-rec', 'overlay', CAPTIONS_CONTAINER, ENHANCE_CONTAINER];
+const COLLECTED = ['srs', 'srtla-rec', TELEMETRY_CONTAINER, 'overlay', CAPTIONS_CONTAINER, ENHANCE_CONTAINER];
 const collectorStreams = new Map(); // имя контейнера -> активный лог-стрим
 
 // Сервисы пишут в свободной форме, уровня в машинном виде у них нет — достаём
@@ -513,7 +533,16 @@ function levelOfServiceLine(line) {
 // сами строки статистики там уже есть.
 const srtHealth = createSrtHealth();
 
+// Данные об эфире (контейнер telemetry) — см. telemetry.js и docs/telemetry.md.
+const telemetry = createTelemetry({
+  baseUrl: process.env.TELEMETRY_URL || `http://${TELEMETRY_CONTAINER}:5001`,
+  fetchStreams: () => getActiveSrsStreams(),
+  log: (level, message) => logger.log('panel', level, message),
+});
+
 function noteSrtHealth(text) {
+  const stats = parseStatsLine(text);
+  if (stats) telemetry.noteSrt(stats);
   const event = srtHealth.feed(text);
   if (!event || !event.changed) return;
   const v = event.verdict;
@@ -558,6 +587,7 @@ function attachCollector(name) {
         const text = line.trim();
         if (text) logger.log(name, levelOfServiceLine(text), text);
         if (text && name === 'srs') noteSrtHealth(text);
+        if (text && name === 'srtla-rec') telemetry.noteSrtlaLine(text);
       }
     };
     stdout.on('data', onData);
@@ -603,6 +633,8 @@ function startCollectors() {
 
 startCollectors();
 
+telemetry.routes(app);
+
 app.get('/api/connections', async (req, res) => {
   // os.networkInterfaces() тут бесполезен — панель сама сидит в Docker-сети и видит
   // только свой внутренний bridge-IP, а не реальный LAN-адрес хоста. Поэтому список
@@ -620,7 +652,7 @@ app.get('/api/connections', async (req, res) => {
   // в /api/reachability. Сам по себе этот адрес отвечает, только если на роутере
   // настроен проброс портов — панель это не проверяет, а лишь отдаёт оба варианта
   // (см. scope ниже) и даёт человеку выбрать, откуда он будет стримить.
-  const publicIp = await fetchPublicIp();
+  const [publicIp, telemetryPassword] = await Promise.all([fetchPublicIp(), telemetry.getPassword()]);
 
   // LAN-адрес(а) этой машины — отдельно от HOST_IPS, куда start.bat кладёт ПУБЛИЧНЫЙ
   // адрес. Нужны панели не только для диагностики: по ним работает режим «дома, по
@@ -657,7 +689,10 @@ app.get('/api/connections', async (req, res) => {
       const bondcastUri =
         `bondcast://config?host=${encodeURIComponent(address)}` +
         `&srtlaHost=${encodeURIComponent(address)}&srtlaPort=5000` +
-        `&port=10080&name=${encodeURIComponent(name)}&bonding=1`;
+        `&port=10080&name=${encodeURIComponent(name)}&bonding=1` +
+        // Пароль данных об эфире. Сервис не ответил — ключа нет, и код остаётся прежним;
+        // приложение, которое о нём не знает, лишний ключ пропускает.
+        (telemetryPassword ? `&telemetry=${encodeURIComponent(telemetryPassword)}` : '');
       // Рендерим QR на сервере (не в браузере) — так шаг с QR не зависит от CDN.
       const qrDataUrl = await QRCode.toDataURL(bondcastUri, { width: 220, margin: 1 });
 
@@ -685,7 +720,7 @@ app.get('/api/connections', async (req, res) => {
     }),
   );
 
-  res.json({ name, hosts });
+  res.json({ name, hosts, telemetry: Boolean(telemetryPassword) });
 });
 
 // Одна страница разом проверяет до пяти портов, и все пять проверок спрашивают про
@@ -861,10 +896,11 @@ const ipReputation = memoizeAsync(async (ip) => {
 // входит намеренно: OBS — обычная программа на хосте, а не наш контейнер, для него
 // локальную сторону проверяет hostPortListening() ниже.
 const PORT_OWNERS = {
-  5000: { container: 'srtla-rec', spec: '5000/udp' },
-  10080: { container: 'srs', spec: '10080/udp' },
-  1935: { container: 'srs', spec: '1935/tcp' },
-  8080: { container: 'srs', spec: '8080/tcp' },
+  '5000/udp': 'srtla-rec',
+  '5000/tcp': TELEMETRY_CONTAINER,
+  '10080/udp': 'srs',
+  '1935/tcp': 'srs',
+  '8080/tcp': 'srs',
 };
 
 // Локальная сторона вопроса «почему порт закрыт»: прежде чем отправлять человека
@@ -873,14 +909,15 @@ const PORT_OWNERS = {
 // контейнер остановлен, удалён, крутится в рестарт-цикле или не смог занять порт
 // на хосте (его держит другая программа, либо он попал в зарезервированный
 // Windows/Hyper-V диапазон — как раз про 5000 это классика).
-async function containerPortState(port) {
-  const owner = PORT_OWNERS[port];
+async function containerPortState(port, proto) {
+  const spec = `${port}/${proto}`;
+  const owner = PORT_OWNERS[spec];
   if (!owner) return null;
   try {
-    const info = await docker.getContainer(owner.container).inspect();
+    const info = await docker.getContainer(owner).inspect();
     const bindings = (info.HostConfig && info.HostConfig.PortBindings) || {};
     return {
-      container: owner.container,
+      container: owner,
       found: true,
       running: Boolean(info.State.Running),
       state: info.State.Status,
@@ -894,13 +931,13 @@ async function containerPortState(port) {
       // Контейнер может быть жив и слушать порт у себя внутри, но не отдавать его
       // наружу — так бывает после ручного docker run/старого контейнера, созданного
       // без -p. Снаружи это неотличимо от закрытого роутера, а лечится совсем иначе.
-      published: Array.isArray(bindings[owner.spec]) && bindings[owner.spec].length > 0,
+      published: Array.isArray(bindings[spec]) && bindings[spec].length > 0,
     };
   } catch (e) {
     if (e.statusCode === 404) {
-      return { container: owner.container, found: false, running: false, published: false };
+      return { container: owner, found: false, running: false, published: false };
     }
-    return { container: owner.container, dockerError: e.message };
+    return { container: owner, dockerError: e.message };
   }
 }
 
@@ -1023,7 +1060,7 @@ app.get('/api/reachability', async (req, res) => {
   // "контейнер не запущен" видно и без check-host.net, и это готовый ответ на
   // вопрос "почему закрыт", который не нужно искать в роутере.
   const [container, hostListening, gatewayUrl] = await Promise.all([
-    containerPortState(port).catch((e) => ({ dockerError: e.message })),
+    containerPortState(port, proto).catch((e) => ({ dockerError: e.message })),
     hostPortListening(port, proto).catch(() => null),
     gatewayWebUrl(gatewayIp).catch(() => ''),
   ]);
@@ -1111,7 +1148,7 @@ app.post('/api/logs/client', (req, res) => {
 // а текстовый файл проще переслать в мессенджер и открыть чем угодно.
 // Имена именно контейнеров, а не сервисов compose: у панели container_name
 // stream-panel, и по 'panel' docker её не находит.
-const BUNDLE_SERVICES = ['srs', 'srtla-rec', 'stream-panel', 'overlay', CAPTIONS_CONTAINER];
+const BUNDLE_SERVICES = ['srs', 'srtla-rec', 'stream-panel', TELEMETRY_CONTAINER, 'overlay', CAPTIONS_CONTAINER];
 
 // Пароль панели и токен статистики в выгрузку попасть не должны — файл пересылают
 // посторонним. Показываем только сам факт, что значение задано.
@@ -1599,6 +1636,7 @@ async function monitorTick() {
     return; // сеть/SRS моргнули — не считаем это "стрим пропал", просто пропускаем тик
   }
   const streams = allStreams.filter((s) => !isEnhancedName(s.name));
+  telemetry.noteStreams(streams);
   enhanceTick(allStreams); // не await — OBS может отвечать долго, тик не держим
 
   // monitorTick крутится раз в 2 секунды — логируем только переходы, а не каждый тик.
