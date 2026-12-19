@@ -198,9 +198,8 @@ test('камера в сцене: что растянуть, что закреп
   assert.equal(placeFix(item(), CANVAS, true).kind, 'full');
   assert.equal(placeFix(item({ sourceWidth: 0, sourceHeight: 0 }), CANVAS, true), null); // ещё не в эфире, размера не знаем
   assert.equal(placeFix(item({ scaleX: 1.5, scaleY: 1.5 }), CANVAS, true).kind, 'pin');
-  // В сцене есть ещё картинка: размер закрепляем ровно тот же, на весь экран не тянем.
-  const small = placeFix(item(), CANVAS, false);
-  assert.deepEqual([small.kind, small.values.boundsWidth, small.values.boundsHeight], ['pin', 1280, 720]);
+  // Рядом есть другая картинка: не тянем и не закрепляем в углу, а спрашиваем.
+  assert.deepEqual(placeFix(item(), CANVAS, false), { kind: 'ask' });
   assert.equal(Math.round(placeFix(item({ scaleX: 1.49, scaleY: 1.49 }), CANVAS, false).values.boundsWidth), Math.round(1.49 * 1280));
   const pip = placeFix(item({ positionX: 30, positionY: 705, scaleX: 0.34, scaleY: 0.34, cropLeft: 100 }), CANVAS, true);
   assert.equal(pip.kind, 'pin');

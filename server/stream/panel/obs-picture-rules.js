@@ -137,6 +137,8 @@ const near = (a, b, share) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * share
 // Как камера лежит в сцене. null — трогать нечего или нельзя (повёрнута, отражена, размеры неизвестны).
 //   full — камера во весь экран (или должна быть), но сейчас меньше холста;
 //   pin  — стоит верно, но размер не закреплён и прыгнет, когда телефон сменит качество.
+//   ask  — лежит в углу, как её кладёт сам OBS, но рядом есть другая картинка: так задумано или
+//          забыли растянуть, отсюда не видно. Закрепить тоже нельзя — осталась бы маленькой навсегда.
 // alone — кроме камеры в сцене нет другой картинки. Иначе не растягиваем: маленькая камера
 // в углу может лежать поверх игры, и на весь холст она бы эту игру закрыла.
 function placeFix(t, canvas, alone) {
@@ -156,7 +158,7 @@ function placeFix(t, canvas, alone) {
   if (w < 1 || h < 1) return null;
   if (alone && corner && near(w, canvas.width, 0.02) && near(h, canvas.height, 0.02)) return { kind: 'pin', values: toCanvas };
   const sameShape = Math.abs(t.sourceWidth / t.sourceHeight - canvas.width / canvas.height) < 0.05;
-  if (alone && corner && untouched && !cropped && sameShape && w < canvas.width) return { kind: 'full', values: toCanvas };
+  if (corner && untouched && !cropped && sameShape && w < canvas.width) return alone ? { kind: 'full', values: toCanvas } : { kind: 'ask' };
   return {
     kind: 'pin',
     values: {
@@ -398,6 +400,9 @@ function assess(s) {
     const op = (p) => ({ type: 'transform', scene: p.scene, sceneUuid: p.sceneUuid, itemId: p.itemId, input: src.name, inputUuid: src.uuid, values: p.fix.values });
     const full = places.filter((p) => p.fix.kind === 'full');
     const pin = places.filter((p) => p.fix.kind === 'pin');
+    if (places.some((p) => p.fix.kind === 'ask' && p.visible)) {
+      notes.push({ id: `small:${src.name}`, text: `Камера «${src.name}» меньше экрана. Если она должна быть на весь экран, выдели её в OBS и нажми Ctrl+F. Если так и задумано, ничего не делай.` });
+    }
     // Сцену, которую зрители видят прямо сейчас, на ходу не двигаем.
     const offAir = (list) => list.every((p) => !p.onAir);
     if (full.length) {

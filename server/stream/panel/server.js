@@ -497,8 +497,9 @@ app.post('/api/netcheck/report', async (req, res) => {
 });
 
 app.use(auth);
-// Разделы, которые меняют OBS: с чужих сайтов их кнопки не нажать (own-page.js).
-app.use(['/api/obs', '/api/enhance'], ownPageOnly);
+// С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
+// сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
+app.use('/api', ownPageOnly);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {

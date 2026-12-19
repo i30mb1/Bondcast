@@ -224,13 +224,15 @@ function createObsPicture({
   }
 
   // Где лежит камера и одна ли она там. Скрытое соседство тоже считаем: игру, убранную
-  // «глазиком» на минуту, растянутая камера закрыла бы, как только её вернут.
-  async function placesOf(inputName, scenes) {
+  // «глазиком» на минуту, растянутая камера закрыла бы, как только её вернут. Не мешают только
+  // надписи и виджеты, лежащие выше камеры: они и поверх растянутой останутся на виду.
+  async function placesOf(inputName, scenes, widgets) {
     const places = [];
     for (const scene of scenes) {
       const mine = scene.items.filter((i) => i.sourceName === inputName);
       if (!mine.length) continue;
-      const others = scene.items.filter((i) => !AUDIO_KINDS.test(i.inputKind || '')).length - 1;
+      const pictures = scene.items.filter((i) => !AUDIO_KINDS.test(i.inputKind || ''));
+      const caption = (i) => /^text_/.test(i.inputKind || '') || widgets.has(i.sourceName);
       const onAir = await isActive(scene.name);
       for (const item of mine) {
         places.push({
@@ -238,7 +240,9 @@ function createObsPicture({
           sceneUuid: scene.uuid,
           itemId: item.sceneItemId,
           transform: item.sceneItemTransform,
-          alone: others === 0 && Boolean(item.sceneItemEnabled) && !scene.nested,
+          visible: Boolean(item.sceneItemEnabled),
+          alone: Boolean(item.sceneItemEnabled) && !scene.nested
+            && pictures.every((i) => i === item || (caption(i) && i.sceneItemIndex > item.sceneItemIndex)),
           onAir,
         });
       }
@@ -253,9 +257,13 @@ function createObsPicture({
     const defaults = await getInputDefaults();
     const sources = [];
     const otherVideo = [];
+    const widgets = new Set();
+    for (const { name, kind } of inputs) {
+      if (kind === 'browser_source' && WIDGET_URL.test((await getInput(name)).url || '')) widgets.add(name);
+    }
     for (const { name, uuid, kind } of inputs) {
       if (AUDIO_KINDS.test(kind) || STILL_KINDS.test(kind)) continue;
-      if (kind === 'browser_source' && WIDGET_URL.test((await getInput(name)).url || '')) continue;
+      if (widgets.has(name)) continue;
       if (kind !== 'ffmpeg_source') {
         otherVideo.push(name);
         continue;
@@ -279,7 +287,7 @@ function createObsPicture({
           close_when_inactive: Boolean(all.close_when_inactive),
         },
         active: await isActive(name),
-        places: await placesOf(name, scenes),
+        places: await placesOf(name, scenes, widgets),
         codec: (live && live.video && live.video.codec) || null,
         fps: live ? await streamFps(live) : null,
       });
@@ -652,8 +660,12 @@ function createObsPicture({
   }
 
   // «Оставить моё» — забыть запас для того, что человек поменял сам.
-  function keepMine() {
-    forget(state.entries.filter((e) => e.conflict));
+  // Забываем только то, о чём спрашивали. Прежние значения удалённого источника ждут своего
+  // «Забыть»: удаление в OBS ещё могут отменить.
+  async function keepMine() {
+    const snap = await snapshot();
+    syncNames(snap);
+    forget(state.entries.filter((e) => e.conflict && !lostWhy(e, snap)));
   }
 
   // «Забыть» — только то, чему в OBS и сейчас нет места: пока человек думал, удалённый
@@ -736,7 +748,7 @@ function createObsPicture({
     },
     fix: (ids) => exclusive(async () => { await finishRebuild(); return view(await fix(ids)); }),
     restore: (opts) => exclusive(async () => { await finishRebuild(); return view(await restore(opts)); }),
-    keepMine: () => exclusive(() => { keepMine(); return view(); }),
+    keepMine: () => exclusive(async () => { await finishRebuild(); await keepMine(); return view(); }),
     forgetLost: () => exclusive(async () => { await finishRebuild(); await forgetLost(); return view(); }),
     measure: () => exclusive(async () => { await measure(); return view(); }),
   };

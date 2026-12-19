@@ -41,6 +41,7 @@ function fakeObs(t, over = {}) {
     transform: { ...TRANSFORM },
     kinds: {}, // вид источника, если это не медиаисточник
     uuids: {}, // переименованный источник остаётся собой
+    below: new Set(), // что лежит под камерой
     hidden: new Set(), // что убрано «глазиком»
     sceneName: 'Эфир',
     extraScenes: [],
@@ -104,7 +105,7 @@ function fakeObs(t, over = {}) {
     GetSceneList: () => ({ scenes: [{ sceneName: obs.sceneName, sceneUuid: 'uuid-scene' }, ...obs.extraScenes] }),
     GetSceneItemList: ({ sceneName }) => ({
       sceneItems: sceneName !== obs.sceneName ? obs.extraScenes.find((x) => x.sceneName === sceneName).sceneItems
-        : Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? TRANSFORM : obs.transform })),
+        : Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemIndex: obs.below.has(sourceName) ? -1 : i, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? TRANSFORM : obs.transform })),
     }),
     GetInputDefaultSettings: () => ({ defaultInputSettings: DEFAULTS }),
     GetInputList: ({ inputKind }) => ({
@@ -299,7 +300,20 @@ test('камера лежит поверх игры или фона — на в�
     if (hidden) obs.hidden.add('Другое');
     const view = await obs.open().fix('all');
     assert.deepEqual(view.result.failed, []);
-    assert.deepEqual([obs.transform.boundsWidth, obs.transform.boundsHeight], [1280, 720], kind);
+    assert.equal(obs.transform.boundsType, 'OBS_BOUNDS_NONE', kind);
+    assert.ok(view.notes.some((n) => n.id === 'small:Камера'), kind);
+  }
+});
+
+test('надписи и виджеты поверх камеры растянуть её не мешают, а под ней — мешают', async (t) => {
+  for (const [kind, settings] of [['text_gdiplus_v3', {}], ['browser_source', { url: 'http://localhost:8082/' }]]) {
+    for (const below of [false, true]) {
+      const obs = fakeObs(t);
+      obs.inputs['Надпись'] = settings;
+      obs.kinds['Надпись'] = kind;
+      if (below) obs.below.add('Надпись');
+      assert.equal(ids(await obs.open().view()).includes('full:Камера'), !below, `${kind} ${below}`);
+    }
   }
 });
 
@@ -449,6 +463,23 @@ test('источник удалили — говорим и помним, пок
   await picture.fix(['source:Камера']);
   obs.inputs = {};
   assert.deepEqual((await picture.forgetLost()).saved, []);
+});
+
+test('«Оставить моё» не забывает прежнее у источника, которого сейчас нет', async (t) => {
+  const obs = measured(fakeObs(t));
+  const picture = obs.open();
+  await picture.fix('all');
+  obs.params['Мой профиль']['SimpleOutput.VBitrate'] = '8000';
+  obs.inputs['Камера'].reconnect_delay_sec = 5;
+  await picture.restore();
+  const cam = obs.inputs['Камера'];
+  obs.inputs = {};
+  const view = await picture.keepMine();
+  assert.ok(view.saved.length > 0 && view.saved.every((s) => s.lost));
+  obs.inputs = { 'Камера': cam };
+  await picture.restore({ force: true });
+  assert.equal(obs.inputs['Камера'].reconnect_delay_sec ?? 10, 10);
+  assert.equal(obs.params['Мой профиль']['SimpleOutput.VBitrate'], '8000');
 });
 
 test('OBS замолчал посреди возврата — прежние значения на месте', async (t) => {
