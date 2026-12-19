@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import CoreImage
 import HaishinKit
 import Network
@@ -18,12 +19,17 @@ import VideoToolbox
 final class HaishinMediaBridge: NSObject, MediaBridge {
 
     private let mixer = MediaMixer()
-    private let preview: MTHKView = {
-        let view = MTHKView(frame: .zero)
+    /// Превью на `AVSampleBufferDisplayLayer`, а не на Metal: только такой слой принимает
+    /// `AVPictureInPictureController`, а он — единственный способ не дать iOS заморозить
+    /// приложение в фоне (см. [startPictureInPicture]).
+    private let preview: PiPHKView = {
+        let view = PiPHKView(frame: .zero)
         // кадр эфира вписан целиком, как на Android: стример видит то, что видят зрители
         view.videoGravity = .resizeAspect
         return view
     }()
+    /// Живёт, пока идёт эфир: держит приложение выполняющимся в фоне.
+    private var pipController: AVPictureInPictureController?
 
     private var srtConnection: SRTConnection?
     private var srtStream: SRTStream?
@@ -192,6 +198,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             await closeAll()
             closingOnPurpose = false
             activateAudioSession()
+            await MainActor.run { self.startPictureInPicture() }
             do {
                 if target.rtmpUrl.isEmpty {
                     try await connectSrt(target)
@@ -211,6 +218,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         Task {
             closingOnPurpose = true
             await closeAll()
+            // эфира нет — держать приложение в фоне больше незачем
+            await MainActor.run { self.stopPictureInPicture() }
             done()
         }
     }
@@ -270,24 +279,53 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     // MARK: - Внутреннее
 
-    /// Аудиосессия эфира. Без неё `UIBackgroundModes: audio` ничего не даёт: iOS усыпляет
-    /// приложение в фоне, сокеты умирают и эфир обрывается. Поднимаем один раз и держим —
-    /// так переживаются и блокировка экрана, и уход в другое приложение.
+    /// Аудиосессия эфира. Поднимаем на переднем плане и больше не выключаем: из фона запись
+    /// не завести, можно только продолжать уже начатую.
+    ///
+    /// Категория без режима — намеренно. `.voiceChat` включает обработку голоса (эхоподавление
+    /// и автоусиление), и слушатели получают приглушённый, «телефонный» звук; `.videoRecording`
+    /// сужает выбор микрофона. Так же сделано в Moblin (ModelAudio.swift).
+    ///
+    /// `setPrefersNoInterruptionsFromSystemAlerts` — чтобы будильник или звонок не обрывали эфир.
     private func activateAudioSession() {
         guard !audioSessionActive else { return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(
                 .playAndRecord,
-                mode: .videoRecording,
                 // не глушим чужую музыку и пускаем звук в гарнитуру и динамик
                 options: [.mixWithOthers, .allowBluetooth, .defaultToSpeaker]
             )
+            try session.setPreferredSampleRate(48000)
+            try session.setPrefersNoInterruptionsFromSystemAlerts(true)
             try session.setActive(true)
             audioSessionActive = true
         } catch {
             NSLog("[AudioSession] не поднялась: %@", String(describing: error))
         }
+    }
+
+    /// «Картинка в картинке» на слое превью. Сама по себе она нам не нужна — нужен её побочный
+    /// эффект: пока PiP готова к показу, iOS не замораживает приложение в фоне, и эфир
+    /// продолжается. Видео при этом всё равно замирает последним кадром (камера в фоне
+    /// запрещена всем), но звук и соединение живут, и возвращаться к эфиру не надо.
+    ///
+    /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
+    private func startPictureInPicture() {
+        guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
+        let source = AVPictureInPictureController.ContentSource(
+            sampleBufferDisplayLayer: preview.layer,
+            playbackDelegate: self
+        )
+        let controller = AVPictureInPictureController(contentSource: source)
+        // окно PiP поднимается само, когда приложение уходит с экрана
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        pipController = controller
+    }
+
+    private func stopPictureInPicture() {
+        pipController?.contentSource = nil
+        pipController = nil
     }
 
     private func connectSrt(_ target: BridgeTarget) async throws {
@@ -483,5 +521,28 @@ private enum CameraCatalog {
         case .builtInTelephotoCamera: return russian ? "Теле" : "Tele"
         default: return russian ? "Осн" : "Main"
         }
+    }
+}
+
+/// Заглушки для «картинки в картинке»: она показывает живой эфир, а не запись, поэтому
+/// перемотки нет, пауз нет, диапазон времени бесконечный.
+extension HaishinMediaBridge: AVPictureInPictureSampleBufferPlaybackDelegate {
+
+    func pictureInPictureController(_: AVPictureInPictureController, setPlaying _: Bool) {}
+
+    func pictureInPictureControllerTimeRangeForPlayback(_: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_: AVPictureInPictureController) -> Bool { false }
+
+    func pictureInPictureController(_: AVPictureInPictureController, didTransitionToRenderSize _: CMVideoDimensions) {}
+
+    func pictureInPictureController(
+        _: AVPictureInPictureController,
+        skipByInterval _: CMTime,
+        completion completionHandler: @escaping () -> Void
+    ) {
+        completionHandler()
     }
 }
