@@ -35,7 +35,7 @@ open class SrtlaCodecBenchmark {
 
     @Benchmark
     open fun keepalive(bh: Blackhole) {
-        bh.consume(SrtlaCodec.keepalive())
+        bh.consume(SrtlaCodec.keepalive(1L))
     }
 
     @Benchmark

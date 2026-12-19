@@ -2,8 +2,16 @@ package n7.srtla.abr
 
 public data class AbrSample(
     val nowNanos: Long,
+    val rttMs: Int,
     val sndBufferMs: Int,
+    /** Сколько байт дошло до сервера с начала соединения, без повторов. */
+    val deliveredBytesTotal: Long,
     val pktLossTotal: Int,
+    val pktDropTotal: Int,
+    /** Очередь в линках бондинга, см. [LinksSignal]. */
+    val linkQueueMs: Int = 0,
+    /** Доля потока, которую нёс только что пропавший линк бондинга, см. [LinksSignal]. */
+    val lostShare: Double = 0.0,
 )
 
 public data class AbrDecision(
@@ -15,12 +23,13 @@ public data class AbrDecision(
 public data class AbrConfig(
     val minKbps: Int,
     val maxKbps: Int,
-    val sndBufHighMs: Int = 750,
-    val sndBufLowMs: Int = 300,
-    val decreaseFactor: Double = 0.8,
-    val increaseStepKbps: Int = 500,
-    val increaseIntervalNanos: Long = 2_000_000_000L,
-    val decreaseCooldownNanos: Long = 1_000_000_000L,
-    /** Порог скорости роста счётчика потерь, при котором режем битрейт даже без роста буфера. */
-    val lossHighPerSec: Int = 50,
-)
+    /** Запас времени на доставку: пакет, прождавший в буфере дольше, выбрасывается. */
+    val latencyMs: Int = 1_000,
+) {
+    /** С чего начинать эфир: не с потолка, чтобы не залить слабую сеть, — до него разгон в пару секунд. */
+    val startKbps: Int get() = maxOf(START_KBPS, maxKbps / 3).coerceIn(minKbps, maxKbps)
+
+    private companion object {
+        const val START_KBPS = 1_500
+    }
+}

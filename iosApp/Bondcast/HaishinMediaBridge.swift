@@ -293,12 +293,13 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         _ = try await stream.publish(name)
     }
 
-    /// Раз в полсекунды: снимок статистики для Kotlin и проверка, что соединение живо.
+    /// Пять раз в секунду: снимок статистики для Kotlin и проверка, что соединение живо.
+    /// Сама HaishinKit обновляет счётчики раз в секунду, частый опрос лишь не добавляет к этому задержки.
     private func startWatching() {
         watcher?.cancel()
         watcher = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 guard let self else { return }
                 let alive: Bool
                 if let connection = srtConnection {
@@ -311,7 +312,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                             pktRetransTotal: data.pktRetransTotal,
                             pktDropTotal: data.pktSndDropTotal,
                             sndBufferMs: data.msSndBuf,
-                            bandwidthKbps: Int32(data.mbpsBandwidth * 1000)
+                            bandwidthKbps: Int32(data.mbpsBandwidth * 1000),
+                            // отправлено без повторов минус то, что ещё в пути
+                            deliveredBytesTotal: Int64(data.byteSentTotal) - Int64(data.byteRetransTotal)
+                                - Int64(data.pktFlightSize) * 1360
                         )
                     }
                 } else if let connection = rtmpConnection {

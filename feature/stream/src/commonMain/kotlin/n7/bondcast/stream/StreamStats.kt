@@ -8,6 +8,8 @@ public data class StreamStats(
     val pktDropTotal: Int,
     val sndBufferMs: Int,
     val bandwidthKbps: Int,
+    /** Сколько байт дошло до сервера с начала соединения, без повторов. */
+    val deliveredBytesTotal: Long,
     /** Отставание видеоэнкодера от реального времени (перегрев/непосильный битрейт), мс. */
     val encoderLagMs: Int,
 )

@@ -1,11 +1,27 @@
 package n7.srtla.protocol
 
 public object SrtlaCodec {
+    private const val KEEPALIVE_LEN = 10
 
-    // константа: keepalive шлётся на каждый idle-линк каждый тик; получатели только читают/копируют, не мутируют
-    private val KEEPALIVE: ByteArray = ByteArray(2).also { Bytes.putU16be(it, 0, PacketType.SRTLA_KEEPALIVE) }
 
-    public fun keepalive(): ByteArray = KEEPALIVE
+    /**
+     * Keepalive со своей меткой времени: сервер возвращает его как есть. По метке видно, что это ответ
+     * нам, — irlserver/srtla шлёт keepalive и сам, с нулями, а он не доказывает, что линк работает вверх.
+     */
+    public fun keepalive(sentAtNanos: Long): ByteArray {
+        val out = ByteArray(KEEPALIVE_LEN)
+        Bytes.putU16be(out, 0, PacketType.SRTLA_KEEPALIVE)
+        for (i in 0 until 8) out[2 + i] = (sentAtNanos ushr (56 - 8 * i)).toByte()
+        return out
+    }
+
+    /** Метка времени из keepalive; 0 — метки нет. */
+    public fun keepaliveStamp(buf: ByteArray, len: Int): Long {
+        if (len < KEEPALIVE_LEN) return 0L
+        var stamp = 0L
+        for (i in 0 until 8) stamp = (stamp shl 8) or (buf[2 + i].toLong() and 0xFF)
+        return stamp
+    }
 
     public fun reg1(id: ByteArray): ByteArray = reg(PacketType.SRTLA_REG1, id)
 

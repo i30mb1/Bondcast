@@ -33,7 +33,7 @@ open class AbrBenchmark {
     @Setup(Level.Trial)
     fun setup() {
         abr = abrController(AbrConfig(minKbps = 500, maxKbps = 8000))
-        holdSample = AbrSample(nowNanos = nowNanos, sndBufferMs = 500, pktLossTotal = 0)
+        holdSample = AbrSample(nowNanos, rttMs = 60, sndBufferMs = 500, deliveredBytesTotal = 1_000_000L, pktLossTotal = 0, pktDropTotal = 0)
     }
 
     @Benchmark

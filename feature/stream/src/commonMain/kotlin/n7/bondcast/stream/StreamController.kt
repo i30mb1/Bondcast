@@ -34,9 +34,10 @@ import n7.bondcast.thermal.ThermalMitigations
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrController
 import n7.srtla.abr.AbrSample
+import n7.srtla.abr.LinkLoad
+import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.abrController
 import n7.srtla.time.monotonicNanos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -219,7 +220,7 @@ public class StreamController(
         _abrEnabled.value = settings.abrEnabled
         _minBitrateKbps.value = settings.minVideoBitrateKbps
         foreground.start()
-        val sampler = launch { sampleStats() }
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -288,24 +289,11 @@ public class StreamController(
         _phase.value = phase
     }
 
-    private fun buildAbr(enabled: Boolean, minKbps: Int, maxKbps: Int, latencyMs: Int): AbrController? = if (enabled) {
-        abrController(
-            AbrConfig(
-                minKbps = minKbps.coerceAtMost(maxKbps),
-                maxKbps = maxKbps,
-                // Пороги растут от latency, но снизу ограничены: буфер отправки всегда слегка
-                // дышит (джиттер линка, интерливинг муксера), и на коротких порогах ABR ловит это
-                // дыхание как перегрузку — битрейт начинает колбасить на ровном месте. При latency
-                // 1000 ограничитель не срабатывает (500/200), он страхует тех, кто выставил меньше.
-                sndBufHighMs = (latencyMs / 2).coerceAtLeast(300),
-                sndBufLowMs = (latencyMs / 5).coerceAtLeast(150),
-                // шаг подъёма растёт вместе с потолком, иначе от минимума до 20000 ползти минуту+
-                increaseStepKbps = max(500, maxKbps / 25),
-            ),
-        ) { Log.i(TAG, it) }
-    } else {
-        null
-    }
+    private fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int) =
+        AbrConfig(minKbps = minKbps.coerceAtMost(maxKbps), maxKbps = maxKbps, latencyMs = latencyMs)
+
+    private fun buildAbr(enabled: Boolean, config: AbrConfig): AbrController? =
+        if (enabled) abrController(config) { Log.i(TAG, it) } else null
 
     private suspend fun awaitDisconnectOrLatencyChange(current: Int): Boolean = coroutineScope {
         val disconnect = async { engine.awaitDisconnect() }
@@ -321,18 +309,22 @@ public class StreamController(
         }
     }
 
-    private suspend fun sampleStats() {
+    /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
+    private suspend fun sampleStats(canAdapt: Boolean) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
         var abrOn = _abrEnabled.value
         var curMin = _minBitrateKbps.value
-        var abr = buildAbr(abrOn, curMin, curMax, abrLatency)
+        var config = abrConfig(curMin, curMax, abrLatency)
+        var abr = buildAbr(abrOn, config)
+        val links = LinksSignal()
         var wasLive = false
         var desiredKbps = curMax
         var appliedKbps = 0
         var prevStats: StreamStats? = null
         var prevAtMs = 0L
+        val sendRates = ArrayList<Int>(PUBLISH_EVERY)
         while (currentCoroutineContext().isActive) {
             if (_latencyMs.value != abrLatency || _maxBitrateKbps.value != curMax ||
                 _abrEnabled.value != abrOn || _minBitrateKbps.value != curMin
@@ -341,29 +333,46 @@ public class StreamController(
                 curMax = _maxBitrateKbps.value
                 abrOn = _abrEnabled.value
                 curMin = _minBitrateKbps.value
-                abr = buildAbr(abrOn, curMin, curMax, abrLatency)
-                desiredKbps = desiredKbps.coerceAtMost(curMax)
+                config = abrConfig(curMin, curMax, abrLatency)
+                desiredKbps = desiredKbps.coerceIn(config.minKbps, config.maxKbps)
+                // включили посреди эфира — начинаем с текущего битрейта, сдвинули пределы — сеть помним
+                abr = if (!abrOn) null else abr?.also { it.updateConfig(config) } ?: buildAbr(true, config)?.also { it.reset(desiredKbps) }
             }
             val live = _phase.value is StreamPhase.Live
             if (live) {
                 if (!wasLive) {
                     wasLive = true
-                    _videoBitrateKbps.value = curMax
-                    abr?.reset(curMax)
-                    desiredKbps = curMax
-                    appliedKbps = 0
-                    prevStats = null
                     engine.readStats()
+                    desiredKbps = if (abr != null && canAdapt) config.startKbps else curMax
+                    abr?.reset(desiredKbps)
+                    links.update(srtlaClient.links.value.map(LinkInfo::load))
+                    engine.setVideoBitrate(desiredKbps)
+                    _videoBitrateKbps.value = desiredKbps
+                    appliedKbps = desiredKbps
+                    prevStats = null
+                    sendRates.clear()
                     delay(STATS_INTERVAL_MS)
                     continue
                 }
                 val stats = engine.readStats()
-                _stats.value = stats
-                if (stats == null) _health.value = null
-                if (abr != null) {
+                if (stats == null) {
+                    _stats.value = null
+                    _health.value = null
+                }
+                if (abr != null && canAdapt) {
                     if (stats != null) {
+                        links.update(srtlaClient.links.value.map(LinkInfo::load))
                         desiredKbps = abr.onSample(
-                            AbrSample(monotonicNanos(), stats.sndBufferMs, stats.pktLossTotal),
+                            AbrSample(
+                                nowNanos = monotonicNanos(),
+                                rttMs = stats.rttMs,
+                                sndBufferMs = stats.sndBufferMs,
+                                deliveredBytesTotal = stats.deliveredBytesTotal,
+                                pktLossTotal = stats.pktLossTotal,
+                                pktDropTotal = stats.pktDropTotal,
+                                linkQueueMs = links.queueMs,
+                                lostShare = links.lostShare,
+                            ),
                         ).targetKbps
                     }
                 } else {
@@ -376,17 +385,22 @@ public class StreamController(
                     _videoBitrateKbps.value = effective
                     appliedKbps = effective
                 }
-                if (stats != null) {
+                // автобитрейту нужны частые замеры, а на экране числа меняются раз в секунду
+                if (stats != null) sendRates.add(stats.sendRateKbps)
+                if (stats != null && sendRates.size >= PUBLISH_EVERY) {
+                    val shown = stats.copy(sendRateKbps = sendRates.average().roundToInt())
+                    sendRates.clear()
+                    _stats.value = shown
                     val now = monotonic.elapsedNow().inWholeMilliseconds
                     val target = if (_videoBitrateKbps.value > 0) _videoBitrateKbps.value else curMax
                     _health.value = streamHealth(
                         prev = prevStats,
-                        cur = stats,
+                        cur = shown,
                         elapsedMs = now - prevAtMs,
                         targetKbps = target,
                         latencyMs = abrLatency,
                     )
-                    prevStats = stats
+                    prevStats = shown
                     prevAtMs = now
                 }
             } else {
@@ -402,7 +416,8 @@ public class StreamController(
 
     private companion object {
         const val TAG = "StreamSession"
-        const val STATS_INTERVAL_MS = 1_000L
+        const val STATS_INTERVAL_MS = 200L
+        const val PUBLISH_EVERY = 5
         const val LATENCY_MIN_MS = 250
         const val LATENCY_MAX_MS = 8_000
         const val MAX_BITRATE_MIN_KBPS = 500
@@ -410,3 +425,5 @@ public class StreamController(
         const val MIN_BITRATE_FLOOR_KBPS = 300
     }
 }
+
+private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)

@@ -14,9 +14,13 @@ import kotlin.test.assertTrue
 class SrtlaCodecTest {
 
     @Test
-    fun keepaliveIsTwoBytes() {
-        val ka = SrtlaCodec.keepalive()
-        assertEquals(2, ka.size)
+    fun keepaliveCarriesItsSendTime() {
+        val ka = SrtlaCodec.keepalive(0x0102030405060708L)
+        assertEquals(10, ka.size)
+        assertEquals(0x0102030405060708L, SrtlaCodec.keepaliveStamp(ka, ka.size))
+        // сервер дополняет ответ нулями, а свой keepalive шлёт без метки
+        assertEquals(0x0102030405060708L, SrtlaCodec.keepaliveStamp(ka.copyOf(32), 32))
+        assertEquals(0L, SrtlaCodec.keepaliveStamp(TestPackets.keepalive(), 2))
         assertEquals(PacketType.SRTLA_KEEPALIVE, SrtInspector.srtType(ka, ka.size))
     }
 

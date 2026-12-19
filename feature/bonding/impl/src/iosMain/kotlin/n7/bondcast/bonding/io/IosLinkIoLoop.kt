@@ -106,7 +106,6 @@ internal class IosLinkIoLoop(
     private var pollDirty = true
 
     private var nextLinkId = 1
-    private var lastSnapshotNanos = 0L
     private var lastSummaryNanos = 0L
     private var lastScanNanos = 0L
     private var rescanRequested = true
@@ -206,10 +205,8 @@ internal class IosLinkIoLoop(
             if (now - lastTickNanos >= TICK_NANOS) {
                 scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
                 lastTickNanos = now
-                if (now - lastSnapshotNanos >= SNAPSHOT_NANOS) {
-                    publishSnapshot(now)
-                    lastSnapshotNanos = now
-                }
+                // на каждом тике: по очереди и зависанию линков автобитрейт снижает поток
+                publishSnapshot(now)
                 if (now - lastSummaryNanos >= SUMMARY_NANOS) {
                     logSummary()
                     lastSummaryNanos = now
@@ -404,15 +401,17 @@ internal class IosLinkIoLoop(
         return "$host:$port"
     }
 
-    /** Пересчитывает скорость каждого линка и публикует снимок для UI. Только io-поток. */
+    /** Раз в секунду пересчитывает скорость каждого линка и публикует снимок. Только io-поток. */
     private fun publishSnapshot(now: Long) {
         val infos = links.values.map { link ->
             val elapsed = now - link.lastRateNanos
-            if (link.lastRateNanos != 0L && elapsed > 0) {
-                link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
+            if (elapsed >= RATE_NANOS) {
+                if (link.lastRateNanos != 0L) {
+                    link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
+                }
+                link.lastRateBytes = link.bytesSent
+                link.lastRateNanos = now
             }
-            link.lastRateBytes = link.bytesSent
-            link.lastRateNanos = now
             val reg = scheduler.regOf(link.id) ?: RegState.NONE
             if (reg != link.lastLoggedReg) {
                 Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
@@ -422,7 +421,9 @@ internal class IosLinkIoLoop(
                 id = link.id,
                 transport = link.transport,
                 reg = reg,
+                alive = scheduler.isAlive(link.id, now),
                 sendRateKbps = link.sendRateKbps,
+                queueMs = scheduler.queueMsOf(link.id, now),
                 inFlight = scheduler.inFlightOf(link.id),
                 window = scheduler.windowOf(link.id),
             )
@@ -490,7 +491,7 @@ internal class IosLinkIoLoop(
         const val TICK_MS = 200
         const val JOIN_TIMEOUT_MS = 500L
         const val TICK_NANOS = 200_000_000L
-        const val SNAPSHOT_NANOS = 1_000_000_000L
+        const val RATE_NANOS = 1_000_000_000L
         const val SUMMARY_NANOS = 5_000_000_000L
         const val RESCAN_NANOS = 1_000_000_000L
         const val RETRY_NANOS = 5_000_000_000L

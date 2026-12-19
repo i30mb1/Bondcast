@@ -88,6 +88,7 @@ internal class BridgeStreamEngine(
             pktDropTotal = it.pktDropTotal,
             sndBufferMs = it.sndBufferMs,
             bandwidthKbps = it.bandwidthKbps,
+            deliveredBytesTotal = it.deliveredBytesTotal,
             // VideoToolbox не отдаёт отставание кодера наружу — на iOS показатель не считается
             encoderLagMs = 0,
         )

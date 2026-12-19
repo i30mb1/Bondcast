@@ -118,4 +118,5 @@ public data class BridgeStats(
     val pktDropTotal: Int,
     val sndBufferMs: Int,
     val bandwidthKbps: Int,
+    val deliveredBytesTotal: Long,
 )

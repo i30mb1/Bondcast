@@ -3,6 +3,7 @@ package n7.srtla
 import n7.srtla.protocol.GroupId
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
+import n7.srtla.protocol.SrtlaCodec
 import n7.srtla.scheduler.SchedulerAction
 import n7.srtla.scheduler.SchedulerActionSink
 import n7.srtla.scheduler.SchedulerEvent
@@ -150,7 +151,7 @@ class SrtlaSchedulerTest {
         val out = s.onEvent(SchedulerEvent.Tick(t0 + 1_500_000_000L), t0 + 1_500_000_000L)
         val keepalives = out.sends().filter { it.type() == PacketType.SRTLA_KEEPALIVE }
         assertEquals(2, keepalives.size)
-        assertTrue(keepalives.all { it.data.size == 2 })
+        assertTrue(keepalives.all { it.data.size == 10 })
     }
 
     @Test
@@ -269,5 +270,97 @@ class SrtlaSchedulerTest {
         // тот же пакет потерян снова: метка времени другая, переспрос настоящий
         val again = nak.copyOf().also { it[11] = 2 }
         assertEquals(1, s.onEvent(SchedulerEvent.LinkPacket(2, again, again.size), t0).locals().size)
+    }
+
+    private fun SrtlaScheduler.sendData(count: Int, firstSeq: Int, now: Long): List<Int> = (0 until count).flatMap { i ->
+        val data = TestPackets.srtData(firstSeq + i)
+        onEvent(SchedulerEvent.LocalSrtPacket(data, data.size), now).sends().map { it.linkId }
+    }
+
+    @Test
+    fun stalledLinkGetsNoDataUntilItAnswers() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+        val used = s.sendData(80, 0, t0)
+        assertTrue(1 in used && 2 in used)
+
+        // по линку 2 подтверждения идут, по линку 1 — только общий SRT ACK: вверх он не работает
+        val later = t0 + params.stallMaxNanos + 1
+        val ack = TestPackets.srtlaAck(79)
+        s.onEvent(SchedulerEvent.LinkPacket(2, ack, ack.size), later)
+        val srtAck = TestPackets.srtAck(1)
+        s.onEvent(SchedulerEvent.LinkPacket(1, srtAck, srtAck.size), later)
+        assertFalse(s.isAlive(1, later))
+        assertTrue(s.isAlive(2, later))
+        assertEquals(setOf(2), s.sendData(30, 100, later).toSet())
+
+        // зависший линк проверяем на каждом тике, ответ возвращает его в работу
+        val tick = s.onEvent(SchedulerEvent.Tick(later), later).sends()
+        assertTrue(tick.any { it.linkId == 1 && it.type() == PacketType.SRTLA_KEEPALIVE })
+        // keepalive, который сервер шлёт сам, ничего не говорит о пути вверх
+        val own = TestPackets.keepalive()
+        s.onEvent(SchedulerEvent.LinkPacket(1, own, own.size), later)
+        assertFalse(s.isAlive(1, later))
+        val echo = SrtlaCodec.keepalive(later)
+        s.onEvent(SchedulerEvent.LinkPacket(1, echo, echo.size), later + 1)
+        assertTrue(s.isAlive(1, later))
+        assertTrue(1 in s.sendData(60, 200, later))
+    }
+
+    @Test
+    fun rareBurstsAreNotAStall() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.CELLULAR, t0, first = true)
+        s.sendData(9, 0, t0)
+        // девять пакетов сервер не подтверждает — ждёт десятый; через секунду пришёл новый залп
+        val later = t0 + 1_000_000_000L
+        s.sendData(15, 9, later)
+        assertTrue(s.isAlive(1, later + 100_000_000L))
+    }
+
+    @Test
+    fun allStalledLinksStillCarryData() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.sendData(40, 0, t0)
+        val later = t0 + params.stallMaxNanos + 1
+        assertFalse(s.isAlive(1, later))
+        assertEquals(setOf(1), s.sendData(5, 40, later).toSet())
+    }
+
+    @Test
+    fun lostReg3IsAskedAgain() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+        // обрыв линка 2: таймаут, регистрация заново
+        var now = t0 + params.connTimeoutNanos + 1
+        val srtAck = TestPackets.srtAck(1)
+        s.onEvent(SchedulerEvent.LinkPacket(1, srtAck, srtAck.size), now)
+        s.onEvent(SchedulerEvent.Tick(now), now)
+        assertFalse(s.isAlive(2, now))
+
+        // REG3 потерялся, но SRT ACK по линку уже идут: таймаута нет, а REG2 всё равно повторяем
+        now += params.reg2ResendNanos + 1
+        s.onEvent(SchedulerEvent.LinkPacket(2, srtAck, srtAck.size), now)
+        val tick = s.onEvent(SchedulerEvent.Tick(now), now).sends()
+        assertTrue(tick.any { it.linkId == 2 && it.type() == PacketType.SRTLA_REG2 })
+    }
+
+    @Test
+    fun queueIsSeenPerLink() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        var now = t0
+        fun ackAfter(delayMs: Long) {
+            val echo = SrtlaCodec.keepalive(now)
+            now += delayMs * 1_000_000L
+            s.onEvent(SchedulerEvent.LinkPacket(1, echo, echo.size), now)
+        }
+        repeat(10) { ackAfter(20) }
+        assertEquals(0, s.queueMsOf(1, now))
+        repeat(10) { ackAfter(220) }
+        assertTrue(s.queueMsOf(1, now) in 150..200, "${s.queueMsOf(1, now)}")
     }
 }

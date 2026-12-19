@@ -103,7 +103,7 @@ public class SrtlaScheduler(
             val link = selectConn(nowNanos) ?: return
             if (sink.sendOnLink(link.id, event.data, event.length)) {
                 val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
-                if (sn >= 0) link.logPacket(sn)
+                if (sn >= 0) link.logPacket(sn, nowNanos)
                 return
             }
             link.refused = true
@@ -160,10 +160,21 @@ public class SrtlaScheduler(
             }
 
             PacketType.SRTLA_ACK -> {
-                SrtInspector.srtlaAckSeqnums(data, len) { registerSrtlaAck(it) }
+                // сервер подтверждает по тому же линку, по которому пришли данные
+                var last = -1
+                SrtInspector.srtlaAckSeqnums(data, len) {
+                    registerSrtlaAck(it)
+                    last = it
+                }
+                link.onAck(last, nowNanos)
+                // данные приняты — значит линк в группе, даже если сам REG3 потерялся
+                link.reg = RegState.ACTIVE
             }
 
-            PacketType.SRTLA_KEEPALIVE -> Unit
+            PacketType.SRTLA_KEEPALIVE -> {
+                val stamp = SrtlaCodec.keepaliveStamp(data, len)
+                if (nowNanos - stamp in 0..params.connTimeoutNanos) link.onKeepaliveEcho(stamp, nowNanos)
+            }
 
             PacketType.SRTLA_REG3 -> {
                 link.reg = RegState.ACTIVE
@@ -183,6 +194,7 @@ public class SrtlaScheduler(
         }
         selectPendingReg2(nowNanos, sink)
         for (link in links.values) {
+            link.retryIfSilentFor(params.stallRetryNanos, nowNanos)
             if (link.timedOut(nowNanos)) {
                 if (link.lastRcvdNanos > 0L) link.reset()
                 // после reset() линк остаётся timedOut до первого входящего пакета,
@@ -193,26 +205,38 @@ public class SrtlaScheduler(
                     sink.sendOnLink(link.id, SrtlaCodec.reg2(groupId))
                 }
                 // при неустановленной группе REG1 шлёт только выбранный кандидат (ротация выше)
-            } else if (link.lastSentNanos + params.idleNanos < nowNanos) {
+            } else if (groupEstablished && link.reg == RegState.WAIT_REG3 && link.lastReg2Nanos + params.reg2ResendNanos < nowNanos) {
+                // REG2 или ответ потерялся при обрыве, а SRT ACK по линку уже идут: таймаута больше не будет
+                link.lastReg2Nanos = nowNanos
                 link.lastSentNanos = nowNanos
-                sink.sendOnLink(link.id, SrtlaCodec.keepalive())
+                sink.sendOnLink(link.id, SrtlaCodec.reg2(groupId))
+            } else if (link.stalled(nowNanos) || link.lastSentNanos + params.idleNanos < nowNanos) {
+                link.lastSentNanos = nowNanos
+                sink.sendOnLink(link.id, SrtlaCodec.keepalive(nowNanos))
             }
         }
     }
 
     private fun selectConn(nowNanos: Long): LinkState? {
+        // зависли все — выбираем как обычно: слать больше некуда
+        val best = bestLink(nowNanos, allowStalled = false) ?: bestLink(nowNanos, allowStalled = true)
+        if (best != null) best.lastSentNanos = nowNanos
+        return best
+    }
+
+    private fun bestLink(nowNanos: Long, allowStalled: Boolean): LinkState? {
         var best: LinkState? = null
         var maxScore = -1
         for (link in links.values) {
             if (!link.enabled || link.refused) continue
             if (link.timedOut(nowNanos)) continue
+            if (!allowStalled && link.stalled(nowNanos)) continue
             val score = link.window / (link.inFlight + 1)
             if (score > maxScore) {
                 best = link
                 maxScore = score
             }
         }
-        if (best != null) best.lastSentNanos = nowNanos
         return best
     }
 
@@ -308,6 +332,15 @@ public class SrtlaScheduler(
     public fun inFlightOf(linkId: Int): Int = links[linkId]?.inFlight ?: -1
 
     public fun isActive(linkId: Int): Boolean = links[linkId]?.reg == RegState.ACTIVE
+
+    /** Линк зарегистрирован и подтверждает то, что ему дали. */
+    public fun isAlive(linkId: Int, nowNanos: Long): Boolean {
+        val link = links[linkId] ?: return false
+        return link.reg == RegState.ACTIVE && !link.timedOut(nowNanos) && !link.stalled(nowNanos)
+    }
+
+    /** Очередь в сети линка, мс: насколько его подтверждения опаздывают против обычного. */
+    public fun queueMsOf(linkId: Int, nowNanos: Long): Int = links[linkId]?.queueMs(nowNanos) ?: 0
 
     public fun regOf(linkId: Int): RegState? = links[linkId]?.reg
 

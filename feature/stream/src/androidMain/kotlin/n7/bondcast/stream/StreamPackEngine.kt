@@ -31,10 +31,16 @@ import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.uvc.UvcVideoSourceFactory
+import n7.srtla.abr.SendPace
 import kotlin.math.roundToInt
 
 /** Интервал I-кадров, секунды. См. комментарий на месте использования. */
 private const val GOP_DURATION_S = 2f
+
+private const val AUDIO_BPS = 128_000L
+
+/** Пакет SRT с TS: 1316 байт данных и 44 — заголовки. */
+private const val PACKET_BYTES = 1_360L
 
 internal class StreamPackEngine(
     private val context: Context,
@@ -45,6 +51,7 @@ internal class StreamPackEngine(
 
     private var streamer: SingleStreamer? = null
     private var sink: SendTimeSrtSink? = null
+    private val pace = SendPace()
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
@@ -148,6 +155,8 @@ internal class StreamPackEngine(
                 ),
             )
         }
+        // новый сокет начинает с темпа из конфига кодека
+        streamerLock.withLock { pace.reset() }
         current.startStream()
     }
 
@@ -160,14 +169,17 @@ internal class StreamPackEngine(
         val current = streamer ?: return@withLock null
         if (!current.isOpenFlow.value) return@withLock null
         val stats = runCatching { sink?.metrics }.getOrNull() ?: return@withLock null
+        val rttMs = stats.msRTT.roundToInt()
+        if (pace.onStats(stats.msSndBuf, rttMs, System.nanoTime())) applyPace()
         StreamStats(
             sendRateKbps = (stats.mbpsSendRate * 1000).roundToInt(),
-            rttMs = stats.msRTT.roundToInt(),
+            rttMs = rttMs,
             pktLossTotal = stats.pktSndLossTotal,
             pktRetransTotal = stats.pktRetransTotal,
             pktDropTotal = stats.pktSndDropTotal,
             sndBufferMs = stats.msSndBuf,
             bandwidthKbps = (stats.mbpsBandwidth * 1000).roundToInt(),
+            deliveredBytesTotal = stats.byteSentUniqueTotal - stats.pktFlightSize * PACKET_BYTES,
             encoderLagMs = sink?.encoderLagMs ?: 0,
         )
     }
@@ -177,8 +189,12 @@ internal class StreamPackEngine(
         streamerLock.withLock {
             if (!current.isStreamingFlow.value) return@withLock
             runCatching { current.videoEncoder?.bitrate = kbps * 1000 }
-            runCatching { sink?.setInputBandwidth((kbps * 1000 + 128_000).toLong()) }
+            if (pace.onBitrate(kbps, System.nanoTime())) applyPace()
         }
+    }
+
+    private fun applyPace() {
+        runCatching { sink?.setInputBandwidth(pace.kbps * 1000L + AUDIO_BPS) }
     }
 
     override fun availableCameras(): List<CameraOption> {
