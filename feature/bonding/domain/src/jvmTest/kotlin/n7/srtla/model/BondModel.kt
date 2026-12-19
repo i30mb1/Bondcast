@@ -226,6 +226,7 @@ internal class BondModel(
                             nanos, rttMs.toInt().coerceAtLeast(1), buffer, confirmedBytes, losses, senderDrops,
                             linkQueueMs = if (bonding) signal.queueMs else 0,
                             lostShare = if (bonding) signal.lostShare else 0.0,
+                            freeLink = bonding && signal.freeLink,
                         ),
                     )
                     trace?.invoke(

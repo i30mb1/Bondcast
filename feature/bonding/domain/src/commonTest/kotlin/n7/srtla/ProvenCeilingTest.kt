@@ -106,6 +106,23 @@ class ProvenCeilingTest {
         assertEquals(800, targets.min(), "$targets")
     }
 
+    /** Было: 150 через секунду после того, как забилась одна из двух сетей, хотя вторая свободна. */
+    @Test
+    fun `рядом свободная сеть — ниже минимума не торопимся`() {
+        fun lowest(freeLink: Boolean, seconds: Int): Int {
+            val abr = abrController(auto).also { it.reset(auto.startKbps) }
+            var delivered = 1_000_000.0
+            return (1..20 + seconds * 5).minOf { i ->
+                val queue = (i - 20).coerceAtLeast(0) * 150
+                delivered += (if (queue > 0) 300 else 1_700) * 0.2 * 125
+                abr.onSample(AbrSample(i * 200_000_000L, 60 + queue, 60 + queue, delivered.toLong(), 0, 0, freeLink = freeLink)).targetKbps
+            }
+        }
+        assertEquals(800, lowest(freeLink = true, seconds = 2))
+        assertTrue(lowest(freeLink = false, seconds = 2) < 800)
+        assertTrue(lowest(freeLink = true, seconds = 6) < 800, "не перешёл поток — значит, и там не лучше")
+    }
+
     @Test
     fun `короткая остановка быстро забывается`() {
         val net = Net(auto)

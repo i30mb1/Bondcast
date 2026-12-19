@@ -12,6 +12,8 @@ public data class AbrSample(
     val linkQueueMs: Int = 0,
     /** Доля потока, которую нёс только что пропавший линк бондинга, см. [LinksSignal]. */
     val lostShare: Double = 0.0,
+    /** Рядом есть сеть без очереди: поток сейчас перейдёт туда сам, см. [LinksSignal.freeLink]. */
+    val freeLink: Boolean = false,
 )
 
 /** Столько с заголовками весит полный пакет SRT с TS. */

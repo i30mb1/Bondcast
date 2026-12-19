@@ -21,6 +21,10 @@ public class LinksSignal {
     public var queueMs: Int = 0
         private set
 
+    /** Один линк забит, а другой отвечает быстро. Сколько тот везёт, ещё не видно: поток на него только переходит. */
+    public var freeLink: Boolean = false
+        private set
+
     /** Звать на каждый замер, пять раз в секунду. */
     public fun update(links: List<LinkLoad>) {
         val before = previous.filter { it.alive }
@@ -35,12 +39,14 @@ public class LinksSignal {
         for (link in links) {
             if (link.alive) carried[link.id] = maxOf(link.kbps.toDouble(), (carried[link.id] ?: 0.0) * CARRIED_DECAY)
         }
+        freeLink = links.count { it.alive } > 1 && links.any { it.alive && it.queueMs < FREE_QUEUE_MS }
         val alive = links.filter { it.alive && it.kbps > 0 }
         val flow = alive.sumOf { it.kbps.toLong() }
         queueMs = if (flow == 0L) 0 else (alive.sumOf { it.kbps.toLong() * it.queueMs } / flow).toInt()
     }
 
     private companion object {
+        const val FREE_QUEUE_MS = 100
         const val CARRIED_DECAY = 0.9
     }
 }

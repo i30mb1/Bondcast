@@ -4,6 +4,7 @@ import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LinksSignalTest {
@@ -38,6 +39,18 @@ class LinksSignalTest {
         signal.update(listOf(wifi))
         signal.update(listOf(wifi.copy(alive = false)))
         assertEquals(0.0, signal.lostShare)
+    }
+
+    @Test
+    fun `свободная сеть рядом с забитой видна`() {
+        val signal = LinksSignal()
+        signal.update(listOf(wifi.copy(queueMs = 900), cell.copy(queueMs = 20)))
+        assertTrue(signal.freeLink)
+        signal.update(listOf(wifi.copy(queueMs = 900), cell.copy(queueMs = 400)))
+        assertFalse(signal.freeLink)
+        // одна сеть свободной соседкой самой себе не бывает
+        signal.update(listOf(wifi.copy(queueMs = 0)))
+        assertFalse(signal.freeLink)
     }
 
     @Test

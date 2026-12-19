@@ -158,6 +158,7 @@ fun main(args: Array<String>) {
                         pktDropTotal = f[4].toInt(),
                         linkQueueMs = links.queueMs,
                         lostShare = links.lostShare,
+                        freeLink = links.freeLink,
                     ),
                 )
                 if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")

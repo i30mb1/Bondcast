@@ -425,6 +425,7 @@ public class StreamController(
                                 pktDropTotal = stats.pktDropTotal,
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
+                                freeLink = links.freeLink,
                             ),
                         )
                         desiredKbps = decision.targetKbps

@@ -68,6 +68,9 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
     private var lossFloorKbps = 0
     private var lossHighNanos = 0L
     private val hopelessLoss = HopelessLoss()
+
+    /** Когда в последний раз теряли пачкой. */
+    private var lossSeenNanos = 0L
     private var bufferHighSince = 0L
 
     init {
@@ -99,6 +102,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         lossFloorKbps = 0
         lossHighNanos = 0L
         hopelessLoss.reset()
+        lossSeenNanos = 0L
         bufferHighSince = 0L
     }
 
@@ -203,11 +207,13 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         }
 
         val calm = excess < high / 2 && !blind && (!dropped || far) && backlogMs < bufferLimit / 2
+        val loss = lossShare()
+        if (loss > 0) lossSeenNanos = now
         if (calm) {
             path.onCalm()
-            wire.learn(history.last().flowKbps, meanTarget())
+            // дыру закрыли — разом подтвердилось всё, что её ждало. Это не кодер перебирает, и снижать из-за этого глубже незачем
+            if (now - lossSeenNanos >= FLOW_WINDOW_NANOS) wire.learn(history.last().flowKbps, meanTarget())
         }
-        val loss = lossShare()
         // сразу после пропажи линка потери — это его пакеты, по ним поток уже снижен
         if (loss > LOSS_HIGH && !path.unknown(now)) {
             lossHighNanos = now
@@ -297,7 +303,9 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         // одному замеру скорости целиком не верим: он короткий и может попасть на паузу в подтверждениях
         // ниже минимума — только пока сеть не тянет и его, то есть очередь растёт. Не везёт совсем ничего — это ещё и не
         // слабая сеть, а остановка: отпустит и увезёт всё сразу, и за рывок на секунду-другую качеством платить незачем
-        val wait = if (deliveredKbps(RATE_WINDOW_NANOS) >= STOPPED_KBPS) BELOW_MIN_AFTER_NANOS else BELOW_MIN_STOPPED_NANOS
+        // То же, когда рядом есть свободная сеть: через секунду поток будет уже там
+        val passing = history.last().sample.freeLink || deliveredKbps(RATE_WINDOW_NANOS) < STOPPED_KBPS
+        val wait = if (passing) BELOW_MIN_PASSING_NANOS else BELOW_MIN_AFTER_NANOS
         val lowest = if (growing && now - (episodeStart?.nanos ?: now) >= wait) config.floorKbps else config.minKbps
         val next = min(target, wire.toTarget(max(kbps, base * maxCut)).roundToInt())
         target = max(next, min(lowest, target)).coerceAtMost(config.maxKbps)
@@ -381,7 +389,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         const val DRAIN_SHARE = 0.8
         const val DRAIN_SHARE_AGAIN = 0.6
         const val BELOW_MIN_AFTER_NANOS = 600 * MS
-        const val BELOW_MIN_STOPPED_NANOS = 2_500 * MS
+        const val BELOW_MIN_PASSING_NANOS = 2_500 * MS
         const val STOPPED_KBPS = 50.0
 
         const val HIGH_EXCESS_MS = 60
