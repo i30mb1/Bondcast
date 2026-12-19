@@ -18,9 +18,12 @@ class LinkSpec(
     val dead: (sec: Double) -> Boolean = { false },
     /** Линк молчит, и сокет отдаёт ошибку на отправку — сеть пропала, а Android ещё не сказал. */
     val broken: (sec: Double) -> Boolean = { false },
+    /** Пока линк мёртв, модем копит отправленное и, ожив, везёт старое первым, — так было на прогулке 19.12.2026. */
+    val keepsQueue: Boolean = false,
 )
 
-class InFlight(val atNanos: Long, val data: ByteArray)
+/** @param tag чей это пакет: у линка, сменившего сокет, старые доезжают со старого адреса. */
+class InFlight(val atNanos: Long, val data: ByteArray, val tag: Any?)
 
 /** Одно направление линка: задержка, дрожание, потери, потолок скорости. Порядок внутри линка сохраняется. */
 class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, seed: Long) {
@@ -34,7 +37,8 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
         private set
 
     /** true — пакет поехал, false — сеть его потеряла. */
-    fun offer(data: ByteArray, length: Int, now: Long, sec: Double): Boolean {
+    fun offer(data: ByteArray, length: Int, now: Long, sec: Double, tag: Any? = null): Boolean {
+        if (spec.dead(sec) && spec.keepsQueue) return hold(InFlight(0L, data.copyOf(length), tag), now, sec)
         if (spec.dead(sec) || spec.broken(sec) || random.nextDouble() < spec.loss) return drop()
         var out = now
         if (limited) {
@@ -47,14 +51,21 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
         jitter = (jitter + random.nextGaussian() * spec.jitterMs * JITTER_STEP).coerceIn(0.0, spec.jitterMs.toDouble())
         out = maxOf(lastOut, out + ((spec.delayMs + jitter) * 1_000_000).toLong())
         lastOut = out
-        queue.add(InFlight(out, data.copyOf(length)))
+        queue.add(InFlight(out, data.copyOf(length), tag))
         return true
     }
 
-    fun poll(now: Long): ByteArray? {
+    private fun hold(parcel: InFlight, now: Long, sec: Double): Boolean {
+        var back = sec
+        while (spec.dead(back) && back < sec + FOREVER_SEC) back += 0.05
+        lastOut = maxOf(lastOut + FLUSH_GAP_NANOS, now + ((back - sec) * 1e9).toLong() + spec.delayMs * 1_000_000L)
+        queue.add(InFlight(lastOut, parcel.data, parcel.tag))
+        return true
+    }
+
+    fun poll(now: Long): InFlight? {
         val head = queue.peek() ?: return null
-        if (head.atNanos > now) return null
-        return queue.poll().data
+        return if (head.atNanos > now) null else queue.poll()
     }
 
     private fun drop(): Boolean {
@@ -64,5 +75,9 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
 
     private companion object {
         const val JITTER_STEP = 0.08
+        const val FOREVER_SEC = 600
+
+        /** Ожившая сотовая отдавала накопленное пачкой, по пакету в 10 мс. */
+        const val FLUSH_GAP_NANOS = 10_000_000L
     }
 }

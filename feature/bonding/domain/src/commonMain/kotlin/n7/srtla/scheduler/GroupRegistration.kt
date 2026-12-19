@@ -12,6 +12,9 @@ internal class JoinState {
     var reg1RetryNanos = 0L
     var reopenedAtNanos = 0L
 
+    /** Сервер подтвердил, что линк именно в нынешней группе. */
+    var joined = false
+
     /** За сколько сервер ответил на последний вопрос. 0 — ещё не отвечал. */
     var replyNanos = 0L
 
@@ -33,8 +36,8 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
     private var groupId: ByteArray = localGroupId.copyOf()
     private var firstLinkNanos = 0L
 
-    /** Сервер закрыл соединение, не начав его: группу он при этом удаляет и нам не говорит. */
-    private var doubted = false
+    /** Сервер сказал, что нынешней группы у него больше нет. */
+    private var forgotten = false
 
     var established = false
         private set
@@ -44,14 +47,14 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
         sendReg2(link, nowNanos, sink)
     }
 
-    /**
-     * Ожившая сеть сначала довозит старые оклики из очереди модема, и на каждый приходит «нет такой группы».
-     * Пока хоть один линк сервер слышит, верить им нельзя.
-     */
     private fun needsGroup(links: Collection<LinkState>, nowNanos: Long) =
-        doubted || links.none { !it.timedOut(nowNanos) }
+        forgotten || links.none { !it.timedOut(nowNanos) }
 
     fun onNoGroup(link: LinkState, links: Collection<LinkState>, nowNanos: Long, sink: SchedulerActionSink) {
+        // Ожившая сеть сначала довозит старые оклики из очереди модема, и на каждый приходит «нет такой группы» — о
+        // прежней. Порядок внутри линка сохраняется: раз он уже подтвердил, что в нынешней, дальше речь о ней.
+        // Смотреть, слышен ли линк, тут мало: та же сеть довозит и старые пакеты сервера
+        if (link.join.joined) forgotten = true
         if (!needsGroup(links, nowNanos) || waitsReg1(link, nowNanos)) return
         if (links.any { it !== link && asking(it, nowNanos) }) return
         link.join.replyNanos = nowNanos - link.lastReg2Nanos
@@ -74,7 +77,8 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
         }
         groupId = received
         established = true
-        doubted = false
+        forgotten = false
+        for (l in links) l.join.joined = false
         // порядок внутри линка сохраняется: сервер сначала примет REG2, а потом всё, что мы пошлём следом.
         // Поэтому REG3 не ждём — на медленной сети это секунды
         link.lastRcvdNanos = nowNanos
@@ -85,8 +89,9 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
         return true
     }
 
-    fun onReg3() {
-        doubted = false
+    fun onReg3(link: LinkState) {
+        link.reg = RegState.ACTIVE
+        if (!forgotten) link.join.joined = true
     }
 
     /** Отказ. На что он, в пакете не сказано, но сервер отвечает по порядку. */
@@ -103,20 +108,15 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
         if (aboutReg1) sendReg1(link, nowNanos, sink) else sendReg2(link, nowNanos, sink)
     }
 
-    /** Сервер отверг или закрыл соединение до первого подтверждения: проверяем, жива ли группа. */
-    fun doubt(links: Collection<LinkState>, nowNanos: Long, sink: SchedulerActionSink) {
-        if (!established) return
-        doubted = true
+    /**
+     * Сервер отверг или закрыл соединение до первого подтверждения. Группу он при этом удаляет и нам не говорит,
+     * поэтому спрашиваем сами, а не ждём таймаута.
+     */
+    fun verify(links: Collection<LinkState>, nowNanos: Long, sink: SchedulerActionSink) {
         for (link in links) if (!link.timedOut(nowNanos)) ask(link, nowNanos, sink)
     }
 
     fun onTick(links: Collection<LinkState>, nowNanos: Long, sink: SchedulerActionSink) {
-        if (doubted) {
-            for (link in links) {
-                if (link.timedOut(nowNanos) || waitsReg1(link, nowNanos)) continue
-                if (link.lastReg2Nanos + params.reg2ResendNanos < nowNanos) ask(link, nowNanos, sink)
-            }
-        }
         // оклик или ответ на него мог потеряться, а с одной медленной сетью ждать его — лишний круг
         if (established || links.isEmpty() || nowNanos - firstLinkNanos < BLIND_AFTER_NANOS) return
         if (links.any { asking(it, nowNanos) }) return

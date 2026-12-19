@@ -149,8 +149,7 @@ public class SrtlaScheduler(
             }
 
             PacketType.SRTLA_REG3 -> {
-                link.reg = RegState.ACTIVE
-                registration.onReg3()
+                registration.onReg3(link)
                 if (wasDown) setup.onLinkReady(link, nowNanos, sink)
                 // задержку линка надо знать до первых данных: по ней выбирают, кому их дать
                 if (reserve != null && !link.measured) {
@@ -161,7 +160,7 @@ public class SrtlaScheduler(
 
             else -> sink.sendToLocal(data, len)
         }
-        if (setup.onServer(type, data, len)) registration.doubt(links.values, nowNanos, sink)
+        if (setup.onServer(type, data, len)) registration.verify(links.values, nowNanos, sink)
     }
 
     private fun onTick(nowNanos: Long, sink: SchedulerActionSink) {

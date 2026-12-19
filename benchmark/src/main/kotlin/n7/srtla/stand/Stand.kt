@@ -84,6 +84,7 @@ private class Sent(val frame: Int)
 fun main(args: Array<String>) {
     val opt = args.associate { it.substringBefore('=') to it.substringAfter('=') }
     val scenario = opt.getValue("scenario")
+    if (scenario in goLiveScenarios) return goLive(opt, scenario)
     val specs = requireNotNull(scenarios[scenario]) { "нет сценария $scenario: ${scenarios.keys}" }
     val seconds = opt["sec"]?.toInt() ?: 32
     val latency = opt["latency"]?.toInt() ?: 1_000
