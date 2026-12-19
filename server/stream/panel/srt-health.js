@@ -54,12 +54,17 @@ const STATS_RE = new RegExp(
 function parseStatsLine(line) {
   const m = STATS_RE.exec(line);
   if (!m) return null;
+  const retrans = Math.max(0, Number(m[4]));
+  const drop = Math.max(0, Number(m[5]));
   return {
     cid: m[1],
     recv: Number(m[2]),
-    loss: Math.max(0, Number(m[3])),
-    retrans: Math.max(0, Number(m[4])),
-    drop: Math.max(0, Number(m[5])),
+    // При бондинге libsrt пишет в потери и пакеты, которые просто пришли не по порядку:
+    // замер на телефоне — 42 % «потерь» при нуле повторов. Настоящая потеря либо вернулась
+    // повтором, либо выброшена, поэтому больше их суммы потерь не бывает.
+    loss: Math.min(Math.max(0, Number(m[3])), retrans + drop),
+    retrans,
+    drop,
   };
 }
 

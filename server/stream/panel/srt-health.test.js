@@ -136,11 +136,11 @@ test('издатели не смешиваются, закончившаяся �
 test('сумма за окно берёт только интервалы внутри него', () => {
   const { health, feed, now } = setup();
   const from = now();
-  feed('aaaa0001', [[1000, 10, 5, 1], [2000, 20, 10, 2]]);
+  feed('aaaa0001', [[1000, 6, 5, 1], [2000, 12, 10, 2]]);
   const mid = now();
-  feed('aaaa0001', [[3000, 30, 15, 3]]);
-  assert.deepStrictEqual(health.totalsBetween(from, mid), { intervals: 2, recv: 3000, loss: 30, retrans: 15, drop: 3, recvPps: 150, lossPps: 1.5 });
-  assert.deepStrictEqual(health.totalsBetween(mid, now()), { intervals: 1, recv: 3000, loss: 30, retrans: 15, drop: 3, recvPps: 300, lossPps: 3 });
+  feed('aaaa0001', [[3000, 18, 15, 3]]);
+  assert.deepStrictEqual(health.totalsBetween(from, mid), { intervals: 2, recv: 3000, loss: 18, retrans: 15, drop: 3, recvPps: 150, lossPps: 0.9 });
+  assert.deepStrictEqual(health.totalsBetween(mid, now()), { intervals: 1, recv: 3000, loss: 18, retrans: 15, drop: 3, recvPps: 300, lossPps: 1.8 });
   assert.deepStrictEqual(health.totalsBetween(now(), now() + 1), { intervals: 0, recv: 0, loss: 0, retrans: 0, drop: 0, recvPps: 0, lossPps: 0 });
 });
 
@@ -165,4 +165,10 @@ test('совет по битрейту округляется вниз до ша
   assert.strictEqual(suggestKbps(8.6), 6000);
   assert.strictEqual(suggestKbps(2.0), 1400);
   assert.strictEqual(suggestKbps(0.1), 100);
+});
+
+test('перестановка пакетов при бондинге — не потери', () => {
+  // Живой замер: libsrt насчитал 42 % «потерь», а повторять ничего не пришлось.
+  assert.strictEqual(parseStatsLine(line('aaaa0001', 5000, 2100, 0, 0)).loss, 0);
+  assert.strictEqual(parseStatsLine(line('aaaa0001', 5000, 2100, 40, 3)).loss, 43);
 });
