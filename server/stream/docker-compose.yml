@@ -149,6 +149,16 @@ services:
       # %localappdata%\BondcastStream\logs), чтобы файл можно было просто взять и
       # переслать, не залезая в docker.
       - ./logs:/logs
+      # Прежние настройки OBS для кнопки «Вернуть как было» — должны пережить обновление.
+      - ./panel-data:/data
+      # Профили OBS: битрейт и кодер расширенного режима лежат там в streamEncoder.json, через
+      # obs-websocket их не прочитать и не поменять (panel/obs-encoder-file.js). Других файлов
+      # панель там не меняет. Не Windows или APPDATA не задан — пустая папка, панель это поймёт.
+      - type: bind
+        source: ${APPDATA:-./panel-data}/obs-studio/basic/profiles
+        target: /obs-profiles
+        bind:
+          create_host_path: true
     logging: *logging
 
   # Тяжёлый GPU-сервис (распознавание речи в субтитры) — НЕ поднимается на обычный

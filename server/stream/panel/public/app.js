@@ -180,6 +180,7 @@ const debugEnabled = localStorage.getItem(DEBUG_KEY) === '1';
 // feature — у пункта есть тумблер (см. FEATURES ниже).
 const SECTIONS = [
   { id: 'connect', icon: 'phone', title: 'Подключить телефон', group: 'Подключение' },
+  { id: 'picture', icon: 'monitor', title: 'Картинка для зрителей' },
   { id: 'subs', icon: 'captions', title: 'Субтитры', sep: true, group: 'Функции', feature: true },
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
@@ -198,6 +199,8 @@ let latestStreams = [];
 // конца разбора лежат в мёртвой зоне. Пока флаг не поднят, левую колонку не трогаем;
 // поднимается он в самом низу app.js, там же идёт первый показ.
 let navReady = false;
+// Сколько проблем нашлось в OBS — пишет obs-picture.js, показывает меню слева.
+let pictureNavWhy = '';
 
 function hasLiveStream() {
   return latestStreams.length > 0;
@@ -309,6 +312,7 @@ function navStatusHtml(section, feature) {
     if (hasLiveStream()) return '<span class="nav-dot"></span>';
     if (everLive) return '<span class="nav-dot warn"></span>';
   }
+  if (section.id === 'picture' && pictureNavWhy) return '<span class="nav-dot warn"></span>';
   return '';
 }
 
@@ -320,6 +324,7 @@ function navWhyText(section, feature) {
     if (hasLiveStream()) return 'эфир идёт';
     if (everLive) return 'нет сигнала';
   }
+  if (section.id === 'picture') return pictureNavWhy;
   return '';
 }
 
