@@ -102,18 +102,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 currentCamera = device
                 await mirrorPreview(device.position == .front)
                 NSLog("[Camera] стабилизация: %@", Self.name(Self.lowLatencyStabilization(for: device)))
-                if !microphoneAttached {
-                    // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
-                    // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
-                    // чужая музыка. Запрещаем до того, как поднимем свою.
-                    try? await mixer.configuration { session in
-                        session.automaticallyConfiguresApplicationAudioSession = false
-                    }
-                    // Сессию поднимаем до микрофона: иначе захват звука настраивается
-                    // на категорию по умолчанию, где запись не разрешена.
-                    activateAudioSession()
-                    try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
-                    microphoneAttached = true
+                // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
+                // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
+                // чужая музыка. Запрещаем один раз, до того как поднимем свою.
+                try? await mixer.configuration { session in
+                    session.automaticallyConfiguresApplicationAudioSession = false
                 }
                 try await mixer.setFrameRate(frameRate)
                 await applyCameraFrameRate()
@@ -286,6 +279,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             await closeAll()
             closingOnPurpose = false
             activateAudioSession()
+            await attachMicrophone()
             await MainActor.run { self.startPictureInPicture() }
             do {
                 if target.rtmpUrl.isEmpty {
@@ -416,6 +410,27 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         pipController = nil
     }
 
+    /// Микрофон нужен только в эфире.
+    ///
+    /// До эфира звук отдавать некому: превью его не берёт, а захват всё равно крутил бы
+    /// кольцевой буфер и пересчёт формата несколько десятков раз в секунду — зря греющая
+    /// работа всё время, пока открыт экран эфира.
+    private func attachMicrophone() async {
+        guard !microphoneAttached else { return }
+        do {
+            try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
+            microphoneAttached = true
+        } catch {
+            NSLog("[Audio] микрофон не подключился: %@", String(describing: error))
+        }
+    }
+
+    private func detachMicrophone() async {
+        guard microphoneAttached else { return }
+        try? await mixer.attachAudio(nil)
+        microphoneAttached = false
+    }
+
     /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при
     /// перенастройке захвата подменяет её своей и теряет наши опции (`mixWithOthers` и прочие).
     private func reactivateAudioSession() {
@@ -465,13 +480,17 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         _ = try await stream.publish(name)
     }
 
-    /// Пять раз в секунду: снимок статистики для Kotlin и проверка, что соединение живо.
-    /// Сама HaishinKit обновляет счётчики раз в секунду, частый опрос лишь не добавляет к этому задержки.
+    /// Снимок статистики для Kotlin и проверка, что соединение живо.
+    ///
+    /// Дважды в секунду, а не пять раз: libsrt отдаёт счётчики раз в секунду (их собирает
+    /// таймер NetworkMonitor), так что более частый опрос вычитывал бы тот же кэш и зря будил
+    /// актор, на котором крутится отправка пакетов. Не раз в секунду — чтобы не попадать
+    /// в противофазу с обновлением и не терять решение автобитрейта.
     private func startWatching() {
         watcher?.cancel()
         watcher = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self else { return }
                 let alive: Bool
                 if let connection = srtConnection {
@@ -507,6 +526,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         watcher?.cancel()
         watcher = nil
         cachedStats = nil
+        // эфира нет — микрофон можно отпустить, слушать его некому
+        await detachMicrophone()
         if let stream = srtStream {
             await mixer.removeOutput(stream)
             _ = try? await stream.close()
