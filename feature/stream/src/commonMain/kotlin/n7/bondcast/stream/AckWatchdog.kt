@@ -27,11 +27,13 @@ internal class AckWatchdog(latencyMs: Int, private val time: TimeSource) {
 
     private var heardAt: TimeMark = time.markNow()
     private var last: StreamStats? = null
+    private var emptyPolls = 0
 
     /** @return true — подтверждений нет дольше [limit], соединение мертво. */
     fun onStats(stats: StreamStats): Boolean {
         val prev = last
         last = stats
+        emptyPolls = if (stats.sndBufferMs == 0) emptyPolls + 1 else 0
         if (prev == null || prev.heardTill(stats)) {
             heardAt = time.markNow()
             return false
@@ -41,7 +43,12 @@ internal class AckWatchdog(latencyMs: Int, private val time: TimeSource) {
 
     /** От этого замера до [now] пришло подтверждение — или подтверждать было нечего. */
     private fun StreamStats.heardTill(now: StreamStats): Boolean {
-        if (now.sndBufferMs == 0) return true
+        // Одиночному нулю не верим: пока замок соединения занят отправкой, libsrt отдаёт ноль и при полном буфере.
+        // Каждый такой замер начинал бы отсчёт заново, и мёртвое соединение жило бы сколько угодно.
+        if (now.sndBufferMs == 0) {
+            if (emptyPolls >= TRUSTED_EMPTY_POLLS) return true
+            return now.acksTotal != acksTotal || now.acksTotal == null && now.rttMs != rttMs
+        }
         val acks = now.acksTotal
         if (acks != null) return acks != acksTotal
         // Счётчика нет (мост iOS его пока не отдаёт) — судим по следам. RTT приносят сами подтверждения, без них он
@@ -56,5 +63,7 @@ internal class AckWatchdog(latencyMs: Int, private val time: TimeSource) {
         const val SERVER_TIMEOUT_MS = 5_000
         const val MARGIN_MS = 3_500
         const val STUCK_BUFFER_MS = 900
+        /** Секунда пустого буфера подряд: столько ложных нулей кряду не бывает, а настоящий простой длится дольше. */
+        const val TRUSTED_EMPTY_POLLS = 5
     }
 }

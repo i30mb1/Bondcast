@@ -48,6 +48,22 @@ class AckWatchdogTest {
     }
 
     @Test
+    fun `ложный ноль среди полных замеров не продлевает ожидание`() {
+        for (acks in listOf(5L, null)) {
+            val fired = watchdog().firesAt(60_000) { now ->
+                stats(acks = acks, buffer = if (now % 1_000 in 400L..800L) 0 else 1_510)
+            }
+            assertEquals(10_000, fired, "acks=$acks")
+        }
+    }
+
+    @Test
+    fun `после долгого простоя отсчёт начинается с первой отправки`() {
+        val fired = watchdog().firesAt(60_000) { now -> stats(acks = 5, buffer = if (now < 30_000) 0 else 1_510) }
+        assertEquals(39_800, fired)
+    }
+
+    @Test
     fun `без счётчика обрыв виден по застывшему RTT и полному буферу`() {
         assertEquals(10_000, watchdog().firesAt(60_000) { stats(acks = null, rtt = 20_558, buffer = 1_510) })
     }
