@@ -6,7 +6,8 @@ const CHUNK = 256 * 1024;
 const STREAMS = 6;
 const WARMUP_MS = 1500;
 const MEASURE_MS = 6000;
-const MAX_BYTES = 60 * 1024 * 1024;
+// Обещаем «до 30 МБ»: у раздачи с телефона трафик платный. Запас — на заголовки и повторы TCP.
+const MAX_BYTES = 28 * 1000 * 1000;
 
 async function measureUplink({ url = UPLOAD_URL, now = Date.now, doFetch = fetch, warmupMs = WARMUP_MS, measureMs = MEASURE_MS } = {}) {
   const body = Buffer.alloc(CHUNK);
@@ -18,7 +19,7 @@ async function measureUplink({ url = UPLOAD_URL, now = Date.now, doFetch = fetch
   let failure = null;
   const timer = setTimeout(() => abort.abort(), warmupMs + measureMs + 200);
   async function lane() {
-    while (now() < end && sent < MAX_BYTES) {
+    while (now() < end && sent + CHUNK <= MAX_BYTES) {
       sent += CHUNK;
       const from = now();
       try {
