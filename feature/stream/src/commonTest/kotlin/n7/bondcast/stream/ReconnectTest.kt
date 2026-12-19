@@ -122,9 +122,13 @@ class ReconnectTest {
 
     private fun stand(block: Stand.() -> Unit) = runTest {
         val stand = Stand(this)
-        stand.block()
-        stand.controller.stop()
-        runCurrent()
+        try {
+            stand.block()
+        } finally {
+            // иначе упавшая проверка не падает, а виснет: эфир крутится в виртуальном времени без конца
+            stand.controller.stop()
+            runCurrent()
+        }
         assertEquals(StreamPhase.Idle, stand.controller.phase.value)
     }
 
