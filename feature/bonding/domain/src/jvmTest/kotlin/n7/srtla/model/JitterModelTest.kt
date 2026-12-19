@@ -40,7 +40,9 @@ class JitterModelTest {
                     cell { if (it < 35) 60.0 else 3_000.0 },
                 )
             }
-            pair.check(watched = 1.5)
+            // было 1,5: без запаса тоже стало лучше, очередь линка теперь забывается сразу. С запасом числа прежние
+            pair.check(watched = 1.3)
+            assertTrue(pair.mean { it.watchedKbps }.second > 2_600, "${pair.name}: ${pair.after}")
             assertTrue(pair.after.all { it.missed <= 10 }, "${pair.name}: ${pair.after}")
         }
     }

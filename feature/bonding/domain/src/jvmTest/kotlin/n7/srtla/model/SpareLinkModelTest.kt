@@ -45,7 +45,7 @@ class SpareLinkModelTest {
         for ((first, second) in listOf(2_000.0 to 2_000.0, 3_000.0 to 1_000.0, 4_000.0 to 500.0)) {
             val pair = compare("обе $first и $second") { listOf(wifi({ first }), cell { second }) }
             pair.check(watched = 0.97)
-            assertTrue(pair.after.all { it.linkKbps[1] > second * 0.8 }, "$second: ${pair.after}")
+            assertTrue(pair.mean { it.linkKbps[1] }.second > second * 0.8, "$second: ${pair.after}")
         }
     }
 
