@@ -58,10 +58,9 @@ public object BondcastApp {
         }
     }
 
-    /** Приложение уходит с экрана насовсем: эфир останавливаем, как onDestroy на Android. */
+    /** Приложение закрывают совсем: на iOS эфир без него не живёт, поэтому закрываем и идущий. */
     public fun onTerminate() {
-        val controller = container?.streamController ?: return
-        if (!controller.isSessionActive) controller.close()
+        container?.streamController?.close()
     }
 }
 
