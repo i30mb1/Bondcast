@@ -392,6 +392,9 @@ public fun StreamScreen(
         RailFadeColumn(
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                // без этого «островок» на айфоне в ландшафте ложится прямо на кнопки:
+                // рейл был единственным слоем экрана без отступа от вырезов
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(top = 4.dp, end = 8.dp, bottom = 4.dp)
                 .fillMaxHeight(),
         ) {

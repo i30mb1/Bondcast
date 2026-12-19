@@ -523,20 +523,34 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         rtmpConnection = nil
     }
 
-    /// Эфир всегда горизонтальный: держат телефон вертикально — кадр всё равно ложится боком.
+    /// Куда класть кадр.
     ///
-    /// Плашмя (faceUp/faceDown) и вертикально ориентация неизвестна — оставляем прошлую, иначе
-    /// кадр переворачивался бы каждый раз, когда телефон кладут на стол.
+    /// Нельзя доверять одному `UIDevice.orientation`: лёжа на столе, в подвесе и в портрете он
+    /// отдаёт `faceUp`/`portrait`/`unknown`, хотя экран эфира залочен в ландшафт и интерфейс
+    /// на деле всегда в одном из двух горизонтальных положений. Раньше такие положения просто
+    /// пропускались, и кадр оставался в прежнем — а на холодном старте ориентация ещё `unknown`,
+    /// и кадр жёстко клался вправо: если интерфейс поднялся влево, он был перевёрнут сразу и
+    /// сам не чинился, пока телефон физически не наклонят. Для съёмки со штатива это и есть
+    /// «кадр не поворачивается».
+    ///
+    /// Поэтому при неизвестном положении берём ориентацию интерфейса — как в Moblin (UiUtils.swift).
+    @MainActor
+    private func captureOrientation() -> AVCaptureVideoOrientation {
+        let device = UIDevice.current.orientation
+        if device.isValidInterfaceOrientation, let known = DeviceUtil.videoOrientation(by: device) {
+            return known
+        }
+        let interface = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }?
+            .interfaceOrientation ?? .landscapeRight
+        return DeviceUtil.videoOrientation(by: interface) ?? .landscapeRight
+    }
+
+    /// Эфир всегда горизонтальный: экран залочен в ландшафт, кадр следует за интерфейсом.
     @MainActor
     private func applyOrientation() async {
-        let orientation: AVCaptureVideoOrientation
-        switch UIDevice.current.orientation {
-        case .landscapeRight: orientation = .landscapeLeft
-        case .landscapeLeft: orientation = .landscapeRight
-        // при запуске ориентация ещё неизвестна — кадр кладём вправо, как было раньше
-        case _ where appliedOrientation == nil: orientation = .landscapeRight
-        default: return
-        }
+        let orientation = captureOrientation()
         guard orientation != appliedOrientation else { return }
         appliedOrientation = orientation
         await mixer.setVideoOrientation(orientation)
