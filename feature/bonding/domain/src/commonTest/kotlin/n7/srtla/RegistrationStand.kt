@@ -126,6 +126,7 @@ internal class RegistrationStand(private val nets: List<TestNet>, private val ha
         it[4] = attempt.toByte()
         it[5] = phase.toByte()
         it[6] = cookie.toByte()
+        TestPackets.putU32(it, 36, if (phase == 1) 1 else -1)
     }
 
     private fun travel(queue: ArrayDeque<Parcel>, net: TestNet, address: Int, data: ByteArray) {

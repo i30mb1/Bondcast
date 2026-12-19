@@ -71,6 +71,29 @@ class SrtlaSchedulerTest {
         assertTrue(s.isActive(2))
     }
 
+    /** Иначе libsrt, уже соединившись, отвечает на него отказом, и сервер рвёт эфир. */
+    @Test
+    fun lateReplyToFirstHandshakeStepDoesNotReachLibsrt() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+        fun handshake(step: Int) = ByteArray(64).also {
+            TestPackets.putU16(it, 0, PacketType.SRT_HANDSHAKE)
+            TestPackets.putU32(it, 36, step)
+        }
+        fun reply(link: Int, step: Int) = s.onEvent(SchedulerEvent.LinkPacket(link, handshake(step), 64), t0).locals().size
+
+        assertEquals(2, s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(1), 64), t0).sends().size)
+        assertEquals(1, reply(link = 1, step = 1))
+        s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(-1), 64), t0)
+        assertEquals(1, reply(link = 1, step = -1))
+        assertEquals(0, reply(link = 2, step = 1))
+
+        // новая попытка — новый первый шаг, его ответ нужен
+        s.onEvent(SchedulerEvent.LocalSrtPacket(handshake(1), 64), t0)
+        assertEquals(1, reply(link = 2, step = 1))
+    }
+
     @Test
     fun dataBalancesAcrossLinks() {
         val s = newScheduler()

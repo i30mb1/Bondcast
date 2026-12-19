@@ -158,7 +158,7 @@ public class SrtlaScheduler(
                 }
             }
 
-            else -> sink.sendToLocal(data, len)
+            else -> if (!setup.isLate(type, data, len)) sink.sendToLocal(data, len)
         }
         if (setup.onServer(type, data, len)) registration.verify(links.values, nowNanos, sink)
     }

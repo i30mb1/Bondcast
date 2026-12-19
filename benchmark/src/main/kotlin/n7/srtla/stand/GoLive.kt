@@ -123,6 +123,8 @@ internal fun goLive(opt: Map<String, String>, scenario: String) {
     }
     // дать медленным линкам договорить: лишнее видно и после выхода в эфир
     Thread.sleep(if (plan.backSec > 0) 5_000 else 10_000)
+    // поздние ответы по медленному линку могут и оборвать уже начатый эфир
+    val held = sender?.isAlive == true
     sender?.destroyForcibly()?.waitFor(1, TimeUnit.SECONDS)
     bond.stop()
 
@@ -131,9 +133,10 @@ internal fun goLive(opt: Map<String, String>, scenario: String) {
     val waited = if (liveAfterBack < 0) Double.NaN else liveAfterBack - plan.backSec
     println(
         String.format(
-            Locale.ROOT, "RESULT|%s|до эфира %.2f с|попыток %d|групп %d|вступлений %d|нет группы %d|чужая группа %d|адрес занят %d",
+            Locale.ROOT, "RESULT|%s|до эфира %.2f с|попыток %d|групп %d|вступлений %d|нет группы %d|чужая группа %d|адрес занят %d|%s",
             scenario, waited, attempts, count("Group registered"), count("] Connection registration") - count("Connection registration failed"),
             count("No group found"), count("group ID mismatch"), count("already registered"),
+            if (held) "эфир держится" else "ЭФИР ОБОРВАЛСЯ",
         ),
     )
     exitProcess(0)

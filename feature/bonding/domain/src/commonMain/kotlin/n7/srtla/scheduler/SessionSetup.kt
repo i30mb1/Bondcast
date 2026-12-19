@@ -15,11 +15,15 @@ internal class SessionSetup {
     /** Сервер подтверждал данные этого соединения. Пока нет, закрытие с его стороны значит отказ. */
     private var carried = false
 
+    /** libsrt уже на втором шаге: ответ на первый она получила. */
+    private var secondStep = false
+
     fun isSetup(type: Int): Boolean = type == PacketType.SRT_HANDSHAKE || type == PacketType.SRT_SHUTDOWN
 
     fun onLocal(type: Int, data: ByteArray, length: Int, links: Collection<LinkState>, nowNanos: Long, sink: SchedulerActionSink) {
         if (type == PacketType.SRT_HANDSHAKE && length <= held.size) {
             carried = false
+            secondStep = !SrtInspector.isHandshakeInduction(data, length)
             data.copyInto(held, endIndex = length)
             heldLength = length
             heldAtNanos = nowNanos
@@ -34,6 +38,13 @@ internal class SessionSetup {
         if (heldLength == 0 || !link.enabled || nowNanos - heldAtNanos > fresh) return
         send(link, held, heldLength, nowNanos, sink)
     }
+
+    /**
+     * Ответ на первый шаг, дошедший по медленному линку, когда эфир уже начался по быстрому. libsrt в соединении
+     * принимает его за чужого и шлёт серверу отказ, а тот рвёт эфир. Раз она уже на втором шаге, ответ не нужен.
+     */
+    fun isLate(type: Int, data: ByteArray, length: Int): Boolean =
+        secondStep && type == PacketType.SRT_HANDSHAKE && SrtInspector.isHandshakeInduction(data, length)
 
     /** @return true — сервер отказал в соединении. */
     fun onServer(type: Int, data: ByteArray, length: Int): Boolean = when (type) {
