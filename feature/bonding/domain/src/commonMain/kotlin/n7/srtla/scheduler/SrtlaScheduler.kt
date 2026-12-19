@@ -24,6 +24,7 @@ public class SrtlaScheduler(
     private val pktLogSize: Int = params.pktLogSize
     private val seenNaks = LongArray(SEEN_NAKS)
     private var seenNaksIdx = 0
+    private val reserve: LinkReserve? = params.reserve?.let(::LinkReserve)
 
     public val activeLinkCount: Int get() = links.values.count { it.reg == RegState.ACTIVE }
 
@@ -97,13 +98,17 @@ public class SrtlaScheduler(
 
     private fun onLocalSrtPacket(event: SchedulerEvent.LocalSrtPacket, nowNanos: Long, sink: SchedulerActionSink) {
         for (link in links.values) link.refused = false
+        val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
+        if (sn >= 0) reserve?.review(links.values, nowNanos)
+        val repeat = sn >= 0 && SrtInspector.isRetransmit(event.data, event.length)
         // отказ сокета не увеличивает inFlight, поэтому без перебора сломанный линк остаётся
         // самым «свободным» и забирает весь поток, пока не истечёт connTimeout
         while (true) {
-            val link = selectConn(nowNanos) ?: return
+            val link = selectConn(nowNanos, repeat) ?: return
             if (sink.sendOnLink(link.id, event.data, event.length)) {
-                val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
-                if (sn >= 0) link.logPacket(sn, nowNanos)
+                if (sn < 0) return
+                link.logPacket(sn, nowNanos)
+                reserve?.onDataSent(link, links.values, event.data, event.length, nowNanos, sink)
                 return
             }
             link.refused = true
@@ -162,10 +167,13 @@ public class SrtlaScheduler(
             PacketType.SRTLA_ACK -> {
                 // сервер подтверждает по тому же линку, по которому пришли данные
                 var last = -1
+                var count = 0
                 SrtInspector.srtlaAckSeqnums(data, len) {
                     registerSrtlaAck(it)
                     last = it
+                    count++
                 }
+                link.flow.add(count, nowNanos)
                 link.onAck(last, nowNanos)
                 // данные приняты — значит линк в группе, даже если сам REG3 потерялся
                 link.reg = RegState.ACTIVE
@@ -173,11 +181,19 @@ public class SrtlaScheduler(
 
             PacketType.SRTLA_KEEPALIVE -> {
                 val stamp = SrtlaCodec.keepaliveStamp(data, len)
-                if (nowNanos - stamp in 0..params.connTimeoutNanos) link.onKeepaliveEcho(stamp, nowNanos)
+                if (nowNanos - stamp in 0..params.connTimeoutNanos) {
+                    link.onKeepaliveEcho(stamp, nowNanos)
+                    reserve?.onEcho(link, stamp, nowNanos)
+                }
             }
 
             PacketType.SRTLA_REG3 -> {
                 link.reg = RegState.ACTIVE
+                // задержку линка надо знать до первых данных: по ней выбирают, кому их дать
+                if (reserve != null && !link.measured) {
+                    link.lastSentNanos = nowNanos
+                    sink.sendOnLink(link.id, SrtlaCodec.keepalive(nowNanos))
+                }
             }
 
             PacketType.SRTLA_REG_ERR, PacketType.SRTLA_REG_NAK, PacketType.SRTLA_REG1 -> Unit
@@ -217,20 +233,26 @@ public class SrtlaScheduler(
         }
     }
 
-    private fun selectConn(nowNanos: Long): LinkState? {
-        // зависли все — выбираем как обычно: слать больше некуда
-        val best = bestLink(nowNanos, allowStalled = false) ?: bestLink(nowNanos, allowStalled = true)
+    private fun selectConn(nowNanos: Long, repeat: Boolean): LinkState? {
+        val reserve = reserve
+        // запас действует, только пока есть кому нести поток; зависли все — слать больше некуда
+        val best = (if (repeat) reserve?.fastest(links.values, nowNanos, params.windowMult) else null)
+            ?: (if (reserve?.mainAlive(links.values, nowNanos) == true) bestLink(nowNanos, allowSpare = false) else null)
+            ?: bestLink(nowNanos)
+            ?: bestLink(nowNanos, allowStalled = true)
         if (best != null) best.lastSentNanos = nowNanos
         return best
     }
 
-    private fun bestLink(nowNanos: Long, allowStalled: Boolean): LinkState? {
+    private fun bestLink(nowNanos: Long, allowSpare: Boolean = true, allowStalled: Boolean = false): LinkState? {
         var best: LinkState? = null
         var maxScore = -1
         for (link in links.values) {
             if (!link.enabled || link.refused) continue
             if (link.timedOut(nowNanos)) continue
+            if (!allowSpare && reserve?.carries(link, links.values, nowNanos) == false) continue
             if (!allowStalled && link.stalled(nowNanos)) continue
+            if (!allowStalled && reserve?.worth(link, links.values, nowNanos) == false) continue
             val score = link.window / (link.inFlight + 1)
             if (score > maxScore) {
                 best = link
@@ -337,6 +359,12 @@ public class SrtlaScheduler(
     public fun isAlive(linkId: Int, nowNanos: Long): Boolean {
         val link = links[linkId] ?: return false
         return link.reg == RegState.ACTIVE && !link.timedOut(nowNanos) && !link.stalled(nowNanos)
+    }
+
+    /** Линк в запасе: связь держит, но поток несёт, только если остальные не справляются. */
+    public fun isSpare(linkId: Int): Boolean {
+        val spare = links[linkId]?.spare ?: return false
+        return reserve != null && !spare.working && spare.tried
     }
 
     /** Очередь в сети линка, мс: насколько его подтверждения опаздывают против обычного. */
