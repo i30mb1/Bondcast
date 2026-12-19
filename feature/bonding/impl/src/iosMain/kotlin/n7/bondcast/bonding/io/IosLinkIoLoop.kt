@@ -242,22 +242,9 @@ internal class IosLinkIoLoop(
 
     private fun addLink(candidate: LinkCandidate, now: Long) {
         val server = servers.firstOrNull { it.family == candidate.family } ?: return
-        val ifIndex = if_nametoindex(candidate.name).toInt()
-        if (ifIndex == 0) {
-            onAddLinkFailed(candidate, now, PosixException("if_nametoindex(${candidate.name})", errno))
-            return
-        }
         val socket = try {
-            UdpSocket.open(candidate.family)
+            openSocket(candidate, server)
         } catch (t: Throwable) {
-            onAddLinkFailed(candidate, now, t)
-            return
-        }
-        try {
-            socket.bindToInterface(candidate.family, ifIndex)
-            socket.connect(server)
-        } catch (t: Throwable) {
-            socket.close()
             onAddLinkFailed(candidate, now, t)
             return
         }
@@ -270,6 +257,36 @@ internal class IosLinkIoLoop(
         Log.i(TAG, "link #$id up: ${candidate.transport} ${candidate.name} (${candidate.address}) → $server:${target.port}")
         scheduler.onEvent(SchedulerEvent.LinkUp(id, candidate.transport), now, this)
         publishSnapshot(now)
+    }
+
+    private fun openSocket(candidate: LinkCandidate, server: ResolvedAddress): UdpSocket {
+        val ifIndex = if_nametoindex(candidate.name).toInt()
+        if (ifIndex == 0) throw PosixException("if_nametoindex(${candidate.name})", errno)
+        val socket = UdpSocket.open(candidate.family)
+        try {
+            socket.bindToInterface(candidate.family, ifIndex)
+            socket.connect(server)
+            return socket
+        } catch (t: Throwable) {
+            socket.close()
+            throw t
+        }
+    }
+
+    override fun reopenLink(linkId: Int): Boolean {
+        val link = links[linkId] ?: return false
+        val server = servers.firstOrNull { it.family == link.candidate.family } ?: return false
+        return try {
+            val socket = openSocket(link.candidate, server)
+            link.socket.close()
+            link.socket = socket
+            pollDirty = true
+            Log.i(TAG, "link #$linkId ${link.transport}: новый сокет — прежний адрес сервер числит за другой группой")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "reopenLink failed on #$linkId ${link.transport}: ${t.message}")
+            false
+        }
     }
 
     private fun onAddLinkFailed(candidate: LinkCandidate, now: Long, error: Throwable) {

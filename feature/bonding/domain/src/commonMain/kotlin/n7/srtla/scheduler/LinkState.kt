@@ -47,6 +47,7 @@ internal class LinkState(
     /** Сколько пакетов линк на самом деле доставляет. */
     val flow = FlowMeter()
     val spare = SpareState()
+    val join = JoinState()
     private val spread = DelaySpread()
 
     fun reset() {
@@ -54,6 +55,7 @@ internal class LinkState(
         lastDelayNanos = 0L
         flow.reset()
         spare.reset()
+        join.replyNanos = 0L
         spread.reset()
         unconfirmedPackets = 0
         ackDelayNanos = 0L
@@ -68,7 +70,7 @@ internal class LinkState(
         lastSentNanos = 0L
     }
 
-    fun timedOut(nowNanos: Long): Boolean = lastRcvdNanos + params.connTimeoutNanos < nowNanos
+    fun timedOut(nowNanos: Long): Boolean = lastRcvdNanos == 0L || lastRcvdNanos + params.connTimeoutNanos < nowNanos
 
     /**
      * Линк принимает пакеты, но они не доходят. Смотреть на любой входящий пакет мало: SRT ACK сервер

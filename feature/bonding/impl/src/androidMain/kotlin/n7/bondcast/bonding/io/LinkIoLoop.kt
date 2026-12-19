@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 private sealed interface NetworkEvent {
-    class Available(val network: Network, val transport: Transport) : NetworkEvent
+    class Available(val network: Network, val transport: Transport, val address: InetAddress) : NetworkEvent
     class Lost(val network: Network) : NetworkEvent
 }
 
@@ -64,10 +64,13 @@ internal class LinkIoLoop(
             local.register(selector, SelectionKey.OP_READ)
 
             running = true
+            val addresses = ServerAddress(target.host, remote.address)
             provider.start(
                 onAvailable = { network, transport ->
-                    pendingEvents.add(NetworkEvent.Available(network, transport))
-                    runCatching { selector.wakeup() }
+                    addresses.resolve(network) { address ->
+                        pendingEvents.add(NetworkEvent.Available(network, transport, address))
+                        runCatching { selector.wakeup() }
+                    }
                 },
                 onLost = { network ->
                     pendingEvents.add(NetworkEvent.Lost(network))
@@ -131,32 +134,53 @@ internal class LinkIoLoop(
         while (true) {
             val event = pendingEvents.poll() ?: break
             when (event) {
-                is NetworkEvent.Available -> addLink(event.network, event.transport, now)
+                is NetworkEvent.Available -> addLink(event.network, event.transport, event.address, now)
                 is NetworkEvent.Lost -> removeLink(event.network, now)
             }
         }
     }
 
-    private fun addLink(network: Network, transport: Transport, now: Long) {
+    private fun addLink(network: Network, transport: Transport, address: InetAddress, now: Long) {
         if (networkToId.containsKey(network)) return
         try {
-            val channel = DatagramChannel.open()
-            channel.configureBlocking(false)
-            network.bindSocket(channel.socket())
-            val address = runCatching { network.getByName(target.host) }.getOrNull() ?: remote.address
-            val dest = InetSocketAddress(address, remote.port)
-            channel.connect(dest)
+            val channel = openChannel(network, InetSocketAddress(address, remote.port))
             val key = channel.register(selector, SelectionKey.OP_READ)
             val id = nextLinkId++
             val link = BondingLink(id, network, transport, channel, key)
             key.attach(link)
             links[id] = link
             networkToId[network] = id
-            Log.i(TAG, "link #$id up: $transport → $dest")
+            Log.i(TAG, "link #$id up: $transport → ${channel.remoteAddress}")
             scheduler.onEvent(SchedulerEvent.LinkUp(id, transport), now, this)
             publishSnapshot(now)
         } catch (t: Throwable) {
             Log.w(TAG, "addLink failed for $transport", t)
+        }
+    }
+
+    private fun openChannel(network: Network, dest: SocketAddress): DatagramChannel {
+        val channel = DatagramChannel.open()
+        try {
+            channel.configureBlocking(false)
+            network.bindSocket(channel.socket())
+            channel.connect(dest)
+            return channel
+        } catch (t: Throwable) {
+            runCatching { channel.close() }
+            throw t
+        }
+    }
+
+    override fun reopenLink(linkId: Int): Boolean {
+        val link = links[linkId] ?: return false
+        return try {
+            val channel = openChannel(link.network, link.channel.remoteAddress)
+            link.replaceSocket(channel, channel.register(selector, SelectionKey.OP_READ))
+            Log.i(TAG, "link #$linkId ${link.transport}: новый сокет — прежний адрес сервер числит за другой группой")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "reopenLink failed on #$linkId ${link.transport}: $t")
+            false
         }
     }
 

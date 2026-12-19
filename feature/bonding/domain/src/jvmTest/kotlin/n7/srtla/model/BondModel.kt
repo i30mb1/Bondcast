@@ -219,8 +219,15 @@ internal class BondModel(private val specs: List<LinkSpec>, params: WindowParams
         fun reply(answer: ByteArray) = down[link].offer(answer, answer.size, nowMs)
         val type = SrtInspector.srtType(data, data.size)
         when {
-            type == PacketType.SRTLA_REG1 -> reply(TestPackets.reg2(data.copyOfRange(2, 2 + PacketType.SRTLA_ID_LEN)))
-            type == PacketType.SRTLA_REG2 -> reply(TestPackets.reg3())
+            type == PacketType.SRTLA_REG1 -> {
+                val id = TestPackets.receiverId(data.copyOfRange(2, 2 + PacketType.SRTLA_ID_LEN))
+                groups.add(id)
+                reply(TestPackets.reg2(id))
+            }
+            type == PacketType.SRTLA_REG2 -> {
+                val id = data.copyOfRange(2, 2 + PacketType.SRTLA_ID_LEN)
+                reply(if (groups.any(id::contentEquals)) TestPackets.reg3() else TestPackets.regNgp())
+            }
             type == PacketType.SRTLA_KEEPALIVE -> reply(data)
             type == SRT_ACKACK -> {
                 val measured = nowMs - ackSentAt[readU32(data, 4) % ackSentAt.size]
@@ -240,6 +247,7 @@ internal class BondModel(private val specs: List<LinkSpec>, params: WindowParams
     }
 
     private var serverRtt = 0.0
+    private val groups = ArrayList<ByteArray>()
 
     private fun onData(seq: Int) {
         clockOffset = minOf(clockOffset, nowMs - bornAt[seq])
