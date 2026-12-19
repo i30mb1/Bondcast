@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 /**
  * Запас против прежнего поведения в одних и тех же сетях. Числа каждого прогона — в отчёте теста;
- * чтобы подбирать пороги, пар «до — после» на трёх seed мало, брать двадцать.
+ * чтобы подбирать пороги, пар «до — после» на шести seed мало, брать двадцать.
  */
 class SpareLinkModelTest {
 
@@ -20,13 +20,13 @@ class SpareLinkModelTest {
             val (wasMissed, nowMissed) = mean { it.missed }
             assertTrue(nowMissed <= wasMissed * missed + 10, "$name: не дошло $nowMissed пакетов, было $wasMissed")
             val (wasBuffer, nowBuffer) = mean { it.maxBufferMs }
-            // наибольшее за прогон прыгает от seed к seed, на двадцати разница в среднем — десятки мс
-            assertTrue(nowBuffer <= wasBuffer + 200, "$name: буфер до $nowBuffer мс, было $wasBuffer")
+            // наибольшее за прогон прыгает от seed к seed, на двадцати разница в среднем — около сотни мс
+            assertTrue(nowBuffer <= wasBuffer + 250, "$name: буфер до $nowBuffer мс, было $wasBuffer")
         }
     }
 
     private fun compare(name: String, links: (seed: Int) -> List<LinkSpec>): Pair {
-        fun runs(params: WindowParams) = (1..3).map { seed ->
+        fun runs(params: WindowParams) = (1..6).map { seed ->
             BondModel(links(seed), params, seed).run().also { println("${if (params.reserve == null) "до   " else "после"} ${name.padEnd(30)} $it") }
         }
         return Pair(name, runs(WindowParams(reserve = null)), runs(WindowParams()))

@@ -39,6 +39,14 @@ private const val GOP_DURATION_S = 2f
 
 private const val AUDIO_BPS = 128_000L
 
+/**
+ * Сколько ждать рукопожатия через бондинг. Штатных 3 с не хватает, когда до сервера и обратно больше секунды:
+ * сначала линк вступает в группу, потом ещё два круга самого рукопожатия — и такой эфир не начался бы никогда.
+ * libsrt повторяет его каждые 250 мс, поэтому ожившая сеть подхватит и начатую попытку. Дольше нельзя: через
+ * 15 с тишины сервер забывает группу, и рукопожатие, начатое в старой, в новой уже не закончить.
+ */
+private const val BONDING_HANDSHAKE_MS = 10_000
+
 /** Пакет SRT с TS: 1316 байт данных и 44 — заголовки. */
 private const val PACKET_BYTES = 1_360L
 
@@ -152,6 +160,7 @@ internal class StreamPackEngine(
                     streamId = settings.streamId,
                     passPhrase = settings.passphrase.ifBlank { null },
                     latency = settings.latencyMs,
+                    connectionTimeout = if (settings.bondingEnabled) BONDING_HANDSHAKE_MS else null,
                 ),
             )
         }

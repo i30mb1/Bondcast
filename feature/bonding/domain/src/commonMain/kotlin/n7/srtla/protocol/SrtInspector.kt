@@ -23,6 +23,9 @@ public object SrtInspector {
         buf[4] = (buf[4].toInt() or REXMIT_BIT).toByte()
     }
 
+    /** Ответ на рукопожатие с отказом: тип от 1000, у согласия он 1 или отрицательный. */
+    internal fun isHandshakeReject(buf: ByteArray, len: Int): Boolean = len >= 40 && Bytes.i32be(buf, 36) >= 1000
+
     public fun srtAckLastAck(buf: ByteArray, len: Int): Int {
         if (len < 20) return -1
         return Bytes.i32be(buf, 16)
