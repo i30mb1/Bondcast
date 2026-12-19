@@ -29,6 +29,13 @@ internal class BridgeStreamEngine(
     @Volatile
     private var disconnected = CompletableDeferred<String?>()
 
+    /**
+     * Идёт эфир: битрейтом владеет автобитрейт. Настройки в это время меняются (потолок, место
+     * шагомера), и перенастройка кодера вернула бы битрейт к потолку. На Android — так же.
+     */
+    @Volatile
+    private var live = false
+
     @Volatile
     private var cameraOpened = false
 
@@ -38,6 +45,7 @@ internal class BridgeStreamEngine(
 
     init {
         bridge.setOnDisconnected { reason ->
+            live = false
             lastError = reason?.let(::IllegalStateException)
             disconnected.complete(reason)
         }
@@ -45,6 +53,7 @@ internal class BridgeStreamEngine(
 
     override suspend fun prepare(settings: StreamSettings) {
         openCameraOnce()
+        if (live) return
         val config = settings.toVideoConfig()
         if (config == appliedConfig) return
         val error = bridge.call { done -> bridge.configure(config, done) }
@@ -67,8 +76,10 @@ internal class BridgeStreamEngine(
             latencyMs = settings.latencyMs,
             rtmpUrl = if (settings.twitchDirectEnabled) settings.twitchRtmpUrl else "",
         )
+        live = true
         val error = bridge.call { done -> bridge.connect(target, done) }
         if (error != null) {
+            live = false
             val failure = IllegalStateException(error)
             lastError = failure
             throw failure
@@ -110,6 +121,7 @@ internal class BridgeStreamEngine(
 
     override suspend fun stopStream() {
         suspendCancellableCoroutine { cont -> bridge.disconnect { if (cont.isActive) cont.resume(Unit) } }
+        live = false
         // после остановки кодер настраивается заново, как на Android
         appliedConfig = null
     }
