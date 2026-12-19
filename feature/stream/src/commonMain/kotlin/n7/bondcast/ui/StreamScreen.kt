@@ -928,7 +928,7 @@ private fun LinksPanel(controller: StreamController) {
                     modifier = Modifier.width(60.dp),
                 )
                 Text(
-                    text = formatRate(link.sendRateKbps),
+                    text = if (link.spare) stringResource(Res.string.stream_link_spare) else formatRate(link.sendRateKbps),
                     style = streetBody,
                     color = DiscordColors.textPrimary,
                     modifier = Modifier.width(72.dp),

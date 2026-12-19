@@ -150,6 +150,8 @@ function teleEventText(e) {
     case 'link_down': return { kind: 'bad', text: `${linkOf()}: сеть пропала` };
     case 'link_dead': return { kind: 'bad', text: `${linkOf()}: сеть есть, но не отвечает` };
     case 'link_back': return { kind: 'ok', text: `${linkOf()}: снова отвечает` };
+    case 'link_spare': return { kind: 'wait', text: `${linkOf()}: отстаёт, ушла в запас`, more: 'эфир несёт другая сеть' };
+    case 'link_work': return { kind: 'ok', text: `${linkOf()}: снова несёт эфир` };
     case 'thermal': return { kind: e.th >= 3 ? 'bad' : e.th >= 2 ? 'wait' : '', text: `Телефон ${e.th === 0 ? 'остыл' : TELE_HEAT[e.th] || `нагрелся до уровня ${e.th}`}` };
     case 'limits': {
       const more = [e.min && e.max ? `битрейт ${mbps(e.min)}–${mbps(e.max)} Мбит/с` : '', e.latency ? `задержка ${e.latency} мс` : '', e.abr === false ? 'автобитрейт выключен' : ''];

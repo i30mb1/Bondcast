@@ -5,6 +5,7 @@ import n7.srtla.abr.AbrSample
 import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.SendPace
 import n7.srtla.abr.abrController
+import n7.srtla.scheduler.WindowParams
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.Locale
@@ -57,6 +58,14 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
         LinkSpec("a", 6, kbps = { if (it in 12.0..24.0) 750 else 4_000 }),
         LinkSpec("b", 45, jitterMs = 40, loss = 0.003, kbps = { if (it in 12.0..24.0) 750 else 4_000 }),
     ),
+    // как в настоящих эфирах: Wi-Fi чист, а сотовая еле дышит и копит секунды
+    "slowcell" to listOf(LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }), LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { 50 })),
+    "slowcell300" to listOf(LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }), LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { 300 })),
+    // запасная обязана подхватить поток, когда Wi-Fi умер: до 12-й секунды сотовая стояла, потом ожила
+    "rescue" to listOf(
+        LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }, dead = { it >= 16.0 }),
+        LinkSpec("cell", 45, jitterMs = 20, queueMs = 8_000, kbps = { if (it < 10) 60 else 3_000 }),
+    ),
     // сеть свободна, но раз в пару секунд замирает примерно на 150 мс
     "spikes" to listOf(
         LinkSpec("a", 25, kbps = { if (it % 2.3 < 0.12) 900 else 9_000 }),
@@ -83,7 +92,8 @@ fun main(args: Array<String>) {
     val abrOn = opt["abr"] == "1"
     val trace = opt["trace"] == "1"
 
-    val bond = Bond(specs, InetSocketAddress("127.0.0.1", 5_000)).also { it.start() }
+    val params = if (opt["reserve"] == "0") WindowParams(reserve = null) else WindowParams.DEFAULT
+    val bond = Bond(specs, InetSocketAddress("127.0.0.1", 5_000), params).also { it.start() }
     repeat(50) { if (!bond.established) Thread.sleep(100) }
     if (!bond.established) fail("бондинг не зарегистрировался")
 
@@ -196,7 +206,7 @@ private fun report(
             rtts.drop(WARMUP_SEC * STATS_PER_SECOND).average(),
             sorted[sorted.size / 2],
             sorted[sorted.size * 99 / 100],
-            if (specs.size > 1) bond.shares() else "100%",
+            if (specs.size > 1) "${bond.shares()} запас ${if (opt["reserve"] == "0") "выкл" else bond.spares()}" else "100%",
         ),
     )
 }

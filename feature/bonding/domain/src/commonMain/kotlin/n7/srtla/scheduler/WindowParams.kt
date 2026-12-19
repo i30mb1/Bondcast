@@ -25,6 +25,10 @@ public data class WindowParams(
     val stallMinPackets: Int = 20,
     /** Сколько отправленных номеров помнить для задержки подтверждений: секунда на 20 Мбит/с. */
     val sentLogSize: Int = 2_048,
+    /** Ушло столько после подтверждённого — ответ уже должен был прийти: пачка в 10 и две потери. */
+    val overduePackets: Int = 12,
+    /** Запас для отставших линков. null — без него, как было до 19.12.2026: для сравнения в тестах и на стенде. */
+    val reserve: ReserveParams? = ReserveParams(),
 ) {
     public companion object {
         public val DEFAULT: WindowParams = WindowParams()

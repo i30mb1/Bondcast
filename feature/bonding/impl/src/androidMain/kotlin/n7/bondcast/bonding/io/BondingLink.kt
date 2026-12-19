@@ -21,6 +21,7 @@ internal class BondingLink(
 
     // для логов: последнее залогированное состояние и троттлинг ошибок сокета
     var lastLoggedReg: RegState = RegState.NONE
+    var lastLoggedSpare: Boolean = false
     var lastReadErrorNanos: Long = 0
     var lastSendErrorNanos: Long = 0
 }
