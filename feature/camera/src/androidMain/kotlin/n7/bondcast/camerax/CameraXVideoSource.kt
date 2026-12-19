@@ -71,6 +71,8 @@ internal class CameraXVideoSource(
     private var boundUseCases: List<UseCase> = emptyList()
     private val lifecycleOwner = SourceLifecycleOwner()
 
+    private val revival = CameraRevival(context, camera = { camera }, revive = ::bind)
+
     private var overlayThread: HandlerThread? = null
     private var overlayEffect: OverlayEffect? = null
 
@@ -90,12 +92,14 @@ internal class CameraXVideoSource(
         CameraControlBus.onNoiseReductionChanged = { mainHandler.post { bind() } }
         // вкл/выкл PiP и смена местами меняют набор камер — нужен полный ребинд
         CameraControlBus.onPipChanged = { mainHandler.post { bind() } }
+        revival.start()
         bind()
     }
 
     override suspend fun resetOutput() {
         outputSurface = null
-        CameraXPreviewBus.offerRequest(null)
+        revival.stop()
+        CameraXPreviewBus.clear(this)
         CameraControlBus.release(this)
         mainHandler.post { unbind() }
     }
@@ -115,7 +119,8 @@ internal class CameraXVideoSource(
     }
 
     override suspend fun release() {
-        CameraXPreviewBus.offerRequest(null)
+        revival.stop()
+        CameraXPreviewBus.clear(this)
         CameraControlBus.release(this)
         mainHandler.post {
             unbind()
@@ -187,9 +192,8 @@ internal class CameraXVideoSource(
                 // Превью экрана держим в сессии всегда, даже когда экран погашен: добавить или убрать
                 // его — значит пересобрать камеру, а это 2,6 с без картинки в эфире на каждое
                 // включение экрана. Пустует не сессия, а поверхность: см. CameraXPreviewBus.onScreenShown.
-                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).build().apply {
-                    setSurfaceProvider(mainExecutor) { request -> CameraXPreviewBus.offerRequest(request) }
-                }
+                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).build()
+                showOnScreen(displayPreview)
 
                 val frameRateRange = fps?.let { cameraInfo?.pickFrameRateRange(it) }
                 val useCases = listOf(encoderUseCase, displayPreview)
@@ -251,6 +255,13 @@ internal class CameraXVideoSource(
                     Log.i(TAG, "bound cameraId=$cameraId size=$size fps=$frameRateRange")
                 }.onFailure { Log.w(TAG, "bind failed: $it") }
             }, mainExecutor)
+        }
+    }
+
+    /** Повторный вызов просит у экрана новую поверхность, камера при этом работает дальше. */
+    private fun showOnScreen(preview: Preview) {
+        preview.setSurfaceProvider(mainExecutor) { request ->
+            CameraXPreviewBus.offer(this, request, renew = { showOnScreen(preview) })
         }
     }
 

@@ -10,6 +10,7 @@ const { createApi } = require('./api');
 const { createRecorder, cleanName } = require('./recorder');
 const { createTimeline } = require('./timeline');
 const { createFlvParser } = require('./flv');
+const { standardHevc } = require('./hevc-tag');
 const { createColumns, createServerColumns } = require('./columns');
 const { generatePassword, signature, streamHash, PASSWORD_ALPHABET } = require('./sign');
 const { tempDir, listen, request, signed } = require('./test-util');
@@ -471,11 +472,55 @@ test('запись: время в потоке скачет — файлы не 
   const { recorder, viewers, until } = await setupRecorder(t, { options: { retryMs: 300 } });
   await recorder.setOn(true);
   let seen = 0;
-  const bad = setInterval(() => { for (; seen < viewers.length; seen++) viewers[seen].write(Buffer.concat([tag(8, 0xfffffea0), tag(9, 0), tag(9, 40)])); }, 2);
+  const bad = setInterval(() => { for (; seen < viewers.length; seen++) viewers[seen].write(Buffer.concat([tag(8, 50_000_000), tag(9, 0), tag(9, 40)])); }, 2);
   t.after(() => clearInterval(bad));
   await until(() => viewers.length >= 2);
   await new Promise((r) => setTimeout(r, 700));
   assert.ok(viewers.length <= 5, `подключений ${viewers.length}`);
+});
+
+// Описание кодека: H.264 и AAC, как их отдаёт SRS.
+const config = (type, ts) => { const b = tag(type, ts); b[11] = type === 9 ? 0x17 : 0xaf; return b; };
+
+async function recordedTimes(recorder, dir) {
+  await recorder.setOn(false);
+  const times = [];
+  const [{ file }] = await recorder.list();
+  createFlvParser({ onHeader() {}, onTag: ({ ts }) => times.push(ts) })(fs.readFileSync(path.join(dir, 'video', file)));
+  return times;
+}
+
+test('запись: пришли посреди эфира — время от первого кадра, а не от начала эфира', async (t) => {
+  const { recorder, viewers, until, dir } = await setupRecorder(t);
+  await recorder.setOn(true);
+  await until(() => viewers.length === 1);
+  viewers[0].write(Buffer.concat([config(9, 5000), config(8, 5000), tag(9, 9_000_000), tag(8, 9_000_010), tag(9, 9_001_000)]));
+  await until(async () => (await recorder.list())[0]?.durationMs === 1000);
+  assert.deepEqual(await recordedTimes(recorder, dir), [0, 0, 0, 10, 1000]);
+});
+
+test('запись: часы телефона перешли через ноль — файл тот же, время идёт дальше', async (t) => {
+  const { recorder, viewers, until, dir } = await setupRecorder(t);
+  await recorder.setOn(true);
+  await until(() => viewers.length === 1);
+  // Звук и картинка переходят через ноль не разом, а описание кодека у SRS ещё старое.
+  viewers[0].write(Buffer.concat([tag(9, 95442718), config(9, 100), tag(9, 95443698), tag(8, 95443728), tag(9, 20), tag(8, 95443748), tag(8, 60), tag(9, 1000)]));
+  await until(async () => (await recorder.list())[0]?.durationMs === 2000);
+  assert.equal(viewers.length, 1);
+  assert.deepEqual(await recordedTimes(recorder, dir), [0, 0, 980, 1010, 1020, 1030, 1060, 2000]);
+});
+
+test('HEVC в записи подписан по стандарту, остальное не меняется', () => {
+  const hevc = (head, packet, shift) => { const b = tag(9, 70000, 8); b.set([head, packet, 0, 0, shift, 0xaa, 0xbb, 0xcc], 11); return b; };
+  const body = (b) => standardHevc(9, b).subarray(11, -4).toString('latin1');
+  assert.equal(body(hevc(0x1c, 0, 0)), '\x90hvc1\xaa\xbb\xcc');
+  assert.equal(body(hevc(0x2c, 1, 0)), '\xa3hvc1\xaa\xbb\xcc');
+  assert.equal(body(hevc(0x1c, 1, 40)), '\x91hvc1\x00\x00\x28\xaa\xbb\xcc');
+  // Размеры тега сошлись: разбор идёт до конца.
+  const seen = [];
+  createFlvParser({ onHeader() {}, onTag: ({ ts, data }) => seen.push([ts, data.length, data.readUInt32BE(data.length - 4)]) })(Buffer.concat([FLV_HEAD, standardHevc(9, hevc(0x1c, 1, 40)), tag(8, 70010)]));
+  assert.deepEqual(seen, [[70000, 26, 22], [70010, 35, 31]]);
+  for (const [type, head] of [[9, 0x17], [9, 0x90], [8, 0x1c]]) { const b = tag(type, 1); b[11] = head; assert.equal(standardHevc(type, b), b); }
 });
 
 test('запись: звука ещё нет — ждём, но не вечно', async (t) => {

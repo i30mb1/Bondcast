@@ -6,8 +6,10 @@ const fsp = fs.promises;
 const http = require('http');
 const path = require('path');
 const { createFlvParser, shiftTag } = require('./flv');
+const { standardHevc } = require('./hevc-tag');
 const { streamHash } = require('./sign');
 const { writeAtomic } = require('./store');
+const { isCodecConfig, unwrap } = require('./stream-time');
 const { createTimeline } = require('./timeline');
 
 const GB = 1024 ** 3;
@@ -126,9 +128,10 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
       }
       const feed = createFlvParser({
         onHeader: (data) => write(data, res),
-        onTag: ({ type, ts, data }) => {
+        onTag: ({ type, ts: raw, data }) => {
           if (rec.ended) return;
-          const isMedia = type === AUDIO || type === VIDEO;
+          const isMedia = (type === AUDIO || type === VIDEO) && !isCodecConfig(type, data);
+          const ts = isMedia && rec.firstTs != null ? unwrap(raw, rec.lastTs) : raw;
           // Издатель переподключился, а соединение уцелело: время пошло заново — это другой файл.
           if (isMedia && rec.firstTs != null && ts < rec.lastTs - 5000) {
             rec.stop('limit');
@@ -139,7 +142,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
             log(`запись видео [${hash}] началась`);
           }
           // Телефон считает время от своего включения: без сдвига файл начинался бы с 16-го часа.
-          write(shiftTag(data, rec.firstTs == null ? 0 : Math.max(0, ts - rec.firstTs)), res);
+          write(shiftTag(standardHevc(type, data), rec.firstTs == null ? 0 : Math.max(0, (isMedia ? ts : rec.lastTs) - rec.firstTs)), res);
           if (!isMedia) return;
           rec.lastTs = Math.max(rec.lastTs, ts);
           rec.timeline.push(ts - rec.firstTs, now());

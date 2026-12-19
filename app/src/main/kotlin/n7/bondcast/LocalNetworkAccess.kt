@@ -30,6 +30,14 @@ internal class LocalNetworkAccess(private val context: Context) {
     private var answer: CompletableDeferred<Boolean>? = null
     internal var ask: () -> Unit = {}
 
+    /**
+     * Что ответили системному окну. Отдельно от [request]: если экран пересоздали, пока окно открыто
+     * (раскрыли складной, сменилась тема), новый вопрос система сразу отклоняет, а настоящий ответ
+     * приходит позже и ждать его уже некому.
+     */
+    internal var allowed: Boolean by mutableStateOf(granted)
+        private set
+
     val granted: Boolean
         get() = Build.VERSION.SDK_INT < ANDROID_17 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
@@ -46,6 +54,7 @@ internal class LocalNetworkAccess(private val context: Context) {
     }
 
     internal fun onAnswer(allowed: Boolean) {
+        this.allowed = granted
         answer?.complete(allowed)
         answer = null
     }
@@ -73,7 +82,7 @@ internal fun LocalNetworkGate(access: LocalNetworkAccess, needed: Boolean) {
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(needed) { denied = needed && !access.request() }
-    if (!denied) return
+    if (!denied || access.allowed) return
     AlertDialog(
         onDismissRequest = { denied = false },
         title = { Text(stringResource(R.string.app_local_network_title)) },
