@@ -131,7 +131,12 @@ internal class HomeLinks<N : Any>(private val port: HomeLinksPort<N>) {
         val face = home?.takeIf { route.homeAliveNanos != 0L } ?: outside ?: home ?: return@mapNotNull null
         if (route.id == 0) route.id = face.id
         val other = if (face === home) outside else home
-        face.copy(id = route.id, sendRateKbps = face.sendRateKbps + (other?.sendRateKbps ?: 0))
+        face.copy(
+            id = route.id,
+            sendRateKbps = face.sendRateKbps + (other?.sendRateKbps ?: 0),
+            // счётчик: со сменой лица старое число выглядело бы новой бедой, и битрейт снизился бы зря
+            held = face.held + (other?.held ?: 0),
+        )
     }
 
     private companion object {

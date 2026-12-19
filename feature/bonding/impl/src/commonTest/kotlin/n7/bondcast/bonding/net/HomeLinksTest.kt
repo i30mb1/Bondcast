@@ -1,5 +1,7 @@
 package n7.bondcast.bonding.net
 
+import n7.bondcast.bonding.LinkInfo
+import n7.srtla.scheduler.RegState
 import n7.srtla.scheduler.Transport.CELLULAR
 import n7.srtla.scheduler.Transport.WIFI
 import kotlin.test.Test
@@ -110,6 +112,17 @@ class HomeLinksTest {
         stand.runUntil(10_000)
         assertEquals(listOf("улица"), stand.addresses(0))
         stand.unbroken()
+    }
+
+    @Test
+    fun `смена адреса не выглядит новыми придержанными пакетами`() {
+        val stand = stand(TestUplink(WIFI, street, TestPath(2)))
+        stand.runUntil(500)
+        fun held() = stand.homeLinks.snapshot { id -> LinkInfo(id, WIFI, RegState.ACTIVE, true, 0, 0, 0, 0, held = if (id == 1) 34 else 0) }.single().held
+        assertEquals(34, held())
+        stand.runUntil(1_500)
+        assertTrue(stand.snapshot().single().home)
+        assertEquals(34, held())
     }
 
     @Test

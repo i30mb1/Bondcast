@@ -61,6 +61,13 @@ class StreamEngineWithHomeAddressTest {
     }
 
     @Test
+    fun `дома отвечает а эфир не принимает и третья попытка идёт наружу`() = runTest {
+        broken = true
+        repeat(4) { assertFails { engine.startStream(settings) } }
+        assertEquals(listOf("192.168.31.133", "192.168.31.133", "203.0.113.7", "192.168.31.133"), started.map { it.first })
+    }
+
+    @Test
     fun `бондинг Twitch и один адрес идут мимо`() = runTest {
         // с бондингом сюда приходит вход на самом телефоне — его подменять нельзя
         engine.startStream(settings.copy(host = "127.0.0.1", bondingEnabled = true, srtlaHost = "203.0.113.7"))
