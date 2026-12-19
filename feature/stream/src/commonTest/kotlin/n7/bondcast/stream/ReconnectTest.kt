@@ -29,14 +29,18 @@ import kotlin.test.assertTrue
 /** Настоящий контроллер против придуманного сервера; время виртуальное, отсчёт в мс. */
 class ReconnectTest {
 
-    private enum class Server { UP, REJECTS, SILENT, CLOSES_AT_ONCE }
+    private enum class Server { UP, REJECTS, SILENT, CLOSES_AT_ONCE, CLOSES_IN_A_SECOND }
 
     private class Stand(private val test: TestScope) {
         var server = Server.UP
         val attempts = mutableListOf<Long>()
         val links = MutableStateFlow(emptyList<LinkInfo>())
         val network = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+
+        /** Замеры соединения, которому столько мс; null — их нет, как у RTMP. */
+        var stats: (ageMs: Long) -> StreamStats? = { null }
         private val connected = MutableStateFlow(false)
+        private var connectedAt = 0L
         private val now get() = test.testScheduler.currentTime
 
         private val engine = object : StreamEngine {
@@ -50,13 +54,18 @@ class ReconnectTest {
                         delay(3_000)
                         error("не отвечает")
                     }
-                    Server.UP, Server.CLOSES_AT_ONCE -> connected.value = true
+                    Server.UP, Server.CLOSES_AT_ONCE, Server.CLOSES_IN_A_SECOND -> connected.value = true
                 }
+                connectedAt = now
             }
             override suspend fun awaitDisconnect() {
-                if (server == Server.CLOSES_AT_ONCE) delay(50) else connected.first { !it }
+                when (server) {
+                    Server.CLOSES_AT_ONCE -> delay(50)
+                    Server.CLOSES_IN_A_SECOND -> delay(1_000)
+                    else -> connected.first { !it }
+                }
             }
-            override suspend fun readStats(): StreamStats? = null
+            override suspend fun readStats(): StreamStats? = stats(now - connectedAt)
             override suspend fun setVideoBitrate(kbps: Int) = Unit
             override fun availableCameras(): List<CameraOption> = emptyList()
             override suspend fun switchCamera(cameraId: String): Result<Unit> = Result.success(Unit)
@@ -95,6 +104,10 @@ class ReconnectTest {
             assertIs<StreamPhase.Live>(controller.phase.value)
             attempts.clear()
             server = then
+            drop()
+        }
+
+        fun drop() {
             connected.value = false
             test.runCurrent()
         }
@@ -109,9 +122,13 @@ class ReconnectTest {
 
     private fun stand(block: Stand.() -> Unit) = runTest {
         val stand = Stand(this)
-        stand.block()
-        stand.controller.stop()
-        runCurrent()
+        try {
+            stand.block()
+        } finally {
+            // иначе упавшая проверка не падает, а виснет: эфир крутится в виртуальном времени без конца
+            stand.controller.stop()
+            runCurrent()
+        }
         assertEquals(StreamPhase.Idle, stand.controller.phase.value)
     }
 
@@ -199,6 +216,58 @@ class ReconnectTest {
     }
 
     @Test
+    fun `эфир рвётся каждые восемь секунд и пауза не растёт`() = stand {
+        stats = { age -> stats(deliveredBytes = age * KBPS_1000) }
+        controller.start()
+        repeat(12) {
+            pass(1_000)
+            assertIs<StreamPhase.Live>(controller.phase.value, "эфир $it")
+            pass(7_000)
+            drop()
+        }
+        // восемь секунд эфира и секунда паузы
+        assertTrue(gaps().all { it in 8_000..9_000 }, "${gaps()}")
+    }
+
+    @Test
+    fun `отказ через секунду не даёт шторма хотя сервер успел принять данные`() = stand {
+        stats = { age -> stats(deliveredBytes = age * KBPS_1000) }
+        breakAfterMinute(then = Server.CLOSES_IN_A_SECOND)
+        pass(600_000)
+        assertTrue(gaps().drop(10).all { it >= 6_000 }, "${gaps()}")
+    }
+
+    @Test
+    fun `выброшенное по опозданию не считается доставленным`() = stand {
+        server = Server.UP
+        // сервер молчит с самого начала: счётчик растёт только за счёт выброшенного
+        stats = { age -> stats(deliveredBytes = age * KBPS_1000, dropped = (age * KBPS_1000 / 1_360).toInt() + 1) }
+        controller.start()
+        repeat(6) {
+            while (controller.phase.value !is StreamPhase.Live) pass(100)
+            pass(5_000)
+            drop()
+        }
+        assertTrue(gaps().last() >= 10_000, "${gaps()}")
+    }
+
+    @Test
+    fun `обрыв не отменяет уже доставленного`() = stand {
+        // три секунды эфира, потом сеть умерла, и выбрасывается даже то, что отправить не успели
+        stats = { age ->
+            val sent = minOf(age, 3_000) * KBPS_1000
+            stats(deliveredBytes = sent, dropped = ((age - 3_000).coerceAtLeast(0) * KBPS_1000 / 1_360).toInt())
+        }
+        controller.start()
+        repeat(6) {
+            while (controller.phase.value !is StreamPhase.Live) pass(100)
+            pass(8_500)
+            drop()
+        }
+        assertTrue(gaps().all { it <= 9_700 }, "${gaps()}")
+    }
+
+    @Test
     fun `мигающая сеть не разгоняет попытки`() = stand {
         breakAfterMinute(then = Server.REJECTS)
         repeat(600) {
@@ -208,6 +277,23 @@ class ReconnectTest {
         assertTrue(gaps().all { it >= 500 }, "${gaps()}")
     }
 
+    private fun stats(deliveredBytes: Long, dropped: Int = 0) = StreamStats(
+        sendRateKbps = 1_000,
+        rttMs = 60,
+        pktLossTotal = 0,
+        pktRetransTotal = 0,
+        pktDropTotal = dropped,
+        sndBufferMs = 50,
+        bandwidthKbps = 5_000,
+        deliveredBytesTotal = deliveredBytes,
+        encoderLagMs = 0,
+    )
+
     private fun link(id: Int, alive: Boolean) =
         LinkInfo(id, Transport.CELLULAR, RegState.ACTIVE, alive, sendRateKbps = 0, queueMs = 0, inFlight = 0, window = 0)
+
+    private companion object {
+        /** 1000 кбит/с в байтах за миллисекунду. */
+        const val KBPS_1000 = 125L
+    }
 }

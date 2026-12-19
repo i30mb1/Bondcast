@@ -245,7 +245,8 @@ public class StreamController(
                 arrivals.update { it + 1 }
             }
         }
-        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled) }
+        val pause = ReconnectPause(timeSource)
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, onStats = pause::onStats) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -258,7 +259,6 @@ public class StreamController(
         )
         try {
             var localPort: Int? = null
-            val pause = ReconnectPause(timeSource)
             while (currentCoroutineContext().isActive) {
                 setPhase(StreamPhase.Connecting)
                 var failure: Throwable? = null
@@ -340,7 +340,7 @@ public class StreamController(
     }
 
     /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
-    private suspend fun sampleStats(canAdapt: Boolean) {
+    private suspend fun sampleStats(canAdapt: Boolean, onStats: (StreamStats) -> Unit) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
@@ -404,6 +404,7 @@ public class StreamController(
                     _health.value = null
                 }
                 if (stats != null) {
+                    onStats(stats)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     second.add(stats, links.queueMs)
                 }

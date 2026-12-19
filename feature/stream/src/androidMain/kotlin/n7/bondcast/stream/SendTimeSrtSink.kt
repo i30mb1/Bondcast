@@ -73,7 +73,13 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
     // не переопределяет ISink: в 3.2.0 метрики — отдельный generic-интерфейс (WithEndpointMetrics),
     // а нам проще брать srt-статистику напрямую у собственного сокета
     val metrics: Stats?
-        get() = socket?.bistats(clear = true, instantaneous = true)
+        get() {
+            val socket = socket ?: return null
+            val stats = socket.bistats(clear = true, instantaneous = true)
+            // у закрытого сокета libsrt не заполняет структуру, и в ней мусор: «доставлено 456 ГБ» сошло бы
+            // за настоящий эфир. Проверяем после чтения — сервер мог закрыть соединение посреди него
+            return stats.takeIf { socket.isConnected }
+        }
 
     private val _isOpenFlow = MutableStateFlow(false)
     override val isOpenFlow = _isOpenFlow.asStateFlow()

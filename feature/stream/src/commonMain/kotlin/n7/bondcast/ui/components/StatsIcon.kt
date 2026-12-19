@@ -22,19 +22,15 @@ internal fun healthColor(level: HealthLevel?): Color = when (level) {
     null -> DiscordColors.textMuted
 }
 
-/** Столбики связи, как у сотовой сети: горят все три — хорошо, два — так себе, один — плохо. */
+/** Столбики связи, как у сотовой сети: горят все три — хорошо, два — так себе, один — плохо, ни одного — эфира нет. */
 @Composable
 internal fun StatsIcon(
     color: Color,
-    level: AttentionLevel,
+    bars: Int,
     modifier: Modifier = Modifier,
 ) {
     val lit by animateFloatAsState(
-        targetValue = when (level) {
-            AttentionLevel.NONE -> 3f
-            AttentionLevel.WARN -> 2f
-            AttentionLevel.BAD -> 1f
-        },
+        targetValue = bars.toFloat(),
         animationSpec = tween(durationMillis = 260),
         label = "lit",
     )
