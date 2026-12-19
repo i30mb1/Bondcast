@@ -232,9 +232,9 @@ public fun StreamScreen(
 
     ScreenBrightness(brightness)
 
-    // Пока идёт эфир, телефон не блокируется: блокировка рвала бы стрим. Именно по фазе, а не
-    // по превью — превью выключают ради охлаждения, а эфир при этом продолжается.
-    KeepScreenOn(phase !is StreamPhase.Idle)
+    // Пока открыт экран эфира, телефон не блокируется: блокировка рвала бы стрим, а до старта
+    // мешала бы навести камеру. Не по превью — его выключают ради охлаждения, а эфир продолжается.
+    KeepScreenOn(true)
 
     LaunchedEffect(settings) {
         val current = settings ?: return@LaunchedEffect

@@ -216,7 +216,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             telemetry = telemetry,
         )
     } else {
-        StreamScreenAwake(graph.streamController)
+        StreamOverLockScreen(graph.streamController)
         LocalNetworkGate(localNetwork, needed = currentSettings?.usesLocalNetwork == true)
         StreamScreen(
             controller = graph.streamController,
