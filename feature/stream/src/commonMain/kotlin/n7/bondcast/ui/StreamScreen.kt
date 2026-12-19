@@ -67,7 +67,6 @@ import n7.bondcast.steps.StepsBadge
 import n7.bondcast.steps.StepsCounter
 import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
-import n7.bondcast.stream.HealthLevel
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.USB_CAMERA_ID
@@ -101,6 +100,7 @@ import n7.bondcast.ui.components.ViewersPanel
 import n7.bondcast.ui.components.color
 import n7.bondcast.ui.components.diagonalStripesBackground
 import n7.bondcast.ui.components.healthColor
+import n7.bondcast.ui.components.statsSignal
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.StreetSectionLabel
@@ -243,15 +243,7 @@ public fun StreamScreen(
         controller.engine.prepare(current)
     }
 
-    val statsAttention by remember {
-        derivedStateOf {
-            when (healthState.value?.overall) {
-                HealthLevel.BAD -> AttentionLevel.BAD
-                HealthLevel.WARN -> AttentionLevel.WARN
-                else -> AttentionLevel.NONE
-            }
-        }
-    }
+    val statsSignal by remember { derivedStateOf { statsSignal(phase, healthState.value?.overall) } }
     val overallHealth by remember { derivedStateOf { healthState.value?.overall } }
     val thermalAttention = when (thermalState.alert) {
         HeatAlert.BAD -> AttentionLevel.BAD
@@ -413,10 +405,10 @@ public fun StreamScreen(
             RailButton(
                 active = statsActive,
                 onClick = { panels.toggle(PANEL_STATS) },
-                attention = statsAttention,
+                attention = statsSignal.attention,
                 appearDelay = index++ * 45L,
             ) {
-                StatsIcon(color = glyphColor(statsActive, statsAttention), level = statsAttention)
+                StatsIcon(color = glyphColor(statsActive, statsSignal.attention), bars = statsSignal.bars)
             }
             val thermalActive = panels.isOpen(PANEL_THERMAL)
             RailButton(
