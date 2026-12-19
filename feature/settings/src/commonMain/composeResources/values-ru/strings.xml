@@ -57,8 +57,10 @@
 
     <string name="settings_section_obs">Пульт OBS</string>
     <string name="settings_obs_toggle_label">Пульт OBS</string>
-    <string name="settings_obs_info">Панель на стрим-экране, которая командует OBS на компе: сцены, эфир, запись.\n\nКак включить в OBS:\n• Сервис → Настройка сервера WebSocket\n• галочка «Включить сервер WebSocket»\n• порт и пароль — там же, кнопка «Показать сведения о подключении»\n\nХост берётся общий — тот же IP, что сверху. Выключен — ни настроек, ни иконки.</string>
+    <string name="settings_obs_info">Панель на стрим-экране, которая командует OBS на компе: сцены, эфир, запись.\n\nКак включить в OBS:\n• Сервис → Настройка сервера WebSocket\n• галочка «Включить сервер WebSocket»\n• порт и пароль — там же, кнопка «Показать сведения о подключении»\n\nАдрес — тот же, что у сервера: дома домашний, на улице основной. OBS на другом компьютере — впиши его в поле «Адрес OBS». Выключен — ни настроек, ни иконки.</string>
     <string name="settings_obs_port_label">Порт OBS</string>
+    <string name="settings_obs_host_label">Адрес OBS</string>
+    <string name="settings_obs_host_info">Оставь пустым, если OBS на том же компьютере, что и сервер.\n\nНа другом компьютере — впиши его адрес: в OBS это Сервис → Настройка сервера WebSocket → «Показать сведения о подключении».</string>
     <string name="settings_obs_password_label">Пароль WebSocket</string>
     <string name="settings_obs_password_info">Тот же пароль, что в OBS.\n\nГде взять:\n• Сервис → Настройка сервера WebSocket → «Пароль сервера»\n• или кнопка «Показать сведения о подключении»\n\nГалочка «Включить аутентификацию» снята — оставь пустым.</string>
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -63,6 +64,10 @@ internal class ObsClient(
                 reader = scope.launch { read(session) }
                 identified.await()
             }
+        } catch (e: TimeoutCancellationException) {
+            close()
+            // обычной ошибкой: отмену контроллер принял бы за закрытую панель и больше не пробовал
+            throw IOException("OBS не отвечает", e)
         } catch (e: Exception) {
             close()
             throw e

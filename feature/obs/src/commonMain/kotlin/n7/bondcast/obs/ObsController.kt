@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import n7.bondcast.home.HomeRoute
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
 import kotlin.concurrent.Volatile
@@ -35,7 +36,11 @@ import kotlin.time.TimeSource
  * Пульт OBS: держит соединение, пока открыта панель, крутит реконнект с backoff
  * (как StreamController) и раздаёт состояние сцен/стрима/записи/статистики.
  */
-public class ObsController(private val settingsRepository: SettingsRepository) {
+public class ObsController(
+    private val settingsRepository: SettingsRepository,
+    homeRoute: HomeRoute,
+) {
+    private val route = ObsRoute(homeRoute)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -115,12 +120,13 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
         try {
             while (currentCoroutineContext().isActive) {
                 val settings = settingsRepository.settings.first()
-                if (!settings.obsEnabled || settings.obsHost.isBlank()) {
+                setPhase(ObsPhase.Connecting)
+                val host = if (settings.obsEnabled) route.hostFor(settings) else ""
+                if (host.isBlank()) {
                     setPhase(ObsPhase.Disconnected)
                     return@coroutineScope
                 }
-                setPhase(ObsPhase.Connecting)
-                val session = ObsClient(http, this, settings.obsHost, settings.obsPort, settings.obsPassword)
+                val session = ObsClient(http, this, host, settings.obsPort, settings.obsPassword)
                 var failure: Throwable? = null
                 try {
                     session.connect()
@@ -159,6 +165,7 @@ public class ObsController(private val settingsRepository: SettingsRepository) {
                     session.close()
                     resetData()
                 }
+                route.failed()
                 attempt++
                 val backoffSeconds = min(30, 1 shl min(attempt, 5))
                 setPhase(ObsPhase.Retrying(attempt, failure?.message))

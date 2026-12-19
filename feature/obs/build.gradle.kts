@@ -17,6 +17,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         getByName("androidHostTest").dependencies {
             // живой WebSocket-сервер вместо OBS: клиент проверяется на настоящем сокете
             implementation(libs.ktor.server.cio)

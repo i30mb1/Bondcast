@@ -52,10 +52,12 @@ import n7.bondcast.DiscordColors
 import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.logging.SessionLog
 import n7.bondcast.qr.QrPayload
+import n7.bondcast.settings.ServerAddresses
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TELEMETRY_PORT
 import n7.bondcast.settings.TelemetryControl
 import n7.bondcast.settings.VideoCodec
+import n7.bondcast.settings.serverAddresses
 import n7.bondcast.ui.BackHandler
 import n7.bondcast.ui.rememberToast
 import n7.bondcast.ui.components.DiscordField
@@ -82,9 +84,10 @@ public fun SettingsScreen(
     /** Отправка данных об эфире; null — этого раздела нет. */
     telemetry: TelemetryControl? = null,
 ) {
-    // один IP на всё: SRT-сервер, srtla_rec и пульт OBS живут на этой машине
-    var host by remember { mutableStateOf(initial.srtlaHost.ifBlank { initial.obsHost.ifBlank { initial.host } }) }
+    // один адрес на всё: SRT-сервер и srtla_rec живут на одной машине, и OBS обычно там же
+    var host by rememberSaveable { mutableStateOf(initial.serverAddresses().host) }
     var homeHost by rememberSaveable { mutableStateOf(initial.homeHost) }
+    var obsHost by rememberSaveable { mutableStateOf(initial.serverAddresses().obsHost) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var streamName by remember { mutableStateOf(initial.streamName) }
     var passphrase by remember { mutableStateOf(initial.passphrase) }
@@ -174,7 +177,7 @@ public fun SettingsScreen(
         homeHost = homeHost.trim(),
         // пульт OBS не сочетается со стримом напрямую в Twitch — нет своей машины-сервера
         obsEnabled = obsEnabled && !twitchDirect,
-        obsHost = host.trim(),
+        obsHost = obsHost.trim().ifBlank { host.trim() },
         obsPort = obsPortInt ?: 4455,
         obsPassword = obsPassword,
         // чат настраивается на стрим-экране; тут просто не теряем значения
@@ -216,12 +219,19 @@ public fun SettingsScreen(
         else -> 2_500 to 4_000
     }
 
+    fun applyAddresses(change: ServerAddresses.() -> ServerAddresses) {
+        val changed = ServerAddresses(host.trim(), homeHost.trim(), obsHost.trim()).change()
+        host = changed.host
+        homeHost = changed.homeHost
+        obsHost = changed.obsHost
+    }
+
     if (showScanner) {
         QrScannerScreen(
             onResult = { payload ->
                 when (payload) {
                     is QrPayload.ObsConnect -> {
-                        host = payload.host
+                        applyAddresses { withObsCode(payload.host) }
                         obsPort = payload.port.toString()
                         obsPassword = payload.password
                         obsEnabled = true
@@ -229,9 +239,10 @@ public fun SettingsScreen(
 
                     is QrPayload.ServerConfig -> {
                         (payload.host ?: payload.srtlaHost)?.let {
-                            host = it
-                            // и пустой тоже: прежний домашний адрес был от другого сервера
-                            homeHost = payload.homeHost.orEmpty()
+                            // и пустой домашний тоже: прежний был от другого сервера
+                            applyAddresses {
+                                withServerCode(it, payload.homeHost, carriesObs = payload.obsPort != null || payload.obsPassword != null)
+                            }
                         }
                         payload.port?.let { port = it.toString() }
                         payload.srtlaPort?.let { srtlaPort = it.toString() }
@@ -605,6 +616,8 @@ public fun SettingsScreen(
                                         info = stringResource(Res.string.settings_obs_password_info),
                                     )
                                 }
+                                RowDivider()
+                                ObsHostField(value = obsHost, onValueChange = { obsHost = it })
                             }
                         }
                     }

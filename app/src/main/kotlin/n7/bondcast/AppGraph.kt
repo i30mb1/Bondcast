@@ -32,12 +32,12 @@ internal class AppGraph(application: Application) {
 
     // сервер сам называет свой новый домашний адрес — QR-код второй раз не нужен
     private val homeSearch = homeSearch { server, hosts ->
-        CoroutineScope(Dispatchers.Default).launch { settingsRepository.saveHome(server.password, hosts) }
+        CoroutineScope(Dispatchers.Default).launch { settingsRepository.saveHome(server, hosts) }
     }
     private val homeRoute = homeRoute(application, homeSearch)
     val thermalMonitor = thermalMonitor(application) { Log.i("Thermal", it) }
     val thermalMitigations = ThermalMitigations()
-    val obsController = ObsController(settingsRepository)
+    val obsController = ObsController(settingsRepository, homeRoute)
     val overlayCompositor = overlayCompositor()
     val stepsCounter = stepsCounter(application)
     val stepsOverlay = StepsOverlay()

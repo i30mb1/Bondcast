@@ -11,6 +11,7 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,10 +22,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.net.ServerSocket
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
@@ -90,6 +94,16 @@ class ObsClientTest {
         }
         client.close()
         assertEquals(null, client.closed.await())
+    }
+
+    @Test
+    fun `адрес молчит и это ошибка а не отмена`(): Unit = runBlocking {
+        // роутер не пускает на внешний адрес: соединение висит. Отмену пульт принял бы за закрытую панель и больше не пробовал
+        ServerSocket(0).use { silent ->
+            val client = ObsClient(http, scope, "127.0.0.1", silent.localPort, "p")
+            val error = assertFails { client.connect() }
+            assertFalse(error is CancellationException, "$error")
+        }
     }
 
     @Test
