@@ -170,11 +170,12 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         require(socket.isConnected) { "SrtEndpoint should be connected at this point" }
 
         socket.setSockFlag(SockOpt.MAXBW, 0L)
-        socket.setSockFlag(SockOpt.INPUTBW, bitrate)
+        socket.setSockFlag(SockOpt.INPUTBW, inputBandwidth(bitrate))
     }
 
+    /** @param bps суммарный битрейт кодеров, бит/с */
     fun setInputBandwidth(bps: Long) {
-        socket?.setSockFlag(SockOpt.INPUTBW, bps)
+        socket?.setSockFlag(SockOpt.INPUTBW, inputBandwidth(bps))
     }
 
     override suspend fun stopStream() {
@@ -186,5 +187,12 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
 
     companion object {
         private const val PAYLOAD_SIZE = 1316
+
+        /**
+         * INPUTBW в libsrt — байты в секунду, а не биты. Штатный SrtSink передаёт биты, потолок темпа
+         * выходит в 8 раз выше потока, и ключевой кадр летит в сеть залпом: на стенде с мелкой
+         * очередью это 14 % повторов против нуля. 15 % сверху — обвязка TS и перебор кодера.
+         */
+        private fun inputBandwidth(bitsPerSecond: Long): Long = bitsPerSecond / 8 * 115 / 100
     }
 }

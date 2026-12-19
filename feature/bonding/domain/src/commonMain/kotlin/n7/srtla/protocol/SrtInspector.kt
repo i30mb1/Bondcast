@@ -20,6 +20,12 @@ public object SrtInspector {
         return Bytes.i32be(buf, 16)
     }
 
+    /** Отличает NAK от его копии с другого линка: метка времени и первый потерянный номер. 0 — пакет короткий. */
+    internal fun nakKey(buf: ByteArray, len: Int): Long {
+        if (len < 20) return 0L
+        return (Bytes.i32be(buf, 8).toLong() shl 32) or (Bytes.i32be(buf, 16).toLong() and 0xFFFFFFFFL)
+    }
+
     public fun srtlaAckSeqnums(buf: ByteArray, len: Int): IntArray {
         val words = len / 4
         if (words <= 1) return IntArray(0)

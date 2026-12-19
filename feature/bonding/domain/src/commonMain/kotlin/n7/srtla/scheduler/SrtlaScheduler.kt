@@ -22,6 +22,8 @@ public class SrtlaScheduler(
     private var lastReg1LinkId: Int = -1
     private val links = LinkedHashMap<Int, LinkState>()
     private val pktLogSize: Int = params.pktLogSize
+    private val seenNaks = LongArray(SEEN_NAKS)
+    private var seenNaksIdx = 0
 
     public val activeLinkCount: Int get() = links.values.count { it.reg == RegState.ACTIVE }
 
@@ -94,10 +96,17 @@ public class SrtlaScheduler(
     }
 
     private fun onLocalSrtPacket(event: SchedulerEvent.LocalSrtPacket, nowNanos: Long, sink: SchedulerActionSink) {
-        val link = selectConn(nowNanos) ?: return
-        if (sink.sendOnLink(link.id, event.data, event.length)) {
-            val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
-            if (sn >= 0) link.logPacket(sn)
+        for (link in links.values) link.refused = false
+        // отказ сокета не увеличивает inFlight, поэтому без перебора сломанный линк остаётся
+        // самым «свободным» и забирает весь поток, пока не истечёт connTimeout
+        while (true) {
+            val link = selectConn(nowNanos) ?: return
+            if (sink.sendOnLink(link.id, event.data, event.length)) {
+                val sn = SrtInspector.srtDataSeqnum(event.data, event.length)
+                if (sn >= 0) link.logPacket(sn)
+                return
+            }
+            link.refused = true
         }
     }
 
@@ -145,6 +154,7 @@ public class SrtlaScheduler(
             }
 
             PacketType.SRT_NAK -> {
+                if (isNakCopy(data, len)) return
                 SrtInspector.nakLostSeqnums(data, len) { registerNak(it) }
                 sink.sendToLocal(data, len)
             }
@@ -194,7 +204,7 @@ public class SrtlaScheduler(
         var best: LinkState? = null
         var maxScore = -1
         for (link in links.values) {
-            if (!link.enabled) continue
+            if (!link.enabled || link.refused) continue
             if (link.timedOut(nowNanos)) continue
             val score = link.window / (link.inFlight + 1)
             if (score > maxScore) {
@@ -204,6 +214,20 @@ public class SrtlaScheduler(
         }
         if (best != null) best.lastSentNanos = nowNanos
         return best
+    }
+
+    /**
+     * irlserver/srtla рассылает каждый NAK по всем линкам. Копия с медленного линка приходит уже после
+     * повтора и заставила бы libsrt повторить пакет ещё раз. Метка времени в заголовке у копий одна,
+     * а у настоящего повторного NAK — новая.
+     */
+    private fun isNakCopy(data: ByteArray, len: Int): Boolean {
+        val key = SrtInspector.nakKey(data, len)
+        if (key == 0L) return false
+        if (key in seenNaks) return true
+        seenNaks[seenNaksIdx] = key
+        seenNaksIdx = (seenNaksIdx + 1) % SEEN_NAKS
+        return false
     }
 
     private fun registerSrtAck(ack: Int) {
@@ -288,4 +312,8 @@ public class SrtlaScheduler(
     public fun regOf(linkId: Int): RegState? = links[linkId]?.reg
 
     internal fun linkState(linkId: Int): LinkState? = links[linkId]
+
+    private companion object {
+        const val SEEN_NAKS = 64
+    }
 }

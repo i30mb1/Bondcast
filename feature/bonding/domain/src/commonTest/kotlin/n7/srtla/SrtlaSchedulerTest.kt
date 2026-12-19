@@ -4,6 +4,7 @@ import n7.srtla.protocol.GroupId
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
 import n7.srtla.scheduler.SchedulerAction
+import n7.srtla.scheduler.SchedulerActionSink
 import n7.srtla.scheduler.SchedulerEvent
 import n7.srtla.scheduler.SrtlaScheduler
 import n7.srtla.scheduler.Transport
@@ -208,5 +209,65 @@ class SrtlaSchedulerTest {
         val resend = s.onEvent(SchedulerEvent.Tick(now), now).sends()
         assertEquals(1, resend.size)
         assertEquals(PacketType.SRTLA_REG2, resend.first().type())
+    }
+
+    /** Приёмник действий, у которого сокет одного линка отдаёт ошибку. */
+    private class BrokenLinkSink(private val brokenId: Int) : SchedulerActionSink {
+        val sent = mutableListOf<Int>()
+        var locals = 0
+
+        override fun sendOnLink(linkId: Int, data: ByteArray, length: Int): Boolean {
+            if (linkId == brokenId) return false
+            sent += linkId
+            return true
+        }
+
+        override fun sendToLocal(data: ByteArray, length: Int) {
+            locals++
+        }
+    }
+
+    @Test
+    fun packetGoesToAnotherLinkWhenSocketFails() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+
+        val sink = BrokenLinkSink(brokenId = 2)
+        repeat(100) {
+            val p = TestPackets.srtData(1_000 + it)
+            s.onEvent(SchedulerEvent.LocalSrtPacket(p, p.size), t0, sink)
+        }
+
+        assertEquals(List(100) { 1 }, sink.sent)
+        assertEquals(0, s.inFlightOf(2))
+    }
+
+    @Test
+    fun packetIsDroppedWhenAllSocketsFail() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+
+        val p = TestPackets.srtData(1)
+        s.onEvent(SchedulerEvent.LocalSrtPacket(p, p.size), t0, BrokenLinkSink(brokenId = 1))
+        assertEquals(0, s.inFlightOf(1))
+
+        // сокет ожил — линк снова в деле
+        assertEquals(1, s.onEvent(SchedulerEvent.LocalSrtPacket(p, p.size), t0).sends().size)
+    }
+
+    @Test
+    fun nakCopyFromAnotherLinkIsIgnored() {
+        val s = newScheduler()
+        s.bringUp(1, Transport.WIFI, t0, first = true)
+        s.bringUp(2, Transport.CELLULAR, t0, first = false)
+
+        val nak = TestPackets.srtNakSingle(700).also { it[11] = 1 }
+        assertEquals(1, s.onEvent(SchedulerEvent.LinkPacket(1, nak, nak.size), t0).locals().size)
+        assertEquals(0, s.onEvent(SchedulerEvent.LinkPacket(2, nak, nak.size), t0).locals().size)
+
+        // тот же пакет потерян снова: метка времени другая, переспрос настоящий
+        val again = nak.copyOf().also { it[11] = 2 }
+        assertEquals(1, s.onEvent(SchedulerEvent.LinkPacket(2, again, again.size), t0).locals().size)
     }
 }

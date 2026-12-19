@@ -17,6 +17,9 @@ internal class LinkState(
     var reg: RegState = RegState.NONE
     var enabled: Boolean = true
 
+    /** Сокет линка не принял текущий пакет; живёт до следующего пакета. */
+    var refused: Boolean = false
+
     fun reset() {
         window = params.windowMin * params.windowMult
         inFlight = 0

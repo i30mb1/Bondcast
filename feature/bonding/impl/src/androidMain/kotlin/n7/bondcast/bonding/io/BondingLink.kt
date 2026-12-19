@@ -19,7 +19,8 @@ internal class BondingLink(
     var lastRateNanos: Long = 0
     var sendRateKbps: Int = 0
 
-    // для логов: последнее залогированное состояние и троттлинг ошибок чтения
+    // для логов: последнее залогированное состояние и троттлинг ошибок сокета
     var lastLoggedReg: RegState = RegState.NONE
     var lastReadErrorNanos: Long = 0
+    var lastSendErrorNanos: Long = 0
 }

@@ -15,6 +15,7 @@ import n7.srtla.scheduler.Transport
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
+import java.net.StandardSocketOptions
 import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
@@ -59,6 +60,7 @@ internal class LinkIoLoop(
         try {
             remote = InetSocketAddress(InetAddress.getByName(target.host), target.port)
             local.configureBlocking(false)
+            local.setOption(StandardSocketOptions.SO_RCVBUF, LOCAL_BUFFER_BYTES)
             local.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
             local.register(selector, SelectionKey.OP_READ)
 
@@ -175,14 +177,17 @@ internal class LinkIoLoop(
 
     private fun readLocal(buf: ByteBuffer, now: Long) {
         try {
-            buf.clear()
-            val src = local.receive(buf) ?: return
-            if (callerAddress == null) Log.i(TAG, "локальный SRT-кейлер подключился: $src")
-            callerAddress = src
-            buf.flip()
-            val n = buf.remaining()
-            buf.get(scratch, 0, n)
-            scheduler.onEvent(SchedulerEvent.LocalSrtPacket(scratch, n), now, this)
+            // пачкой, а не по одному на пробуждение; предел — чтобы не заморить чтение ACK с линков
+            repeat(LOCAL_BATCH) {
+                buf.clear()
+                val src = local.receive(buf) ?: return
+                if (callerAddress == null) Log.i(TAG, "локальный SRT-кейлер подключился: $src")
+                callerAddress = src
+                buf.flip()
+                val n = buf.remaining()
+                buf.get(scratch, 0, n)
+                scheduler.onEvent(SchedulerEvent.LocalSrtPacket(scratch, n), now, this)
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "readLocal failed", t)
         }
@@ -222,7 +227,12 @@ internal class LinkIoLoop(
                 false
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "sendOnLink failed", t)
+            // сломанный сокет отказывает на каждом пакете, сотни раз в секунду
+            val now = clock()
+            if (now - link.lastSendErrorNanos >= ERROR_LOG_THROTTLE_NANOS) {
+                link.lastSendErrorNanos = now
+                Log.w(TAG, "sendOnLink failed on #${link.id} ${link.transport}: $t")
+            }
             false
         }
     }
@@ -304,6 +314,8 @@ internal class LinkIoLoop(
     private companion object {
         const val TAG = "SrtlaIo"
         const val TICK_MS = 200L
+        const val LOCAL_BATCH = 64
+        const val LOCAL_BUFFER_BYTES = 1024 * 1024
         const val JOIN_TIMEOUT_MS = 500L
         const val TICK_NANOS = 200_000_000L
         const val SNAPSHOT_NANOS = 1_000_000_000L
