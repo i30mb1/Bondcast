@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class ProvenCeilingTest {
     private val auto = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000, floorKbps = 150, extraKbps = 200)
 
-    /** Канал с очередью без дна. Что не успело за полторы секунды, libsrt выбрасывает — и считает доставленным. */
+    /** Канал с очередью без дна. Что не успело за полторы секунды, libsrt выбрасывает. */
     private class Net(config: AbrConfig) {
         val abr: AbrController = abrController(config).also { it.reset(config.startKbps) }
         var target = config.startKbps
@@ -25,8 +25,6 @@ class ProvenCeilingTest {
         private var nanos = 1_000_000_000_000L
         private var delivered = 1_000_000.0
         private var drops = 0
-        var held = 0
-        var loss = 0
         val targets = ArrayList<Int>()
         val queueMs get() = if (capacityKbps == 0.0) queueKbit else queueKbit * 1_000 / capacityKbps
 
@@ -40,11 +38,10 @@ class ProvenCeilingTest {
                 val packets = (extra * 125 / 1_360).toInt() + 1
                 queueKbit -= packets * 1_360 / 125.0
                 drops += packets
-                delivered += packets * 1_360.0
             }
             nanos += 200_000_000L
             val rtt = 60 + queueMs.toInt().coerceAtMost(5_000)
-            val decision = abr.onSample(AbrSample(nanos, rtt, rtt, delivered.toLong(), loss, drops, pktHeldTotal = held))
+            val decision = abr.onSample(AbrSample(nanos, rtt, rtt, delivered.toLong(), 0, drops))
             target = decision.targetKbps
             targets.add(target)
         }
@@ -95,6 +92,37 @@ class ProvenCeilingTest {
         assertTrue(net.targets.min() == 1_200, "${net.targets.min()}")
     }
 
+    /** Было: до 436. Приёмник belabox просит повторить и то, что пришло не по порядку: очереди при этом нет. */
+    @Test
+    fun `от одних потерь ниже минимума не опускаемся`() {
+        val abr = abrController(auto).also { it.reset(auto.startKbps) }
+        var target = auto.startKbps
+        var delivered = 1_000_000.0
+        val targets = (1..100).map { i ->
+            delivered += (target * 1.1 + 200) * 0.2 * 125 * 0.75
+            target = abr.onSample(AbrSample(i * 200_000_000L, 60 + i % 3, 84 + i % 5, delivered.toLong(), i * 12, 0)).targetKbps
+            target
+        }
+        assertEquals(800, targets.min(), "$targets")
+    }
+
+    /** Было: 150 через секунду после того, как забилась одна из двух сетей, хотя вторая свободна. */
+    @Test
+    fun `рядом свободная сеть — ниже минимума не торопимся`() {
+        fun lowest(freeLink: Boolean, seconds: Int): Int {
+            val abr = abrController(auto).also { it.reset(auto.startKbps) }
+            var delivered = 1_000_000.0
+            return (1..20 + seconds * 5).minOf { i ->
+                val queue = (i - 20).coerceAtLeast(0) * 150
+                delivered += (if (queue > 0) 300 else 1_700) * 0.2 * 125
+                abr.onSample(AbrSample(i * 200_000_000L, 60 + queue, 60 + queue, delivered.toLong(), 0, 0, freeLink = freeLink)).targetKbps
+            }
+        }
+        assertEquals(800, lowest(freeLink = true, seconds = 2))
+        assertTrue(lowest(freeLink = false, seconds = 2) < 800)
+        assertTrue(lowest(freeLink = true, seconds = 6) < 800, "не перешёл поток — значит, и там не лучше")
+    }
+
     @Test
     fun `короткая остановка быстро забывается`() {
         val net = Net(auto)
@@ -117,19 +145,6 @@ class ProvenCeilingTest {
         net.capacityKbps = 250.0
         net.run(20.0)
         assertTrue(net.target <= 300, "${net.target}")
-    }
-
-    @Test
-    fun `придержанные пакеты не потери`() {
-        val net = Net(auto)
-        net.run(10.0)
-        net.targets.clear()
-        repeat(50) {
-            net.loss += 40
-            net.held += 40
-            net.run(0.2)
-        }
-        assertTrue(net.targets.all { it == 4_500 }, "${net.targets.distinct()}")
     }
 
     @Test

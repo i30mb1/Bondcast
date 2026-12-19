@@ -18,6 +18,4 @@ public data class LinkInfo(
     val spare: Boolean = false,
     /** Идёт на домашний адрес сервера, а не на внешний. */
     val home: Boolean = false,
-    /** Сколько пакетов не отправили, потому что по этому линку они опоздали бы, а другого не нашлось. */
-    val held: Int = 0,
 )

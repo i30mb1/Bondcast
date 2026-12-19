@@ -149,8 +149,6 @@ internal class HomeLinks<N : Any>(private val port: HomeLinksPort<N>) {
         face.copy(
             id = route.id,
             sendRateKbps = face.sendRateKbps + (other?.sendRateKbps ?: 0),
-            // счётчик: со сменой лица старое число выглядело бы новой бедой, и битрейт снизился бы зря
-            held = face.held + (other?.held ?: 0),
         )
     }
 

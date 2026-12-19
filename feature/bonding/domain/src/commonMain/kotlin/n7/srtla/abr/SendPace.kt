@@ -49,7 +49,7 @@ public class SendPace {
         if (drained || !networkFree) {
             // в забитую сеть быстрее не зальёшь, только очередь станет длиннее
             boost = 1.0
-        } else if (nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
+        } else if (sndBufferMs > rttMs + BACKLOG_MS && nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
             boostedAtNanos = nowNanos
             boost = min(boost * BOOST_STEP, BOOST_MAX)
         }
@@ -77,6 +77,12 @@ public class SendPace {
 
     private companion object {
         const val DRAINED_MS = 200
+
+        /**
+         * Чуть полный буфер темпом не лечим: он бывает от повторов. Прежний приёмник belabox просит повторить и то, что
+         * просто пришло не по порядку, и ускорение делало таких повторов в полтора раза больше.
+         */
+        const val BACKLOG_MS = 500
         const val MAX_WAIT_NANOS = 5_000_000_000L
         const val FREE_MS = 40
         const val BOOST_STEP = 1.3

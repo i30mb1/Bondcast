@@ -16,6 +16,8 @@ internal class LinkSpec(
     val kbps: (Double) -> Double,
     /** Сеть молчит и теряет всё в обе стороны, а сокет пакеты принимает. */
     val dead: (Double) -> Boolean = { false },
+    /** Путь стал длиннее на столько мс: вышка или сервер дальше, а очереди нет. */
+    val detourMs: (Double) -> Int = { 0 },
 )
 
 /** Направление сети: очередь с настоящей скоростью обслуживания, задержка, дрожание, потери. Порядок сохраняется. */
@@ -61,14 +63,14 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
             if (head.bytes > 0) break
             waiting.poll()
             if (spec.dead(nowMs / 1000)) continue
-            lastArrive = maxOf(lastArrive, nowMs + spec.delayMs + luck(head.data).nextDouble() * spec.jitterMs)
+            lastArrive = maxOf(lastArrive, nowMs + spec.delayMs + spec.detourMs(nowMs / 1000) + luck(head.data).nextDouble() * spec.jitterMs)
             flying.add(Item(head.data, 0.0, lastArrive, head.offeredAt))
         }
         while (true) {
             val head = flying.peek() ?: break
             if (head.arriveAt > nowMs) break
             flying.poll()
-            lastWaitMs = nowMs - head.offeredAt - spec.delayMs
+            lastWaitMs = nowMs - head.offeredAt - spec.delayMs - spec.detourMs(nowMs / 1000)
             deliver(head.data)
         }
     }

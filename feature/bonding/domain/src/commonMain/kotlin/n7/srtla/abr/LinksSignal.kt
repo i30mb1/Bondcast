@@ -1,7 +1,7 @@
 package n7.srtla.abr
 
-/** Линк глазами автобитрейта: отвечает ли он, сколько несёт, какая в нём очередь и сколько пакетов из-за неё придержано. */
-public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0, val held: Int = 0)
+/** Линк глазами автобитрейта: отвечает ли он, сколько несёт и какая в нём накопилась очередь. */
+public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0)
 
 /**
  * Что линки говорят о перегрузке. RTT соединения при бондинге слеп: служебный пакет уходит по самому
@@ -21,13 +21,12 @@ public class LinksSignal {
     public var queueMs: Int = 0
         private set
 
-    /** Сколько пакетов придержано с начала эфира. Линк уходит вместе со своим счётчиком, а эта сумма не убывает. */
-    public var heldTotal: Int = 0
+    /** Один линк забит, а другой отвечает быстро. Сколько тот везёт, ещё не видно: поток на него только переходит. */
+    public var freeLink: Boolean = false
         private set
 
     /** Звать на каждый замер, пять раз в секунду. */
     public fun update(links: List<LinkLoad>) {
-        for (link in links) heldTotal += (link.held - (previous.find { it.id == link.id }?.held ?: 0)).coerceAtLeast(0)
         val before = previous.filter { it.alive }
         previous = links
         val total = before.sumOf { carried[it.id] ?: 0.0 }
@@ -40,12 +39,14 @@ public class LinksSignal {
         for (link in links) {
             if (link.alive) carried[link.id] = maxOf(link.kbps.toDouble(), (carried[link.id] ?: 0.0) * CARRIED_DECAY)
         }
+        freeLink = links.count { it.alive } > 1 && links.any { it.alive && it.queueMs < FREE_QUEUE_MS }
         val alive = links.filter { it.alive && it.kbps > 0 }
         val flow = alive.sumOf { it.kbps.toLong() }
         queueMs = if (flow == 0L) 0 else (alive.sumOf { it.kbps.toLong() * it.queueMs } / flow).toInt()
     }
 
     private companion object {
+        const val FREE_QUEUE_MS = 100
         const val CARRIED_DECAY = 0.9
     }
 }

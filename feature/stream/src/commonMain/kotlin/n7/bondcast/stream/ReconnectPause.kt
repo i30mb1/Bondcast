@@ -41,7 +41,6 @@ internal class ReconnectPause(private val time: TimeSource = TimeSource.Monotoni
 
     /** Свежий замер живого соединения. У RTMP замеров нет. */
     fun onStats(stats: StreamStats) {
-        // наибольшее: в конце обрыва выбрасывается и то, что отправить не успели, и оценка падает
         deliveredBytes = maxOf(deliveredBytes, stats.confirmedBytesTotal)
     }
 

@@ -52,6 +52,14 @@ class SendPaceTest {
     }
 
     @Test
+    fun `чуть полный буфер темп не разгоняет`() {
+        val pace = SendPace()
+        pace.onBitrate(800, 0)
+        repeat(20) { pace.onStats(sndBufferMs = 375, rttMs = 60, nowNanos = sec + it * sec / 5) }
+        assertEquals(800, pace.kbps)
+    }
+
+    @Test
     fun `в забитую сеть быстрее не льём`() {
         val pace = SendPace()
         pace.onBitrate(800, 0)

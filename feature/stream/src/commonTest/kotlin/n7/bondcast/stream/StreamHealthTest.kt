@@ -34,7 +34,7 @@ class StreamHealthTest {
         pktDropTotal = dropped,
         sndBufferMs = sndBufferMs,
         bandwidthKbps = 5_000,
-        deliveredBytesTotal = 1_000_000,
+        confirmedBytesTotal = 1_000_000,
         encoderLagMs = 0,
     )
 }

@@ -4,6 +4,7 @@ import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LinksSignalTest {
@@ -41,16 +42,15 @@ class LinksSignalTest {
     }
 
     @Test
-    fun `придержанное копится и с уходом линка не убывает`() {
+    fun `свободная сеть рядом с забитой видна`() {
         val signal = LinksSignal()
-        signal.update(listOf(wifi.copy(held = 5), cell.copy(held = 100)))
-        signal.update(listOf(wifi.copy(held = 7), cell.copy(held = 140)))
-        assertEquals(147, signal.heldTotal)
-        signal.update(listOf(wifi.copy(held = 7)))
-        assertEquals(147, signal.heldTotal)
-        // линк вернулся с новым счётчиком
-        signal.update(listOf(wifi.copy(held = 7), cell.copy(held = 3)))
-        assertEquals(150, signal.heldTotal)
+        signal.update(listOf(wifi.copy(queueMs = 900), cell.copy(queueMs = 20)))
+        assertTrue(signal.freeLink)
+        signal.update(listOf(wifi.copy(queueMs = 900), cell.copy(queueMs = 400)))
+        assertFalse(signal.freeLink)
+        // одна сеть свободной соседкой самой себе не бывает
+        signal.update(listOf(wifi.copy(queueMs = 0)))
+        assertFalse(signal.freeLink)
     }
 
     @Test

@@ -13,16 +13,19 @@ internal class ModelPair(val name: String, val before: List<ModelResult>, val af
         val (wasMissed, nowMissed) = mean { it.missed }
         assertTrue(nowMissed <= wasMissed * missed + 10, "$name: не дошло $nowMissed пакетов, было $wasMissed")
         val (wasBuffer, nowBuffer) = mean { it.maxBufferMs }
-        // без запаса битрейт бывает вдвое ниже — и буфер короче, поэтому допуск большой
-        assertTrue(nowBuffer <= wasBuffer + 300, "$name: буфер до $nowBuffer мс, было $wasBuffer")
+        // наибольшее за прогон прыгает от seed к seed, на двадцати разница в среднем — десятки мс
+        assertTrue(nowBuffer <= wasBuffer + 200, "$name: буфер до $nowBuffer мс, было $wasBuffer")
     }
 }
 
 internal fun compare(name: String, links: (seed: Int) -> List<LinkSpec>): ModelPair {
-    fun runs(params: WindowParams) = (1..10).toList().parallelStream().map { seed -> BondModel(links(seed), params, seed).run() }.toList()
+    fun runs(params: WindowParams) = (1..SEEDS).toList().parallelStream().map { seed -> BondModel(links(seed), params, seed).run() }.toList()
         .onEach { println("${if (params.reserve == null) "до   " else "после"} ${name.padEnd(30)} $it") }
     return ModelPair(name, runs(WindowParams(reserve = null)), runs(WindowParams()))
 }
+
+/** На трёх seed среднее зависит от везения: проверки падали от сдвига первого пакета, хотя на двадцати разницы нет. */
+private const val SEEDS = 24
 
 internal fun wifi(kbps: (Double) -> Double = { 20_000.0 }, jitterMs: Int = 3, dead: (Double) -> Boolean = { false }) =
     LinkSpec("wifi", delayMs = 3, jitterMs = jitterMs, kbps = kbps, dead = dead)

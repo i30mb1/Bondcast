@@ -384,7 +384,6 @@ internal class LinkIoLoop(
             inFlight = scheduler.inFlightOf(link.id),
             window = scheduler.windowOf(link.id),
             spare = spare,
-            held = scheduler.heldOf(link.id),
         )
     }
 

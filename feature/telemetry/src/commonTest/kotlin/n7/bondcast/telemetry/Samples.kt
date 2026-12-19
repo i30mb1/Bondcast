@@ -27,7 +27,7 @@ internal fun testStats(rtt: Int = 48, buffer: Int = 110) = StreamStats(
     pktDropTotal = 0,
     sndBufferMs = buffer,
     bandwidthKbps = 9000,
-    deliveredBytesTotal = 123456,
+    confirmedBytesTotal = 123456,
     encoderLagMs = 35,
 )
 

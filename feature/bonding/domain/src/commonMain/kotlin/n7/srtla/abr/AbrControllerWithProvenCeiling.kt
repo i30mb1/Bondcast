@@ -65,7 +65,7 @@ internal class AbrControllerWithProvenCeiling(
         val first = history.first()
         val nanos = sample.nowNanos - first.nowNanos
         if (nanos < MIN_WINDOW_NANOS) return
-        val flow = max(0L, sample.arrivedBytes() - first.arrivedBytes()) * 8_000_000.0 / nanos
+        val flow = max(0L, sample.deliveredBytesTotal - first.deliveredBytesTotal) * 8_000_000.0 / nanos
         val faded = provenKbps * 0.5.pow((sample.nowNanos - (previous ?: sample).nowNanos) / HALF_LIFE_NANOS)
         // под перегрузкой прежним заслугам не верим: сеть уже другая
         provenKbps = if (down) min(faded, flow) else max(faded, flow)

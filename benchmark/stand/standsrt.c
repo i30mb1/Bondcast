@@ -91,6 +91,7 @@ static int run_send(char **v) {
     uint64_t seq = 0;
     int64_t start = now_ns();
     double carry = 0;
+    long long handed = 0; // сколько байт отдали libsrt
     for (int f = 0; f < seconds * FPS; f++) {
         sleep_until(start + f * 1000000000LL / FPS);
         char cmd[128];
@@ -128,13 +129,16 @@ static int run_send(char **v) {
                 fprintf(stderr, "send: %s\n", srt_getlasterror_str());
                 return 2;
             }
+            handed += CHUNK + 44;
         }
         if (f % 5 == 0) { // ~5 раз в секунду
             SRT_TRACEBSTATS st;
             srt_bistats(s, &st, 1, 1);
-            printf("S %.1f %d %d %d %d %d %.3f %.0f %lld\n", st.msRTT, st.pktSndLossTotal, st.pktRetransTotal,
+            printf("S %.1f %d %d %d %d %d %.3f %.0f %lld %lld\n", st.msRTT, st.pktSndLossTotal, st.pktRetransTotal,
                    st.pktSndDropTotal, st.msSndBuf, st.pktFlightSize, st.mbpsSendRate, kbps,
-                   (long long)st.byteSentUniqueTotal - (long long)st.pktFlightSize * (CHUNK + 44));
+                   (long long)st.byteSentUniqueTotal - (long long)st.pktFlightSize * (CHUNK + 44),
+                   // подтверждено: отдали, в буфере уже нет и не выброшено — как ConfirmedBytes в приложении
+                   handed - (long long)st.byteSndBuf - (long long)st.byteSndDropTotal);
         }
         fflush(stdout);
     }

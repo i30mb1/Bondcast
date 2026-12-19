@@ -8,5 +8,5 @@ internal object StreetSetup {
     val config = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000, floorKbps = 150, extraKbps = 200)
 
     fun run(specs: List<LinkSpec>, seed: Int, seconds: Int, dark: (Double) -> Boolean = { false }, trace: ((String) -> Unit)? = null) =
-        BondModel(specs, WindowParams(), seed, seconds, Camera(seed, seconds, dark), config, trace).run()
+        BondModel(specs, WindowParams(), seed, seconds, Camera(seed, seconds, dark), config, trace = trace).run()
 }

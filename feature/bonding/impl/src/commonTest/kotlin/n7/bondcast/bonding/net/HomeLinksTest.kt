@@ -115,17 +115,6 @@ class HomeLinksTest {
     }
 
     @Test
-    fun `смена адреса не выглядит новыми придержанными пакетами`() {
-        val stand = stand(TestUplink(WIFI, street, TestPath(2)))
-        stand.runUntil(500)
-        fun held() = stand.homeLinks.snapshot { id -> LinkInfo(id, WIFI, RegState.ACTIVE, true, 0, 0, 0, 0, held = if (id == 1) 34 else 0) }.single().held
-        assertEquals(34, held())
-        stand.runUntil(1_500)
-        assertTrue(stand.snapshot().single().home)
-        assertEquals(34, held())
-    }
-
-    @Test
     fun `для экрана и автобитрейта сеть одна даже пока адресов два`() {
         val stand = stand(TestUplink(WIFI, street, TestPath(2) { it !in 10_000 until 25_000 }))
         val seen = ArrayList<Pair<Int, Boolean>>()
