@@ -8,4 +8,10 @@ package n7.srtla.scheduler
 public interface SchedulerActionSink {
     public fun sendOnLink(linkId: Int, data: ByteArray, length: Int = data.size): Boolean
     public fun sendToLocal(data: ByteArray, length: Int = data.size)
+
+    /**
+     * Сменить линку сокет, а с ним и адрес, по которому его знает сервер. Ответы на старый адрес больше не нужны.
+     * false — не вышло, линк остаётся на старом.
+     */
+    public fun reopenLink(linkId: Int): Boolean = false
 }

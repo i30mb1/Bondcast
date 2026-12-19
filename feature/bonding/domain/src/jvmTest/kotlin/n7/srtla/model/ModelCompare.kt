@@ -19,7 +19,8 @@ internal class ModelPair(val name: String, val before: List<ModelResult>, val af
 }
 
 internal fun compare(name: String, links: (seed: Int) -> List<LinkSpec>): ModelPair {
-    fun runs(params: WindowParams) = (1..3).map { seed ->
+    // на трёх seed среднее зависит от везения: проверки падали от сдвига первого пакета, хотя на двадцати разницы нет
+    fun runs(params: WindowParams) = (1..6).map { seed ->
         BondModel(links(seed), params, seed).run().also { println("${if (params.reserve == null) "до   " else "после"} ${name.padEnd(30)} $it") }
     }
     return ModelPair(name, runs(WindowParams(reserve = null)), runs(WindowParams()))
