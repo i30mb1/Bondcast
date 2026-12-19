@@ -26,7 +26,8 @@ class RoleSwapModelTest {
     @Test
     fun `сети меняются местами когда попало`() {
         val pair = compare("случайная смена") { seed -> walk(seed) }
-        pair.check(watched = 1.2)
+        // «было» — планировщик без запаса, но с той же защитой от заторов: она помогает и ему, поэтому разрыв меньше
+        pair.check(watched = 1.15)
         val (was, now) = pair.mean { it.brokenSec }
         assertTrue(now <= maxOf(was / 2, 1.0), "битой картинки $now с, было $was")
     }
