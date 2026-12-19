@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits } = require('./obs-picture-rules');
+const { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits, framesText, AUDIO_KINDS, STILL_KINDS, WIDGET_URL } = require('./obs-picture-rules');
 
 const CANVAS = { width: 1920, height: 1080 };
 const item = (over = {}) => ({
@@ -8,6 +8,7 @@ const item = (over = {}) => ({
   sourceWidth: 1280, sourceHeight: 720, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
   boundsType: 'OBS_BOUNDS_NONE', boundsAlignment: 0, boundsWidth: 0, boundsHeight: 0, ...over,
 });
+const place = (over = {}) => ({ scene: 'A', itemId: 1, transform: item(), alone: true, onAir: false, ...over });
 const goodSource = (over = {}) => ({
   name: 'Камера', stream: 'cam', flv: true, codec: 'HEVC', fps: 24, active: true, places: [],
   settings: { reconnect_delay_sec: 1, restart_on_activate: false, close_when_inactive: false }, ...over,
@@ -22,7 +23,7 @@ const good = (over = {}) => ({
   service: { type: 'rtmp_common', name: 'Twitch', lan: false, enhanced: false },
   busy: { stream: false, record: false, other: false, skippedShare: 0 },
   sources: [goodSource()],
-  capture: [],
+  otherVideo: [],
   uplink: { mbps: 50, at: 0 },
   ...over,
   params: { 'SimpleOutput.VBitrate': '6000', 'SimpleOutput.ABitrate': '160', 'SimpleOutput.StreamEncoder': 'nvenc', 'SimpleOutput.UseAdvanced': 'false', ...over.params },
@@ -46,13 +47,13 @@ test('набор плохих профилей: каждый недостато�
     ['битрейт 2500', good({ params: { 'SimpleOutput.VBitrate': '2500' } }), ['bitrate']],
     ['процессор вместо видеокарты', good({ params: { 'SimpleOutput.StreamEncoder': 'x264' } }), ['encoder']],
     ['процессор, но видеокарты нет', good({ nvenc: false, params: { 'SimpleOutput.StreamEncoder': 'x264' } }), []],
-    ['CQP', adv({ rate_control: 'CQP', bitrate: 6000 }), ['cbr']],
+    ['CQP', adv({ rate_control: 'CQP', bitrate: 6000, keyint_sec: 2 }, { params: { 'AdvOut.ApplyServiceSettings': 'false' } }), ['cbr']],
     ['звук 64', good({ params: { 'SimpleOutput.ABitrate': '64' } }), ['audio']],
     ['звук 320 на Twitch', good({ params: { 'SimpleOutput.ABitrate': '320' } }), ['audio']],
     ['холст 30', good({ video: { ...good().video, fpsNumerator: 30 } }), ['fps']],
     ['1440p без EB', good({ video: { ...good().video, outputWidth: 2560, outputHeight: 1440 } }), ['size']],
     ['источник из коробки', good({ sources: [goodSource({ settings: { reconnect_delay_sec: 10, restart_on_activate: true, close_when_inactive: false } })] }), ['source:Камера']],
-    ['камера в углу', good({ sources: [goodSource({ places: [{ scene: 'A', itemId: 1, transform: item() }] })] }), ['full:Камера']],
+    ['камера в углу', good({ sources: [goodSource({ places: [place()] })] }), ['full:Камера']],
     ['старый OBS', good({ version: '32.1.2' }), ['hevc:Камера']],
   ];
   for (const [name, s, expected] of bad) assert.deepEqual(ids(s), expected, name);
@@ -60,8 +61,8 @@ test('набор плохих профилей: каждый недостато�
 
 test('битрейт: не больше, чем тянет интернет, и не больше, чем нужно', () => {
   const base = { height: 1080, fps: 24, audioKbps: 160 };
-  assert.deepEqual(pickKbps({ ...base, uplinkMbps: 50 }), { kbps: 6000, careful: false });
-  assert.deepEqual(pickKbps({ ...base, uplinkMbps: null }), { kbps: 4500, careful: true });
+  assert.equal(pickKbps({ ...base, uplinkMbps: 50 }).kbps, 6000);
+  assert.equal(pickKbps({ ...base, uplinkMbps: null }).kbps, null);
   const slow = pickKbps({ ...base, uplinkMbps: 5 }).kbps;
   assert.ok(slow + 160 <= 5000 * 0.7, `${slow} не влезает в 5 Мбит/с`);
   assert.equal(pickKbps({ ...base, uplinkMbps: 2, lan: true }).kbps, 6000); // свой сервер дома
@@ -72,11 +73,38 @@ test('после правки битрейта замечание уходит �
     for (const kbps of [500, 1500, 2500, 4500, 6000, 20000]) {
       let s = good({ uplink: mbps && { mbps, at: 0 }, params: { 'SimpleOutput.VBitrate': String(kbps) } });
       const fix = pick(s, 'bitrate');
-      if (!fix) continue;
+      if (!fix || fix.measureFirst) continue;
       s = good({ uplink: s.uplink, params: { 'SimpleOutput.VBitrate': fix.ops[0].value } });
       assert.equal(pick(s, 'bitrate'), undefined, `${mbps} Мбит/с, было ${kbps}`);
     }
   }
+});
+
+test('отдачу не мерили — битрейт не поднимаем, а просим измерить', () => {
+  const slow = { params: { 'SimpleOutput.VBitrate': '2500' } };
+  const low = pick(good({ ...slow, uplink: null }), 'bitrate');
+  assert.ok(low.measureFirst && !low.ops);
+  assert.doesNotMatch(low.then, /с запасом|\d/);
+  // Свой сервер дома: интернет ни при чём, мерить нечего.
+  const home = { type: 'rtmp_common', name: 'Свой', lan: true, enhanced: false };
+  assert.equal(pick(good({ ...slow, uplink: null, service: home }), 'bitrate').ops[0].value, '6000');
+  assert.equal(pick(good({ ...slow, uplink: { mbps: 4, at: 0 } }), 'bitrate'), undefined);
+});
+
+const blindHowto = (uplink) => pick(adv(null, { uplink }), 'encoder-blind').howto;
+test('без битрейта в файле (CRF): CBR наугад не ставим', () => {
+  const own = { type: 'rtmp_custom', name: '', lan: false, enhanced: false };
+  const crf = (uplink) => adv({ rate_control: 'CRF', crf: 23, keyint_sec: 2 }, { uplink, service: own, params: { 'AdvOut.Encoder': 'obs_x264' } });
+  for (const id of ['cbr', 'encoder']) assert.ok(pick(crf(null), id).measureFirst, id);
+  assert.deepEqual(pick(crf({ mbps: 5, at: 0 }), 'cbr').ops[0].patch, { rate_control: 'CBR', bitrate: 3300 });
+  assert.ok(blindHowto(null).some((l) => /измеришь интернет/.test(l)));
+});
+
+test('Twitch: OBS сам включает CBR — не пугаем скачками битрейта', () => {
+  const vbr = { rate_control: 'VBR', bitrate: 6000, keyint_sec: 2 };
+  assert.deepEqual(ids(adv(vbr)), []);
+  assert.deepEqual(ids(adv(vbr, { service: { type: 'rtmp_custom', name: '', lan: false, enhanced: false } })), ['cbr']);
+  assert.deepEqual(ids(adv(vbr, { params: { 'AdvOut.ApplyServiceSettings': 'false' } })), ['cbr']);
 });
 
 test('свой сервер или другой сервис: правил Twitch не навязываем', () => {
@@ -97,10 +125,32 @@ test('Enhanced Broadcasting: кодер, битрейт, размер и зву�
   assert.ok(assess(s).notes.some((n) => n.id === 'eb'));
 });
 
-test('в сцене захват игры — 24 к/с не советуем, а объясняем', () => {
-  const s = good({ capture: ['Игра'], video: { ...good().video, fpsNumerator: 60 } });
+test('в OBS есть другое живое видео — частоту не трогаем, а объясняем', () => {
+  const video = { ...good().video, fpsNumerator: 60 };
+  const s = good({ otherVideo: ['PS5'], video });
   assert.deepEqual(ids(s), []);
-  assert.ok(assess(s).notes.some((n) => n.id === 'fps'));
+  assert.match(assess(s).notes.find((n) => n.id === 'fps').text, /PS5/);
+  // Вторая камера с телефона, про которую пока ничего не известно, — тоже живое видео.
+  assert.deepEqual(ids(good({ video, sources: [goodSource(), goodSource({ name: 'Вторая', stream: 'cam2', fps: null })] })), []);
+  assert.deepEqual(ids(good({ video })), ['fps']);
+});
+
+test('телефон не в эфире — частоту камеры не выдумываем', () => {
+  for (const fpsNumerator of [24, 30, 60]) {
+    const s = good({ video: { ...good().video, fpsNumerator }, sources: [goodSource({ fps: null })] });
+    assert.deepEqual(ids(s), []);
+    assert.ok(assess(s).notes.some((n) => n.id === 'fps-wait'));
+  }
+});
+
+test('какие источники не мешают сменить частоту', () => {
+  for (const kind of ['wasapi_output_capture', 'pulse_input_capture', 'coreaudio_input_capture']) assert.ok(AUDIO_KINDS.test(kind), kind);
+  for (const kind of ['image_source', 'color_source_v3', 'text_gdiplus_v3', 'text_ft2_source_v2', 'slideshow_v2']) assert.ok(STILL_KINDS.test(kind), kind);
+  for (const kind of ['dshow_input', 'v4l2_input', 'av_capture_input', 'decklink-input', 'ndi_source', 'game_capture', 'неизвестный']) {
+    assert.ok(!AUDIO_KINDS.test(kind) && !STILL_KINDS.test(kind), kind);
+  }
+  for (const url of ['http://localhost:8082/', 'http://192.168.1.5:8082/index.html', 'https://streamelements.com/overlay/1/2', 'https://www.donationalerts.com/widget/x']) assert.ok(WIDGET_URL.test(url), url);
+  for (const url of ['https://vdo.ninja/?view=x', 'https://evil.example/?u=https://streamelements.com/', 'https://notstreamelements.com/', '']) assert.ok(!WIDGET_URL.test(url), url);
 });
 
 test('частоты: 24 на 48 и 23,976 на 24 ложатся ровно, 24 на 30 — нет', () => {
@@ -121,7 +171,7 @@ test('свой сервер: ключевой кадр сам не появит�
 test('расширенный режим без доступа к файлу: инструкция, а не выдуманные числа', () => {
   const s = adv(null, { params: { 'AdvOut.Encoder': 'obs_x264' } });
   assert.deepEqual(ids(s), ['encoder-blind']);
-  assert.ok(pick(s, 'encoder-blind').howto.some((l) => l.includes('6000')));
+  assert.ok(blindHowto({ mbps: 50, at: 0 }).some((l) => l.includes('6000')));
 });
 
 test('не задан битрейт: до OBS 32 это 2500, с 32 — 6000', () => {
@@ -135,26 +185,30 @@ test('во время эфира сейчас можно только то, чт
     busy: { stream: true, record: false, other: false, skippedShare: 0.05 },
     params: { 'SimpleOutput.VBitrate': '2500' },
     sources: [
-      goodSource({ name: 'на экране', settings: { reconnect_delay_sec: 10, restart_on_activate: true, close_when_inactive: false }, places: [{ scene: 'A', itemId: 1, transform: item() }] }),
-      goodSource({ name: 'спрятана', active: false, settings: { reconnect_delay_sec: 10, restart_on_activate: true, close_when_inactive: false } }),
+      goodSource({ name: 'на экране', settings: { reconnect_delay_sec: 10, restart_on_activate: true, close_when_inactive: false }, places: [place({ onAir: true })] }),
+      goodSource({ name: 'спрятана', active: false, places: [place({ scene: 'B' })], settings: { reconnect_delay_sec: 10, restart_on_activate: true, close_when_inactive: false } }),
     ],
   });
   const later = Object.fromEntries(assess(s).items.map((i) => [i.id, i.later]));
-  assert.deepEqual(later, { bitrate: true, 'source:на экране': true, 'full:на экране': false, 'source:спрятана': false });
+  assert.deepEqual(later, { bitrate: true, 'source:на экране': true, 'full:на экране': true, 'source:спрятана': false, 'full:спрятана': false });
   assert.ok(assess(s).notes.some((n) => n.id === 'skipped'));
 });
 
 test('камера в сцене: что растянуть, что закрепить на месте, что не трогать', () => {
-  assert.equal(placeFix(item(), CANVAS).kind, 'full');
-  assert.equal(placeFix(item({ sourceWidth: 0, sourceHeight: 0 }), CANVAS).kind, 'full'); // камера ещё не в эфире
-  assert.equal(placeFix(item({ scaleX: 1.5, scaleY: 1.5 }), CANVAS).kind, 'pin');
-  const pip = placeFix(item({ positionX: 30, positionY: 705, scaleX: 0.34, scaleY: 0.34, cropLeft: 100 }), CANVAS);
+  assert.equal(placeFix(item(), CANVAS, true).kind, 'full');
+  assert.equal(placeFix(item({ sourceWidth: 0, sourceHeight: 0 }), CANVAS, true), null); // ещё не в эфире, размера не знаем
+  assert.equal(placeFix(item({ scaleX: 1.5, scaleY: 1.5 }), CANVAS, true).kind, 'pin');
+  // В сцене есть ещё картинка: размер закрепляем ровно тот же, на весь экран не тянем.
+  const small = placeFix(item(), CANVAS, false);
+  assert.deepEqual([small.kind, small.values.boundsWidth, small.values.boundsHeight], ['pin', 1280, 720]);
+  assert.equal(Math.round(placeFix(item({ scaleX: 1.49, scaleY: 1.49 }), CANVAS, false).values.boundsWidth), Math.round(1.49 * 1280));
+  const pip = placeFix(item({ positionX: 30, positionY: 705, scaleX: 0.34, scaleY: 0.34, cropLeft: 100 }), CANVAS, true);
   assert.equal(pip.kind, 'pin');
   assert.ok(!('positionX' in pip.values));
   assert.equal(Math.round(pip.values.boundsWidth), Math.round(0.34 * 1180));
-  assert.equal(placeFix(item({ boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 500, boundsHeight: 300 }), CANVAS), null);
-  assert.equal(placeFix(item({ rotation: 90 }), CANVAS), null);
-  assert.equal(placeFix(item({ scaleX: -1 }), CANVAS), null);
+  assert.equal(placeFix(item({ boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 500, boundsHeight: 300 }), CANVAS, true), null);
+  assert.equal(placeFix(item({ rotation: 90 }), CANVAS, true), null);
+  assert.equal(placeFix(item({ scaleX: -1 }), CANVAS, true), null);
 });
 
 test('ссылки: свой эфир узнаём в любом виде, чужое — нет', () => {
@@ -162,6 +216,17 @@ test('ссылки: свой эфир узнаём в любом виде, чу�
   assert.deepEqual(parseStreamUrl('srt://1.2.3.4:10080?streamid=#!::r=live/cam,m=request'), { stream: 'cam', flv: false });
   assert.equal(parseStreamUrl('http://example.com/video.mp4'), null);
   assert.ok(isLanHost('192.168.1.5') && isLanHost('localhost') && !isLanHost('live.twitch.tv') && !isLanHost('100.2.3.4'));
+});
+
+test('тексты: слова вместо сокращений', () => {
+  assert.deepEqual([1, 21, 24, 11, 60, 30000 / 1001].map(framesText), ['1 кадр в секунду', '21 кадр в секунду', '24 кадра в секунду', '11 кадров в секунду', '60 кадров в секунду', '29,97 кадра в секунду']);
+  const s = good({
+    video: { ...good().video, fpsNumerator: 30, outputWidth: 2560, outputHeight: 1440 },
+    params: { 'SimpleOutput.VBitrate': '2500', 'SimpleOutput.StreamEncoder': 'x264', 'SimpleOutput.ABitrate': '64' },
+  });
+  const text = assess(s).items.map((i) => `${i.title} ${i.why} ${i.then}`).join(' ');
+  assert.doesNotMatch(text, /к\/с|кбит\/с/);
+  assert.match(text, /видеокарта[^.]*\.[^.]*NVENC/); // название — только рядом с объяснением
 });
 
 test('тексты: без битых подстановок', () => {

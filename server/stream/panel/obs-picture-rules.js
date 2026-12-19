@@ -3,15 +3,13 @@
 // Числа — из замеров 19.12.2026 (docs/auto-quality-plan.md): 2500 кбит/с — 77 баллов
 // VMAF, 6000 — 89–93, 1440p на 6000 хуже, чем 1080p.
 
-// Телефон Bondcast снимает 24 к/с, если не попросили другого.
-const PHONE_FPS = 24;
 // Источник по умолчанию ждёт после обрыва 10 с; больше двух — уже заметно дольше, чем надо.
 const RECONNECT_SEC = 1;
 const RECONNECT_OK_SEC = 2;
 const KEYINT_SEC = 2;
 // OBS с нулём в «Интервале ключевых кадров» ставит их раз в 250 кадров.
 const AUTO_KEYINT_FRAMES = 250;
-// Скорость отдачи не мерили — больше этого сами не ставим.
+// Скорость отдачи не мерили: битрейт сами не поднимаем, но ниже этого советуем измерить.
 const CAREFUL_KBPS = 4500;
 // Домашняя отдача редко держит весь свой потолок: видео и звуку вместе — 70 %.
 const UPLINK_SHARE = 0.7;
@@ -23,7 +21,13 @@ const AUDIO_KBPS = 160;
 const AUDIO_MIN_KBPS = 128;
 // С этой версии OBS собран с FFmpeg 8 — старше HEVC по ссылке .flv не открывает (звук без картинки).
 const HEVC_FLV_SINCE = [32, 2];
-const CAPTURE_KINDS = /^(game_capture|monitor_capture|window_capture|display_capture|screen_capture|macos-screen|xshm_input|xcomposite_input|pipewire-(desktop|window|screen|game))/;
+
+// Виды источников OBS. Перечислены те, что точно не помешают; незнакомый считаем живым
+// видео — лучше лишний раз промолчать, чем испортить чужую картинку.
+const AUDIO_KINDS = /^(wasapi_|pulse_|alsa_|jack_|coreaudio_|sck_audio_capture|pipewire[-_]audio|sndio_|oss_|asio_)/;
+const STILL_KINDS = /^(image_source|slideshow|color_source|text_)/;
+// Подписи и донаты поверх картинки: плавность им не важна. Наш оверлей субтитров — порт 8082.
+const WIDGET_URL = /^https?:\/\/(?:[^/?#]+:8082|(?:[^/?#@]+\.)?(?:streamelements\.com|streamlabs\.com|donationalerts\.com|donatepay\.ru))(?:[/?#]|$)/i;
 
 const olderThan = (version, [major, minor]) => {
   const [a, b] = String(version || '').split('.').map(Number);
@@ -48,13 +52,16 @@ function wantedKbps(height, fps) {
   return 2500;
 }
 
-// Сколько ставить: не больше, чем нужно картинке, и не больше, чем тянет интернет.
+// kbps — сколько ставить: не больше, чем нужно картинке, и не больше, чем тянет интернет.
+// Отдачу не мерили — null: поднятый наугад битрейт на слабом интернете рвёт эфир целиком.
+// enough — ниже этого пора что-то делать.
 function pickKbps({ height, fps, uplinkMbps, audioKbps, lan }) {
   const want = wantedKbps(height, fps);
-  if (lan) return { kbps: want, careful: false };
-  if (!uplinkMbps) return { kbps: Math.min(want, CAREFUL_KBPS), careful: want > CAREFUL_KBPS };
+  if (lan) return { kbps: want, enough: want };
+  if (!uplinkMbps) return { kbps: null, enough: Math.min(want, CAREFUL_KBPS) };
   const room = Math.floor((uplinkMbps * 1000 * UPLINK_SHARE - audioKbps) / 100) * 100;
-  return { kbps: Math.max(500, Math.min(want, room)), careful: false };
+  const kbps = Math.max(500, Math.min(want, room));
+  return { kbps, enough: kbps };
 }
 
 function encoderDefaultKbps(id, version) {
@@ -64,6 +71,14 @@ function encoderDefaultKbps(id, version) {
 }
 
 const fmtFps = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
+// «24 кадра в секунду»: «к/с» новичку ничего не говорит.
+function framesText(v) {
+  const n = Math.round(v * 100) / 100;
+  const d = n % 10;
+  const h = n % 100;
+  const word = !Number.isInteger(n) || (d >= 2 && d <= 4 && (h < 12 || h > 14)) ? 'кадра' : d === 1 && h !== 11 ? 'кадр' : 'кадров';
+  return `${fmtFps(v)} ${word} в секунду`;
+}
 const param = (cat, name, value) => ({ type: 'param', cat, name, value: String(value) });
 
 // Что OBS отдаёт сейчас: режимы вывода хранят одно и то же в разных местах.
@@ -79,16 +94,17 @@ function readOutput(s) {
   const rescaled = adv && Number(p['AdvOut.RescaleFilter']) > 0 && /^(\d+)x(\d+)$/.exec(p['AdvOut.RescaleRes'] || '');
   if (rescaled) [width, height] = [Number(rescaled[1]), Number(rescaled[2])];
   const track = adv ? Number(p['AdvOut.TrackIndex']) || 1 : 0;
-  // Известный сервис сам ставит ключевой кадр раз в 2 с; свой сервер — нет.
-  const serviceKeyint = common && (!adv || p['AdvOut.ApplyServiceSettings'] !== 'false');
-  let keyint = serviceKeyint ? KEYINT_SEC : 0;
-  if (!serviceKeyint && !adv) {
+  // Известному сервису OBS при старте эфира сам ставит CBR и ключевой кадр раз в 2 с,
+  // что бы ни лежало в файле кодера; своему серверу — нет.
+  const serviceRules = common && (!adv || p['AdvOut.ApplyServiceSettings'] !== 'false');
+  let keyint = serviceRules ? KEYINT_SEC : 0;
+  if (!serviceRules && !adv) {
     const own = p['SimpleOutput.UseAdvanced'] === 'true' && /x264/.test(encoder)
       ? /(?:^|[\s:])keyint=(\d+)/.exec(p['SimpleOutput.x264Settings'] || '') : null;
     keyint = own ? Number(own[1]) / fps : 0;
   } else if (file) {
     const set = Number(file.keyint_sec) || 0;
-    keyint = serviceKeyint ? (set && set < KEYINT_SEC ? set : KEYINT_SEC) : set;
+    keyint = serviceRules ? (set && set < KEYINT_SEC ? set : KEYINT_SEC) : set;
   }
   return {
     adv,
@@ -97,7 +113,7 @@ function readOutput(s) {
     encoder,
     x264: /x264/.test(encoder || ''),
     kbps: adv ? (file ? Number(file.bitrate) || encoderDefaultKbps(encoder, s.version) : null) : Number(p['SimpleOutput.VBitrate']),
-    rate: adv ? (file ? String(file.rate_control || 'CBR').toUpperCase() : null) : 'CBR',
+    rate: adv ? (file ? (serviceRules ? 'CBR' : String(file.rate_control || 'CBR').toUpperCase()) : null) : 'CBR',
     keyint,
     audioKey: adv ? ['AdvOut', `Track${track}Bitrate`] : ['SimpleOutput', 'ABitrate'],
     audioKbps: Number(adv ? p[`AdvOut.Track${track}Bitrate`] : p['SimpleOutput.ABitrate']) || AUDIO_KBPS,
@@ -110,7 +126,7 @@ function readOutput(s) {
   };
 }
 
-// «Отдачи хватает» и «частоты совпадают»: 60 к/с на 30 и 24 на 48 ложатся ровно.
+// «Частоты совпадают»: 60 к/с на 30 и 24 на 48 ложатся ровно.
 function fpsFits(obsFps, sourceFps) {
   const even = (a, b) => { const r = a / b; return Math.round(r) >= 1 && Math.abs(r - Math.round(r)) < 0.002 * Math.round(r); };
   return even(obsFps, sourceFps) || even(sourceFps, obsFps);
@@ -121,7 +137,9 @@ const near = (a, b, share) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * share
 // Как камера лежит в сцене. null — трогать нечего или нельзя (повёрнута, отражена, размеры неизвестны).
 //   full — камера во весь экран (или должна быть), но сейчас меньше холста;
 //   pin  — стоит верно, но размер не закреплён и прыгнет, когда телефон сменит качество.
-function placeFix(t, canvas) {
+// alone — кроме камеры в сцене нет другой картинки. Иначе не растягиваем: маленькая камера
+// в углу может лежать поверх игры, и на весь холст она бы эту игру закрыла.
+function placeFix(t, canvas, alone) {
   if (!t || t.boundsType !== 'OBS_BOUNDS_NONE') return null;
   if (Math.abs(t.rotation) > 0.01 || t.scaleX <= 0 || t.scaleY <= 0) return null;
   const corner = Math.abs(t.positionX) < 2 && Math.abs(t.positionY) < 2 && t.alignment === 5;
@@ -131,13 +149,14 @@ function placeFix(t, canvas) {
     positionX: 0, positionY: 0, alignment: 5,
     boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: canvas.width, boundsHeight: canvas.height,
   };
-  if (!t.sourceWidth || !t.sourceHeight) return corner && untouched && !cropped ? { kind: 'full', values: toCanvas } : null;
+  // Камера ещё не в эфире: какой она величины, неизвестно, а гадать нельзя.
+  if (!t.sourceWidth || !t.sourceHeight) return null;
   const w = t.scaleX * (t.sourceWidth - t.cropLeft - t.cropRight);
   const h = t.scaleY * (t.sourceHeight - t.cropTop - t.cropBottom);
   if (w < 1 || h < 1) return null;
-  if (corner && near(w, canvas.width, 0.02) && near(h, canvas.height, 0.02)) return { kind: 'pin', values: toCanvas };
+  if (alone && corner && near(w, canvas.width, 0.02) && near(h, canvas.height, 0.02)) return { kind: 'pin', values: toCanvas };
   const sameShape = Math.abs(t.sourceWidth / t.sourceHeight - canvas.width / canvas.height) < 0.05;
-  if (corner && untouched && !cropped && sameShape && w < canvas.width) return { kind: 'full', values: toCanvas };
+  if (alone && corner && untouched && !cropped && sameShape && w < canvas.width) return { kind: 'full', values: toCanvas };
   return {
     kind: 'pin',
     values: {
@@ -152,14 +171,15 @@ function encoderHowto({ kbps, nvenc, mode }) {
   return [
     'В OBS: Настройки → Вывод',
     mode === 'Simple' ? 'Режим вывода: Расширенный, вкладка «Трансляция»' : 'Вкладка «Трансляция»',
-    nvenc ? 'Кодировщик видео: NVIDIA NVENC H.264' : null,
-    `Управление битрейтом: CBR, битрейт: ${kbps}`,
+    nvenc ? 'Кодировщик видео: NVIDIA NVENC H.264 — это видеокарта' : null,
+    kbps ? `Управление битрейтом: CBR, битрейт: ${kbps}` : 'Управление битрейтом: CBR. Сколько поставить — скажу, когда измеришь интернет',
     `Интервал ключевых кадров: ${KEYINT_SEC}`,
   ].filter(Boolean);
 }
 
 // Замечание: id — по нему приходит «Исправить»; title — что не так; why — чем плохо зрителю;
-// then — что станет; ops — правки (нет — инструкция howto); live: true — можно прямо в эфире.
+// then — что станет; ops — правки (нет — инструкция howto); live: true — можно прямо в эфире;
+// measureFirst: true — сначала измерить интернет, без этого число было бы наугад.
 function assess(s) {
   const items = [];
   const notes = [];
@@ -169,23 +189,29 @@ function assess(s) {
   const uplink = s.uplink && s.uplink.mbps;
 
   // --- Частота: от неё зависит ключевой кадр в простом режиме, поэтому первой ---
+  // Только по измеренному потоку: в приложении есть и 24, и 60, угадывать нельзя.
   const watched = s.sources.filter((x) => x.stream);
-  const sourceFps = (watched.find((x) => x.fps) || {}).fps || PHONE_FPS;
+  const cameraFps = (watched.find((x) => x.fps) || {}).fps || null;
   let fps = out.fps;
-  if (watched.length && !fpsFits(out.fps, sourceFps)) {
-    if (s.capture.length) {
+  if (watched.length && !cameraFps) {
+    notes.push({ id: 'fps-wait', text: 'Сколько кадров в секунду шлёт камера, проверю, когда телефон выйдет в эфир.' });
+  } else if (cameraFps && !fpsFits(out.fps, cameraFps)) {
+    // Другое живое видео, даже скрытое сейчас: общая частота OBS касается и его.
+    const others = [...s.otherVideo, ...watched.filter((x) => x.fps !== cameraFps).map((x) => x.name)];
+    if (others.length) {
+      const names = others.slice(0, 3).map((n) => `«${n}»`).join(', ') + (others.length > 3 ? ' и другое' : '');
       notes.push({
         id: 'fps',
-        text: `OBS на ${fmtFps(out.fps)} к/с, камера на ${sourceFps}. В сценах есть захват экрана или игры — не меняю: игре важнее плавность, а повтор кадров камеры почти не виден.`,
+        text: `OBS показывает ${framesText(out.fps)}, камера — ${cameraFps}. Не меняю: в OBS есть ещё видео (${names}), от этого его движение стало бы хуже.`,
       });
     } else {
-      fps = sourceFps;
+      fps = cameraFps;
       items.push({
         id: 'fps',
-        title: `OBS на ${fmtFps(out.fps)} к/с, а камера на ${sourceFps}`,
+        title: `OBS показывает ${framesText(out.fps)}, а камера — ${cameraFps}`,
         why: 'Кадры повторяются неровно — на ходу картинка дёргается.',
-        then: `OBS будет на ${sourceFps} к/с.`,
-        ops: [{ type: 'fps', num: sourceFps, den: 1 }],
+        then: `В OBS станет ${framesText(cameraFps)}, как у камеры.`,
+        ops: [{ type: 'fps', num: cameraFps, den: 1 }],
       });
     }
   }
@@ -201,8 +227,8 @@ function assess(s) {
       id: 'size',
       title: `Эфир уходит в ${out.side}p`,
       why: twitch
-        ? 'Без Enhanced Broadcasting Twitch даёт 6000 кбит/с — для 1440p мало, выходит хуже, чем 1080p.'
-        : `${out.kbps} кбит/с для 1440p мало — выходит хуже, чем 1080p.`,
+        ? 'Без Enhanced Broadcasting Twitch берёт битрейт до 6000 — для 1440p мало, выходит хуже, чем 1080p.'
+        : `Битрейта ${out.kbps} для 1440p мало — выходит хуже, чем 1080p.`,
       then: 'Зритель получит чёткие 1080p. Сцены не изменятся.',
       ops: out.rescaled
         ? [param('AdvOut', 'RescaleRes', `${even(out.width)}x${even(out.height)}`)]
@@ -212,7 +238,7 @@ function assess(s) {
 
   // --- Битрейт, кодер, ключевой кадр. С Enhanced Broadcasting всё это выбирает Twitch ---
   if (eb) {
-    notes.push({ id: 'eb', text: 'Enhanced Broadcasting включён: кодер, битрейт и размер выбирает Twitch.' });
+    notes.push({ id: 'eb', text: 'Enhanced Broadcasting включён: битрейт, размер и чем сжимать видео выбирает Twitch.' });
   } else {
     const pick = pickKbps({ height: side, fps, uplinkMbps: uplink, audioKbps: out.audioKbps, lan: s.service.lan });
     const nvencId = out.adv ? (olderThan(s.version, [31, 0]) ? 'jim_nvenc' : 'obs_nvenc_h264_tex') : 'nvenc';
@@ -227,25 +253,27 @@ function assess(s) {
         howto: encoderHowto({ kbps: pick.kbps, nvenc: out.x264 && s.nvenc }),
       });
     } else {
+      // CQP, CRF и подобные держат качество, а не поток: число битрейта в файле тогда ничего
+      // не значит, и переход на CBR без замера — тот же битрейт наугад.
+      const rateless = !/[CVA]BR/.test(out.rate);
+      const steadyKbps = rateless ? pick.kbps : out.kbps;
+      const measureFirst = { measureFirst: true, then: 'Какой битрейт поставить, зависит от интернета — сначала измерь его.' };
       const total = out.kbps + out.audioKbps;
-      const tooMuch = uplink && !s.service.lan && total > uplink * 1000 * UPLINK_LIMIT && pick.kbps < out.kbps;
+      const tooMuch = !rateless && uplink && !s.service.lan && total > uplink * 1000 * UPLINK_LIMIT && pick.kbps < out.kbps;
       if (tooMuch) {
         items.push({
           id: 'bitrate',
           title: `Битрейт ${out.kbps} — больше, чем тянет интернет`,
-          why: `Отдача ${fmtFps(uplink)} Мбит/с. Эфир будет замирать и рваться.`,
+          why: `Интернет отдаёт ${fmtFps(uplink)} Мбит/с. Эфир будет замирать и рваться.`,
           then: `Станет ${pick.kbps}, с запасом.`,
           ops: [setKbps(pick.kbps)],
         });
-      } else if (out.kbps < pick.kbps * 0.85) {
+      } else if (!rateless && out.kbps < pick.enough * 0.85) {
         items.push({
           id: 'bitrate',
           title: `Битрейт ${out.kbps} — мало`,
-          why: 'На ходу и в толпе картинка рассыпается в квадраты.',
-          then: pick.careful
-            ? `Станет ${pick.kbps}, с запасом. Измерь интернет ниже — может, потянет и больше.`
-            : `Станет ${pick.kbps}.`,
-          ops: [setKbps(pick.kbps)],
+          why: 'Битрейт — сколько данных в секунду уходит на картинку. Мало — на ходу и в толпе она рассыпается в квадраты.',
+          ...(pick.kbps === null ? measureFirst : { then: `Станет ${pick.kbps}.`, ops: [setKbps(pick.kbps)] }),
         });
       }
 
@@ -261,20 +289,22 @@ function assess(s) {
           // листа, битрейт прежний. Старый файл целиком лежит в запасе для «Вернуть».
           items.push({
             ...item,
-            then: 'Сжимать будет видеокарта, кодер NVENC.',
-            ops: [
-              file({ rate_control: 'CBR', bitrate: out.kbps, keyint_sec: KEYINT_SEC }, true),
-              { ...param('AdvOut', 'Encoder', nvencId), rebuild: true },
-            ],
+            ...(steadyKbps === null ? measureFirst : {
+              then: 'Сжимать будет видеокарта. В настройках OBS она зовётся NVENC.',
+              ops: [
+                file({ rate_control: 'CBR', bitrate: steadyKbps, keyint_sec: KEYINT_SEC }, true),
+                { ...param('AdvOut', 'Encoder', nvencId), rebuild: true },
+              ],
+            }),
           });
         } else if (!out.common) {
           // Простой режим со своим сервером: ключевой кадр задать можно только процессорному
           // кодеру. Видеокарта тут ценой кадра раз в 10 с — поэтому руками в расширенном.
-          items.push({ ...item, howto: encoderHowto({ kbps: pick.kbps, nvenc: true, mode: 'Simple' }) });
+          items.push({ ...item, howto: encoderHowto({ kbps: pick.kbps || out.kbps, nvenc: true, mode: 'Simple' }) });
         } else {
           items.push({
             ...item,
-            then: 'Сжимать будет видеокарта, кодер NVENC.',
+            then: 'Сжимать будет видеокарта. В настройках OBS она зовётся NVENC.',
             ops: [{ ...param('SimpleOutput', 'StreamEncoder', nvencId), rebuild: true, verify: true }],
           });
         }
@@ -285,8 +315,10 @@ function assess(s) {
           id: 'cbr',
           title: `Битрейт скачет (${out.rate})`,
           why: 'На всплесках эфир подвисает: площадки и интернет ждут ровный поток.',
-          then: 'Битрейт станет ровным, CBR.',
-          ops: [file({ rate_control: 'CBR' })],
+          ...(steadyKbps === null ? measureFirst : {
+            then: `Битрейт станет ровным, ${steadyKbps}.`,
+            ops: [file(rateless ? { rate_control: 'CBR', bitrate: steadyKbps } : { rate_control: 'CBR' })],
+          }),
         });
       }
 
@@ -310,14 +342,14 @@ function assess(s) {
               param('SimpleOutput', 'x264Settings', `${rest ? `${rest} ` : ''}keyint=${Math.round(fps * KEYINT_SEC)}`),
             ],
           });
-        } else items.push({ ...item, then: undefined, howto: encoderHowto({ kbps: Math.max(out.kbps, pick.kbps), nvenc: /nvenc/.test(out.encoder), mode: 'Simple' }) });
+        } else items.push({ ...item, then: undefined, howto: encoderHowto({ kbps: Math.max(out.kbps, pick.kbps || 0), nvenc: /nvenc/.test(out.encoder), mode: 'Simple' }) });
       }
     }
 
     if (out.audioKbps < AUDIO_MIN_KBPS) {
       items.push({
         id: 'audio',
-        title: `Звук ${out.audioKbps} кбит/с — глухо`,
+        title: `Звук сжат до ${out.audioKbps} — глухо`,
         why: 'Голос и музыка звучат как через телефонную трубку.',
         then: `Станет ${AUDIO_KBPS}.`,
         ops: [{ ...param(...out.audioKey, AUDIO_KBPS) }],
@@ -325,7 +357,7 @@ function assess(s) {
     } else if (twitch && out.audioKbps > AUDIO_KBPS) {
       items.push({
         id: 'audio',
-        title: `Звук ${out.audioKbps} кбит/с — больше, чем просит Twitch`,
+        title: `Битрейт звука ${out.audioKbps} — больше, чем просит Twitch`,
         why: 'Разницы не слышно, а место отнято у картинки.',
         then: `Станет ${AUDIO_KBPS}.`,
         ops: [{ ...param(...out.audioKey, AUDIO_KBPS) }],
@@ -358,21 +390,23 @@ function assess(s) {
         // Любая правка настроек сетевого источника заставляет OBS открыть ссылку заново —
         // это 1–5 с чёрного. В эфире можно, только пока камеры нет на экране.
         live: !src.active,
-        ops: [{ type: 'input', input: src.name, settings: set }],
+        ops: [{ type: 'input', input: src.name, inputUuid: src.uuid, settings: set }],
       });
     }
 
-    const places = src.places.map((p) => ({ ...p, fix: placeFix(p.transform, { width: s.video.baseWidth, height: s.video.baseHeight }) })).filter((p) => p.fix);
-    const op = (p) => ({ type: 'transform', scene: p.scene, itemId: p.itemId, input: src.name, values: p.fix.values });
+    const places = src.places.map((p) => ({ ...p, fix: placeFix(p.transform, { width: s.video.baseWidth, height: s.video.baseHeight }, p.alone) })).filter((p) => p.fix);
+    const op = (p) => ({ type: 'transform', scene: p.scene, sceneUuid: p.sceneUuid, itemId: p.itemId, input: src.name, inputUuid: src.uuid, values: p.fix.values });
     const full = places.filter((p) => p.fix.kind === 'full');
     const pin = places.filter((p) => p.fix.kind === 'pin');
+    // Сцену, которую зрители видят прямо сейчас, на ходу не двигаем.
+    const offAir = (list) => list.every((p) => !p.onAir);
     if (full.length) {
       items.push({
         id: `full:${src.name}`,
         title: `Камера «${src.name}» меньше экрана`,
         why: 'Стоит в углу, вокруг неё чёрное поле.',
         then: 'Растянется на весь экран при любом качестве с телефона.',
-        live: true,
+        live: offAir(full),
         ops: full.map(op),
       });
     }
@@ -382,7 +416,7 @@ function assess(s) {
         title: `Размер камеры «${src.name}» не закреплён`,
         why: 'Телефон сменит качество — камера на экране сожмётся или вылезет за край.',
         then: 'Останется там же и того же размера.',
-        live: true,
+        live: offAir(pin),
         ops: pin.map(op),
       });
     }
@@ -413,4 +447,4 @@ function assess(s) {
   };
 }
 
-module.exports = { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits, readOutput, CAPTURE_KINDS };
+module.exports = { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };

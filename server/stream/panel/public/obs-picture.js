@@ -10,7 +10,7 @@ const PICTURE_POLL_HIDDEN_MS = 60 * 1000;
 const pictureBodyEl = document.getElementById('pictureBody');
 let pictureState = null;
 let pictureError = null;
-let picturePending = null; // что сейчас делаем: id пункта, 'all', 'restore', 'mine', 'measure'
+let picturePending = null; // что сейчас делаем: id пункта или имя из PICTURE_ACTIONS
 let pictureResult = null;  // итог последнего нажатия, держится до следующего
 let picturePolledAt = 0;
 let picturePolling = false;
@@ -26,6 +26,10 @@ function pluralRu(n, one, few, many) {
   return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
 }
 
+// «После» чего можно будет менять остальное: ждёт не только эфир, но и запись с камерой.
+const PICTURE_LATER = { stream: 'После эфира', record: 'После записи', other: 'После выключения' };
+const pictureLater = (busy) => PICTURE_LATER[busy] || 'Чуть позже';
+
 const pictureNum = (v) => String(v).replace('.', ',');
 
 function pictureButton(action, label, busyLabel, { primary = false, disabled = false } = {}) {
@@ -33,10 +37,15 @@ function pictureButton(action, label, busyLabel, { primary = false, disabled = f
   return `<button type="button" data-picture="${escapeHtml(action)}"${primary ? ' class="primary"' : ''}${disabled || picturePending ? ' disabled' : ''}>${busy ? busyLabel : label}</button>`;
 }
 
-function pictureItemHtml(item) {
-  const right = item.canFix
-    ? (item.later ? '<span class="row-meta">После эфира</span>' : pictureButton(item.id, 'Исправить', 'Исправляю…'))
-    : '';
+// Кнопки «Измерить» нет там, где замер всё равно откажется: он занял бы интернет эфира.
+function pictureMeasureButton(label, busy) {
+  return busy === 'stream' ? `<span class="row-meta">${pictureLater(busy)}</span>` : pictureButton('measure', label, 'Измеряю…');
+}
+
+function pictureItemHtml(item, busy) {
+  let right = '';
+  if (item.measureFirst) right = pictureMeasureButton('Измерить интернет', busy);
+  else if (item.canFix) right = item.later ? `<span class="row-meta">${pictureLater(busy)}</span>` : pictureButton(item.id, 'Исправить', 'Исправляю…');
   const howto = item.howto
     ? detailsHtml('Как исправить самому', `<ol>${item.howto.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ol>`)
     : '';
@@ -54,32 +63,53 @@ function pictureItemHtml(item) {
 }
 
 function pictureSummaryHtml(s) {
-  const bits = [`${s.side}p`, `${pictureNum(s.fps)} к/с`];
-  if (s.kbps) bits.push(`${s.kbps} кбит/с`);
+  const bits = [`${s.side}p`, s.fps];
+  if (s.kbps) bits.push(`битрейт ${s.kbps}`);
   if (s.encoder) bits.push(`сжимает ${s.encoder}`);
   return escapeHtml(bits.join(' · '));
 }
 
+// Слова, без которых в OBS ту же настройку не найти.
+const PICTURE_WORDS = [
+  ['Битрейт', 'сколько данных в секунду уходит зрителям, в килобитах. Больше — чётче, но и интернет нужен быстрее'],
+  ['Кадров в секунду', 'плавность движения. В OBS это FPS'],
+  ['NVENC', 'сжатие видео на видеокарте NVIDIA вместо процессора'],
+  ['Ключевой кадр', 'целый кадр, с которого у зрителя восстанавливается картинка после сбоя'],
+  ['CBR', 'ровный битрейт без скачков'],
+];
+const PICTURE_WORDS_HTML = detailsHtml('Что значат слова', `<ul>${PICTURE_WORDS.map(([w, text]) => `<li><b>${w}</b> — ${text}.</li>`).join('')}</ul>`);
+
 const PICTURE_BUSY = {
-  stream: 'Идёт эфир: меняю только то, что не мигнёт у зрителя. Остальное — после.',
+  stream: 'Идёт эфир: меняю только то, чего зритель не заметит. Остальное — после.',
   record: 'Идёт запись: остальное поменяю, когда остановишь.',
   other: 'В OBS включена виртуальная камера или повтор: остальное поменяю, когда выключишь.',
 };
 
+const PICTURE_LATER_RESULT = {
+  stream: 'Остальное — после эфира, нажми ещё раз',
+  record: 'Остальное — когда остановишь запись, нажми ещё раз',
+  other: 'Остальное — когда выключишь виртуальную камеру или повтор, нажми ещё раз',
+};
+
 function pictureResultHtml() {
   if (!pictureResult) return '';
-  const { action, done, failed, later } = pictureResult;
+  const { action, done, failed, later, mine, busy } = pictureResult;
+  const back = action === 'restore';
   const lines = [];
-  if (done) lines.push(`<div class="status-line">${dot('ok')}${action === 'restore' ? 'Вернул как было' : 'Готово, исправил'}</div>`);
+  if (done) lines.push(`<div class="status-line">${dot('ok')}${!back ? 'Готово, исправил' : failed.length || later || mine ? 'Вернул, но не всё' : 'Вернул как было'}</div>`);
   for (const f of failed) lines.push(`<div class="flow-warn">${escapeHtml(f.title)}: ${escapeHtml(f.error)}</div>`);
-  if (later) lines.push(`<div class="status-line">${dot('wait')}Остальное — после эфира, нажми ещё раз</div>`);
+  if (mine) lines.push(`<div class="status-line">${dot('wait')}Что ты поменял сам, не тронул — реши ниже</div>`);
+  if (later) lines.push(`<div class="status-line">${dot('wait')}${PICTURE_LATER_RESULT[busy] || 'Остальное — чуть позже, нажми ещё раз'}</div>`);
+  // Нажал — и тишина: непонятно, сработало ли.
+  if (!lines.length) lines.push(`<div class="status-line">${dot('ok')}${back ? 'Возвращать нечего: в OBS уже всё как было' : 'Исправлять нечего: в OBS это уже в порядке'}</div>`);
   return lines.join('');
 }
 
 function pictureSavedHtml(saved) {
   if (!saved.length) return '';
+  const lost = saved.filter((s) => s.lost);
   const mine = saved.filter((s) => s.mine !== null);
-  const ours = saved.filter((s) => s.mine === null);
+  const ours = saved.filter((s) => s.mine === null && !s.lost);
   const away = [...new Set(ours.map((s) => s.elsewhere).filter(Boolean))];
   const rows = (list, text) => `<ul class="picture-saved">${list.map((s) => `<li><span>${escapeHtml(s.label)}</span><b>${escapeHtml(text(s))}</b></li>`).join('')}</ul>`;
   return `
@@ -102,6 +132,17 @@ function pictureSavedHtml(saved) {
         </div>
       </div>
       ${rows(mine, (s) => `сейчас ${s.mine}, было ${s.from}`)}
+    </div>` : ''}
+    ${lost.length ? `
+    <div class="picture-block">
+      <div class="row">
+        <div class="row-label"><b>Вернуть некуда</b><span class="row-meta">${escapeHtml([...new Set(lost.map((s) => s.lost))].join('. '))}.${lost.some((s) => s.canAdopt) ? ' Если ты его переименовал, открой его в OBS и нажми «Вернуть сюда»' : ''}</span></div>
+        <div class="row-actions">
+          ${lost.some((s) => s.canAdopt) ? pictureButton('adopt', 'Вернуть сюда', 'Возвращаю…') : ''}
+          ${pictureButton('forget', 'Забыть', 'Забываю…')}
+        </div>
+      </div>
+      ${rows(lost, (s) => `было ${s.from}`)}
     </div>` : ''}`;
 }
 
@@ -114,7 +155,7 @@ function pictureUplinkHtml(state) {
         <b>${uplink ? `Интернет отдаёт ${pictureNum(uplink.mbps)} Мбит/с` : 'Скорость отдачи не измерена'}</b>
         <span class="row-meta">${uplink ? 'По ней выбираю битрейт' : '10 секунд, до 30 МБ на сервер Cloudflare. От неё зависит битрейт'}</span>
       </div>
-      ${state.busy === 'stream' ? '<span class="row-meta">После эфира</span>' : pictureButton('measure', uplink ? 'Измерить снова' : 'Измерить', 'Измеряю…')}
+      ${pictureMeasureButton(uplink ? 'Измерить снова' : 'Измерить', state.busy)}
     </div>`;
 }
 
@@ -146,10 +187,11 @@ function pictureHtml() {
     ${head}
     ${pictureResultHtml()}
     ${busy && items.some((i) => i.later) ? `<div class="status-line">${dot('wait')}${PICTURE_BUSY[busy]}</div>` : ''}
-    ${items.length ? `<div class="stack-s">${items.map(pictureItemHtml).join('')}</div>` : ''}
+    ${items.length ? `<div class="stack-s">${items.map((i) => pictureItemHtml(i, busy)).join('')}</div>` : ''}
     ${notes.map((n) => `<div class="${n.bad ? 'flow-warn' : 'row-meta'}">${escapeHtml(n.text)}</div>`).join('')}
     ${pictureUplinkHtml(pictureState)}
-    ${pictureSavedHtml(saved)}`;
+    ${pictureSavedHtml(saved)}
+    ${PICTURE_WORDS_HTML}`;
 }
 
 function renderPicture() {
@@ -189,10 +231,12 @@ async function pollPicture() {
 
 const PICTURE_ACTIONS = {
   all: () => pictureRequest('/fix', { all: true }),
-  restore: () => pictureRequest('/restore', {}),
+  restore: () => pictureRequest('/restore', { restore: true }),
   force: () => pictureRequest('/restore', { force: true }),
   mine: () => pictureRequest('/restore', { keepMine: true }),
-  measure: () => pictureRequest('/measure', {}),
+  adopt: () => pictureRequest('/restore', { adopt: true }),
+  forget: () => pictureRequest('/restore', { forgetLost: true }),
+  measure: () => pictureRequest('/measure', { measure: true }),
 };
 
 async function runPicture(action) {
