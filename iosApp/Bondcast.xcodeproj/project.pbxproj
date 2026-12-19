@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */; };
 		C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */; };
+		AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */; };
 		437C57F44D909256DA27B66A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C29F6DB06F667967DF3A6186 /* Assets.xcassets */; };
 		7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */; };
 		BB641F468912DE53E423FD75 /* HaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 30C79C59855F9AA4FCD6F112 /* HaishinKit */; };
@@ -20,6 +21,7 @@
 		D2A57DC1D883FD21FB995169 /* Bondcast.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bondcast.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BondcastIosApp.swift; sourceTree = "<group>"; };
 		898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaishinMediaBridge.swift; sourceTree = "<group>"; };
+		FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewView.swift; sourceTree = "<group>"; };
 		C29F6DB06F667967DF3A6186 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D453E70C62F6CFEE5F51E68F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A8625ECECC1B122A667FC435 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -61,6 +63,7 @@
 			children = (
 				F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */,
 				898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */,
+				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
 				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
 				D453E70C62F6CFEE5F51E68F /* Info.plist */,
 				210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */,
@@ -168,6 +171,7 @@
 			files = (
 				20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */,
 				C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */,
+				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

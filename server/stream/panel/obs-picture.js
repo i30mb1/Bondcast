@@ -7,10 +7,12 @@
 //   • кодер создаётся один раз — при запуске OBS, в окне настроек и при смене профиля. Через
 //     obs-websocket доступно только последнее, отсюда rebuildOutputs();
 //   • частоту и размер OBS меняет сам и отказывается, пока хоть что-то выводит;
-//   • любая правка сетевого медиаисточника открывает его заново — 1–5 с чёрного.
+//   • любая правка сетевого медиаисточника открывает его заново — 1–5 с чёрного;
+//   • сменить профиль, частоту или размер, пока камера открывается, — OBS изредка зависает
+//     целиком. Отсюда порядок: дождаться камер, потом всё остальное, источники — последними.
 const fs = require('fs');
 const path = require('path');
-const { assess, parseStreamUrl, isLanHost, AUDIO_KINDS, STILL_KINDS, WIDGET_URL, framesText } = require('./obs-picture-rules');
+const { assess, cameraOpening, parseStreamUrl, hostOf, isLanHost, AUDIO_KINDS, STILL_KINDS, WIDGET_URL, framesText } = require('./obs-picture-rules');
 const { ownPageOnly } = require('./own-page');
 
 const TEMP_PROFILE = 'Bondcast - служебный';
@@ -25,9 +27,16 @@ const FOLDER_KEYS = ['AdvOut.Encoder', 'Video.BaseCX', 'Video.BaseCY', 'Video.Ou
 // Частоту профиль хранит в трёх видах сразу; SetVideoSettings переводит её в дробь.
 // Возвращаем и вид тоже, иначе в настройках OBS вместо «30» останется «30/1».
 const FPS_PARAMS = ['FPSType', 'FPSCommon', 'FPSInt', 'FPSNum', 'FPSDen'].map((n) => `Video.${n}`);
+const MARK_KEY = 'General.BondcastCheck';
+const AUDIO_PARAMS = ['Audio.SampleRate', 'Audio.ChannelSetup'];
 const UPLINK_DAYS = 30;
 const DAY_MS = 24 * 3600 * 1000;
 const SLOW_CALL_MS = 20000;
+// Сколько ждать, пока камера откроется: обычно хватает 1–2 с, а битая ссылка не откроется никогда.
+const OPENING_MS = 6000;
+const OPENING_STEP_MS = 300;
+// Столько OBS должен отвечать прежним значением, чтобы считать молчавший запрос пропавшим.
+const DOUBT_MS = 10 * 1000;
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -41,12 +50,28 @@ function same(a, b) {
   return (a ?? null) === (b ?? null);
 }
 
+// Отказывая, OBS часто присылает один номер без слов.
+const whyFailed = (e) => e.message || `OBS отказал, код ${e.code}`;
+
 function parseJson(text) {
   try {
     return JSON.parse(text) || {};
   } catch (e) {
     return {};
   }
+}
+
+// Сменили размер холста (например, профилем) — OBS сам пересчитывает положения в сценах:
+// всё по высоте, а по ширине ещё и от середины.
+function onCanvas(v, from, to) {
+  const k = to.height / from.height;
+  const move = {
+    positionX: (x) => (x - from.width / 2) * k + to.width / 2,
+    positionY: (y) => y * k,
+    boundsWidth: (w) => w * k,
+    boundsHeight: (h) => h * k,
+  };
+  return v && Object.fromEntries(Object.entries(v).map(([key, x]) => [key, move[key] ? move[key](x) : x]));
 }
 
 // Окно настроек OBS переписывает файл кодера по-своему — сравниваем смысл, а не буквы.
@@ -103,7 +128,7 @@ function createObsPicture({
   const log = (level, message) => logger.log('panel', level, `картинка: ${message}`);
 
   // --- Запас прежних значений: переживает перезапуск и обновление панели ---
-  let state = { entries: [], uplink: null, rebuild: null };
+  let state = { entries: [], uplink: null, rebuild: null, mark: false };
   try {
     state = { ...state, ...JSON.parse(fs.readFileSync(statePath, 'utf8')) };
   } catch (e) {
@@ -120,18 +145,56 @@ function createObsPicture({
     fs.renameSync(`${statePath}.tmp`, statePath);
   }
 
-  // Прежнее значение пишем на диск ДО правки: упадём посередине — вернуть будет что.
+  // Прежнее значение пишем на диск ДО правки: упадём посередине — вернуть будет что. Пока OBS
+  // не ответил, запись под сомнением (doubt): применилась правка или нет, покажет recheck().
   function remember(entry, before, after) {
-    if (same(before, after)) return;
+    if (same(before, after)) return null;
     const old = state.entries.find((e) => e.key === entry.key && e.profile === entry.profile && e.collection === entry.collection);
-    if (old && sameValue(entry, old.after, before)) {
-      old.after = after; // второй раз правим своё же — «как было» остаётся прежним
+    if (old && entry.canvas) fitCanvas(old, before, entry.canvas);
+    let kept = old;
+    if (old && [old.after, old.prev].some((v) => v !== undefined && sameValue(entry, v, before))) {
+      // Второй раз правим своё же — «как было» остаётся прежним.
+      Object.assign(old, { prev: before, after, doubt: true });
       delete old.conflict;
     } else {
+      kept = { ...entry, before, after, at: now(), doubt: true };
       state.entries = state.entries.filter((e) => e !== old);
-      state.entries.push({ ...entry, before, after, at: now() });
+      state.entries.push(kept);
     }
     save();
+    return kept;
+  }
+
+  // Отправить правку. Отказ — значит, не поменял. А молчание ничего не доказывает: замерший OBS
+  // выполнит запрос, когда оживёт, — такую запись не забываем.
+  async function tracked(entries, run) {
+    const mine = entries.filter(Boolean);
+    try {
+      await run();
+    } catch (e) {
+      if (!e.noAnswer) mine.forEach((entry) => { if ('prev' in entry) entry.after = entry.prev; });
+      if (!e.noAnswer) trust(mine);
+      throw e;
+    }
+    trust(mine);
+  }
+  function trust(entries) {
+    for (const entry of entries) {
+      delete entry.doubt;
+      delete entry.prev;
+    }
+    if (entries.length) save();
+  }
+
+  function fitCanvas(entry, current, canvas) {
+    if (!entry.canvas || same(entry.canvas, canvas)) return;
+    // Старый OBS при смене холста ничего не пересчитывает.
+    if (![entry.before, entry.after].some((v) => sameValue(entry, current, v))) {
+      entry.before = onCanvas(entry.before, entry.canvas, canvas);
+      entry.after = onCanvas(entry.after, entry.canvas, canvas);
+      if ('prev' in entry) entry.prev = onCanvas(entry.prev, entry.canvas, canvas);
+    }
+    entry.canvas = canvas;
   }
 
   function forget(entries) {
@@ -140,9 +203,10 @@ function createObsPicture({
   }
 
   // --- Одно действие за раз: два нажатия подряд или две вкладки не должны перемешаться ---
+  let step = null; // чем заняты прямо сейчас — для страницы
   let queue = Promise.resolve();
   function exclusive(fn) {
-    const run = queue.then(fn, fn);
+    const run = queue.then(fn, fn).finally(() => { step = null; });
     queue = run.catch(() => {});
     return run;
   }
@@ -151,18 +215,20 @@ function createObsPicture({
     const [parameterCategory, parameterName] = key.split('.');
     return { parameterCategory, parameterName };
   };
+  // Всем правкам — запас времени: оборванная правка хуже долгой, неизвестно, чем она кончилась.
+  const change = (type, data) => obsCall(type, data, SLOW_CALL_MS);
+  const setVideo = (fields) => change('SetVideoSettings', fields);
   const getParam = (key) => obsCall('GetProfileParameter', splitKey(key));
   async function setParam(key, value) {
     // Удалить то, чего нет, OBS считает ошибкой, а нам ровно это и нужно.
     if (value === null && (await getParam(key)).parameterValue === null) return;
-    await obsCall('SetProfileParameter', { ...splitKey(key), parameterValue: value });
+    await change('SetProfileParameter', { ...splitKey(key), parameterValue: value });
   }
   async function getParams(keys) {
     const out = {};
     for (const key of keys) out[key] = (await getParam(key)).parameterValue;
     return out;
   }
-  const setVideo = (fields) => obsCall('SetVideoSettings', fields, SLOW_CALL_MS);
   const getTransform = async (e) => (await obsCall('GetSceneItemTransform', { sceneName: e.scene, sceneItemId: e.itemId })).sceneItemTransform;
   const getInput = async (inputName) => (await obsCall('GetInputSettings', { inputName })).inputSettings;
   const getInputDefaults = async () => (await obsCall('GetInputDefaultSettings', { inputKind: 'ffmpeg_source' })).defaultInputSettings;
@@ -189,10 +255,9 @@ function createObsPicture({
   async function readService() {
     const { streamServiceType: type, streamServiceSettings } = await obsCall('GetStreamServiceSettings');
     const raw = streamServiceSettings || {};
-    const host = (/^[a-z]+:\/\/\[?([^/:?\]]+)/i.exec(String(raw.server || '')) || [])[1] || '';
     const enabled = (await getParam('Stream1.EnableMultitrackVideo')).parameterValue === 'true';
     const name = type === 'rtmp_common' ? String(raw.service || '') : '';
-    return { type, name, lan: isLanHost(host), enhanced: enabled && (name === 'Twitch' || Boolean(raw.multitrack_video_configuration_url)) };
+    return { type, name, lan: isLanHost(hostOf(raw.server)), enhanced: enabled && (name === 'Twitch' || Boolean(raw.multitrack_video_configuration_url)) };
   }
 
   const fpsCache = new Map(); // cid издателя → к/с: посреди эфира частота не меняется
@@ -216,11 +281,57 @@ function createObsPicture({
       list.push({ name: sceneName, uuid: sceneUuid || null, items: sceneItems });
     }
     // Вложенные сцены: их картинку видно внутри других, и растянутая камера вылезла бы там.
-    const all = list.flatMap((s) => s.items);
-    const groups = new Set(all.filter((i) => i.isGroup).map((i) => i.sourceName));
-    for (const sceneName of groups) all.push(...(await obsCall('GetGroupSceneItemList', { sceneName })).sceneItems);
+    const all = await withGroups(list.flatMap((s) => s.items));
     const nested = new Set(all.filter((i) => !i.inputKind).map((i) => i.sourceName));
     return list.map((s) => ({ ...s, nested: nested.has(s.name) }));
+  }
+
+  async function withGroups(items) {
+    const all = [...items];
+    const groups = new Set(all.filter((i) => i.isGroup).map((i) => i.sourceName));
+    for (const sceneName of groups) all.push(...(await obsCall('GetGroupSceneItemList', { sceneName })).sceneItems);
+    return all;
+  }
+
+  // --- Дождаться камер ---
+  // Что OBS сейчас открывает: размер картинки у такого источника ещё нулевой. По ссылке без
+  // эфира SRS молча держит соединение, то есть «открывается» она вечно. Ждать там нечего, и это
+  // не опасно: зависает OBS, только когда данные уже пошли.
+  let inputsTouchedAt = 0;
+  async function openingCameras() {
+    const { inputs } = await obsCall('GetInputList', { inputKind: 'ffmpeg_source' });
+    if (!inputs.length) return [];
+    const streams = await getStreams().catch(() => null);
+    const defaults = await getInputDefaults();
+    const items = await withGroups((await readScenes()).flatMap((scene) => scene.items));
+    const opening = [];
+    for (const { inputName } of inputs) {
+      const places = items.filter((i) => i.sourceName === inputName);
+      if (!places.length || places.some((i) => i.sceneItemTransform.sourceWidth > 0)) continue;
+      const s = { ...defaults, ...(await getInput(inputName)) };
+      if (s.is_local_file || !s.input) continue;
+      const link = parseStreamUrl(s.input);
+      if (link && streams && isLanHost(hostOf(s.input)) && !streams.some((x) => x.name === link.stream)) continue;
+      // На скрытой сцене такой источник картинки не даст и открытым — ждём, только если сами его трогали.
+      const silent = (s.close_when_inactive || s.restart_on_activate) && !(await isActive(inputName));
+      if (silent && now() - inputsTouchedAt > OPENING_MS) continue;
+      opening.push(inputName);
+    }
+    return opening;
+  }
+
+  // Зовётся в начале каждого действия, до правок, от которых OBS может зависнуть.
+  // Сразу после правки OBS ещё отдаёт прежний размер, поэтому «открыто» — это два раза подряд.
+  async function camerasSettled() {
+    const until = now() + OPENING_MS;
+    for (let calm = 0; now() < until;) {
+      const [name] = await openingCameras();
+      calm = name ? 0 : calm + 1;
+      if (calm === 2) break;
+      if (name) step = `Жду, пока OBS откроет камеру «${name}» — не дольше ${OPENING_MS / 1000} секунд. Если менять раньше, OBS может зависнуть`;
+      await wait(OPENING_STEP_MS);
+    }
+    step = null;
   }
 
   // Где лежит камера и одна ли она там. Скрытое соседство тоже считаем: игру, убранную
@@ -288,6 +399,7 @@ function createObsPicture({
         },
         active: await isActive(name),
         places: await placesOf(name, scenes, widgets),
+        live: Boolean(live),
         codec: (live && live.video && live.video.codec) || null,
         fps: live ? await streamFps(live) : null,
       });
@@ -301,9 +413,8 @@ function createObsPicture({
     const { currentSceneCollectionName: collection, sceneCollections: collections } = await obsCall('GetSceneCollectionList');
     const mode = (await getParam('Output.Mode')).parameterValue;
     const params = await getParams(PARAMS);
-    const folder = mode === 'Advanced'
-      ? encoderFile.find(profile, Object.fromEntries([['Output.Mode', mode], ...FOLDER_KEYS.map((k) => [k, params[k]])]))
-      : null;
+    const home = encoderFile.find(profile, Object.fromEntries([['Output.Mode', mode], ...FOLDER_KEYS.map((k) => [k, params[k]])]));
+    const folder = mode === 'Advanced' ? home : null;
     const scenes = await readScenes();
     const inputs = (await obsCall('GetInputList')).inputs
       .map((i) => ({ name: i.inputName, uuid: i.inputUuid || null, kind: i.unversionedInputKind || i.inputKind || '' }));
@@ -320,6 +431,7 @@ function createObsPicture({
       params,
       // OBS сам предлагает NVENC, только если нашёл рабочую видеокарту NVIDIA.
       nvenc: (await getParam('SimpleOutput.StreamEncoder')).defaultParameterValue === 'nvenc',
+      home,
       folder,
       encoderFile: folder ? encoderFile.read(folder) : null,
       video: await obsCall('GetVideoSettings'),
@@ -335,44 +447,76 @@ function createObsPicture({
   // Новый кодер OBS берёт только при смене профиля, поэтому уходим в пустой служебный
   // профиль и сразу обратно (~0,5 с, сцены и ключ на месте). Частоту звука служебному
   // профилю ставим ту же: иначе OBS покажет окно «Нужен перезапуск» и замрёт в ожидании.
-  async function rebuildOutputs() {
+  // Звать после camerasSettled(). meanwhile — что сделать, пока открыт служебный.
+  async function rebuildOutputs(meanwhile = () => {}) {
     if (anyBusy(await readBusy())) throw new Error('в OBS начался эфир или запись — попробуй после');
-    const { currentProfileName: own } = await obsCall('GetProfileList');
-    state.rebuild = { own, audio: await getParams(['Audio.SampleRate', 'Audio.ChannelSetup']) };
+    const { currentProfileName: own, profiles } = await obsCall('GetProfileList');
+    // Остался от OBS, который закрыли посередине: второй с тем же именем OBS не создаст.
+    if (profiles.includes(TEMP_PROFILE)) await change('RemoveProfile', { profileName: TEMP_PROFILE });
+    state.rebuild = { own, audio: await getParams(AUDIO_PARAMS) };
     save();
-    await obsCall('CreateProfile', { profileName: TEMP_PROFILE }, SLOW_CALL_MS);
+    step = 'OBS заново запускает кодер';
+    await change('CreateProfile', { profileName: TEMP_PROFILE });
     // CreateProfile отвечает сразу, а профиль меняется чуть позже.
-    for (let i = 0; i < 100; i += 1) {
-      if ((await obsCall('GetProfileList')).currentProfileName === TEMP_PROFILE) break;
+    for (let i = 0; (await obsCall('GetProfileList')).currentProfileName !== TEMP_PROFILE; i += 1) {
+      if (i === 100) throw new Error('OBS не открыл служебный профиль');
       await wait(50);
     }
-    await finishRebuild();
+    meanwhile();
+    await leaveTempProfile();
   }
 
   // Вернуться из служебного профиля. Зовётся и отдельно: если панель остановили ровно
   // посередине, OBS остался бы в пустом профиле — доделываем это при первом же чтении.
   async function finishRebuild() {
     if (!state.rebuild) return;
+    await camerasSettled();
+    await leaveTempProfile();
+  }
+  async function leaveTempProfile() {
     const { own, audio } = state.rebuild;
     const list = await obsCall('GetProfileList');
     if (list.currentProfileName === TEMP_PROFILE) {
       for (const [key, value] of Object.entries(audio)) await setParam(key, value);
-      await obsCall('SetCurrentProfile', { profileName: own }, SLOW_CALL_MS);
+      await change('SetCurrentProfile', { profileName: own });
     }
-    if (list.profiles.includes(TEMP_PROFILE)) await obsCall('RemoveProfile', { profileName: TEMP_PROFILE }, SLOW_CALL_MS);
+    if (list.profiles.includes(TEMP_PROFILE)) await change('RemoveProfile', { profileName: TEMP_PROFILE });
     state.rebuild = null;
     save();
   }
 
   // Метку через obs-websocket пишет сам OBS, мы видим её в файле — значит, папка та самая.
   async function writeEncoderFile(snap, text) {
-    const key = 'General.BondcastCheck';
     const mark = `m${now()}`;
-    await setParam(key, mark);
-    const ours = encoderFile.hasMark(snap.folder, key, mark);
-    await setParam(key, null);
+    state.mark = true;
+    save();
+    await setParam(MARK_KEY, mark);
+    const ours = encoderFile.hasMark(snap.folder, MARK_KEY, mark);
+    await wipeMark();
     if (!ours) throw new Error('не нашёл папку этого OBS');
     encoderFile.write(snap.folder, text);
+  }
+  async function wipeMark() {
+    await setParam(MARK_KEY, null);
+    state.mark = false;
+    save();
+  }
+
+  const canvasOf = (snap) => ({ width: snap.video.baseWidth, height: snap.video.baseHeight });
+
+  async function setInput(data) {
+    inputsTouchedAt = now();
+    await change('SetInputSettings', data);
+  }
+
+  // OBS убили посреди записи — basic.ini остаётся пустым. Копию делаем, пока он цел.
+  function keepProfileCopy(snap) {
+    if (!snap.home) return;
+    try {
+      encoderFile.keepCopy(snap.home);
+    } catch (e) {
+      log('warn', `копия профиля не сохранилась: ${e.message}`);
+    }
   }
 
   // Между чтением OBS и правкой стример мог переключить сцену или начать эфир.
@@ -386,29 +530,30 @@ function createObsPicture({
     const inScenes = { profile: null, collection: snap.collection };
     if (op.type === 'param') {
       const key = `${op.cat}.${op.name}`;
-      remember({ ...inProfile, key: `param:${key}`, kind: 'param', param: key, rebuild: Boolean(op.rebuild) }, (await getParam(key)).parameterValue, op.value);
-      await setParam(key, op.value);
+      const entry = { ...inProfile, key: `param:${key}`, kind: 'param', param: key, rebuild: Boolean(op.rebuild || op.rebuildBack) };
+      const saved = remember(entry, (await getParam(key)).parameterValue, op.value);
+      await tracked([saved], () => setParam(key, op.value));
     } else if (op.type === 'fps') {
       const v = await obsCall('GetVideoSettings');
-      remember(
+      const saved = remember(
         { ...inProfile, key: 'fps', kind: 'fps', params: await getParams(FPS_PARAMS) },
         { num: v.fpsNumerator, den: v.fpsDenominator },
         { num: op.num, den: op.den },
       );
-      await setVideo({ fpsNumerator: op.num, fpsDenominator: op.den });
+      await tracked([saved], () => setVideo({ fpsNumerator: op.num, fpsDenominator: op.den }));
     } else if (op.type === 'size') {
       const v = await obsCall('GetVideoSettings');
-      remember({ ...inProfile, key: 'size', kind: 'size' }, { width: v.outputWidth, height: v.outputHeight }, { width: op.width, height: op.height });
-      await setVideo({ outputWidth: op.width, outputHeight: op.height });
+      const saved = remember({ ...inProfile, key: 'size', kind: 'size' }, { width: v.outputWidth, height: v.outputHeight }, { width: op.width, height: op.height });
+      await tracked([saved], () => setVideo({ outputWidth: op.width, outputHeight: op.height }));
     } else if (op.type === 'input') {
       await keepOffAir(op.input);
       const current = await getInput(op.input);
       const defaults = await getInputDefaults();
-      for (const [setting, value] of Object.entries(op.settings)) {
+      const saved = Object.entries(op.settings).map(([setting, value]) => {
         const entry = { ...inScenes, key: `input:${op.inputUuid || op.input}:${setting}`, kind: 'input', input: op.input, inputUuid: op.inputUuid, setting, fallback: defaults[setting] ?? false };
-        remember(entry, current[setting] ?? null, value);
-      }
-      await obsCall('SetInputSettings', { inputName: op.input, inputSettings: op.settings, overlay: true });
+        return remember(entry, current[setting] ?? null, value);
+      });
+      await tracked(saved, () => setInput({ inputName: op.input, inputSettings: op.settings, overlay: true }));
     } else if (op.type === 'transform') {
       await keepOffAir(op.scene);
       const t = await getTransform(op);
@@ -421,9 +566,10 @@ function createObsPicture({
         itemId: op.itemId,
         input: op.input,
         inputUuid: op.inputUuid,
+        canvas: canvasOf(snap),
       };
-      remember(entry, Object.fromEntries(Object.keys(op.values).map((k) => [k, t[k]])), op.values);
-      await obsCall('SetSceneItemTransform', { sceneName: op.scene, sceneItemId: op.itemId, sceneItemTransform: op.values });
+      const saved = remember(entry, Object.fromEntries(Object.keys(op.values).map((k) => [k, t[k]])), op.values);
+      await tracked([saved], () => change('SetSceneItemTransform', { sceneName: op.scene, sceneItemId: op.itemId, sceneItemTransform: op.values }));
     }
   }
 
@@ -433,21 +579,32 @@ function createObsPicture({
     const data = fresh ? { ...fresh.patch } : { ...snap.encoderFile.data };
     for (const op of ops) if (op !== fresh) Object.assign(data, op.patch);
     const text = JSON.stringify(data);
-    // Новые числа OBS подхватит сам, а убранные — нет: при возврате нужен новый кодер (rebuild).
-    remember({ profile: snap.profile, collection: null, key: 'encoderFile', kind: 'encoderFile', rebuild: true }, snap.encoderFile.text, text);
-    await writeEncoderFile(snap, text);
+    const saved = remember({ profile: snap.profile, collection: null, key: 'encoderFile', kind: 'encoderFile' }, snap.encoderFile.text, text);
+    await tracked([saved], () => writeEncoderFile(snap, text));
+  }
+
+  // Кому для возврата нужен новый кодер. Новые числа из файла OBS подхватит сам при старте
+  // эфира, а убранные останутся в старом кодере.
+  function needsRebuild(entry) {
+    if (entry.kind !== 'encoderFile') return Boolean(entry.rebuild);
+    const before = parseJson(entry.before);
+    return Object.keys(parseJson(entry.after)).some((key) => !(key in before));
   }
 
   async function fix(ids) {
+    await camerasSettled(); // заодно узнаем размер камеры: без него «меньше экрана» не видно
     const snap = await snapshot();
     const wanted = assess(snap).items.filter((i) => i.ops && (ids === 'all' || ids.includes(i.id)));
     const items = wanted.filter((i) => !i.later);
     const failed = [];
+    let silent = null; // OBS замолчал — остальное не трогаем, иначе ждать по 20 с на каждом шаге
     const fail = (item, e) => {
-      failed.push({ id: item.id, title: item.title, error: e.message });
-      log('error', `«${item.title}» не исправилось: ${e.message}`);
+      if (e.noAnswer) silent = e;
+      failed.push({ id: item.id, title: item.title, error: whyFailed(e) });
+      log('error', `«${item.title}» не исправилось: ${whyFailed(e)}`);
     };
     const isFailed = (item) => failed.some((f) => f.id === item.id);
+    if (items.length) keepProfileCopy(snap);
 
     const fileItems = items.filter((i) => i.ops.some((op) => op.type === 'encoderFile'));
     if (fileItems.length) {
@@ -458,18 +615,23 @@ function createObsPicture({
       }
     }
     let rebuild = null;
-    for (const item of items) {
-      if (isFailed(item)) continue;
-      try {
-        for (const op of item.ops.filter((o) => o.type !== 'encoderFile')) {
-          await applyOp(op, snap);
-          if (op.rebuild) rebuild = { item, op };
+    const apply = async (list) => {
+      for (const item of list) {
+        if (isFailed(item)) continue;
+        try {
+          if (silent) throw silent;
+          for (const op of item.ops.filter((o) => o.type !== 'encoderFile')) {
+            await applyOp(op, snap);
+            if (op.rebuild) rebuild = { item, op };
+          }
+        } catch (e) {
+          fail(item, e);
         }
-      } catch (e) {
-        fail(item, e);
       }
-    }
-    if (rebuild && !isFailed(rebuild.item)) {
+    };
+    const reopens = (item) => item.ops.some((op) => op.type === 'input');
+    await apply(items.filter((i) => !reopens(i)));
+    if (rebuild && !silent && !isFailed(rebuild.item)) {
       const key = `${rebuild.op.cat}.${rebuild.op.name}`;
       try {
         await rebuildOutputs();
@@ -483,7 +645,8 @@ function createObsPicture({
         fail(rebuild.item, e);
       }
     }
-    if (failed.length) await dropUntouched(snap);
+    await apply(items.filter(reopens));
+    if (failed.length && !silent) await dropUntouched(snap);
     const done = items.filter((i) => !isFailed(i));
     if (done.length) log('info', `исправлено по кнопке: ${done.map((i) => i.title).join('; ')}`);
     return { action: 'fix', done: done.length, failed, later: wanted.length - items.length };
@@ -511,6 +674,14 @@ function createObsPicture({
     const file = snap.folder && encoderFile.read(snap.folder);
     if (!file) throw new Error('не вижу файла настроек кодера');
     return file.text;
+  }
+
+  // Что в OBS сейчас: прежнее значение, наше или чужое.
+  async function look(entry, snap) {
+    const current = await readEntry(entry, snap);
+    fitCanvas(entry, current, canvasOf(snap));
+    const is = (v) => sameValue(entry, current, v);
+    return { current, isBefore: is(entry.before), isOurs: is(entry.after) || ('prev' in entry && is(entry.prev)) };
   }
 
   // --- Куда возвращать ---
@@ -560,10 +731,12 @@ function createObsPicture({
 
   // Правка сорвалась на полпути: запись в запасе есть, а в OBS ничего не поменялось.
   async function dropUntouched(snap) {
+    // Сорвалось на смене профиля — открыт служебный, его значения ничего не говорят о нашем.
+    if ((await obsCall('GetProfileList')).currentProfileName !== snap.profile) return;
     const idle = [];
-    for (const entry of state.entries.filter(belongs(snap))) {
-      const current = await readEntry(entry, snap).catch(() => undefined);
-      if (current !== undefined && sameValue(entry, current, entry.before)) idle.push(entry);
+    for (const entry of state.entries.filter((e) => !e.doubt && belongs(snap)(e))) {
+      const seen = await look(entry, snap).catch(() => null);
+      if (seen && seen.isBefore) idle.push(entry);
     }
     forget(idle);
   }
@@ -574,7 +747,8 @@ function createObsPicture({
       case 'param': return setParam(entry.param, v);
       case 'fps':
         await setVideo({ fpsNumerator: v.num, fpsDenominator: v.den });
-        for (const [key, value] of Object.entries(entry.params)) await setParam(key, value);
+        // Вид (FPSType) — последним: по нему видно, что прошлый возврат не дошёл до конца.
+        for (const key of [...FPS_PARAMS].reverse()) await setParam(key, entry.params[key] ?? null);
         return undefined;
       case 'size': return setVideo({ outputWidth: v.width, outputHeight: v.height });
       case 'encoderFile': return writeEncoderFile(snap, v);
@@ -582,7 +756,7 @@ function createObsPicture({
         // Нулевой размер рамки OBS не принимает, а без рамки он и не нужен.
         const values = Object.fromEntries(Object.entries(v).filter(([k, x]) => !(/^bounds(Width|Height)$/.test(k) && x < 1)));
         await keepOffAir(entry.scene);
-        return obsCall('SetSceneItemTransform', { sceneName: entry.scene, sceneItemId: entry.itemId, sceneItemTransform: values });
+        return change('SetSceneItemTransform', { sceneName: entry.scene, sceneItemId: entry.itemId, sceneItemTransform: values });
       }
       default: return undefined;
     }
@@ -598,10 +772,16 @@ function createObsPicture({
       if (e.before === null) delete inputSettings[e.setting];
       else inputSettings[e.setting] = e.before;
     }
-    await obsCall('SetInputSettings', { inputName: input, inputSettings, overlay: false });
+    await setInput({ inputName: input, inputSettings, overlay: false });
   }
 
+  // Частота уже прежняя, а записана ещё дробью, как её оставил SetVideoSettings: возврат
+  // оборвали посередине.
+  const fpsHalfBack = async (entry) => entry.kind === 'fps' && entry.params['Video.FPSType'] !== '2'
+    && (await getParam('Video.FPSType')).parameterValue === '2';
+
   async function restore({ force = false, adopt = false } = {}) {
+    if (state.entries.length) await camerasSettled();
     const snap = await snapshot();
     syncNames(snap);
     if (adopt) for (const e of state.entries) if (canAdopt(e, snap)) e.profile = snap.profile;
@@ -622,9 +802,10 @@ function createObsPicture({
           continue;
         }
         delete entry.conflict;
-        const current = await readEntry(entry, snap);
-        if (sameValue(entry, current, entry.before)) gone.push(entry);
-        else if (!force && !sameValue(entry, current, entry.after)) entry.conflict = { now: current };
+        const { current, isBefore, isOurs } = await look(entry, snap);
+        if (isBefore && entry.doubt) later += 1; // OBS ещё может выполнить нашу правку — рано забывать
+        else if (isBefore && !(await fpsHalfBack(entry))) gone.push(entry);
+        else if (!force && !isOurs && !isBefore) entry.conflict = { now: current };
         else todo.push(entry);
       } catch (e) {
         failed.push({ title: labelOf(entry), error: `не вернул: ${e.message}` });
@@ -637,23 +818,27 @@ function createObsPicture({
       todo = todo.filter((e) => !pair(e));
     }
 
+    if (todo.length) keepProfileCopy(snap);
     const done = [];
+    let silent = null;
     const attempt = async (entries, title, run) => {
       try {
+        if (silent) throw silent;
         await run();
         done.push(...entries);
       } catch (e) {
-        failed.push({ title, error: e.message });
-        log('error', `не вернулось (${title}): ${e.message}`);
+        if (e.noAnswer) silent = e;
+        failed.push({ title, error: whyFailed(e) });
+        log('error', `не вернулось (${title}): ${whyFailed(e)}`);
       }
     };
     for (const entry of todo.filter((e) => e.kind !== 'input')) await attempt([entry], labelOf(entry), () => writeBack(entry, snap));
+    if (done.some(needsRebuild)) await attempt([], 'Кодер', rebuildOutputs);
     const inputs = todo.filter((e) => e.kind === 'input');
     for (const input of new Set(inputs.map((e) => e.input))) {
       const own = inputs.filter((e) => e.input === input);
       await attempt(own, `Камера «${input}»`, () => writeBackInput(input, own));
     }
-    if (done.some((e) => e.rebuild)) await attempt([], 'Кодер', rebuildOutputs);
     forget([...done, ...gone]);
     if (done.length) log('info', `возвращены прежние настройки OBS: ${done.map(labelOf).join('; ')}`);
     return { action: 'restore', done: done.length, failed, later, mine: here.filter((e) => e.conflict).length };
@@ -676,16 +861,53 @@ function createObsPicture({
     forget(state.entries.filter((e) => lostWhy(e, snap)));
   }
 
-  // Человек мог ещё раз поменять то, о чём мы спрашиваем, — или вернуть сам.
-  async function refreshConflicts(snap) {
+  // Человек мог ещё раз поменять то, о чём мы спрашиваем, — или вернуть сам. А про правку, на
+  // которую OBS не ответил, только сейчас и узнаём, выполнил ли он её.
+  async function recheck(snap) {
     const gone = [];
-    for (const entry of state.entries.filter((e) => e.conflict && belongs(snap)(e))) {
-      const current = await readEntry(entry, snap).catch(() => undefined);
-      if (current === undefined) continue;
-      if (sameValue(entry, current, entry.before)) gone.push(entry);
+    const clear = [];
+    for (const entry of state.entries.filter((e) => (e.conflict || e.doubt) && belongs(snap)(e))) {
+      const seen = await look(entry, snap).catch(() => null);
+      if (!seen) continue;
+      const { current, isBefore, isOurs } = seen;
+      if (entry.doubt && !sameValue(entry, current, entry.after) && (isBefore || isOurs)) {
+        // Прежнее на месте. Не выполнил совсем или ещё не успел — решаем со второго взгляда.
+        if (entry.doubt === true) entry.doubt = now();
+        if (now() - entry.doubt < DOUBT_MS) continue;
+        if (isBefore) gone.push(entry);
+        else entry.after = entry.prev;
+      }
+      if (entry.doubt) clear.push(entry);
+      else if (isBefore) gone.push(entry);
       else entry.conflict = { now: current };
     }
+    trust(clear);
     if (gone.length) forget(gone);
+  }
+
+  // --- OBS потерял профиль ---
+  // Файл профиля OBS читает, открывая его, а закрывая — переписывает. Поэтому копию кладём,
+  // пока открыт служебный.
+  async function revive() {
+    await camerasSettled();
+    const { currentProfileName: own, profiles } = await obsCall('GetProfileList');
+    const lost = encoderFile.findLost(own);
+    if (!lost) throw new Error('копии профиля нет');
+    if (!profiles.includes(lost.name)) throw new Error('закрой OBS, открой снова и повтори');
+    await rebuildOutputs(() => {
+      encoderFile.putCopyBack(lost.folder);
+      const audio = Object.fromEntries(AUDIO_PARAMS.map((key) => [key, lost.copy[key] ?? state.rebuild.audio[key]]));
+      state.rebuild = { own: lost.name, audio };
+      for (const entry of state.entries) if (entry.profile === own) entry.profile = lost.name;
+      save();
+    });
+    log('info', `профиль «${own}» OBS потерял, вернул из копии: «${lost.name}»`);
+    return { action: 'revive', done: 1, failed: [], later: 0, name: lost.name, empty: lost.name === own ? null : own };
+  }
+
+  async function dropCopy() {
+    const lost = encoderFile.findLost((await obsCall('GetProfileList')).currentProfileName);
+    if (lost) encoderFile.dropCopy(lost.folder);
   }
 
   // --- Для страницы ---
@@ -705,9 +927,13 @@ function createObsPicture({
 
   async function view(result = null) {
     await finishRebuild();
+    if (state.mark) await wipeMark(); // панель остановили или OBS замер, пока метка стояла
     const snap = await snapshot();
+    // Пока не решили, что делать с потерянным профилем, пустой не обсуждаем и не правим: запас
+    // прежних значений относится к потерянному, а от первой же правки копия устареет.
+    if (encoderFile.findLost(snap.profile)) return { emptied: snap.profile, items: [], notes: [], saved: [], result };
     syncNames(snap);
-    await refreshConflicts(snap);
+    await recheck(snap);
     const { items, notes, output, canMeasure } = assess(snap);
     const busy = snap.busy.stream ? 'stream' : snap.busy.record ? 'record' : snap.busy.other ? 'other' : null;
     return {
@@ -722,6 +948,7 @@ function createObsPicture({
       busy,
       uplink: snap.uplink,
       canMeasure,
+      opening: snap.sources.filter((s) => cameraOpening(s)).map((s) => s.name),
       saved: savedView(snap),
       result: result && { ...result, busy },
     };
@@ -741,15 +968,24 @@ function createObsPicture({
 
   // Опрос страницы и правка не пересекаются, а два опроса сразу делят один ответ.
   let reading = null;
+  // Любая кнопка, кроме двух о самом профиле: сначала надо решить, что с потерянным.
+  const act = (run) => exclusive(async () => {
+    await finishRebuild();
+    if (encoderFile.findLost((await obsCall('GetProfileList')).currentProfileName)) return view();
+    return view(await run());
+  });
   return {
+    step: () => step,
     view() {
       reading = reading || exclusive(() => view()).finally(() => { reading = null; });
       return reading;
     },
-    fix: (ids) => exclusive(async () => { await finishRebuild(); return view(await fix(ids)); }),
-    restore: (opts) => exclusive(async () => { await finishRebuild(); return view(await restore(opts)); }),
-    keepMine: () => exclusive(async () => { await finishRebuild(); await keepMine(); return view(); }),
-    forgetLost: () => exclusive(async () => { await finishRebuild(); await forgetLost(); return view(); }),
+    fix: (ids) => act(() => fix(ids)),
+    restore: (opts) => act(() => restore(opts)),
+    keepMine: () => act(keepMine),
+    forgetLost: () => act(forgetLost),
+    revive: () => exclusive(async () => { await finishRebuild(); return view(await revive()); }),
+    dropCopy: () => exclusive(async () => { await dropCopy(); return view(); }),
     measure: () => exclusive(async () => { await measure(); return view(); }),
   };
 }
@@ -774,8 +1010,11 @@ function mountObsPicture(app, picture) {
     adopt: () => picture.restore({ adopt: true }),
     keepMine: () => picture.keepMine(),
     forgetLost: () => picture.forgetLost(),
+    revive: () => picture.revive(),
+    dropCopy: () => picture.dropCopy(),
   };
   app.get('/api/obs/picture', reply(() => picture.view()));
+  app.get('/api/obs/picture/step', reply(() => ({ step: picture.step() })));
   post('fix', (body) => {
     if (body.all === true) return picture.fix('all');
     if (!Array.isArray(body.ids) || !body.ids.length) throw unclear();

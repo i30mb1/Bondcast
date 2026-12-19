@@ -6,11 +6,12 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { createObsPicture, mountObsPicture, TEMP_PROFILE } = require('./obs-picture');
-const { createEncoderFile } = require('./obs-encoder-file');
+const { createEncoderFile, parseIni } = require('./obs-encoder-file');
 const { createFlvFps, snapFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 
 const KEY = 'live_СЕКРЕТНЫЙ_КЛЮЧ';
+const START = Date.now();
 const TRANSFORM = {
   positionX: 0, positionY: 0, alignment: 5, rotation: 0, scaleX: 1, scaleY: 1, sourceWidth: 1280, sourceHeight: 720,
   cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, boundsType: 'OBS_BOUNDS_NONE', boundsAlignment: 0, boundsWidth: 0, boundsHeight: 0,
@@ -28,6 +29,7 @@ function fakeObs(t, over = {}) {
     profiles,
     encoderPath: path.join(profiles, 'Мой_профиль', 'streamEncoder.json'),
     profile: 'Мой профиль',
+    dirs: { 'Мой профиль': 'Мой_профиль' }, // профиль → папка
     params: {
       'Мой профиль': {
         'Output.Mode': 'Simple', 'SimpleOutput.VBitrate': '2500', 'SimpleOutput.ABitrate': '160', 'SimpleOutput.StreamEncoder': 'x264',
@@ -49,23 +51,50 @@ function fakeObs(t, over = {}) {
     live: true, // телефон в эфире, 24 кадра в секунду
     streaming: false,
     visible: true,
+    nvenc: true,
+    service: { streamServiceType: 'rtmp_common', streamServiceSettings: { service: 'Twitch', server: 'auto', key: KEY } },
+    clock: 0, // сколько панель прождала, мс
+    openMs: 1200, // сколько камера открывается после правки источника
+    touchedAt: -1e9,
+    hung: false,
     gpu: true,
     calls: [],
     fail: null,
   };
+  const iniPath = (profile = obs.profile) => path.join(profiles, obs.dirs[profile], 'basic.ini');
   const flush = () => {
     if (obs.profile === TEMP_PROFILE) return;
-    fs.mkdirSync(path.dirname(obs.encoderPath), { recursive: true });
+    fs.mkdirSync(path.dirname(iniPath()), { recursive: true });
     const sections = {};
     for (const [key, value] of Object.entries(obs.params[obs.profile])) {
       const [s, n] = key.split('.');
       (sections[s] = sections[s] || []).push(`${n}=${value}`);
     }
     sections.General = [`Name=${obs.profile}`, ...(sections.General || [])];
-    fs.writeFileSync(path.join(path.dirname(obs.encoderPath), 'basic.ini'), `\uFEFF${Object.entries(sections).map(([s, l]) => `[${s}]\r\n${l.join('\r\n')}`).join('\r\n\r\n')}\r\n`);
+    fs.writeFileSync(iniPath(), `\uFEFF${Object.entries(sections).map(([s, l]) => `[${s}]\r\n${l.join('\r\n')}`).join('\r\n\r\n')}\r\n`);
   };
   flush();
   const cur = () => obs.params[obs.profile];
+  // Сразу после правки источника OBS ещё отдаёт прежний размер, потом — нулевой, пока не откроет.
+  const opening = () => Object.keys(obs.inputs).length > 0 && obs.clock - obs.touchedAt < obs.openMs;
+  const sized = (t) => (opening() && obs.clock > obs.touchedAt ? { ...t, sourceWidth: 0, sourceHeight: 0 } : { ...t });
+  // Видео пересоздают, пока камера открывается, — настоящий OBS зависает и не отвечает.
+  const resetVideo = () => { obs.hung = obs.hung || opening(); };
+  // OBS убили посреди записи профиля: файл пуст, и OBS открыл профиль с настройками по
+  // умолчанию — ту же папку, если она зовётся как профиль, а иначе новую.
+  obs.crash = () => {
+    const name = obs.profile;
+    const dir = obs.dirs[name];
+    fs.writeFileSync(iniPath(), '');
+    if (dir !== name) {
+      obs.params[dir] = {};
+      obs.dirs[dir] = dir;
+      obs.dirs[name] = `${dir}2`;
+      fs.mkdirSync(path.dirname(iniPath()));
+    }
+    obs.params[name] = { 'Output.Mode': 'Simple', 'SimpleOutput.VBitrate': '6000', 'SimpleOutput.StreamEncoder': 'x264', 'Audio.SampleRate': '48000', 'Audio.ChannelSetup': 'Stereo' };
+    fs.writeFileSync(iniPath(), `[General]\r\nName=${name}\r\n\r\n`);
+  };
   const kindOf = (name) => obs.kinds[name] || 'ffmpeg_source';
   const uuidOf = (name) => obs.uuids[name] || `uuid-${name}`;
   obs.renameInput = (from, to) => {
@@ -77,15 +106,23 @@ function fakeObs(t, over = {}) {
     GetProfileList: () => ({ currentProfileName: obs.profile, profiles: Object.keys(obs.params) }),
     GetSceneCollectionList: () => ({ currentSceneCollectionName: obs.collection, sceneCollections: [obs.collection] }),
     GetProfileParameter: ({ parameterCategory: s, parameterName: n }) => ({
-      parameterValue: cur()[`${s}.${n}`] ?? null, defaultParameterValue: `${s}.${n}` === 'SimpleOutput.StreamEncoder' ? 'nvenc' : null,
+      parameterValue: cur()[`${s}.${n}`] ?? null, defaultParameterValue: `${s}.${n}` === 'SimpleOutput.StreamEncoder' && obs.nvenc ? 'nvenc' : null,
     }),
     SetProfileParameter: ({ parameterCategory: s, parameterName: n, parameterValue: v }) => {
       if (v === null) delete cur()[`${s}.${n}`]; else cur()[`${s}.${n}`] = v;
       flush();
     },
-    CreateProfile: ({ profileName }) => { obs.params[profileName] = {}; obs.profile = profileName; },
+    CreateProfile: ({ profileName }) => {
+      if (obs.params[profileName]) throw Object.assign(new Error(''), { code: 601 });
+      resetVideo();
+      obs.params[profileName] = { 'SimpleOutput.StreamEncoder': 'x264', 'AdvOut.Encoder': 'obs_x264', 'Audio.SampleRate': '48000', 'Audio.ChannelSetup': 'Stereo' };
+      obs.profile = profileName;
+    },
     SetCurrentProfile: ({ profileName }) => {
-      assert.equal(cur()['Audio.SampleRate'], '44100', 'OBS показал бы окно «Нужен перезапуск»');
+      const { 'General.Name': _, ...onDisk } = parseIni(fs.readFileSync(iniPath(profileName), 'utf8')); // профиль OBS читает с диска
+      obs.params[profileName] = onDisk;
+      assert.equal(cur()['Audio.SampleRate'], obs.params[profileName]['Audio.SampleRate'], 'OBS показал бы окно «Нужен перезапуск»');
+      resetVideo();
       obs.profile = profileName;
       if (!obs.gpu && cur()['SimpleOutput.StreamEncoder'] === 'nvenc') cur()['SimpleOutput.StreamEncoder'] = 'x264';
       flush();
@@ -94,18 +131,19 @@ function fakeObs(t, over = {}) {
     GetVideoSettings: () => ({ ...obs.video }),
     SetVideoSettings: (v) => {
       if (obs.streaming) throw new Error('output active');
+      resetVideo();
       Object.assign(obs.video, v);
       if (v.fpsNumerator) Object.assign(cur(), { 'Video.FPSType': '2', 'Video.FPSNum': String(v.fpsNumerator), 'Video.FPSDen': String(v.fpsDenominator) });
       flush();
     },
-    GetStreamServiceSettings: () => ({ streamServiceType: 'rtmp_common', streamServiceSettings: { service: 'Twitch', server: 'auto', key: KEY } }),
+    GetStreamServiceSettings: () => obs.service,
     GetStreamStatus: () => ({ outputActive: obs.streaming, outputTotalFrames: 0 }),
     GetRecordStatus: () => ({ outputActive: false }),
     GetOutputList: () => ({ outputs: [{ outputActive: obs.streaming }] }),
     GetSceneList: () => ({ scenes: [{ sceneName: obs.sceneName, sceneUuid: 'uuid-scene' }, ...obs.extraScenes] }),
     GetSceneItemList: ({ sceneName }) => ({
       sceneItems: sceneName !== obs.sceneName ? obs.extraScenes.find((x) => x.sceneName === sceneName).sceneItems
-        : Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemIndex: obs.below.has(sourceName) ? -1 : i, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? TRANSFORM : obs.transform })),
+        : Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemIndex: obs.below.has(sourceName) ? -1 : i, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? TRANSFORM : sized(obs.transform) })),
     }),
     GetInputDefaultSettings: () => ({ defaultInputSettings: DEFAULTS }),
     GetInputList: ({ inputKind }) => ({
@@ -116,11 +154,14 @@ function fakeObs(t, over = {}) {
       if (!obs.inputs[inputName]) throw new Error('нет такого источника');
       return { inputSettings: { ...obs.inputs[inputName] } };
     },
-    SetInputSettings: ({ inputName, inputSettings, overlay }) => { obs.inputs[inputName] = { ...(overlay ? obs.inputs[inputName] : {}), ...inputSettings }; },
+    SetInputSettings: ({ inputName, inputSettings, overlay }) => {
+      obs.inputs[inputName] = { ...(overlay ? obs.inputs[inputName] : {}), ...inputSettings };
+      obs.touchedAt = obs.clock;
+    },
     GetSourceActive: () => ({ videoActive: obs.visible }),
     GetSceneItemTransform: ({ sceneName }) => {
       if (sceneName !== obs.sceneName) throw new Error('нет такой сцены');
-      return { sceneItemTransform: { ...obs.transform } };
+      return { sceneItemTransform: sized(obs.transform) };
     },
     SetSceneItemTransform: ({ sceneItemTransform: v }) => {
       assert.ok(!('boundsWidth' in v) || v.boundsWidth >= 1, 'OBS не принимает нулевую рамку');
@@ -131,7 +172,9 @@ function fakeObs(t, over = {}) {
     obs.calls.push(type);
     if (obs.fail === type) throw new Error('OBS молчит');
     assert.ok(handlers[type], `неизвестный запрос ${type}`);
-    return handlers[type](data) || {};
+    const answer = handlers[type](data) || {};
+    if (obs.hung) throw Object.assign(new Error(`OBS не ответил на ${type} за 20 с`), { noAnswer: true });
+    return answer;
   };
   obs.logs = [];
   obs.statePath = path.join(dir, 'data', 'obs-picture.json');
@@ -143,7 +186,8 @@ function fakeObs(t, over = {}) {
     measureUplink: async () => 20,
     getStreams: async () => (obs.live ? [{ name: 'cam', cid: '1', video: { codec: 'HEVC' } }] : []),
     measureFps: async () => 24,
-    wait: async () => {},
+    wait: async (ms) => { obs.clock += ms; },
+    now: () => START + obs.clock,
     ...extra,
   });
   // Всё, что видит человек в настройках; нулевые рамки без закрепления ничего не значат.
@@ -359,7 +403,7 @@ test('телефон не в эфире — 60 кадров в OBS остают�
 
 test('улучшение картинки сменило ссылку — возврат её не трогает', async (t) => {
   const obs = fakeObs(t);
-  const picture = obs.open();
+  const picture = obs.open({ getStreams: async () => ['cam', 'cam_enh'].map((name) => ({ name, cid: name })) });
   await picture.fix('all');
   obs.inputs['Камера'].input = 'http://localhost:8080/live/cam_enh.flv';
   await picture.restore();
@@ -543,6 +587,229 @@ test('испорченный запас не затираем, а отклады
   fs.writeFileSync(obs.statePath, '{"entries": [');
   await obs.open().fix(['source:Камера']);
   assert.equal(fs.readFileSync(`${obs.statePath}.bad`, 'utf8'), '{"entries": [');
+});
+
+// --- Камера открывается, OBS замирает или падает ---
+test('камера ещё открывается — профиль, частоту и размер не трогаем, источники правим последними', async (t) => {
+  const obs = fakeObs(t);
+  const picture = obs.open();
+  obs.touchedAt = obs.clock; // телефон только что вышел в эфир
+  for (let i = 0; i < 3; i += 1) {
+    for (const press of ['fix', 'restore']) {
+      obs.calls = [];
+      const view = press === 'fix' ? await picture.fix('all') : await picture.restore();
+      assert.equal(obs.hung, false, `${press} ${i}`);
+      assert.deepEqual(view.result.failed, []);
+      assert.equal(obs.calls.filter((c) => /^(Set|Create|Remove)/.test(c)).pop(), 'SetInputSettings', press);
+    }
+  }
+});
+
+test('ждём камеру не дольше 6 секунд, говорим об этом, а без эфира не ждём', async (t) => {
+  const obs = fakeObs(t);
+  obs.openMs = 1e9; // ссылка битая: эфир есть, а картинки в OBS не будет
+  obs.touchedAt = obs.clock - 1;
+  const steps = [];
+  const picture = obs.open({ wait: async (ms) => { obs.clock += ms; steps.push(picture.step()); } });
+  await picture.fix(['source:Камера']);
+  assert.ok(obs.clock > 5000 && obs.clock < 7000, String(obs.clock));
+  assert.match(steps[0], /Жду, пока OBS откроет камеру «Камера»/);
+  assert.equal(picture.step(), null);
+  obs.live = false;
+  obs.clock = 0;
+  await picture.restore();
+  assert.ok(obs.clock < 1000, String(obs.clock));
+});
+
+test('кодер прежний — профиль не меняем', async (t) => {
+  // Простой режим, свой сервер: ключевой кадр OBS возьмёт сам, а вот убрать его — только новым кодером.
+  const own = measured(fakeObs(t));
+  own.nvenc = false;
+  own.service = { streamServiceType: 'rtmp_custom', streamServiceSettings: { server: 'rtmp://192.168.1.5/live' } };
+  const before = own.look();
+  await own.open().fix('all');
+  assert.equal(own.params['Мой профиль']['SimpleOutput.x264Settings'], 'keyint=48');
+  assert.ok(!own.calls.includes('CreateProfile'));
+  await own.open().restore();
+  assert.ok(own.calls.includes('CreateProfile'));
+  assert.deepEqual(own.look(), before);
+  // Расширенный: в файле поменялись числа, но ничего не добавилось — новый кодер не нужен и для возврата.
+  const adv = measured(fakeObs(t, { params: { 'Output.Mode': 'Advanced' } }));
+  adv.nvenc = false;
+  fs.writeFileSync(adv.encoderPath, '{"bitrate":2500,"rate_control":"CBR","keyint_sec":2}');
+  await adv.open().fix('all');
+  await adv.open().restore();
+  assert.equal(fs.readFileSync(adv.encoderPath, 'utf8'), '{"bitrate":2500,"rate_control":"CBR","keyint_sec":2}');
+  assert.ok(!adv.calls.includes('CreateProfile'));
+});
+
+// OBS замер на запросе к одной настройке: ответа нет, а выполнит он его, только когда оживёт.
+function freezeOn(obs, name) {
+  let late = null;
+  const obsCall = async (type, data) => {
+    if (type !== 'SetProfileParameter' || data.parameterName !== name || data.parameterValue === null || late) return obs.call(type, data);
+    late = () => obs.call(type, data);
+    throw Object.assign(new Error(`OBS не ответил на ${type} за 20 с`), { noAnswer: true });
+  };
+  return { obsCall, wakeUp: () => late() };
+}
+
+test('OBS не ответил, а потом всё-таки выполнил — прежнее значение не забыто', async (t) => {
+  const obs = measured(fakeObs(t, { params: { 'Output.Mode': 'Advanced' } }));
+  const before = obs.look();
+  const { obsCall, wakeUp } = freezeOn(obs, 'Encoder');
+  const picture = obs.open({ obsCall });
+  const view = await picture.fix('all');
+  assert.ok(view.result.failed.some((f) => /не ответил/.test(f.error)));
+  assert.ok(!obs.calls.includes('SetInputSettings')); // OBS молчит — остальным его не мучаем
+  // Нажали «Вернуть», пока OBS ещё не выполнил: рано решать, что возвращать нечего.
+  const early = await picture.restore();
+  assert.ok(early.result.later > 0 && early.saved.some((s) => s.label === 'Кто сжимает видео'));
+  await wakeUp();
+  assert.equal(obs.params['Мой профиль']['AdvOut.Encoder'], 'obs_nvenc_h264_tex');
+  const back = await obs.open().restore();
+  assert.deepEqual([back.result.failed, back.saved], [[], []]);
+  assert.deepEqual(obs.look(), before);
+});
+
+test('OBS замер, пока открыт служебный профиль, — прежний кодер помним, метку за собой убираем', async (t) => {
+  const obs = measured(fakeObs(t, { params: { 'Output.Mode': 'Advanced' } }));
+  const before = obs.look();
+  for (const stuck of [() => obs.profile === TEMP_PROFILE, (data) => data.parameterName === 'BondcastCheck' && data.parameterValue]) {
+    let late = null;
+    const obsCall = async (type, data) => {
+      if (type === 'SetProfileParameter' && !late && stuck(data)) {
+        late = () => obs.call(type, data);
+        throw Object.assign(new Error('OBS не ответил'), { noAnswer: true });
+      }
+      // Ожил: запоздалый запрос OBS выполняет раньше новых.
+      const run = late;
+      if (late) late = () => {};
+      if (run) await run();
+      return obs.call(type, data);
+    };
+    await obs.open({ obsCall }).fix('all');
+    const { result, saved } = await obs.open({ now: () => START + 20000 }).restore();
+    assert.deepEqual([result.failed, saved.filter((s) => s.label !== 'Настройки кодера')], [[], []]);
+    obs.touchedAt = -1e9;
+    assert.deepEqual(obs.look(), before);
+    fs.writeFileSync(obs.statePath, JSON.stringify({ uplink: { mbps: 20, at: START } }));
+  }
+});
+
+test('OBS не ответил и не выполнил — запись уходит, но не сразу и не вместе с прежней', async (t) => {
+  const obs = measured(fakeObs(t));
+  let time = Date.now();
+  const { obsCall } = freezeOn(obs, 'VBitrate');
+  const picture = obs.open({ obsCall, now: () => time });
+  await picture.fix(['bitrate']);
+  time += 5000;
+  assert.equal((await picture.view()).saved.length, 1);
+  time += 11000;
+  assert.deepEqual((await picture.view()).saved, []);
+  // Своя прежняя правка (2500 → 4700) новой неудачной не теряется.
+  const twice = measured(fakeObs(t));
+  let mbps = 7;
+  const first = twice.open({ measureUplink: async () => mbps, getStreams: async () => [] });
+  await first.measure();
+  await first.fix(['bitrate']);
+  const frozen = freezeOn(twice, 'VBitrate');
+  mbps = 20;
+  const second = twice.open({ obsCall: frozen.obsCall, measureUplink: async () => mbps, getStreams: async () => [], now: () => time });
+  await second.measure();
+  await second.fix(['bitrate']);
+  time += 11000;
+  const { saved } = await second.view();
+  assert.deepEqual(saved.map((s) => [s.from, s.to, s.mine]), [['2500', '4700', null]]);
+  await second.restore();
+  assert.equal(twice.params['Мой профиль']['SimpleOutput.VBitrate'], '2500');
+});
+
+test('возврат частоты оборвали посередине — следующий доводит до конца', async (t) => {
+  const obs = fakeObs(t);
+  const before = obs.look();
+  await obs.open().fix(['fps']);
+  const obsCall = async (type, data) => {
+    if (type === 'SetProfileParameter') throw new Error('панель остановили');
+    return obs.call(type, data);
+  };
+  await obs.open({ obsCall }).restore();
+  assert.equal(obs.params['Мой профиль']['Video.FPSType'], '2');
+  const view = await obs.open().restore();
+  assert.deepEqual([view.result.failed, view.saved], [[], []]);
+  assert.deepEqual(obs.look(), before);
+});
+
+for (const dir of ['Мой_профиль', 'Мой профиль']) test(`OBS убили посреди записи профиля в папке «${dir}» — возвращаем из копии, ключ не трогаем`, async (t) => {
+  const obs = measured(fakeObs(t));
+  const before = obs.look();
+  if (dir !== obs.dirs[obs.profile]) {
+    fs.renameSync(path.dirname(obs.encoderPath), path.join(obs.profiles, dir));
+    obs.encoderPath = path.join(obs.profiles, dir, 'streamEncoder.json');
+    obs.dirs[obs.profile] = dir;
+  }
+  const folder = path.dirname(obs.encoderPath);
+  fs.writeFileSync(path.join(folder, 'service.json'), KEY);
+  await obs.open().fix('all');
+  await obs.open().restore().catch(() => {}); // копия всегда от последней правки
+  await obs.open().fix('all');
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['basic.ini', 'basic.ini.bondcast', 'service.json']);
+  obs.crash();
+  const picture = obs.open();
+  const now = obs.look();
+  assert.equal((await picture.view()).emptied, 'Мой профиль');
+  for (const press of ['restore', 'fix', 'keepMine', 'forgetLost']) assert.equal((await picture[press]('all')).emptied, 'Мой профиль', press);
+  assert.deepEqual(obs.look(), now); // новый пустой профиль не правим
+  const view = await picture.revive();
+  // Своя папка — OBS зовёт профиль, как и её; имя «Мой профиль» уже занял новый, пустой.
+  assert.deepEqual([view.result.name, obs.profile], [dir, dir]);
+  assert.equal(view.emptied, undefined);
+  assert.equal(obs.params[obs.profile]['SimpleOutput.VBitrate'], '2500'); // копия — до последней правки
+  assert.equal(fs.readFileSync(path.join(folder, 'service.json'), 'utf8'), KEY);
+  obs.video.fpsNumerator = 30; // частоту OBS берёт из профиля сам
+  const back = await picture.restore();
+  assert.deepEqual([back.result.failed, back.result.mine, back.saved], [[], 0, []]);
+  assert.deepEqual(obs.params[obs.profile], before.params['Мой профиль']);
+});
+
+test('копия не нужна — «Не нужно» убирает вопрос', async (t) => {
+  const obs = measured(fakeObs(t));
+  await obs.open().fix(['bitrate']);
+  obs.crash();
+  const view = await obs.open().dropCopy();
+  assert.equal(view.emptied, undefined);
+  assert.ok(view.summary);
+});
+
+test('служебный профиль остался от убитого OBS — кодер всё равно меняется', async (t) => {
+  const obs = fakeObs(t);
+  obs.params[TEMP_PROFILE] = {};
+  const view = await obs.open().fix(['encoder']);
+  assert.deepEqual(view.result.failed, []);
+  assert.deepEqual(Object.keys(obs.params), ['Мой профиль']);
+});
+
+test('камера ещё не показала картинку — так и говорим, а «Исправить всё» её дожидается', async (t) => {
+  const obs = fakeObs(t);
+  const picture = obs.open();
+  assert.deepEqual((await picture.view()).opening, []);
+  obs.touchedAt = obs.clock - 1;
+  const view = await picture.view();
+  assert.deepEqual([view.opening, ids(view).includes('full:Камера')], [['Камера'], false]);
+  await picture.fix('all');
+  assert.equal(obs.transform.boundsWidth, 1920);
+});
+
+test('открыли профиль с другим холстом — положение камеры пересчитал OBS, а не человек', async (t) => {
+  const obs = fakeObs(t);
+  const picture = obs.open();
+  await picture.fix(['full:Камера']);
+  Object.assign(obs.video, { baseWidth: 1280, baseHeight: 800 }); // так пересчитал настоящий OBS 32.2
+  Object.assign(obs.transform, { positionX: -71, positionY: 0, boundsWidth: 1422, boundsHeight: 800, scaleX: 0.74, scaleY: 0.74 });
+  const view = await picture.restore();
+  assert.deepEqual([view.result.mine, view.result.done, view.saved], [0, 1, []]);
+  assert.equal(obs.transform.boundsType, 'OBS_BOUNDS_NONE');
+  assert.ok(Math.abs(obs.transform.positionX + 71) < 1, String(obs.transform.positionX));
 });
 
 // --- Кто может нажать кнопку ---
