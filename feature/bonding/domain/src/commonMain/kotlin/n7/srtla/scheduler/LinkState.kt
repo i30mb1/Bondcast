@@ -48,6 +48,7 @@ internal class LinkState(
     val flow = FlowMeter()
     val spare = SpareState()
     val join = JoinState()
+    private val spread = DelaySpread()
 
     fun reset() {
         confirmedIdx = sentIdx
@@ -55,6 +56,7 @@ internal class LinkState(
         flow.reset()
         spare.reset()
         join.replyNanos = 0L
+        spread.reset()
         unconfirmedPackets = 0
         ackDelayNanos = 0L
         floorNanos = Long.MAX_VALUE
@@ -91,12 +93,17 @@ internal class LinkState(
         if (silenceNanos(nowNanos) > nanos) unconfirmedPackets = 0
     }
 
-    /** Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. */
+    /**
+     * Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. Норма — самая
+     * спокойная секунда, а не самый быстрый пакет: иначе дрожание сотовой автобитрейт принимал бы за перегрузку.
+     */
     fun queueMs(nowNanos: Long): Int {
         val floor = min(floorNanos, prevFloorNanos)
         if (ackDelayNanos == 0L || floor == Long.MAX_VALUE) return 0
-        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor) / 1_000_000L).coerceAtLeast(0L).toInt()
+        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor - calmNanos(floor)) / 1_000_000L).coerceAtLeast(0L).toInt()
     }
+
+    private fun calmNanos(floor: Long): Long = min(spread.calmNanos(floor), params.reserve?.spreadMaxNanos ?: 0L)
 
     val measured: Boolean get() = ackDelayNanos != 0L
 
@@ -104,7 +111,14 @@ internal class LinkState(
      * За сколько линк доставил бы пакет сейчас. Отставание видно раньше, чем [stalled] и [queueMs]: сервер
      * подтверждает каждый десятый пакет, и если после подтверждённого ушло больше, ответ уже обязан быть.
      */
-    fun delayNanos(nowNanos: Long): Long = max(ackDelayNanos, max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
+    fun steadyDelayNanos(nowNanos: Long): Long = max(ackDelayNanos, max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
+
+    /**
+     * То же, но падению задержки верим сразу: порядок внутри линка сохраняется, и раз пакет прошёл быстро, очереди
+     * перед ним уже нет. Сглаженная помнила бы её ещё десяток ответов, и поток шёл бы в соседнюю, уже забитую сеть.
+     */
+    fun delayNanos(nowNanos: Long): Long =
+        max(min(ackDelayNanos, lastDelayNanos), max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
 
     fun queueNanos(nowNanos: Long): Long =
         if (measured) (delayNanos(nowNanos) - normNanos()).coerceAtLeast(0L) else 0L
@@ -114,6 +128,9 @@ internal class LinkState(
         lastDelayNanos != 0L && nowNanos - lastDelayAtNanos < FRESH_DELAY_NANOS && lastDelayNanos - normNanos() < limitNanos
 
     fun normNanos(): Long = min(floorNanos, prevFloorNanos)
+
+    /** Обычный разброс задержки этой сети, см. [DelaySpread]. */
+    fun spreadNanos(): Long = spread.nanos(normNanos())
 
     /** Сколько пакетов ушло после последнего подтверждённого. */
     val unanswered: Int get() = (sentIdx - confirmedIdx + sentSeqnums.size) % sentSeqnums.size
@@ -145,6 +162,7 @@ internal class LinkState(
     }
 
     private fun onDelay(delay: Long, nowNanos: Long) {
+        spread.add(delay, nowNanos)
         lastDelayNanos = delay
         lastDelayAtNanos = nowNanos
         ackDelayNanos = if (ackDelayNanos == 0L) delay else ackDelayNanos + (delay - ackDelayNanos) / ACK_DELAY_SMOOTHING
