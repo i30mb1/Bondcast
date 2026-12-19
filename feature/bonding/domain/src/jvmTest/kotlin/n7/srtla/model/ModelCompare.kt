@@ -13,16 +13,14 @@ internal class ModelPair(val name: String, val before: List<ModelResult>, val af
         val (wasMissed, nowMissed) = mean { it.missed }
         assertTrue(nowMissed <= wasMissed * missed + 10, "$name: не дошло $nowMissed пакетов, было $wasMissed")
         val (wasBuffer, nowBuffer) = mean { it.maxBufferMs }
-        // наибольшее за прогон прыгает от seed к seed, на двадцати разница в среднем — десятки мс
-        assertTrue(nowBuffer <= wasBuffer + 200, "$name: буфер до $nowBuffer мс, было $wasBuffer")
+        // без запаса битрейт бывает вдвое ниже — и буфер короче, поэтому допуск большой
+        assertTrue(nowBuffer <= wasBuffer + 300, "$name: буфер до $nowBuffer мс, было $wasBuffer")
     }
 }
 
 internal fun compare(name: String, links: (seed: Int) -> List<LinkSpec>): ModelPair {
-    // на трёх seed среднее зависит от везения: проверки падали от сдвига первого пакета, хотя на двадцати разницы нет
-    fun runs(params: WindowParams) = (1..6).map { seed ->
-        BondModel(links(seed), params, seed).run().also { println("${if (params.reserve == null) "до   " else "после"} ${name.padEnd(30)} $it") }
-    }
+    fun runs(params: WindowParams) = (1..10).toList().parallelStream().map { seed -> BondModel(links(seed), params, seed).run() }.toList()
+        .onEach { println("${if (params.reserve == null) "до   " else "после"} ${name.padEnd(30)} $it") }
     return ModelPair(name, runs(WindowParams(reserve = null)), runs(WindowParams()))
 }
 

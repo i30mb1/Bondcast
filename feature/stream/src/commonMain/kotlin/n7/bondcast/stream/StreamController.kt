@@ -319,9 +319,6 @@ public class StreamController(
         if (phase != StreamPhase.Idle) observer.onPhase(phase)
     }
 
-    private fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int) =
-        AbrConfig(minKbps = minKbps.coerceAtMost(maxKbps), maxKbps = maxKbps, latencyMs = latencyMs)
-
     private fun buildAbr(enabled: Boolean, config: AbrConfig): AbrController? =
         if (enabled) abrController(config) { Log.i(TAG, it) } else null
 
@@ -421,6 +418,7 @@ public class StreamController(
                                 pktDropTotal = stats.pktDropTotal,
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
+                                pktHeldTotal = links.heldTotal,
                             ),
                         )
                         desiredKbps = decision.targetKbps
@@ -478,4 +476,4 @@ public class StreamController(
     }
 }
 
-private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)
+private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs, held)

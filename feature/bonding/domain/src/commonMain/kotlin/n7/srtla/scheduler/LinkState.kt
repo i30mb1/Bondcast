@@ -24,6 +24,15 @@ internal class LinkState(
     /** Сокет линка не принял текущий пакет; живёт до следующего пакета. */
     var refused: Boolean = false
 
+    /** Очередь у линка полная: новое видео ждёт, см. [LateGate]. */
+    var full: Boolean = false
+
+    /** Последний пакет линку не отдали: опоздал бы. Пока так, шлём keepalive — узнать, что очередь ушла. */
+    var late: Boolean = false
+
+    /** Сколько пакетов не ушло никуда, а последним отказал этот линк. */
+    var heldPackets: Int = 0
+
     // отдельно от pktLog: там запись стирает общий SRT ACK, а он приходит раньше подтверждения линка
     private val sentSeqnums = IntArray(params.sentLogSize) { -1 }
     private val sentNanos = LongArray(params.sentLogSize)
@@ -48,14 +57,18 @@ internal class LinkState(
     val flow = FlowMeter()
     val spare = SpareState()
     val join = JoinState()
+    private val backlog = LinkBacklog(params.sentLogSize)
     private val spread = DelaySpread()
 
     fun reset() {
         confirmedIdx = sentIdx
         lastDelayNanos = 0L
         flow.reset()
+        backlog.reset()
         spare.reset()
         join.replyNanos = 0L
+        full = false
+        late = false
         spread.reset()
         unconfirmedPackets = 0
         ackDelayNanos = 0L
@@ -120,8 +133,24 @@ internal class LinkState(
     fun delayNanos(nowNanos: Long): Long =
         max(min(ackDelayNanos, lastDelayNanos), max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
 
+    /**
+     * За сколько дойдёт пакет, отданный сейчас. [delayNanos] — про тот, что ушёл раньше, а за ним очередь могла
+     * вырасти: пока она стоит, линк отдаёт всё, что может, и впереди нового — всё неподтверждённое.
+     */
+    fun expectedNanos(nowNanos: Long): Long {
+        val delay = delayNanos(nowNanos)
+        if (!measured || delay - normNanos() < QUEUE_SEEN_NANOS) return delay
+        val queued = normNanos() + backlog.drainNanos(nowNanos)
+        // последний подтверждённый мог простоять всю заминку, а перед новым пакетом её уже нет
+        return if (backlog.flowing(nowNanos)) queued else max(delay, queued)
+    }
+
     fun queueNanos(nowNanos: Long): Long =
         if (measured) (delayNanos(nowNanos) - normNanos()).coerceAtLeast(0L) else 0L
+
+    /** Последний подтверждённый пакет очереди не застал: линк работал свободно. Обычный разброс — не очередь. */
+    fun wasFree(calmNanos: Long): Boolean =
+        measured && lastDelayNanos - normNanos() < min(spreadNanos(), params.reserve?.spreadMaxNanos ?: 0L) + calmNanos
 
     /** Самый свежий замер, без сглаживания, показал, что очередь рассосалась. */
     fun drained(limitNanos: Long, nowNanos: Long): Boolean =
@@ -149,6 +178,7 @@ internal class LinkState(
         val logIdx = if (seqnum < 0) -1 else sentSeqnums.indexOf(seqnum)
         if (logIdx >= 0) {
             confirmedIdx = (logIdx + 1) % sentSeqnums.size
+            backlog.onConfirmed(logIdx, nowNanos)
             onDelay(nowNanos - sentNanos[logIdx], nowNanos)
         }
     }
@@ -157,7 +187,10 @@ internal class LinkState(
     fun onKeepaliveEcho(sentAtNanos: Long, nowNanos: Long) {
         unconfirmedPackets = 0
         // порядок внутри линка сохраняется: всё, что ушло раньше, либо дошло, либо потеряно
-        while (confirmedIdx != sentIdx && sentNanos[confirmedIdx] <= sentAtNanos) confirmedIdx = (confirmedIdx + 1) % sentSeqnums.size
+        while (confirmedIdx != sentIdx && sentNanos[confirmedIdx] <= sentAtNanos) {
+            backlog.onConfirmed(confirmedIdx, nowNanos)
+            confirmedIdx = (confirmedIdx + 1) % sentSeqnums.size
+        }
         onDelay(nowNanos - sentAtNanos, nowNanos)
     }
 
@@ -174,16 +207,18 @@ internal class LinkState(
         floorNanos = min(floorNanos, delay)
     }
 
-    fun logPacket(seqnum: Int, nowNanos: Long) {
+    fun logPacket(seqnum: Int, bytes: Int, nowNanos: Long) {
         if (++unconfirmedPackets == params.stallMinPackets) ackDueSinceNanos = nowNanos
         pktLog[pktIdx] = seqnum
         // номер ушёл по линку второй раз: чьё придёт подтверждение, не понять, такую задержку не меряем
         val earlier = sentSeqnums.indexOf(seqnum)
         if (earlier >= 0) {
             sentSeqnums[earlier] = -1
+            backlog.onRepeat(bytes)
         } else {
             sentSeqnums[sentIdx] = seqnum
             sentNanos[sentIdx] = nowNanos
+            backlog.onSent(sentIdx, bytes)
             sentIdx = (sentIdx + 1) % sentSeqnums.size
         }
         pktIdx++
@@ -193,6 +228,7 @@ internal class LinkState(
 
     private companion object {
         const val ACK_DELAY_SMOOTHING = 4
+        const val QUEUE_SEEN_NANOS = 60_000_000L
         const val DELAY_FLOOR_NANOS = 10_000_000_000L
 
         /** Свободному линку keepalive уходит раз в секунду, ответ старше — уже не про сейчас. */

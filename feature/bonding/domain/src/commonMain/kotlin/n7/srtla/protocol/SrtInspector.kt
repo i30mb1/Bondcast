@@ -19,6 +19,12 @@ public object SrtInspector {
     /** Пакет с данными отправлен повторно: бит R во втором слове заголовка. */
     public fun isRetransmit(buf: ByteArray, len: Int): Boolean = len >= 8 && buf[0] >= 0 && buf[4].toInt() and REXMIT_BIT != 0
 
+    /** Когда пакет попал в буфер отправки: микросекунды от начала соединения, 32 бита. 0 — метки нет. */
+    internal fun stampMicros(buf: ByteArray, len: Int): Int = if (len < 16) 0 else Bytes.i32be(buf, 8)
+
+    /** Сокет получателя: у каждого соединения свой. */
+    internal fun socketId(buf: ByteArray, len: Int): Int = if (len < 16) 0 else Bytes.i32be(buf, 12)
+
     internal fun markRetransmit(buf: ByteArray) {
         buf[4] = (buf[4].toInt() or REXMIT_BIT).toByte()
     }
