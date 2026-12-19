@@ -19,25 +19,9 @@ import VideoToolbox
 final class HaishinMediaBridge: NSObject, MediaBridge {
 
     private let mixer = MediaMixer()
-    /// Превью на Metal: рисует последний пришедший кадр сразу. `PiPHKView` для экрана не годится —
-    /// он складывает кадры в `AVSampleBufferDisplayLayer`, а тот показывает их по временным
-    /// меткам, и картинка на экране заметно отстаёт от происходящего.
-    private let preview: MTHKView = {
-        let view = MTHKView(frame: .zero)
-        // кадр эфира вписан целиком, как на Android: стример видит то, что видят зрители
-        view.videoGravity = .resizeAspect
-        return view
-    }()
-    /// Слой для «картинки в картинке»: на экране не показывается, нужен только как источник
-    /// для [AVPictureInPictureController] — тот принимает исключительно AVSampleBufferDisplayLayer.
-    private let pipSource: PiPHKView = {
-        let view = PiPHKView(frame: CGRect(x: 0, y: 0, width: 16, height: 9))
-        view.videoGravity = .resizeAspect
-        // не `isHidden`: скрытый слой система не отрисовывает, и PiP от него отказывается
-        view.alpha = 0.01
-        view.isUserInteractionEnabled = false
-        return view
-    }()
+    /// Один вид и на экран, и как источник «картинки в картинке»: второй приёмник кадров
+    /// обошёлся бы лишним полнокадровым проходом 24 раза в секунду.
+    private let preview = PreviewView(frame: .zero)
     /// Живёт, пока идёт эфир: держит приложение выполняющимся в фоне.
     private var pipController: AVPictureInPictureController?
 
@@ -75,9 +59,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             await self.mixer.addOutput(self.preview)
-            // Слой PiP живёт в разметке всегда, но кадры получает только пока нужен эфиру
-            // в фоне: иначе каждый кадр зря уходил бы во второй приёмник (см. startPictureInPicture).
-            self.preview.addSubview(self.pipSource)
             await self.applyOrientation()
         }
         NotificationCenter.default.addObserver(
@@ -149,32 +130,21 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     func previewView() -> UIView { preview }
 
-    /// Показывать кадры на экране или нет.
-    ///
-    /// Снимаем превью с выходов микшера, а не просто убираем вид с экрана: иначе на каждый
-    /// кадр всё равно делались бы `makeCIImage` и проход Core Image на GPU, и выключение
-    /// превью ради охлаждения почти ничего бы не экономило. Так же сделано в Moblin:
-    /// подача кадров в превью у них стоит под явным условием (VideoUnit.swift:916).
+    /// Показывать кадры на экране или нет. Выключенное превью перестаёт получать кадры —
+    /// иначе выключение ради охлаждения почти ничего бы не экономило. Так же сделано
+    /// в Moblin: подача кадров в превью стоит под явным условием (VideoUnit.swift:916).
     func setPreviewEnabled(enabled: Bool) {
-        let view = preview
-        Task {
-            if enabled {
-                await mixer.addOutput(view)
-            } else {
-                await mixer.removeOutput(view)
-            }
-        }
+        // Не снимаем с выходов микшера: слой нужен живым, иначе «картинка в картинке»
+        // не поднимется и эфир в фоне оборвётся. Флаг останавливает саму передачу кадра
+        // в слой — это и есть вся работа, которую выключение превью должно убирать.
+        Task { @MainActor in preview.isFeeding = enabled }
     }
 
     /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
     /// В эфир при этом уходит незеркальный кадр, как на Android.
     @MainActor
     private func mirrorPreview(_ mirrored: Bool) {
-        let flip = CGAffineTransform(scaleX: -1, y: 1)
-        preview.transform = mirrored ? flip : .identity
-        // слой PiP лежит внутри превью и унаследовал бы зеркало: возвращаем его обратно,
-        // чтобы в «картинке в картинке» было то же, что в эфире
-        pipSource.transform = mirrored ? flip : .identity
+        preview.setMirrored(mirrored)
     }
 
     func capabilities() -> BridgeCameraCapabilities {
@@ -431,11 +401,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
     private func startPictureInPicture() {
         guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
-        // кадры второму приёмнику — только на время эфира
-        let view = pipSource
-        Task { await mixer.addOutput(view) }
         let source = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: pipSource.layer,
+            sampleBufferDisplayLayer: preview.layer,
             playbackDelegate: self
         )
         let controller = AVPictureInPictureController(contentSource: source)
@@ -447,8 +414,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private func stopPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
-        let source = pipSource
-        Task { await mixer.removeOutput(source) }
     }
 
     /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при
@@ -575,6 +540,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         guard orientation != appliedOrientation else { return }
         appliedOrientation = orientation
         await mixer.setVideoOrientation(orientation)
+        // видно ли, что поворот реально доехал до коннектов захвата
+        try? await mixer.configuration(video: 0) { unit in
+            let supported = unit.output?.connections.map { $0.isVideoOrientationSupported } ?? []
+            let applied = unit.output?.connections.map { $0.videoOrientation.rawValue } ?? []
+            NSLog("[Orient] устройство=%ld просим=%ld поддержка=%@ стало=%@",
+                  UIDevice.current.orientation.rawValue, orientation.rawValue,
+                  String(describing: supported), String(describing: applied))
+        }
     }
 
     private func configureDevice(_ change: @escaping @Sendable (AVCaptureDevice) -> Void) {
