@@ -35,6 +35,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private var frameRate: Double = 30
     private var currentCamera: AVCaptureDevice?
     private var microphoneAttached = false
+    /// Аудиосессия поднята — повторно не трогаем, она общая на всё приложение.
+    private var audioSessionActive = false
     /// Ориентация, уже отданная микшеру; nil — ещё ни разу, значит ставим и при неизвестной.
     @MainActor
     private var appliedOrientation: AVCaptureVideoOrientation?
@@ -86,6 +88,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 }
                 currentCamera = device
                 if !microphoneAttached {
+                    // Сессию поднимаем до микрофона: иначе захват звука настраивается
+                    // на категорию по умолчанию, где запись не разрешена.
+                    activateAudioSession()
                     try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
                     microphoneAttached = true
                 }
@@ -186,6 +191,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         Task {
             await closeAll()
             closingOnPurpose = false
+            activateAudioSession()
             do {
                 if target.rtmpUrl.isEmpty {
                     try await connectSrt(target)
@@ -263,6 +269,26 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     // MARK: - Внутреннее
+
+    /// Аудиосессия эфира. Без неё `UIBackgroundModes: audio` ничего не даёт: iOS усыпляет
+    /// приложение в фоне, сокеты умирают и эфир обрывается. Поднимаем один раз и держим —
+    /// так переживаются и блокировка экрана, и уход в другое приложение.
+    private func activateAudioSession() {
+        guard !audioSessionActive else { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .videoRecording,
+                // не глушим чужую музыку и пускаем звук в гарнитуру и динамик
+                options: [.mixWithOthers, .allowBluetooth, .defaultToSpeaker]
+            )
+            try session.setActive(true)
+            audioSessionActive = true
+        } catch {
+            NSLog("[AudioSession] не поднялась: %@", String(describing: error))
+        }
+    }
 
     private func connectSrt(_ target: BridgeTarget) async throws {
         // Запрос собираем строкой, а не URLQueryItem: тот экранирует «=» и «#» в streamid
