@@ -55,8 +55,11 @@ public fun streamHealth(
     val rateFraction = if (targetKbps > 0) cur.sendRateKbps.toFloat() / targetKbps else 1f
     // на первом Live-сэмпле bistats(clear=true) занижает mbpsSendRate (окно = от старта сессии),
     // поэтому не судим о rate без предыдущего сэмпла — иначе ложный overall=BAD на старте
+    // Тёмный или неподвижный кадр весит мало: поток в разы ниже цели, а сеть при этом свободна. Недобор — беда,
+    // только если поток и правда упёрся, иначе телефон в кармане показывал бы «рвётся» при отличной связи.
+    val networkCalm = listOf(rttLevel, bufLevel, lossLevel, dropLevel).all { it == HealthLevel.OK }
     val rateLevel = when {
-        prev == null -> HealthLevel.OK
+        prev == null || networkCalm -> HealthLevel.OK
         rateFraction >= 0.9f -> HealthLevel.OK
         rateFraction >= 0.6f -> HealthLevel.WARN
         else -> HealthLevel.BAD
