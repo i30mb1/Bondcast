@@ -234,7 +234,7 @@ const SPECS = {
   srs: {
     name: 'srs',
     // Тот же тег, что в docker-compose.yml (почему именно r3 — там же). Менять вместе.
-    Image: 'ossrs/srs:v6.0-r3',
+    Image: 'bondcast-srs:6.0-r3-srtla1',
     Cmd: ['./objs/srs', '-c', 'conf/srs.conf'],
     ExposedPorts: { '1935/tcp': {}, '1985/tcp': {}, '8080/tcp': {}, '10080/udp': {} },
     HostConfig: {
@@ -253,7 +253,7 @@ const SPECS = {
     name: 'srtla-rec',
     Image: 'srtla-rec:latest',
     Entrypoint: ['srtla_rec'],
-    Cmd: ['5000', 'srs', '10080'],
+    Cmd: ['--srtla_port', '5000', '--srt_hostname', 'srs', '--srt_port', '10081'],
     // stop_grace_period из docker-compose.yml: srtla_rec не ловит SIGTERM.
     StopTimeout: 1,
     ExposedPorts: { '5000/udp': {} },
@@ -289,25 +289,6 @@ async function resyncSrtlaRec() {
   } catch (e) {
     if (e.statusCode !== 404) logger.log('panel', 'warn', `не удалось перезапустить srtla-rec вслед за SRS: ${e.message}`);
   }
-}
-
-// Образ SRS берётся из реестра, а не собирается здесь. Обычно его уже скачал
-// compose, но обновление, пришедшее посреди эфира, оставляет SRS на прежнем
-// образе до следующего запуска (см. :updateUp в start.bat) — и нового тега из
-// SPECS на машине ещё нет. Без скачивания «Создать и запустить» упала бы с
-// «No such image».
-async function ensurePulled(image) {
-  try {
-    await docker.getImage(image).inspect();
-    return;
-  } catch (e) {
-    if (e.statusCode !== 404) throw e;
-  }
-  logger.log('panel', 'info', `образа ${image} на машине нет — скачиваю`);
-  const stream = await docker.pull(image);
-  await new Promise((resolve, reject) => {
-    docker.modem.followProgress(stream, (err) => (err ? reject(err) : resolve()));
-  });
 }
 
 const app = express();
@@ -1306,7 +1287,6 @@ app.post('/api/containers/:name/recreate', checkAllowed, async (req, res) => {
     }
 
     await ensureNetwork();
-    if (name === 'srs') await ensurePulled(SPECS[name].Image);
     const container = await docker.createContainer(SPECS[name]);
     await container.start();
     logger.log('panel', 'info', `пересоздание контейнера ${name}: ок`);

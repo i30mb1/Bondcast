@@ -1,0 +1,210 @@
+diff --git a/trunk/src/app/srs_app_srt_conn.cpp b/trunk/src/app/srs_app_srt_conn.cpp
+index 46b194a..a3378ae 100644
+--- a/trunk/src/app/srs_app_srt_conn.cpp
++++ b/trunk/src/app/srs_app_srt_conn.cpp
+@@ -396,11 +396,11 @@ srs_error_t SrsMpegtsSrtConn::acquire_publish()
+     // TODO: FIXME: the code below is repeat in srs_app_rtmp_conn.cpp, refactor it later, use function instead.
+ 
+     // Check whether RTC stream is busy.
++    bool edge = _srs_config->get_vhost_is_edge(req_->vhost);
+ #ifdef SRS_RTC
+     SrsSharedPtr<SrsRtcSource> rtc;
+     bool rtc_server_enabled = _srs_config->get_rtc_server_enabled();
+     bool rtc_enabled = _srs_config->get_rtc_enabled(req_->vhost);
+-    bool edge = _srs_config->get_vhost_is_edge(req_->vhost);
+ 
+     if (rtc_enabled && edge) {
+         rtc_enabled = false;
+@@ -469,6 +469,8 @@ srs_error_t SrsMpegtsSrtConn::do_publishing()
+ 
+     int nb_packets = 0;
+ 
++    SrsSrtlaTuner tuner(srt_fd_);
++
+     // Max udp packet size equal to 1500.
+     char buf[1500];
+     while (true) {
+@@ -500,6 +502,10 @@ srs_error_t SrsMpegtsSrtConn::do_publishing()
+ 
+         ++nb_packets;
+ 
++        if ((err = tuner.on_packet()) != srs_success) {
++            return srs_error_wrap(err, "srt: tune srtla");
++        }
++
+         if ((err = on_srt_packet(buf, nb)) != srs_success) {
+             return srs_error_wrap(err, "srt: process packet");
+         }
+diff --git a/trunk/src/app/srs_app_srt_server.cpp b/trunk/src/app/srs_app_srt_server.cpp
+index 68fab0a..1c060ad 100644
+--- a/trunk/src/app/srs_app_srt_server.cpp
++++ b/trunk/src/app/srs_app_srt_server.cpp
+@@ -19,9 +19,10 @@ using namespace std;
+ SrsSrtEventLoop* _srt_eventloop = NULL;
+ #endif
+ 
+-SrsSrtAcceptor::SrsSrtAcceptor(SrsSrtServer* srt_server)
++SrsSrtAcceptor::SrsSrtAcceptor(SrsSrtServer* srt_server, bool bonded)
+ {
+     port_ = 0;
++    bonded_ = bonded;
+     srt_server_ = srt_server;
+     listener_ = NULL;
+ }
+@@ -125,6 +126,13 @@ srs_error_t SrsSrtAcceptor::set_srt_opt()
+         }
+     }
+ 
++    if (bonded_) {
++        if ((err = srs_srt_set_srtla(listener_->fd())) != srs_success) {
++            return srs_error_wrap(err, "set opt srtla failed");
++        }
++        srs_trace("srt listen for srtla, port=%d", port_);
++    }
++
+     return err;
+ }
+ 
+@@ -206,6 +214,16 @@ srs_error_t SrsSrtServer::listen_srt_mpegts()
+         return srs_error_wrap(err, "srt listen %s:%d", ip.c_str(), port);
+     }
+ 
++    // The second port is for bonding only: direct SRT must keep the default behavior.
++    int bonded_port = srs_srtla_env("SRS_SRTLA_LISTEN", 0);
++    if (bonded_port > 0) {
++        SrsSrtAcceptor* bonded = new SrsSrtAcceptor(this, true);
++        acceptors_.push_back(bonded);
++        if ((err = bonded->listen(ip, bonded_port)) != srs_success) {
++            return srs_error_wrap(err, "srtla listen %s:%d", ip.c_str(), bonded_port);
++        }
++    }
++
+     return err;
+ }
+ 
+diff --git a/trunk/src/app/srs_app_srt_server.hpp b/trunk/src/app/srs_app_srt_server.hpp
+index 5c85424..c9808c4 100644
+--- a/trunk/src/app/srs_app_srt_server.hpp
++++ b/trunk/src/app/srs_app_srt_server.hpp
+@@ -22,11 +22,13 @@ class SrsSrtAcceptor : public ISrsSrtHandler
+ private:
+     std::string ip_;
+     int port_;
++    // Accept the stream from srtla_rec: packets of bonded links arrive out of order.
++    bool bonded_;
+     SrsSrtServer* srt_server_;
+ private:
+     SrsSrtListener* listener_;
+ public:
+-    SrsSrtAcceptor(SrsSrtServer* srt_server);
++    SrsSrtAcceptor(SrsSrtServer* srt_server, bool bonded = false);
+     virtual ~SrsSrtAcceptor();
+ public:
+     virtual srs_error_t listen(std::string ip, int port);
+diff --git a/trunk/src/protocol/srs_protocol_srt.cpp b/trunk/src/protocol/srs_protocol_srt.cpp
+index 8cc5f73..0776692 100644
+--- a/trunk/src/protocol/srs_protocol_srt.cpp
++++ b/trunk/src/protocol/srs_protocol_srt.cpp
+@@ -17,6 +17,8 @@ using namespace std;
+ 
+ #include <srt/srt.h>
+ 
++#include <srs_kernel_utility.hpp>
++
+ // TODO: FIXME: protocol could no include app's header file, so define TAG_SRT in this file.
+ #define TAG_SRT "SRT"
+ 
+@@ -279,6 +281,59 @@ srs_error_t srs_srt_set_rcvbuf(srs_srt_t srt_fd, int rcvbuf)
+     return srs_success;
+ }
+ 
++int srs_srtla_env(const char* name, int def)
++{
++    const char* v = getenv(name);
++    return (v && *v) ? atoi(v) : def;
++}
++
++srs_error_t srs_srt_set_srtla(srs_srt_t srt_fd)
++{
++    bool patches = true;
++    int ttl = srs_srtla_env("SRS_SRTLA_LOSSMAXTTL", 100);
++    SET_SRT_OPT(srt_fd, SRTO_SRTLAPATCHES, patches);
++    SET_SRT_OPT(srt_fd, SRTO_LOSSMAXTTL, ttl);
++    return srs_success;
++}
++
++SrsSrtlaTuner::SrsSrtlaTuner(srs_srt_t srt_fd)
++{
++    srt_fd_ = srt_fd;
++    reorder_ms_ = srs_srtla_env("SRS_SRTLA_REORDER_MS", 250);
++    last_time_ = 0;
++    last_packets_ = 0;
++    ttl_ = 0;
++
++    bool bonded = false;
++    int len = sizeof(bonded);
++    enabled_ = srt_getsockflag(srt_fd, SRTO_SRTLAPATCHES, &bonded, &len) != SRT_ERROR && bonded
++        && srs_srtla_env("SRS_SRTLA_LOSSMAXTTL", 0) == 0;
++}
++
++srs_error_t SrsSrtlaTuner::on_packet()
++{
++    if (!enabled_) return srs_success;
++
++    srs_utime_t now = srs_get_system_time();
++    if (last_time_ && now - last_time_ < SRS_UTIME_SECONDS / 2) return srs_success;
++
++    SRT_TRACEBSTATS st;
++    if (srt_bstats(srt_fd_, &st, 0)) return srs_success;
++
++    if (last_time_) {
++        int64_t packets = st.pktRecvTotal - last_packets_;
++        int ttl = (int)(packets * reorder_ms_ / srs_max(1, srsu2msi(now - last_time_)));
++        ttl = srs_min(200, srs_max(10, ttl));
++        if (ttl != ttl_) {
++            SET_SRT_OPT(srt_fd_, SRTO_LOSSMAXTTL, ttl);
++            ttl_ = ttl;
++        }
++    }
++    last_time_ = now;
++    last_packets_ = st.pktRecvTotal;
++    return srs_success;
++}
++
+ srs_error_t srs_srt_set_tlpktdrop(srs_srt_t srt_fd, bool tlpktdrop)
+ {
+     SET_SRT_OPT(srt_fd, SRTO_TLPKTDROP, tlpktdrop);
+diff --git a/trunk/src/protocol/srs_protocol_srt.hpp b/trunk/src/protocol/srs_protocol_srt.hpp
+index 026025f..27c5b9d 100644
+--- a/trunk/src/protocol/srs_protocol_srt.hpp
++++ b/trunk/src/protocol/srs_protocol_srt.hpp
+@@ -46,6 +46,29 @@ extern srs_error_t srs_srt_set_tsbpdmode(srs_srt_t srt_fd, bool tsbpdmode);
+ extern srs_error_t srs_srt_set_sndbuf(srs_srt_t srt_fd, int sndbuf);
+ extern srs_error_t srs_srt_set_rcvbuf(srs_srt_t srt_fd, int rcvbuf);
+ extern srs_error_t srs_srt_set_tlpktdrop(srs_srt_t srt_fd, bool tlpktdrop);
++// An integer from env, or the default value if not set.
++extern int srs_srtla_env(const char* name, int def);
++// For streams bonded by srtla_rec: a packet which is still on a slower link is not reported as lost.
++// Never use it for direct SRT.
++extern srs_error_t srs_srt_set_srtla(srs_srt_t srt_fd);
++
++// libsrt counts the reorder tolerance in packets, so 200 packets are 0.5s at 4Mbps but 2.6s at 800kbps: a really
++// lost packet is requested too late. Keep the tolerance about the same in time, by the current packet rate.
++class SrsSrtlaTuner
++{
++private:
++    srs_srt_t srt_fd_;
++    bool enabled_;
++    int reorder_ms_;
++    srs_utime_t last_time_;
++    int64_t last_packets_;
++    int ttl_;
++public:
++    SrsSrtlaTuner(srs_srt_t srt_fd);
++    // Call it for each packet, it does the work twice a second. Does nothing if not bonded.
++    srs_error_t on_packet();
++};
++
+ extern srs_error_t srs_srt_set_latency(srs_srt_t srt_fd, int latency);
+ extern srs_error_t srs_srt_set_rcv_latency(srs_srt_t srt_fd, int rcv_latency);
+ extern srs_error_t srs_srt_set_peer_latency(srs_srt_t srt_fd, int peer_latency);

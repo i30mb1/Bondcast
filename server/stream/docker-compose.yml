@@ -26,8 +26,11 @@ services:
     # r3, не r0: в r0 зашит libsrt 1.5.3 с удалённым переполнением стека (CVE-2026-55868 и
     # 55869), до которого дотягивается любой, кто установил SRT-соединение, — а порты 10080
     # и 5000 у стримера открыты в интернет. Исправлено в libsrt 1.5.6, он в SRS с 6.0.192.
-    # Тот же тег стоит в SPECS в panel/server.js — менять вместе.
-    image: ossrs/srs:v6.0-r3
+    # Образ свой: тот же r3 плюс второй SRT-порт 10081 для бондинга (зачем — в srs/Dockerfile).
+    # Наружу 10081 не публикуем, к нему ходит только srtla-rec.
+    # Тот же тег стоит в SPECS в panel/server.js — менять вместе; сменился патч — поднять srtlaN.
+    build: ./srs
+    image: bondcast-srs:6.0-r3-srtla1
     container_name: srs
     command: ["./objs/srs", "-c", "conf/srs.conf"]
     restart: unless-stopped
@@ -46,7 +49,7 @@ services:
     image: srtla-rec:latest
     container_name: srtla-rec
     entrypoint: ["srtla_rec"]
-    command: ["5000", "srs", "10080"]
+    command: ["--srtla_port", "5000", "--srt_hostname", "srs", "--srt_port", "10081"]
     restart: unless-stopped
     # srtla_rec не ловит SIGTERM, поэтому остановка ждала штатные 10 с до SIGKILL (замер:
     # перезапуск 10,5 с против 1,6 с). Сохранять ему при выходе нечего.
