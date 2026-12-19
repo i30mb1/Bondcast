@@ -9,6 +9,9 @@ internal class JoinState {
     /** Сколько REG1 с этого сокета ещё без ответа и когда ушёл последний. */
     var reg1Pending = 0
     var reg1AtNanos = 0L
+
+    /** Когда ушёл первый из них: ответ приходит на него, и по последнему сеть казалась бы быстрее, чем есть. */
+    var reg1FirstNanos = 0L
     var reg1RetryNanos = 0L
     var reopenedAtNanos = 0L
 
@@ -67,7 +70,7 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
         val join = link.join
         if (join.reg1Pending > 0) {
             join.reg1Pending--
-            join.replyNanos = nowNanos - join.reg1AtNanos
+            join.replyNanos = nowNanos - join.reg1FirstNanos
         }
         if (received == null || !GroupId.firstHalfMatches(received, groupId) || received.contentEquals(groupId)) return false
         if (!needsGroup(links, nowNanos)) {
@@ -163,7 +166,7 @@ internal class GroupRegistration(localGroupId: ByteArray, private val params: Wi
 
     private fun sendReg1(link: LinkState, nowNanos: Long, sink: SchedulerActionSink) {
         link.reg = RegState.WAIT_REG2
-        link.join.reg1Pending++
+        if (link.join.reg1Pending++ == 0) link.join.reg1FirstNanos = nowNanos
         link.join.reg1AtNanos = nowNanos
         link.lastSentNanos = nowNanos
         sink.sendOnLink(link.id, SrtlaCodec.reg1(groupId))

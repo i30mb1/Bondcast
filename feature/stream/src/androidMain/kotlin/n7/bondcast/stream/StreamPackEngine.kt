@@ -45,7 +45,7 @@ private const val AUDIO_BPS = 128_000L
  * libsrt повторяет его каждые 250 мс, поэтому ожившая сеть подхватит и начатую попытку. Дольше нельзя: через
  * 15 с тишины сервер забывает группу, и рукопожатие, начатое в старой, в новой уже не закончить.
  */
-private const val BONDING_HANDSHAKE_MS = 10_000
+private const val BONDING_HANDSHAKE_MS = 12_000
 
 internal class StreamPackEngine(
     private val context: Context,

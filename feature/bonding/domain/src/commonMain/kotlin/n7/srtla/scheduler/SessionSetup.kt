@@ -27,10 +27,11 @@ internal class SessionSetup {
         for (link in links) if (link.enabled && !link.timedOut(nowNanos)) send(link, data, length, nowNanos, sink)
     }
 
-    /** Линк только что заработал: libsrt повторит рукопожатие через четверть секунды, а мы отдадим его сейчас. */
+    /** Линк только что заработал: libsrt повторит рукопожатие через 0,25–1 с, а мы отдадим его сейчас. */
     fun onLinkReady(link: LinkState, nowNanos: Long, sink: SchedulerActionSink) {
         // старше — значит, libsrt эту попытку уже бросил
-        if (heldLength == 0 || !link.enabled || nowNanos - heldAtNanos > HOLD_NANOS) return
+        val fresh = if (SrtInspector.isHandshakeInduction(held, heldLength)) HOLD_INDUCTION_NANOS else HOLD_NANOS
+        if (heldLength == 0 || !link.enabled || nowNanos - heldAtNanos > fresh) return
         send(link, held, heldLength, nowNanos, sink)
     }
 
@@ -54,5 +55,9 @@ internal class SessionSetup {
 
     private companion object {
         const val HOLD_NANOS = 300_000_000L
+
+        // С блокирующим сокетом libsrt повторяет раз в секунду. Первый шаг рукопожатия безвреден и опоздав: сервер
+        // ничего не заводит. Опоздавший второй завёл бы у него эфир без хозяина, и новому он отвечал бы «занято»
+        const val HOLD_INDUCTION_NANOS = 1_100_000_000L
     }
 }

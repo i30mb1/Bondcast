@@ -24,6 +24,9 @@ public object SrtInspector {
     }
 
     /** Ответ на рукопожатие с отказом: тип от 1000, у согласия он 1 или отрицательный. */
+    /** Первый шаг рукопожатия. */
+    internal fun isHandshakeInduction(buf: ByteArray, len: Int): Boolean = len >= 40 && Bytes.i32be(buf, 36) == 1
+
     internal fun isHandshakeReject(buf: ByteArray, len: Int): Boolean = len >= 40 && Bytes.i32be(buf, 36) >= 1000
 
     public fun srtAckLastAck(buf: ByteArray, len: Int): Int {

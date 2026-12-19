@@ -73,7 +73,7 @@ private class Pauses(private val old: Boolean) {
 internal fun goLive(opt: Map<String, String>, scenario: String) {
     val plan = goLiveScenarios.getValue(scenario) as GoLive
     val old = opt["pause"] == "old"
-    val handshakeMs = opt["hs"] ?: "10000"
+    val handshakeMs = opt["hs"] ?: "12000"
     val pressed = System.nanoTime()
     fun sec() = (System.nanoTime() - pressed) / 1e9
     val bond = Bond(plan.links.toList(), InetSocketAddress("127.0.0.1", 5_000), trace = opt["trace"] == "1").also { it.start() }
