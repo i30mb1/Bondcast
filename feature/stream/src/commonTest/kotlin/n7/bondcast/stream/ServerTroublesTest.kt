@@ -103,6 +103,44 @@ class ServerTroublesTest {
     }
 
     @Test
+    fun `эфир через внешний адрес моргнул и запрет ни при чём`() = runTest {
+        access = LocalAccess.DENIED
+        answer = HomeSearch.Result(host = null, answered = true)
+        val trouble = troubles()
+        go(StreamPhase.Live(0), 60_000)
+        go(StreamPhase.Retrying(1, "оборвалось"), 4_000)
+        go(StreamPhase.Connecting, 4_000)
+        assertNull(trouble.value)
+        go(StreamPhase.Live(0))
+        // а когда не выходит раз за разом дело уже может быть и в нём
+        fail(2)
+        assertEquals(ServerTrouble.NO_LOCAL_ACCESS, trouble.value)
+    }
+
+    @Test
+    fun `пароль сменён и об этом говорим даже когда сервер устал отвечать`() = runTest {
+        answer = SILENT.copy(wrongPassword = true)
+        val trouble = troubles()
+        fail(1)
+        answer = SILENT
+        go(StreamPhase.Connecting, 12_000)
+        assertEquals(ServerTrouble.PASSWORD_CHANGED, trouble.value)
+        go(StreamPhase.Retrying(2, "не отвечает"), 12_000)
+        assertEquals(ServerTrouble.PASSWORD_CHANGED, trouble.value)
+        // на сервере вернули прежний пароль
+        answer = HomeSearch.Result(host = null, answered = true)
+        advanceTimeBy(12_000)
+        assertEquals(ServerTrouble.REFUSES, trouble.value)
+        // у следующего эфира пароль может быть уже верным
+        answer = SILENT.copy(wrongPassword = true)
+        advanceTimeBy(12_000)
+        go(StreamPhase.Idle)
+        answer = SILENT
+        fail(1)
+        assertEquals(ServerTrouble.NO_ANSWER, trouble.value)
+    }
+
+    @Test
     fun `сервер отвечает а эфир не берёт`() = runTest {
         answer = HomeSearch.Result(host = "192.168.31.133", answered = true)
         val trouble = troubles()

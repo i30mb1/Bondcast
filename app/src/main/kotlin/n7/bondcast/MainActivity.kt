@@ -41,6 +41,7 @@ import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.stream.ServerTrouble
+import n7.bondcast.stream.StreamPhase
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 
@@ -187,11 +188,13 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     } else {
         StreamOverLockScreen(graph.streamController)
         val serverTrouble by graph.serverTroubles.trouble.collectAsState()
+        val phase by graph.streamController.phase.collectAsState()
         LocalNetworkGate(
             localNetwork,
             wanted = currentSettings?.usesLocalNetwork == true,
             needed = currentSettings?.needsLocalNetwork == true,
             blocked = serverTrouble == ServerTrouble.NO_LOCAL_ACCESS,
+            onAir = phase != StreamPhase.Idle,
         )
         StreamScreen(
             controller = graph.streamController,

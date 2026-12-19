@@ -98,8 +98,9 @@ public class HomeSearch internal constructor(
         if (named.isEmpty()) return
         val before = saved(server)
         // По confirmed только что ответили — даже если сам сервер о нём не знает, терять его нельзя. Не спрошенные (новость
-        // пришла по сотовой) тоже остаются: их мог только что вписать человек, а вычеркнет их проверка дома
-        val hosts = homeAddresses(confirmed.toList() + named + before.filter { it !in asked })
+        // пришла по сотовой) тоже остаются: их мог только что вписать человек, а вычеркнет их проверка дома. Дома мы — только
+        // если ответил хоть один домашний: в чужом Wi-Fi молчат все, и это ничего о них не говорит
+        val hosts = homeAddresses(confirmed.toList() + named + before.filter { it !in asked || confirmed.isEmpty() })
         if (hosts.toSet() == before.toSet()) return
         learned.value = Learned(server.password, from = server.hosts, hosts)
         onNews(server.copy(hosts = before), hosts)

@@ -78,25 +78,31 @@ internal fun rememberLocalNetworkAccess(): LocalNetworkAccess {
  * чем это кончится: сама система о причине молчит, эфир просто не подключится.
  *
  * @param wanted доступ пригодится. @param needed без него эфира не будет; когда есть и внешний адрес, об отказе молчим.
- * @param blocked эфир уже не вышел, и дело в этом: с домашним Wi-Fi внешний адрес часто не открывается. Окно показываем
- * один раз, а не на каждую попытку; системное не спрашиваем — на него уже ответили.
+ * @param blocked эфир уже не вышел, и дело в этом: с домашним Wi-Fi внешний адрес часто не открывается. Вышел — окно
+ * закрывается само, иначе оно заслонит кнопки живого эфира. «Позже» действует до конца эфира ([onAir]): причина и так
+ * остаётся на экране карточкой. Системное окно не спрашиваем — на него уже ответили.
  */
 @Composable
-internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, needed: Boolean, blocked: Boolean) {
+internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, needed: Boolean, blocked: Boolean, onAir: Boolean) {
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(wanted, needed) { denied = wanted && !access.request() && needed }
-    LaunchedEffect(blocked) { if (blocked) denied = true }
+    var later by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(onAir) { if (!onAir) later = false }
+    val close = {
+        denied = false
+        if (onAir) later = true
+    }
     // allowed — состояние, по нему окно закроется само; granted — разрешили тем временем в настройках телефона
-    if (!denied || access.allowed || access.granted) return
+    if (!denied && (!blocked || later) || access.allowed || access.granted) return
     AlertDialog(
-        onDismissRequest = { denied = false },
+        onDismissRequest = close,
         title = { Text(stringResource(R.string.app_local_network_title)) },
         text = { Text(stringResource(R.string.app_local_network_text)) },
         confirmButton = {
             TextButton(
                 onClick = {
-                    denied = false
+                    close()
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                     )
@@ -104,7 +110,7 @@ internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, neede
             ) { Text(stringResource(R.string.app_local_network_settings)) }
         },
         dismissButton = {
-            TextButton(onClick = { denied = false }) { Text(stringResource(R.string.app_local_network_later)) }
+            TextButton(onClick = close) { Text(stringResource(R.string.app_local_network_later)) }
         },
     )
 }

@@ -140,6 +140,15 @@ class HomeSearchTest {
     }
 
     @Test
+    fun `в чужом Wi-Fi введённый адрес молчит и это не повод его стирать`() = runTest {
+        val (stale, typed) = "192.168.31.140" to "192.168.31.150"
+        val server = SERVER.copy(hosts = listOf(typed))
+        find(FakeNetwork("cafe", mapOf(OUTSIDE to ours(home = listOf(stale)))), server)
+        assertTrue(news.all { typed in it }, "$news")
+        assertEquals(typed, find(FakeNetwork("wifi", mapOf(typed to ours(home = listOf(stale)))), server).host)
+    }
+
+    @Test
     fun `отвечают и выученный и введённый и остаются оба`() = runTest {
         // у компьютера и кабель, и Wi-Fi; сервер знает только один адрес
         val (cable, typed) = "192.168.31.140" to "192.168.31.150"

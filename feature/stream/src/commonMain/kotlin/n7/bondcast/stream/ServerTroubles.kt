@@ -66,6 +66,10 @@ public class ServerTroubles(
         .map { running -> if (running) settings.first().homeServer else null }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    // Пока пароль у эфира прежний, подойти он не может, а на частые вопросы с неверным паролем сервер перестаёт отвечать.
+    // Без памяти объяснение прыгало бы на «сервер не отвечает», и человек чинил бы исправный сервер
+    private var passwordChanged = false
+
     /** null — эфир идёт, не запущен или причина ещё не ясна. */
     public val trouble: StateFlow<ServerTrouble?> = phase
         .runningFold(0) { failed, now ->
@@ -78,7 +82,12 @@ public class ServerTroubles(
         }
         .distinctUntilChanged()
         .transformLatest { failed ->
-            if (failed == 0) emit(null) else watch(persistent = failed == PERSISTENT)
+            if (failed == 0) {
+                passwordChanged = false
+                emit(null)
+            } else {
+                watch(persistent = failed == PERSISTENT)
+            }
         }
         .distinctUntilChanged()
         .onEach { if (it != null) Log.w(TAG, "эфир не выходит: $it") }
@@ -87,17 +96,19 @@ public class ServerTroubles(
     private suspend fun FlowCollector<ServerTrouble?>.watch(persistent: Boolean) {
         while (true) {
             val server = server.value ?: return
-            val trouble = probe.ask(server)?.let(::explain)
-            // одна попытка срывается и оттого, что сервер ещё не отпустил прежний эфир
-            if (trouble != ServerTrouble.REFUSES || persistent) emit(trouble)
+            val result = probe.ask(server)
+            // Сервер отвечает — значит, до него дойти можно, и одна попытка могла сорваться просто так: связь моргнула или
+            // сервер ещё не отпустил прежний эфир. Винить запрет домашней сети тоже рано: эфир мог идти через внешний адрес
+            if (result?.answered != true || persistent) emit(result?.let(::explain))
             delay(AGAIN)
         }
     }
 
     private fun explain(result: HomeSearch.Result): ServerTrouble {
         val access = access()
+        if (result.answered) passwordChanged = false else if (result.wrongPassword) passwordChanged = true
         return when {
-            result.wrongPassword && !result.answered -> ServerTrouble.PASSWORD_CHANGED
+            passwordChanged -> ServerTrouble.PASSWORD_CHANGED
             access == LocalAccess.DENIED -> ServerTrouble.NO_LOCAL_ACCESS
             result.answered -> ServerTrouble.REFUSES
             access == LocalAccess.UNKNOWN -> ServerTrouble.NO_ANSWER_OR_ACCESS
