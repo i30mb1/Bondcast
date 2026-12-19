@@ -113,13 +113,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             do {
                 try await mixer.attachVideo(device, track: 0) { unit in
                     // стабилизация по умолчанию включена, как и на Android; экран может выключить
-                    unit.preferredVideoStabilizationMode = .auto
+                    unit.preferredVideoStabilizationMode = Self.lowLatencyStabilization(for: device)
                     // Зеркалить захват нельзя: HaishinKit раскатывает флаг на коннекты
                     // AVCaptureVideoDataOutput, а оттуда кадр идёт и в превью, и в кодер —
                     // зрители получали бы надписи задом наперёд. Зеркалим только превью.
                 }
                 currentCamera = device
                 await mirrorPreview(device.position == .front)
+                NSLog("[Camera] стабилизация: %@", Self.name(Self.lowLatencyStabilization(for: device)))
                 if !microphoneAttached {
                     // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
                     // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
@@ -199,8 +200,41 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     func setStabilization(enabled: Bool) {
         Task {
             try? await mixer.configuration(video: 0) { unit in
-                unit.preferredVideoStabilizationMode = enabled ? .auto : .off
+                guard let device = unit.device else { return }
+                unit.preferredVideoStabilizationMode = enabled ? Self.lowLatencyStabilization(for: device) : .off
             }
+        }
+    }
+
+    /// Стабилизация, которая не ломает эфир задержкой.
+    ///
+    /// `.auto` брать нельзя: система выбирает кинематографический режим, а он, по документации
+    /// Apple, «вносит намного большую задержку в тракт захвата» и ест заметно больше памяти.
+    /// На живом телефоне это видно глазом — картинка на экране отстаёт от происходящего.
+    ///
+    /// Берём самый дешёвый из доступных: сперва низколатентный (iOS 17+), затем стандартный.
+    /// Если формат не умеет ни того, ни другого — лучше без стабилизации, чем со скрытым
+    /// откатом в `.off`: неподдерживаемый режим система молча превращает именно в него.
+    private static func lowLatencyStabilization(for device: AVCaptureDevice) -> AVCaptureVideoStabilizationMode {
+        let format = device.activeFormat
+        if #available(iOS 17.0, *), format.isVideoStabilizationModeSupported(.previewOptimized) {
+            return .previewOptimized
+        }
+        if format.isVideoStabilizationModeSupported(.standard) {
+            return .standard
+        }
+        return .off
+    }
+
+    private static func name(_ mode: AVCaptureVideoStabilizationMode) -> String {
+        switch mode {
+        case .off: return "выключена"
+        case .standard: return "стандартная"
+        case .cinematic: return "кинематографическая"
+        case .cinematicExtended: return "расширенная кинематографическая"
+        case .previewOptimized: return "низколатентная"
+        case .auto: return "авто"
+        @unknown default: return "неизвестная (\(mode.rawValue))"
         }
     }
 
