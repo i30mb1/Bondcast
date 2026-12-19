@@ -557,15 +557,26 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// Поэтому при неизвестном положении берём ориентацию интерфейса — как в Moblin (UiUtils.swift).
     @MainActor
     private func captureOrientation() -> AVCaptureVideoOrientation {
-        let device = UIDevice.current.orientation
-        if device.isValidInterfaceOrientation, let known = DeviceUtil.videoOrientation(by: device) {
-            return known
+        // Только горизонтальные положения: эфир всегда горизонтальный, и вертикально держать
+        // телефон — не повод класть кадр на бок. `isValidInterfaceOrientation` сюда не годится,
+        // он считает портрет допустимым, и кадр вставал вертикально.
+        switch UIDevice.current.orientation {
+        case .landscapeLeft, .landscapeRight:
+            if let known = DeviceUtil.videoOrientation(by: UIDevice.current.orientation) { return known }
+        default:
+            break
         }
+        // Телефон вертикально, плашмя или ориентация ещё неизвестна — берём ту горизонталь,
+        // в которой стоит экран: он залочен в ландшафт, так что всегда отвечает осмысленно.
         let interface = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.session.role == .windowApplication }?
-            .interfaceOrientation ?? .landscapeRight
-        return DeviceUtil.videoOrientation(by: interface) ?? .landscapeRight
+            .interfaceOrientation
+        switch interface {
+        case .landscapeLeft: return .landscapeLeft
+        case .landscapeRight: return .landscapeRight
+        default: return appliedOrientation ?? .landscapeRight
+        }
     }
 
     /// Эфир всегда горизонтальный: экран залочен в ландшафт, кадр следует за интерфейсом.
