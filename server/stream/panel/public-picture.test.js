@@ -79,10 +79,37 @@ test('удалённый профиль: видно, что пропало, и �
   assert.doesNotMatch(html, /data-picture="restore"/);
 });
 
+test('кнопка думает — видно, чего ждём', async () => {
+  const { page, render } = openPage();
+  const working = (step) => {
+    page.step = step;
+    vm.runInContext("picturePending = 'all'; pictureStep = step", page);
+    return render(state({ items: [{ ...later, later: false }] }));
+  };
+  assert.match(working(null), /spinner[^]*Меняю настройки OBS/);
+  assert.match(working('Жду, пока OBS откроет камеру «cam»'), /spinner[^]*Жду, пока OBS откроет камеру «cam»/);
+});
+
+test('картинки с камеры ещё нет — не пишем «Всё хорошо»', () => {
+  const { render } = openPage();
+  assert.match(render(state()), /Всё хорошо/);
+  const html = render(state({ opening: ['cam'] }));
+  assert.doesNotMatch(html, /Всё хорошо/);
+  assert.match(html, /Жду картинку с камеры «cam»/);
+});
+
+test('OBS потерял профиль — вместо проверок предлагаем копию', () => {
+  const html = openPage().render({ emptied: 'T', items: [], notes: [], saved: [], result: null });
+  assert.match(html, /потерял настройки профиля «T»/);
+  assert.match(html, /data-picture="revive"/);
+  assert.match(html, /data-picture="dropCopy"/);
+  assert.doesNotMatch(html, /Всё хорошо/);
+});
+
 test('каждая кнопка называет своё действие — пустых запросов страница не шлёт', async () => {
   const { page, sent } = openPage();
-  for (const action of ['all', 'restore', 'force', 'mine', 'adopt', 'forget', 'measure', 'fps']) await vm.runInContext(`runPicture('${action}')`, page);
+  for (const action of ['all', 'restore', 'force', 'mine', 'adopt', 'forget', 'revive', 'dropCopy', 'measure', 'fps']) await vm.runInContext(`runPicture('${action}')`, page);
   const bodies = sent.filter(([, body]) => body).map(([, body]) => body);
-  assert.equal(bodies.length, 8);
+  assert.equal(bodies.length, 10);
   assert.ok(bodies.every((b) => b !== '{}'), bodies.join());
 });

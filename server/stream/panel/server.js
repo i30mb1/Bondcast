@@ -1620,7 +1620,8 @@ async function obsCall(requestType, requestData, timeoutMs = OBS_CALL_TIMEOUT_MS
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           obs.disconnect().catch(() => {});
-          reject(new Error(`OBS не ответил на ${requestType} за ${timeoutMs / 1000} с`));
+          // noAnswer — не отказ: замерший OBS выполнит запрос, когда оживёт (obs-picture.js).
+          reject(Object.assign(new Error(`OBS не ответил на ${requestType} за ${timeoutMs / 1000} с`), { noAnswer: true }));
         }, timeoutMs);
       }),
     ]);

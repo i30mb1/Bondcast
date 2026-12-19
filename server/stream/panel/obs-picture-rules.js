@@ -45,6 +45,8 @@ function isLanHost(host) {
   return /^(localhost$|host\.docker\.internal$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(host || ''));
 }
 
+const hostOf = (url) => (/^[a-z]+:\/\/\[?([^/:?\]]+)/i.exec(String(url || '')) || [])[1] || '';
+
 function wantedKbps(height, fps) {
   if (height >= 1000) return 6000;
   if (height >= 800) return 5000;
@@ -168,6 +170,12 @@ function placeFix(t, canvas, alone) {
   };
 }
 
+// Телефон в эфире, а картинки в OBS ещё нет: какой камера величины, пока не сказать.
+function cameraOpening(src) {
+  const closed = src.settings.close_when_inactive && !src.active;
+  return src.live && !closed && src.places.some((p) => p.transform && p.transform.boundsType === 'OBS_BOUNDS_NONE' && !p.transform.sourceWidth);
+}
+
 // Куда нажать руками — когда панель чисел не видит или поменять их не может.
 function encoderHowto({ kbps, nvenc, mode }) {
   return [
@@ -180,7 +188,8 @@ function encoderHowto({ kbps, nvenc, mode }) {
 }
 
 // Замечание: id — по нему приходит «Исправить»; title — что не так; why — чем плохо зрителю;
-// then — что станет; ops — правки (нет — инструкция howto); live: true — можно прямо в эфире;
+// then — что станет; ops — правки (нет — инструкция howto); у правки rebuild — нужен новый кодер,
+// rebuildBack — он понадобится, только чтобы вернуть; live: true — можно прямо в эфире;
 // measureFirst: true — сначала измерить интернет, без этого число было бы наугад.
 function assess(s) {
   const items = [];
@@ -339,8 +348,9 @@ function assess(s) {
           items.push({
             ...item,
             ops: [
-              // Без нового кодера «Вернуть» не сработает: keyint в старом остался бы до перезапуска OBS.
-              { ...param('SimpleOutput', 'UseAdvanced', true), rebuild: true },
+              // Добавленный keyint OBS подхватит сам при старте эфира, а убранный останется в
+              // старом кодере: новый кодер (и смена профиля) нужен только для «Вернуть».
+              { ...param('SimpleOutput', 'UseAdvanced', true), rebuildBack: true },
               param('SimpleOutput', 'x264Settings', `${rest ? `${rest} ` : ''}keyint=${Math.round(fps * KEYINT_SEC)}`),
             ],
           });
@@ -452,4 +462,4 @@ function assess(s) {
   };
 }
 
-module.exports = { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
+module.exports = { assess, placeFix, cameraOpening, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
