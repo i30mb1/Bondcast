@@ -110,6 +110,25 @@ const teleLinkName = (link) => {
 };
 const TELE_HEAT = ['не грелся', 'тёплый', 'греется', 'горячий', 'очень горячий', 'перегрев', 'вот-вот выключится'];
 
+// Причина из приложения («down:rtt=240/50») — словами; цифры оставляем, по ним ищут причину.
+const TELE_WHY = { loss: 'много потерь', rtt: 'выросла задержка', queue: 'растёт очередь в сети', sndBuf: 'телефон не успевает отправлять' };
+function teleWhy(m) {
+  const [, key, rest] = /^down:(\w+)(?:=(.*))?$/.exec(m || '') || [];
+  return TELE_WHY[key] ? TELE_WHY[key] + (rest ? ` (${rest})` : '') : m;
+}
+
+// Битрейт возвращается мелкими шагами, по два в секунду: без склейки за ними не видно важного.
+function teleMergeRaises(events) {
+  const out = [];
+  for (const e of events) {
+    const last = out[out.length - 1];
+    const raise = e.e === 'abr' && e.to > e.from;
+    if (raise && last && last.raise && e.t - last.t < 15000) Object.assign(last, { t: e.t, to: e.to });
+    else out.push(raise ? { ...e, raise, since: e.t } : e);
+  }
+  return out;
+}
+
 // Вид события → что случилось словами. kind — цвет точки: bad, wait или ok.
 function teleEventText(e) {
   const linkOf = () => TELE_LINKS[e.n] || e.n || 'Сеть';
@@ -121,8 +140,8 @@ function teleEventText(e) {
       return { kind: '', text: 'Телефон подключается', more: e.m };
     case 'abr':
       return e.to < e.from
-        ? { kind: 'wait', text: `Битрейт снижен: ${mbps(e.from)} → ${mbps(e.to)} Мбит/с`, more: e.m }
-        : { kind: '', text: `Битрейт поднят: ${mbps(e.from)} → ${mbps(e.to)} Мбит/с`, more: e.m };
+        ? { kind: 'wait', text: `Битрейт снижен: ${mbps(e.from)} → ${mbps(e.to)} Мбит/с`, more: teleWhy(e.m) }
+        : { kind: '', text: `Битрейт поднят: ${mbps(e.from)} → ${mbps(e.to)} Мбит/с`, more: e.t - e.since >= 1000 ? `за ${teleDuration(e.t - e.since)}` : '' };
     case 'link_up': return { kind: 'ok', text: `${linkOf()}: сеть появилась` };
     case 'link_down': return { kind: 'bad', text: `${linkOf()}: сеть пропала` };
     case 'link_dead': return { kind: 'bad', text: `${linkOf()}: сеть есть, но не отвечает` };
@@ -677,7 +696,7 @@ function teleRenderDetails() {
 
   // Битрейт поднимается десятки раз в час: на длинном отрезке эти строки прятали бы важное.
   const brief = to - from > TELE_BRIEF_MS;
-  const events = teleData.events.filter((e) => e.t >= from - 1000 && e.t <= to + 1000 && !(brief && e.e === 'abr' && e.to > e.from));
+  const events = teleMergeRaises(teleData.events).filter((e) => e.t >= from - 1000 && e.t <= to + 1000 && !(brief && e.e === 'abr' && e.to > e.from));
   document.getElementById('teleEventsTitle').textContent = events.length ? `Что происходило · ${teleNum(events.length)}` : 'Событий на этом отрезке нет';
   // Весь список в страницу не кладём: долгий эфир с плохой связью даёт тысячи событий.
   const shown = events.slice(-300).reverse();
