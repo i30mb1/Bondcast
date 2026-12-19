@@ -29,6 +29,8 @@ public data class WindowParams(
     val overduePackets: Int = 12,
     /** Запас для отставших линков. null — без него, как было до 19.12.2026: для сравнения в тестах и на стенде. */
     val reserve: ReserveParams? = ReserveParams(),
+    /** Не слать то, что опоздает. null — слать всё, как до 19.12.2026: для сравнения в тестах и на стенде. */
+    val late: LateParams? = LateParams(),
 ) {
     public companion object {
         public val DEFAULT: WindowParams = WindowParams()
