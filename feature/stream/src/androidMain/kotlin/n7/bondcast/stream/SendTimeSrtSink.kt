@@ -45,6 +45,9 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
     private var bitrate = 0L
 
     @Volatile
+    private var confirmed = ConfirmedBytes()
+
+    @Volatile
     private var firstTsUs = 0L
 
     @Volatile
@@ -81,6 +84,12 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
             return stats.takeIf { socket.isConnected }
         }
 
+    fun confirmedBytes(stats: Stats): Long {
+        // замок соединения занят — libsrt вместо буфера отдаёт нули, и свободное место в нём тоже ноль
+        val buffer = stats.byteSndBuf.takeIf { stats.byteAvailSndBuf > 0 }
+        return confirmed.total(buffer, stats.byteSndDropTotal)
+    }
+
     private val _isOpenFlow = MutableStateFlow(false)
     override val isOpenFlow = _isOpenFlow.asStateFlow()
 
@@ -103,6 +112,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
 
         firstTsUs = 0L
         latestTsUs = 0L
+        confirmed = ConfirmedBytes()
         socket = CoroutineSrtSocket(coroutineDispatcher)
         socket?.let {
             it.setSockFlag(SockOpt.PAYLOADSIZE, PAYLOAD_SIZE)
@@ -160,7 +170,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         }
 
         try {
-            return socket.send(packet.buffer, buildMsgCtrl(packet))
+            return socket.send(packet.buffer, buildMsgCtrl(packet)).also { confirmed.onSent(it) }
         } catch (t: Throwable) {
             isOnError = true
             if (completionException != null) {

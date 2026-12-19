@@ -102,6 +102,7 @@ internal class BridgeStreamEngine(
             deliveredBytesTotal = it.deliveredBytesTotal,
             // VideoToolbox не отдаёт отставание кодера наружу — на iOS показатель не считается
             encoderLagMs = 0,
+            acksTotal = it.acksTotal,
         )
     }
 

@@ -46,7 +46,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
         put("buf", stats.sndBufferMs)
         put("bufx", second.sndBufferMaxMs)
         put("bw", stats.bandwidthKbps)
-        put("dl", stats.deliveredBytesTotal)
+        put("dl", stats.confirmedBytesTotal)
         put("lost", stats.pktLossTotal)
         put("ret", stats.pktRetransTotal)
         put("drop", stats.pktDropTotal)
