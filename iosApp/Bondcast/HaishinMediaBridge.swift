@@ -135,6 +135,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                     microphoneAttached = true
                 }
                 try await mixer.setFrameRate(frameRate)
+                await applyCameraFrameRate()
                 await applyOrientation()
                 // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
                 // Повторный вызов безопасен — внутри выход по isRunning.
@@ -206,6 +207,26 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         }
     }
 
+    /// Частота кадров самой камере, в обход `mixer.setFrameRate`.
+    ///
+    /// `MediaMixer.setFrameRate` доходит до устройства только в режиме `.passthrough`; с
+    /// оверлеями микшер уходит в `.offscreen` и там меняет лишь частоту своего displayLink,
+    /// а сенсор продолжает снимать на частоте формата — обычно 30 при наших 24. Лишние кадры
+    /// проходят весь тракт и выбрасываются, грея телефон впустую. Способ показан в
+    /// документации самого HaishinKit (MediaMixer.setFrameRate).
+    ///
+    /// Звать нужно и после смены пресета: по заголовку AVCaptureDevice.h смена `sessionPreset`
+    /// сбрасывает `activeVideoMinFrameDuration` к значению формата.
+    private func applyCameraFrameRate() async {
+        try? await mixer.configuration(video: 0) { unit in
+            // формат может не уметь нужную частоту — внутри тогда подбирается другой
+            try? unit.setFrameRate(self.frameRate)
+            guard let device = unit.device else { return }
+            let actual = 1.0 / CMTimeGetSeconds(device.activeVideoMinFrameDuration)
+            NSLog("[Camera] камера снимает %.0f к/с, в эфир %.0f", actual, self.frameRate)
+        }
+    }
+
     /// Стабилизация, которая не ломает эфир задержкой.
     ///
     /// `.auto` брать нельзя: система выбирает кинематографический режим, а он, по документации
@@ -260,6 +281,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             await mixer.setSessionPreset(preset)
             do {
                 try await mixer.setFrameRate(frameRate)
+                // после смены пресета частота камеры сбрасывается к значению формата
+                await applyCameraFrameRate()
                 if let stream = srtStream {
                     try await stream.setVideoSettings(videoSettings)
                     try await stream.setAudioSettings(audioSettings)
