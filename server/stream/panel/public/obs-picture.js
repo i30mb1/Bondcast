@@ -6,11 +6,14 @@
 const PICTURE_POLL_MS = 5000;
 // Раздел закрыт — смотрим изредка, только ради пометки в меню слева.
 const PICTURE_POLL_HIDDEN_MS = 60 * 1000;
+// Камера в OBS открывается 1–2 с: тогда и спрашиваем чаще, чтобы не держать человека в неведении.
+const PICTURE_POLL_OPENING_MS = 2000;
 
 const pictureBodyEl = document.getElementById('pictureBody');
 let pictureState = null;
 let pictureError = null;
 let picturePending = null; // что сейчас делаем: id пункта или имя из PICTURE_ACTIONS
+let pictureStep = null;    // чем занят сервер, пока кнопка «думает»
 let pictureResult = null;  // итог последнего нажатия, держится до следующего
 let picturePolledAt = 0;
 let picturePolling = false;
@@ -91,8 +94,18 @@ const PICTURE_LATER_RESULT = {
   other: 'Остальное — когда выключишь виртуальную камеру или повтор, нажми ещё раз',
 };
 
+// Кнопка может думать несколько секунд — говорим, чего ждём.
+function picturePendingHtml() {
+  if (!picturePending || picturePending === 'measure') return '';
+  return `<div class="status-line"><span class="spinner"></span>${escapeHtml(pictureStep || 'Меняю настройки OBS, это несколько секунд')}</div>`;
+}
+
 function pictureResultHtml() {
   if (!pictureResult) return '';
+  if (pictureResult.name) {
+    const { name, empty } = pictureResult;
+    return `<div class="status-line">${dot('ok')}Вернул настройки профиля${empty ? `. В OBS он теперь называется «${escapeHtml(name)}», а пустой «${escapeHtml(empty)}» можно удалить` : ''}</div>`;
+  }
   const { action, done, failed, later, mine, busy } = pictureResult;
   const back = action === 'restore';
   const lines = [];
@@ -159,6 +172,23 @@ function pictureUplinkHtml(state) {
     </div>`;
 }
 
+// OBS закрыли, пока он записывал профиль, и от настроек ничего не осталось.
+function pictureEmptiedHtml(name) {
+  return `
+    <div class="row">
+      <div class="row-label">
+        <b>OBS потерял настройки профиля «${escapeHtml(name)}»</b>
+        <span class="row-meta">Он закрылся, пока их записывал, и теперь всё в нём по умолчанию. У панели есть копия, сделанная перед последней правкой</span>
+      </div>
+      <div class="row-actions">
+        ${pictureButton('dropCopy', 'Не нужно', 'Забываю…')}
+        ${pictureButton('revive', 'Вернуть из копии', 'Возвращаю…', { primary: true })}
+      </div>
+    </div>
+    ${picturePendingHtml()}
+    ${pictureResultHtml()}`;
+}
+
 function pictureHtml() {
   if (pictureError) {
     return `
@@ -167,7 +197,8 @@ function pictureHtml() {
       <button type="button" data-picture="retry" style="align-self:flex-start">Проверить снова</button>`;
   }
   if (!pictureState) return '<div class="status-line"><span class="spinner"></span>Смотрю настройки OBS…</div>';
-  const { items, notes, summary, busy, saved } = pictureState;
+  if (pictureState.emptied) return pictureEmptiedHtml(pictureState.emptied);
+  const { items, notes, summary, busy, saved, opening = [] } = pictureState;
   const ready = items.filter((i) => i.canFix && !i.later);
   const head = items.length
     ? `
@@ -178,6 +209,8 @@ function pictureHtml() {
         </div>
         ${ready.length > 1 ? pictureButton('all', 'Исправить всё', 'Исправляю…', { primary: true }) : ''}
       </div>`
+    : opening.length ? `
+      <div class="status-line"><span class="spinner"></span>Жду картинку с камеры «${escapeHtml(opening[0])}», чтобы проверить её размер</div>`
     : `
       <div class="flow-step is-compact picture-ok">
         <span class="step-check">${icon('check')}</span>
@@ -185,6 +218,7 @@ function pictureHtml() {
       </div>`;
   return `
     ${head}
+    ${picturePendingHtml()}
     ${pictureResultHtml()}
     ${busy && items.some((i) => i.later) ? `<div class="status-line">${dot('wait')}${PICTURE_BUSY[busy]}</div>` : ''}
     ${items.length ? `<div class="stack-s">${items.map((i) => pictureItemHtml(i, busy)).join('')}</div>` : ''}
@@ -195,7 +229,7 @@ function pictureHtml() {
 }
 
 function renderPicture() {
-  const count = pictureState && !pictureError ? pictureState.items.length : 0;
+  const count = !pictureState || pictureError ? 0 : pictureState.emptied ? 1 : pictureState.items.length;
   pictureNavWhy = count ? `${count} ${pluralRu(count, 'проблема', 'проблемы', 'проблем')}` : '';
   renderSectionNav();
   swapHtml(pictureBodyEl, pictureHtml());
@@ -229,6 +263,13 @@ async function pollPicture() {
   renderPicture();
 }
 
+async function pollPictureStep() {
+  const { step } = await pictureRequest('/step').catch(() => ({ step: null }));
+  if (!picturePending) return;
+  pictureStep = step;
+  renderPicture();
+}
+
 const PICTURE_ACTIONS = {
   all: () => pictureRequest('/fix', { all: true }),
   restore: () => pictureRequest('/restore', { restore: true }),
@@ -236,12 +277,15 @@ const PICTURE_ACTIONS = {
   mine: () => pictureRequest('/restore', { keepMine: true }),
   adopt: () => pictureRequest('/restore', { adopt: true }),
   forget: () => pictureRequest('/restore', { forgetLost: true }),
+  revive: () => pictureRequest('/restore', { revive: true }),
+  dropCopy: () => pictureRequest('/restore', { dropCopy: true }),
   measure: () => pictureRequest('/measure', { measure: true }),
 };
 
 async function runPicture(action) {
   if (picturePending) return;
   picturePending = action;
+  pictureStep = null;
   pictureResult = null;
   renderPicture();
   try {
@@ -269,7 +313,13 @@ document.addEventListener('sectionchange', () => {
 });
 setInterval(() => {
   if (document.hidden) return;
-  if (Date.now() - picturePolledAt >= (pictureOpen() ? PICTURE_POLL_MS : PICTURE_POLL_HIDDEN_MS)) pollPicture();
+  if (picturePending) {
+    pollPictureStep();
+    return;
+  }
+  const opening = pictureState && pictureState.opening && pictureState.opening.length;
+  const every = !pictureOpen() ? PICTURE_POLL_HIDDEN_MS : opening ? PICTURE_POLL_OPENING_MS : PICTURE_POLL_MS;
+  if (Date.now() - picturePolledAt >= every) pollPicture();
 }, 1000);
 renderPicture();
 pollPicture();

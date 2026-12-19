@@ -3,11 +3,17 @@
 // проброшена в панель (docker-compose.yml), поэтому читаем и пишем файл сами. OBS
 // перечитывает его при каждом старте трансляции (AdvancedOutput::UpdateStreamSettings).
 //
+// basic.ini OBS при каждой правке параметра пишет поверх старого: убили его в этот миг — файл
+// пуст, и OBS открывает профиль с настройками по умолчанию. Поэтому перед правкой кладём
+// копию. Лежит она тут же, а не в /data: в basic.ini бывает вход в Twitch, разносить его незачем.
+//
 // В той же папке лежит service.json с ключом трансляции — его не открываем никогда.
 const fs = require('fs');
 const path = require('path');
 
 const FILE = 'streamEncoder.json';
+const INI = 'basic.ini';
+const COPY = `${INI}.bondcast`;
 
 function parseIni(text) {
   const out = {};
@@ -23,7 +29,7 @@ function parseIni(text) {
 
 function createEncoderFile({ dir }) {
   // Папка профиля по его имени: сама папка может называться иначе («Мой_профиль»).
-  function folders(profile) {
+  function folders(profile, file = INI) {
     let names;
     try {
       names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -32,7 +38,7 @@ function createEncoderFile({ dir }) {
     }
     return names.map((name) => {
       try {
-        return { folder: path.join(dir, name), ini: parseIni(fs.readFileSync(path.join(dir, name, 'basic.ini'), 'utf8')) };
+        return { folder: path.join(dir, name), ini: parseIni(fs.readFileSync(path.join(dir, name, file), 'utf8')) };
       } catch (e) {
         return null;
       }
@@ -76,13 +82,42 @@ function createEncoderFile({ dir }) {
   // Тот ли это OBS: метку пишет сам OBS через obs-websocket, мы ищем её в файле.
   function hasMark(folder, key, value) {
     try {
-      return parseIni(fs.readFileSync(path.join(folder, 'basic.ini'), 'utf8'))[key] === value;
+      return readIni(folder)[key] === value;
     } catch (e) {
       return false;
     }
   }
 
-  return { find, read, write, hasMark };
+  const readIni = (folder, file = INI) => parseIni(fs.readFileSync(path.join(folder, file), 'utf8'));
+  // Потерянный профиль: файл пуст или в нём одно имя, которое OBS дописал при запуске.
+  const hasSettings = (ini) => Object.keys(ini).some((key) => /^(Output|SimpleOutput|AdvOut|Video)\./.test(key));
+
+  function copyWhole(from, to) {
+    fs.copyFileSync(from, `${to}.new`); // .tmp рядом пишет сам OBS
+    fs.renameSync(`${to}.new`, to);
+  }
+
+  function keepCopy(folder) {
+    if (hasSettings(readIni(folder))) copyWhole(path.join(folder, INI), path.join(folder, COPY));
+  }
+
+  // Профиль, от настроек которого осталась только наша копия. Имя папки совпадало с именем
+  // профиля — OBS открыл его же, пустым. Не совпадало — завёл рядом новый, а прежний держит
+  // в списке под именем папки.
+  function findLost(profile) {
+    for (const { folder, ini: copy } of folders(profile, COPY)) {
+      try {
+        const ini = readIni(folder);
+        if (!hasSettings(ini)) return { folder, copy, name: ini['General.Name'] || path.basename(folder) };
+      } catch (e) { /* файла нет вовсе — профиль удалили сами */ }
+    }
+    return null;
+  }
+
+  const putCopyBack = (folder) => copyWhole(path.join(folder, COPY), path.join(folder, INI));
+  const dropCopy = (folder) => fs.rmSync(path.join(folder, COPY), { force: true });
+
+  return { find, read, write, hasMark, keepCopy, findLost, putCopyBack, dropCopy };
 }
 
 module.exports = { createEncoderFile, parseIni };
