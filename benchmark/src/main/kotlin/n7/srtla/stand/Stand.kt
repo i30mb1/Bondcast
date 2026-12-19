@@ -83,6 +83,14 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
     "street" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 12.0..24.0) 600 else 6_000 })),
     // одна заминка на секунду: на той же прогулке она уронила битрейт с 4056 до 800
     "hiccup" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 14.0..15.0) 0 else 9_000 })),
+    // сотовая замирает, ничего не теряя: поток и битрейт обязаны вернуться, а картинка — остаться целой
+    "hiccup08" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 10.0..10.8 || it in 20.0..20.8) 0 else 8_000 })),
+    "hiccup14" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 10.0..11.4 || it in 22.0..23.4) 0 else 8_000 })),
+    "hiccup2" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it in 12.0..14.0) 0 else 8_000 })),
+    "freezes" to listOf(LinkSpec("cell", 30, jitterMs = 20, queueMs = 60_000, kbps = { if (it % 7.0 in 3.0..4.4) 0 else 8_000 })),
+    // далёкий сервер: очереди нет, просто отвечает долго. Битрейт обязан дорасти до максимума
+    "far600" to listOf(LinkSpec("cell", 300, jitterMs = 20, queueMs = 60_000, kbps = { 8_000 })),
+    "far1400" to listOf(LinkSpec("cell", 685, jitterMs = 20, queueMs = 60_000, kbps = { 8_000 })),
     // сеть сузилась и такой осталась: сколько раз автобитрейт упрётся в потолок снова
     "step" to listOf(LinkSpec("a", 25, kbps = { if (it > 12.0) 1_200 else 3_500 }), LinkSpec("b", 40, kbps = { if (it > 12.0) 1_200 else 3_500 })),
     "squeeze" to listOf(
@@ -108,9 +116,7 @@ fun main(args: Array<String>) {
     val over = opt["over"]?.toDouble() ?: 1.0
     val floor = opt["floor"]?.toInt() ?: 150
 
-    var params = WindowParams.DEFAULT
-    if (opt["reserve"] == "0") params = params.copy(reserve = null)
-    if (opt["late"] == "0") params = params.copy(late = null)
+    val params = if (opt["reserve"] == "0") WindowParams(reserve = null) else WindowParams.DEFAULT
     val bond = Bond(specs, InetSocketAddress("127.0.0.1", 5_000), params).also { it.start() }
     repeat(50) { if (!bond.established) Thread.sleep(100) }
     if (!bond.established) fail("бондинг не зарегистрировался")
@@ -147,12 +153,11 @@ fun main(args: Array<String>) {
                         nowNanos = System.nanoTime(),
                         rttMs = f[1].toDouble().toInt(),
                         sndBufferMs = f[5].toInt(),
-                        deliveredBytesTotal = f[9].toLong(),
+                        deliveredBytesTotal = f[10].toLong().coerceAtLeast(0L),
                         pktLossTotal = f[2].toInt(),
                         pktDropTotal = f[4].toInt(),
                         linkQueueMs = links.queueMs,
                         lostShare = links.lostShare,
-                        pktHeldTotal = links.heldTotal,
                     ),
                 )
                 if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")
