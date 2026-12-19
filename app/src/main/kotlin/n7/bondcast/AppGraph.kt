@@ -3,9 +3,14 @@ package n7.bondcast
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.home.homeRoute
+import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
@@ -24,6 +29,12 @@ internal class AppGraph(application: Application) {
     // системный буфер logcat уже прокрутится, а свой файл останется
     val sessionLog = sessionLog(application).apply { start() }
     val settingsRepository = SettingsRepository(application)
+
+    // сервер сам называет свой новый домашний адрес — QR-код второй раз не нужен
+    private val homeSearch = homeSearch { server, hosts ->
+        CoroutineScope(Dispatchers.Default).launch { settingsRepository.saveHome(server.password, hosts) }
+    }
+    private val homeRoute = homeRoute(application, homeSearch)
     val thermalMonitor = thermalMonitor(application) { Log.i("Thermal", it) }
     val thermalMitigations = ThermalMitigations()
     val obsController = ObsController(settingsRepository)
@@ -32,18 +43,19 @@ internal class AppGraph(application: Application) {
     val stepsOverlay = StepsOverlay()
     val twitchChat = twitchChat(application)
     val chatController = chatController(listOf(twitchChat.source), settingsRepository)
-    val telemetry = telemetry(application, settingsRepository, thermalMonitor)
+    val telemetry = telemetry(application, settingsRepository, thermalMonitor, homeRoute)
     val streamController =
         StreamController(
             application,
             settingsRepository,
-            srtlaClient(application),
+            srtlaClient(application, homeSearch),
             thermalMitigations,
             object : StreamForeground {
                 override fun start() = StreamService.start(application)
                 override fun stop() = StreamService.stop(application)
             },
             overlayCompositor,
+            homeRoute,
             observer = telemetry,
         )
 }

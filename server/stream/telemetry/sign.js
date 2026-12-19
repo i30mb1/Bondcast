@@ -24,6 +24,12 @@ function signature(password, { session, offset, time }, body) {
     .digest();
 }
 
+// Ответ на вопрос телефона «ты мой сервер?»: доказывает, что пароль знаем и мы. Начало другое, чем
+// у подписи запроса, — иначе её же можно было бы вернуть телефону как ответ.
+function homeSignature(password, nonce, body) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-home\n${nonce}\n${body}`).digest('hex');
+}
+
 // null — заголовки неверны. Смещение и время остаются и строкой: подписана именно она.
 function parseHeaders(headers) {
   const session = headers['x-bondcast-session'];
@@ -44,4 +50,4 @@ function streamHash(name) {
   return crypto.createHash('sha256').update(String(name), 'utf8').digest('hex').slice(0, 8);
 }
 
-module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, parseHeaders, verify, streamHash };
+module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, parseHeaders, verify, streamHash };

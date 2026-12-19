@@ -16,4 +16,6 @@ public data class LinkInfo(
     val window: Int,
     /** В запасе: связь держит, а поток несёт, только когда остальные не справляются. */
     val spare: Boolean = false,
+    /** Идёт на домашний адрес сервера, а не на внешний. */
+    val home: Boolean = false,
 )

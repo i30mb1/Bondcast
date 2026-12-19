@@ -2,10 +2,13 @@
 // Правила ответа — docs/telemetry.md. До проверки подписи сервер ничего не пишет и
 // ничего о себе не говорит: ни что за эфиры лежат, ни сколько места осталось.
 const http = require('http');
-const { parseHeaders, verify } = require('./sign');
+const { homeSignature, parseHeaders, verify } = require('./sign');
+const { homeAddresses } = require('./home');
 
 const MAX_BODY = 256 * 1024;
 const PING_ID = 'ping-check';
+const HOME_ID = 'home-check';
+const NONCE_RE = /^[0-9a-f]{32}$/;
 const MAX_CONNECTIONS = 100;
 const MAX_PER_ADDRESS = 20;
 const RATES = {
@@ -58,17 +61,19 @@ function readBody(req) {
   });
 }
 
-function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS }) {
+function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '' }) {
   const r = { ...RATES, ...rates };
   const takeAddress = createBuckets(r.address, now);
   const takeShared = createBuckets(r.shared, now);
   const takeFailure = createBuckets(r.failure, now);
   const takeSession = createBuckets(r.session, now);
   let lastFailureLog = 0;
+  const homeBody = JSON.stringify({ home: homeAddresses(lanIps) });
 
-  function reply(res, status, body) {
-    const text = body ? JSON.stringify(body) : '';
+  function reply(res, status, body, headers = {}) {
+    const text = typeof body === 'string' ? body : body ? JSON.stringify(body) : '';
     res.writeHead(status, {
+      ...headers,
       ...(text ? { 'Content-Type': 'application/json' } : {}),
       'Content-Length': Buffer.byteLength(text),
       'Cache-Control': 'no-store',
@@ -103,7 +108,8 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
     if (!take(address)) return refuse(req, res, 429);
 
     const isPing = req.url === '/v1/ping';
-    if (req.method !== 'POST' || (!isPing && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
+    const isHome = req.url === '/v1/home';
+    if (req.method !== 'POST' || (!isPing && !isHome && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
     const head = parseHeaders(req.headers);
     if (!head) return refuse(req, res, 400);
     if (Number(req.headers['content-length']) > MAX_BODY) return refuse(req, res, 413);
@@ -126,7 +132,12 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
     if (isPing) {
       return head.session === PING_ID && offset === 0 && body.length === 0 ? reply(res, 200, { ok: true }) : reply(res, 400);
     }
-    if (body.length === 0 || head.session === PING_ID) return reply(res, 400);
+    if (isHome) {
+      const nonce = body.toString('latin1');
+      if (head.session !== HOME_ID || offset !== 0 || !NONCE_RE.test(nonce)) return reply(res, 400);
+      return reply(res, 200, homeBody, { 'X-Bondcast-Sign': homeSignature(store.getPassword(), nonce, homeBody) });
+    }
+    if (body.length === 0 || head.session === PING_ID || head.session === HOME_ID) return reply(res, 400);
     if (!takeSession(head.session)) return reply(res, 429);
     const { status, size } = await store.append({ id: head.session, offset, sentAt: Number(head.time), receivedAt, body, from: address });
     return status === 200 || status === 409 ? reply(res, status, { size }) : reply(res, status);

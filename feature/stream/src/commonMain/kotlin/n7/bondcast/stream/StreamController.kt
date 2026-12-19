@@ -271,7 +271,7 @@ public class StreamController(
                         // relay стартует лениво и переживает SRT-реконнекты;
                         // если старт упал — попробуем снова на следующей итерации
                         val port = localPort
-                            ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort))
+                            ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort, settings.homeServer))
                                 .also { localPort = it }
                         val entrance = srtlaClient.newEntrance() ?: SrtlaEntrance("127.0.0.1", port)
                         settings.copy(

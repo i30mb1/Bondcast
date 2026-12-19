@@ -6,6 +6,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core:logging"))
+            api(project(":feature:home"))
             implementation(project(":core:ui"))
             implementation(project(":feature:qr"))
             implementation(libs.datastore.preferences)

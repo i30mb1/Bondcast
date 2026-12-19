@@ -20,12 +20,20 @@ import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CloseableCoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.bonding.LinkInfo
 import n7.bondcast.bonding.SrtlaTarget
+import n7.bondcast.bonding.net.HomeLinks
+import n7.bondcast.bonding.net.HomeLinksPort
+import n7.bondcast.bonding.net.HomeWatch
 import n7.bondcast.bonding.net.InterfaceEntry
 import n7.bondcast.bonding.net.IpFamily
 import n7.bondcast.bonding.net.LinkCandidate
@@ -34,6 +42,8 @@ import n7.bondcast.bonding.net.numericHost
 import n7.bondcast.bonding.net.resolveServer
 import n7.bondcast.bonding.net.scanInterfaces
 import n7.bondcast.bonding.net.selectLinkCandidates
+import n7.bondcast.home.HomeSearch
+import n7.bondcast.home.IosHomeNetwork
 import n7.bondcast.logging.Log
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
@@ -41,6 +51,7 @@ import n7.srtla.scheduler.RegState
 import n7.srtla.scheduler.SchedulerActionSink
 import n7.srtla.scheduler.SchedulerEvent
 import n7.srtla.scheduler.SrtlaScheduler
+import n7.srtla.scheduler.Transport
 import n7.srtla.time.monotonicNanos
 import platform.posix.EADDRNOTAVAIL
 import platform.posix.EHOSTUNREACH
@@ -73,13 +84,26 @@ internal class IosLinkIoLoop(
     private val scheduler: SrtlaScheduler,
     private val clock: () -> Long = { monotonicNanos() },
     private val scan: () -> List<InterfaceEntry> = ::scanInterfaces,
+    /** null — домашний адрес не ищем. */
+    homeSearch: HomeSearch? = null,
     private val onLinksSnapshot: (List<LinkInfo>) -> Unit = {},
-) : SchedulerActionSink {
+) : SchedulerActionSink,
+    HomeLinksPort<LinkCandidate> {
     private val links = LinkedHashMap<Int, UdpLink>()
-    private val keyToId = HashMap<String, Int>()
+    private val networks = LinkedHashSet<LinkCandidate>()
+    private val homeLinks = HomeLinks(this)
 
-    // когда не удалось поднять линк на интерфейсе — чтобы не долбить его и логи каждую секунду
-    private val failedAt = HashMap<String, Long>()
+    // найденное другим потоком ждёт io-поток здесь
+    private val foundHome = Channel<Pair<LinkCandidate, String>>(Channel.UNLIMITED)
+    private val homeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val homeWatch = target.home?.let { server ->
+        homeSearch?.let { search ->
+            HomeWatch<LinkCandidate>(homeScope, server, search) { network, host ->
+                foundHome.trySend(network to host)
+                wake?.wake()
+            }
+        }
+    }
 
     // общий буфер приёма, закреплён на всё время работы: recv пишет прямо в него, без аллокаций на пакет
     private val scratch = ByteArray(BUF_SIZE)
@@ -95,6 +119,7 @@ internal class IosLinkIoLoop(
     private var servers: List<ResolvedAddress> = emptyList()
     private var serverFamilies: Set<IpFamily> = emptySet()
     private var local: UdpSocket? = null
+    @Volatile
     private var wake: WakePipe? = null
     private var dispatcher: CloseableCoroutineDispatcher? = null
     private var job: Job? = null
@@ -119,8 +144,10 @@ internal class IosLinkIoLoop(
     /** Разрешает сервер, открывает локальный сокет и запускает io-поток. Возвращает локальный порт. */
     fun start(): Int {
         try {
-            servers = resolveServer(target.host, target.port)
-            serverFamilies = servers.mapTo(HashSet()) { it.family }
+            servers = runCatching { resolveServer(target.host, target.port) }
+                .getOrElse { if (homeWatch == null) throw it else emptyList() }
+            // имя не узналось — дома эфир пойдёт и без него, а там IPv4
+            serverFamilies = servers.mapTo(HashSet()) { it.family }.ifEmpty { setOf(IpFamily.V4) }
             scratchPin = scratch.pin()
             fromAddr = nativeHeap.alloc()
             fromLen = nativeHeap.alloc()
@@ -151,6 +178,8 @@ internal class IosLinkIoLoop(
      */
     suspend fun stop() {
         running = false
+        // дождаться: нашедший домашний адрес будит цикл, а запись в закрытый пайп ушла бы в чужой дескриптор
+        homeScope.coroutineContext[Job]?.cancelAndJoin()
         wake?.wake()
         val current = job ?: return
         val finished = withTimeoutOrNull(JOIN_TIMEOUT_MS) { current.join() } != null
@@ -183,6 +212,7 @@ internal class IosLinkIoLoop(
         while (running) {
             val beforePoll = clock()
             if (rescanRequested || beforePoll - lastScanNanos >= RESCAN_NANOS) rescan(beforePoll)
+            drainFoundHome(beforePoll)
             if (pollDirty) rebuildPollSet()
             val fds = pollFds ?: return
             val count = POLL_FIXED + pollLinks.size
@@ -204,6 +234,7 @@ internal class IosLinkIoLoop(
             }
             if (now - lastTickNanos >= TICK_NANOS) {
                 scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
+                homeLinks.tick(now)
                 lastTickNanos = now
                 // на каждом тике: по очереди и зависанию линков автобитрейт снижает поток
                 publishSnapshot(now)
@@ -228,43 +259,77 @@ internal class IosLinkIoLoop(
             }
             return
         }
-        val wanted = candidates.mapTo(HashSet()) { it.key }
-        val gone = links.values.filter { it.candidate.key !in wanted }
-        for (link in gone) removeLink(link, now)
-        for (candidate in candidates) {
-            if (keyToId.containsKey(candidate.key)) continue
-            val failed = failedAt[candidate.key]
-            if (failed != null && now - failed < RETRY_NANOS) continue
-            addLink(candidate, now)
+        val gone = networks - candidates.toSet()
+        val fresh = candidates - networks
+        if (gone.isEmpty() && fresh.isEmpty()) return
+        for (network in gone) {
+            homeWatch?.stop(network)
+            homeLinks.down(network)
+            networks -= network
         }
-        failedAt.keys.retainAll(wanted)
+        for (network in fresh) {
+            networks += network
+            homeLinks.up(network, mayBeHome = network.transport != Transport.CELLULAR, now)
+        }
+        publishSnapshot(now)
     }
 
-    private fun addLink(candidate: LinkCandidate, now: Long) {
-        val server = servers.firstOrNull { it.family == candidate.family } ?: return
-        val socket = try {
-            openSocket(candidate, server)
-        } catch (t: Throwable) {
-            onAddLinkFailed(candidate, now, t)
-            return
+    private fun drainFoundHome(now: Long) {
+        while (true) {
+            val (network, host) = foundHome.tryReceive().getOrNull() ?: return
+            homeLinks.onHome(network, host, now)
+            publishSnapshot(now)
         }
-        failedAt.remove(candidate.key)
+    }
+
+    override fun search(network: LinkCandidate, afterMs: Long) {
+        homeWatch?.start(
+            network,
+            IosHomeNetwork(network.name, network.address),
+            mayBeHome = network.transport != Transport.CELLULAR,
+            afterMs,
+        )
+    }
+
+    override fun isAlive(linkId: Int): Boolean = scheduler.isAlive(linkId, clock())
+
+    override fun open(network: LinkCandidate, home: String?): Int? {
+        val server: ResolvedAddress
+        val socket = try {
+            server = if (home == null) {
+                servers.firstOrNull { it.family == network.family } ?: return null
+            } else {
+                resolveServer(home, requireNotNull(target.home).homePort).first()
+            }
+            openSocket(network, server)
+        } catch (t: Throwable) {
+            Log.w(TAG, "линк ${network.transport} ${network.name} не открылся: ${t.message}")
+            return null
+        }
         val id = nextLinkId++
-        val link = UdpLink(id, candidate, socket)
-        links[id] = link
-        keyToId[candidate.key] = id
+        links[id] = UdpLink(id, network, server, socket)
         pollDirty = true
-        Log.i(TAG, "link #$id up: ${candidate.transport} ${candidate.name} (${candidate.address}) → $server:${target.port}")
-        scheduler.onEvent(SchedulerEvent.LinkUp(id, candidate.transport), now, this)
-        publishSnapshot(now)
+        Log.i(TAG, "link #$id up: ${network.transport} ${network.name} (${network.address}) → $server${if (home != null) " (домашний адрес)" else ""}")
+        val now = clock()
+        scheduler.onEvent(SchedulerEvent.LinkUp(id, network.transport), now, this)
+        return id
+    }
+
+    override fun close(linkId: Int) {
+        val link = links.remove(linkId) ?: return
+        pollDirty = true
+        Log.i(TAG, "link #$linkId down: ${link.transport} ${link.candidate.name} → ${link.server}")
+        scheduler.onEvent(SchedulerEvent.LinkDown(linkId), clock(), this)
+        link.socket.close()
     }
 
     private fun openSocket(candidate: LinkCandidate, server: ResolvedAddress): UdpSocket {
         val ifIndex = if_nametoindex(candidate.name).toInt()
         if (ifIndex == 0) throw PosixException("if_nametoindex(${candidate.name})", errno)
-        val socket = UdpSocket.open(candidate.family)
+        // у домашнего адреса семейство своё: внешний бывает и IPv6
+        val socket = UdpSocket.open(server.family)
         try {
-            socket.bindToInterface(candidate.family, ifIndex)
+            socket.bindToInterface(server.family, ifIndex)
             socket.connect(server)
             return socket
         } catch (t: Throwable) {
@@ -275,9 +340,8 @@ internal class IosLinkIoLoop(
 
     override fun reopenLink(linkId: Int): Boolean {
         val link = links[linkId] ?: return false
-        val server = servers.firstOrNull { it.family == link.candidate.family } ?: return false
         return try {
-            val socket = openSocket(link.candidate, server)
+            val socket = openSocket(link.candidate, link.server)
             link.socket.close()
             link.socket = socket
             pollDirty = true
@@ -287,21 +351,6 @@ internal class IosLinkIoLoop(
             Log.w(TAG, "reopenLink failed on #$linkId ${link.transport}: ${t.message}")
             false
         }
-    }
-
-    private fun onAddLinkFailed(candidate: LinkCandidate, now: Long, error: Throwable) {
-        failedAt[candidate.key] = now
-        Log.w(TAG, "addLink failed for ${candidate.transport} ${candidate.name}: ${error.message}")
-    }
-
-    private fun removeLink(link: UdpLink, now: Long) {
-        links.remove(link.id)
-        keyToId.remove(link.candidate.key)
-        pollDirty = true
-        Log.i(TAG, "link #${link.id} down: ${link.transport} ${link.candidate.name}")
-        scheduler.onEvent(SchedulerEvent.LinkDown(link.id), now, this)
-        link.socket.close()
-        publishSnapshot(now)
     }
 
     private fun rebuildPollSet() {
@@ -418,40 +467,40 @@ internal class IosLinkIoLoop(
         return "$host:$port"
     }
 
-    /** Раз в секунду пересчитывает скорость каждого линка и публикует снимок. Только io-поток. */
-    private fun publishSnapshot(now: Long) {
-        val infos = links.values.map { link ->
-            val elapsed = now - link.lastRateNanos
-            if (elapsed >= RATE_NANOS) {
-                if (link.lastRateNanos != 0L) {
-                    link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
-                }
-                link.lastRateBytes = link.bytesSent
-                link.lastRateNanos = now
+    /** Только io-поток. */
+    private fun publishSnapshot(now: Long) = onLinksSnapshot(homeLinks.snapshot { id -> links[id]?.let { describe(it, now) } })
+
+    /** Раз в секунду заодно пересчитывает скорость линка. */
+    private fun describe(link: UdpLink, now: Long): LinkInfo {
+        val elapsed = now - link.lastRateNanos
+        if (elapsed >= RATE_NANOS) {
+            if (link.lastRateNanos != 0L) {
+                link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
             }
-            val reg = scheduler.regOf(link.id) ?: RegState.NONE
-            if (reg != link.lastLoggedReg) {
-                Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
-                link.lastLoggedReg = reg
-            }
-            val spare = scheduler.isSpare(link.id)
-            if (spare != link.lastLoggedSpare) {
-                Log.i(TAG, "link #${link.id} ${link.transport}: ${if (spare) "в запас" else "в работу"}, очередь ${scheduler.queueMsOf(link.id, now)} мс")
-                link.lastLoggedSpare = spare
-            }
-            LinkInfo(
-                id = link.id,
-                transport = link.transport,
-                reg = reg,
-                alive = scheduler.isAlive(link.id, now),
-                sendRateKbps = link.sendRateKbps,
-                queueMs = scheduler.queueMsOf(link.id, now),
-                inFlight = scheduler.inFlightOf(link.id),
-                window = scheduler.windowOf(link.id),
-                spare = spare,
-            )
+            link.lastRateBytes = link.bytesSent
+            link.lastRateNanos = now
         }
-        onLinksSnapshot(infos)
+        val reg = scheduler.regOf(link.id) ?: RegState.NONE
+        if (reg != link.lastLoggedReg) {
+            Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
+            link.lastLoggedReg = reg
+        }
+        val spare = scheduler.isSpare(link.id)
+        if (spare != link.lastLoggedSpare) {
+            Log.i(TAG, "link #${link.id} ${link.transport}: ${if (spare) "в запас" else "в работу"}, очередь ${scheduler.queueMsOf(link.id, now)} мс")
+            link.lastLoggedSpare = spare
+        }
+        return LinkInfo(
+            id = link.id,
+            transport = link.transport,
+            reg = reg,
+            alive = scheduler.isAlive(link.id, now),
+            sendRateKbps = link.sendRateKbps,
+            queueMs = scheduler.queueMsOf(link.id, now),
+            inFlight = scheduler.inFlightOf(link.id),
+            window = scheduler.windowOf(link.id),
+            spare = spare,
+        )
     }
 
     /** Однострочная сводка для диагностики по логам. */
@@ -485,9 +534,10 @@ internal class IosLinkIoLoop(
     private fun closeQuietly() {
         if (closed) return
         closed = true
+        homeScope.cancel()
         for (link in links.values) runCatching { link.socket.close() }
         links.clear()
-        keyToId.clear()
+        networks.clear()
         pollLinks.clear()
         runCatching { local?.close() }
         local = null
@@ -517,7 +567,6 @@ internal class IosLinkIoLoop(
         const val RATE_NANOS = 1_000_000_000L
         const val SUMMARY_NANOS = 5_000_000_000L
         const val RESCAN_NANOS = 1_000_000_000L
-        const val RETRY_NANOS = 5_000_000_000L
         const val ERROR_LOG_THROTTLE_NANOS = 2_000_000_000L
         const val MAX_READS_PER_WAKE = 64
         const val POLL_FIXED = 2
