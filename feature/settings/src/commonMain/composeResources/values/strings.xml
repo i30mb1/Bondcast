@@ -24,6 +24,8 @@
 
     <string name="settings_host_label">Server host</string>
     <string name="settings_host_info">One IP to rule them all: the SRT server, srtla_rec (for bonding) and the OBS remote all live on this same machine. Change it here, it changes everywhere.\n\nWhat to type:\n• your computer's LAN IP (ipconfig → IPv4)\n• or a cloud address (belabox, IRLToolkit)\n\nThe port on the right depends on bonding: on, it's srtla_rec's port; off, it's the SRT server's port.</string>
+    <string name="settings_home_host_label">Home address</string>
+    <string name="settings_home_host_info">The same server, but on your home network. Comes with the panel's QR code, and the server reports a new one by itself.\n\nOn Wi-Fi the app checks whether your server really answers there. If it does, the stream takes the short way; if not, it goes to the main address. Cellular always uses the main one.\n\nSeveral addresses: separate with commas. Empty: only the main address is used.</string>
     <string name="settings_port_label">Port</string>
 
     <string name="settings_stream_name_label">Stream name</string>

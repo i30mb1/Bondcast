@@ -10,7 +10,7 @@ internal class QrPayloadParserWithLogging(
         val result = delegate.parse(raw)
         val kind = when (result) {
             is QrPayload.ObsConnect -> "ObsConnect(${result.host}:${result.port})"
-            is QrPayload.ServerConfig -> "ServerConfig(host=${result.host}, bonding=${result.bonding})"
+            is QrPayload.ServerConfig -> "ServerConfig(host=${result.host}, home=${result.homeHost}, bonding=${result.bonding})"
             is QrPayload.Unknown -> "Unknown(${result.raw.take(64)})"
         }
         Log.i(TAG, "parse -> $kind")

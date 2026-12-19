@@ -2,9 +2,19 @@ package n7.bondcast.bonding.io
 
 import android.net.Network
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
+import n7.bondcast.bonding.net.HomeLinks
+import n7.bondcast.bonding.net.HomeLinksPort
+import n7.bondcast.bonding.net.HomeWatch
 import n7.bondcast.bonding.net.NetworkProvider
+import n7.bondcast.home.AndroidHomeNetwork
+import n7.bondcast.home.HomeSearch
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
 import n7.srtla.scheduler.RegState
@@ -15,30 +25,53 @@ import n7.srtla.scheduler.Transport
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketAddress
-import java.net.StandardSocketOptions
 import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 private sealed interface NetworkEvent {
-    class Available(val network: Network, val transport: Transport) : NetworkEvent
-    class Lost(val network: Network) : NetworkEvent
+    val network: Network
+
+    class Available(override val network: Network, val transport: Transport) : NetworkEvent
+
+    /** Внешний адрес сервера глазами этой сети. */
+    class Resolved(override val network: Network, val address: InetAddress) : NetworkEvent
+    class Home(override val network: Network, val host: String) : NetworkEvent
+    class Lost(override val network: Network) : NetworkEvent
 }
+
+private class Uplink(val transport: Transport, var outside: InetAddress? = null)
 
 internal class LinkIoLoop(
     private val target: SrtlaTarget,
     private val scheduler: SrtlaScheduler,
     private val provider: NetworkProvider,
     private val clock: () -> Long = { System.nanoTime() },
+    /** null — домашний адрес не ищем. */
+    homeSearch: HomeSearch? = null,
     private val onLinksSnapshot: (List<LinkInfo>) -> Unit = {},
-) : SchedulerActionSink {
+) : SchedulerActionSink,
+    HomeLinksPort<Network> {
     private val selector: Selector = Selector.open()
-    private val local: DatagramChannel = DatagramChannel.open()
+    private var local: DatagramChannel = openLocalEntrance(InetAddress.getByName("127.0.0.1"))
+
+    // открытый, но ещё не подхваченный io-потоком вход; пакеты до этого ждут в сокете
+    private val nextLocal = AtomicReference<DatagramChannel?>()
+
+    /** Куда подключаться SRT: последний открытый вход. */
+    @Volatile
+    private var entrance = local.entrance()
     private val links = LinkedHashMap<Int, BondingLink>()
-    private val networkToId = HashMap<Network, Int>()
+    private val uplinks = HashMap<Network, Uplink>()
+    private val homeLinks = HomeLinks(this)
+    private val homeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val homeWatch = target.home?.let { server ->
+        homeSearch?.let { search -> HomeWatch<Network>(homeScope, server, search) { network, host -> post(NetworkEvent.Home(network, host)) } }
+    }
     private val pendingEvents = ConcurrentLinkedQueue<NetworkEvent>()
     private val closed = AtomicBoolean(false)
     private val scratch = ByteArray(PacketType.MTU + 512)
@@ -53,39 +86,64 @@ internal class LinkIoLoop(
     @Volatile
     private var running = false
     private var callerAddress: SocketAddress? = null
-    private lateinit var remote: InetSocketAddress
+
+    /** Внешний адрес сервера, каким его видит сеть по умолчанию. null — имя не узналось, но дома эфир пойдёт и без него. */
+    private var remote: InetAddress? = null
 
     fun start(): Int {
         try {
-            remote = InetSocketAddress(InetAddress.getByName(target.host), target.port)
-            local.configureBlocking(false)
-            local.setOption(StandardSocketOptions.SO_RCVBUF, LOCAL_BUFFER_BYTES)
-            local.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+            remote = runCatching { InetAddress.getByName(target.host) }.getOrElse { if (homeWatch == null) throw it else null }
             local.register(selector, SelectionKey.OP_READ)
 
             running = true
+            val addresses = ServerAddress(target.host, remote)
             provider.start(
                 onAvailable = { network, transport ->
-                    pendingEvents.add(NetworkEvent.Available(network, transport))
-                    runCatching { selector.wakeup() }
+                    // домашнему адресу внешний не нужен: линк на него не ждёт, пока узнают имя
+                    post(NetworkEvent.Available(network, transport))
+                    addresses.resolve(network) { address -> post(NetworkEvent.Resolved(network, address)) }
                 },
-                onLost = { network ->
-                    pendingEvents.add(NetworkEvent.Lost(network))
-                    runCatching { selector.wakeup() }
-                },
+                onLost = { network -> post(NetworkEvent.Lost(network)) },
             )
 
             thread = Thread({ loop() }, "srtla-io").apply {
                 isDaemon = true
                 start()
             }
-            return (local.localAddress as InetSocketAddress).port
+            return entrance.port
         } catch (t: Throwable) {
             running = false
             runCatching { provider.stop() }
             closeQuietly()
             throw t
         }
+    }
+
+    private fun post(event: NetworkEvent) {
+        pendingEvents.add(event)
+        runCatching { selector.wakeup() }
+    }
+
+    /** Открывает вход на новом адресе, прежний закроет io-поток. Не открылся — остаёмся на прежнем. */
+    fun newEntrance(): SrtlaEntrance {
+        val channel = try {
+            openLocalEntrance(nextLoopback())
+        } catch (t: Throwable) {
+            Log.w(TAG, "новый локальный вход не открылся, остаёмся на ${entrance.host}", t)
+            return entrance
+        }
+        entrance = channel.entrance()
+        nextLocal.getAndSet(channel)?.let { unused -> runCatching { unused.close() } }
+        runCatching { selector.wakeup() }
+        return entrance
+    }
+
+    private fun switchLocal() {
+        val channel = nextLocal.getAndSet(null) ?: return
+        channel.register(selector, SelectionKey.OP_READ)
+        runCatching { local.close() }
+        local = channel
+        callerAddress = null
     }
 
     fun stop() {
@@ -105,6 +163,7 @@ internal class LinkIoLoop(
             if (!running) break
             val now = clock()
             drainNetworkEvents(now)
+            switchLocal()
             val keys = selector.selectedKeys()
             val iterator = keys.iterator()
             while (iterator.hasNext()) {
@@ -115,6 +174,7 @@ internal class LinkIoLoop(
             }
             if (now - lastTickNanos >= TICK_NANOS) {
                 scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
+                homeLinks.tick(now)
                 lastTickNanos = now
                 // на каждом тике: по очереди и зависанию линков автобитрейт снижает поток
                 publishSnapshot(now)
@@ -130,46 +190,91 @@ internal class LinkIoLoop(
     private fun drainNetworkEvents(now: Long) {
         while (true) {
             val event = pendingEvents.poll() ?: break
+            val network = event.network
             when (event) {
-                is NetworkEvent.Available -> addLink(event.network, event.transport, now)
-                is NetworkEvent.Lost -> removeLink(event.network, now)
+                is NetworkEvent.Available -> if (uplinks.putIfAbsent(network, Uplink(event.transport)) == null) {
+                    homeLinks.up(network, mayBeHome = event.transport != Transport.CELLULAR, now)
+                }
+                is NetworkEvent.Resolved -> uplinks[network]?.let {
+                    it.outside = event.address
+                    homeLinks.outsideReady(network, now)
+                }
+                is NetworkEvent.Home -> homeLinks.onHome(network, event.host, now)
+                is NetworkEvent.Lost -> {
+                    homeWatch?.stop(network)
+                    homeLinks.down(network)
+                    uplinks.remove(network)
+                }
             }
+            publishSnapshot(now)
         }
     }
 
-    private fun addLink(network: Network, transport: Transport, now: Long) {
-        if (networkToId.containsKey(network)) return
-        try {
-            val channel = DatagramChannel.open()
-            channel.configureBlocking(false)
-            network.bindSocket(channel.socket())
-            val address = runCatching { network.getByName(target.host) }.getOrNull() ?: remote.address
-            val dest = InetSocketAddress(address, remote.port)
-            channel.connect(dest)
+    override fun search(network: Network, afterMs: Long) {
+        val transport = uplinks[network]?.transport ?: return
+        homeWatch?.start(network, AndroidHomeNetwork(network), mayBeHome = transport != Transport.CELLULAR, afterMs)
+    }
+
+    override fun isAlive(linkId: Int): Boolean = scheduler.isAlive(linkId, clock())
+
+    override fun open(network: Network, home: String?): Int? {
+        val uplink = uplinks[network] ?: return null
+        val dest = if (home == null) {
+            InetSocketAddress(uplink.outside ?: return null, target.port)
+        } else {
+            InetSocketAddress(InetAddress.getByName(home), requireNotNull(target.home).homePort)
+        }
+        return try {
+            val channel = openChannel(network, dest)
             val key = channel.register(selector, SelectionKey.OP_READ)
             val id = nextLinkId++
-            val link = BondingLink(id, network, transport, channel, key)
+            val link = BondingLink(id, network, uplink.transport, channel, key)
             key.attach(link)
             links[id] = link
-            networkToId[network] = id
-            Log.i(TAG, "link #$id up: $transport → $dest")
-            scheduler.onEvent(SchedulerEvent.LinkUp(id, transport), now, this)
-            publishSnapshot(now)
+            Log.i(TAG, "link #$id up: ${uplink.transport} → ${channel.remoteAddress}${if (home != null) " (домашний адрес)" else ""}")
+            val now = clock()
+            scheduler.onEvent(SchedulerEvent.LinkUp(id, uplink.transport), now, this)
+            id
         } catch (t: Throwable) {
-            Log.w(TAG, "addLink failed for $transport", t)
+            Log.w(TAG, "линк ${uplink.transport} → $dest не открылся", t)
+            null
         }
     }
 
-    private fun removeLink(network: Network, now: Long) {
-        val id = networkToId[network] ?: return
-        val link = links.remove(id)
-        networkToId.remove(network)
-        scheduler.onEvent(SchedulerEvent.LinkDown(id), now, this)
-        if (link != null) {
-            runCatching { link.key.cancel() }
-            runCatching { link.channel.close() }
+    override fun close(linkId: Int) {
+        val link = links.remove(linkId) ?: return
+        Log.i(TAG, "link #$linkId down: ${link.transport} → ${link.channel.remoteAddressOrNull()}")
+        scheduler.onEvent(SchedulerEvent.LinkDown(linkId), clock(), this)
+        runCatching { link.key.cancel() }
+        runCatching { link.channel.close() }
+    }
+
+    private fun DatagramChannel.remoteAddressOrNull() = runCatching { remoteAddress }.getOrNull()
+
+    private fun openChannel(network: Network, dest: SocketAddress): DatagramChannel {
+        val channel = DatagramChannel.open()
+        try {
+            channel.configureBlocking(false)
+            network.bindSocket(channel.socket())
+            channel.connect(dest)
+            return channel
+        } catch (t: Throwable) {
+            runCatching { channel.close() }
+            throw t
         }
-        publishSnapshot(now)
+    }
+
+    override fun reopenLink(linkId: Int): Boolean {
+        val link = links[linkId] ?: return false
+        return try {
+            val channel = openChannel(link.network, link.channel.remoteAddress)
+            link.replaceSocket(channel, channel.register(selector, SelectionKey.OP_READ))
+            Log.i(TAG, "link #$linkId ${link.transport}: новый сокет — прежний адрес сервер числит за другой группой")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "reopenLink failed on #$linkId ${link.transport}: $t")
+            false
+        }
     }
 
     private fun readLocal(buf: ByteBuffer, now: Long) {
@@ -246,40 +351,40 @@ internal class LinkIoLoop(
         }
     }
 
-    /** Раз в секунду пересчитывает скорость каждого линка и публикует снимок. Только io-поток. */
-    private fun publishSnapshot(now: Long) {
-        val infos = links.values.map { link ->
-            val elapsed = now - link.lastRateNanos
-            if (elapsed >= RATE_NANOS) {
-                if (link.lastRateNanos != 0L) {
-                    link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
-                }
-                link.lastRateBytes = link.bytesSent
-                link.lastRateNanos = now
+    /** Только io-поток. */
+    private fun publishSnapshot(now: Long) = onLinksSnapshot(homeLinks.snapshot { id -> links[id]?.let { describe(it, now) } })
+
+    /** Раз в секунду заодно пересчитывает скорость линка. */
+    private fun describe(link: BondingLink, now: Long): LinkInfo {
+        val elapsed = now - link.lastRateNanos
+        if (elapsed >= RATE_NANOS) {
+            if (link.lastRateNanos != 0L) {
+                link.sendRateKbps = ((link.bytesSent - link.lastRateBytes) * 8_000_000L / elapsed).toInt()
             }
-            val reg = scheduler.regOf(link.id) ?: RegState.NONE
-            if (reg != link.lastLoggedReg) {
-                Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
-                link.lastLoggedReg = reg
-            }
-            val spare = scheduler.isSpare(link.id)
-            if (spare != link.lastLoggedSpare) {
-                Log.i(TAG, "link #${link.id} ${link.transport}: ${if (spare) "в запас" else "в работу"}, очередь ${scheduler.queueMsOf(link.id, now)} мс")
-                link.lastLoggedSpare = spare
-            }
-            LinkInfo(
-                id = link.id,
-                transport = link.transport,
-                reg = reg,
-                alive = scheduler.isAlive(link.id, now),
-                sendRateKbps = link.sendRateKbps,
-                queueMs = scheduler.queueMsOf(link.id, now),
-                inFlight = scheduler.inFlightOf(link.id),
-                window = scheduler.windowOf(link.id),
-                spare = spare,
-            )
+            link.lastRateBytes = link.bytesSent
+            link.lastRateNanos = now
         }
-        onLinksSnapshot(infos)
+        val reg = scheduler.regOf(link.id) ?: RegState.NONE
+        if (reg != link.lastLoggedReg) {
+            Log.i(TAG, "link #${link.id} ${link.transport}: ${link.lastLoggedReg} → $reg")
+            link.lastLoggedReg = reg
+        }
+        val spare = scheduler.isSpare(link.id)
+        if (spare != link.lastLoggedSpare) {
+            Log.i(TAG, "link #${link.id} ${link.transport}: ${if (spare) "в запас" else "в работу"}, очередь ${scheduler.queueMsOf(link.id, now)} мс")
+            link.lastLoggedSpare = spare
+        }
+        return LinkInfo(
+            id = link.id,
+            transport = link.transport,
+            reg = reg,
+            alive = scheduler.isAlive(link.id, now),
+            sendRateKbps = link.sendRateKbps,
+            queueMs = scheduler.queueMsOf(link.id, now),
+            inFlight = scheduler.inFlightOf(link.id),
+            window = scheduler.windowOf(link.id),
+            spare = spare,
+        )
     }
 
     /** Однострочная сводка для диагностики по логам. */
@@ -289,7 +394,7 @@ internal class LinkIoLoop(
         }.ifEmpty { "нет линков" }
         Log.i(
             TAG,
-            "сводка: target=$remote group=${if (scheduler.isEstablished) "est" else "PENDING"} " +
+            "сводка: target=$remote:${target.port} group=${if (scheduler.isEstablished) "est" else "PENDING"} " +
                 "caller=${if (callerAddress != null) "да" else "НЕТ"} :: $linksSummary",
         )
     }
@@ -310,19 +415,25 @@ internal class LinkIoLoop(
 
     private fun closeQuietly() {
         if (!closed.compareAndSet(false, true)) return
+        homeScope.cancel()
         for (link in links.values) runCatching { link.channel.close() }
         links.clear()
-        networkToId.clear()
+        uplinks.clear()
         runCatching { local.close() }
+        nextLocal.getAndSet(null)?.let { unused -> runCatching { unused.close() } }
         runCatching { selector.close() }
         onLinksSnapshot(emptyList())
+    }
+
+    private fun DatagramChannel.entrance(): SrtlaEntrance {
+        val address = localAddress as InetSocketAddress
+        return SrtlaEntrance(requireNotNull(address.address.hostAddress), address.port)
     }
 
     private companion object {
         const val TAG = "SrtlaIo"
         const val TICK_MS = 200L
         const val LOCAL_BATCH = 64
-        const val LOCAL_BUFFER_BYTES = 1024 * 1024
         const val JOIN_TIMEOUT_MS = 500L
         const val TICK_NANOS = 200_000_000L
         const val RATE_NANOS = 1_000_000_000L

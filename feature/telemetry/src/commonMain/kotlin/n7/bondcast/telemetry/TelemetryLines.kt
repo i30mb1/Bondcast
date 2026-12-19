@@ -46,7 +46,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
         put("buf", stats.sndBufferMs)
         put("bufx", second.sndBufferMaxMs)
         put("bw", stats.bandwidthKbps)
-        put("dl", stats.deliveredBytesTotal)
+        put("dl", stats.confirmedBytesTotal)
         put("lost", stats.pktLossTotal)
         put("ret", stats.pktRetransTotal)
         put("drop", stats.pktDropTotal)
@@ -76,6 +76,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
                     put("fl", link.inFlight)
                     put("w", link.window)
                     if (link.spare) put("sp", true)
+                    if (link.home) put("hm", true)
                 }
             }
         }

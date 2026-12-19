@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.home.HomeServer
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryAddress
@@ -47,7 +48,7 @@ internal class TelemetryImpl(
     context: CoroutineContext = SupervisorJob() + Dispatchers.Default.limitedParallelism(1),
 ) : Telemetry {
 
-    private data class Config(val enabled: Boolean, val password: String, val address: TelemetryAddress?)
+    private data class Config(val enabled: Boolean, val password: String, val address: TelemetryAddress?, val home: HomeServer?)
 
     /** Идущий сеанс. Помним его и при выключенной записи: включить её могут посреди эфира. */
     private class Session(val settings: StreamSettings) {
@@ -65,7 +66,7 @@ internal class TelemetryImpl(
     // диск встал намертво — теряем строки, а не память
     private val events = Channel<() -> Unit>(QUEUE)
 
-    private var config = Config(enabled = false, password = "", address = null)
+    private var config = Config(enabled = false, password = "", address = null, home = null)
     private var session: Session? = null
     private var heat: ThermalState? = null
     private var charge: PowerState? = null
@@ -85,7 +86,7 @@ internal class TelemetryImpl(
             launch { for (event in events) quietly(event) }
             launch {
                 settings
-                    .map { Config(it.telemetryEnabled, it.telemetryPassword, it.telemetryAddress) }
+                    .map { Config(it.telemetryEnabled, it.telemetryPassword, it.telemetryAddress, it.homeServer) }
                     .distinctUntilChanged()
                     .collect { new -> quietly { apply(new) } }
             }
@@ -166,7 +167,7 @@ internal class TelemetryImpl(
     override suspend fun check(settings: StreamSettings): TelemetryCheck {
         val address = settings.telemetryAddress ?: return TelemetryCheck.NO_ANSWER
         if (settings.telemetryPassword.isEmpty()) return TelemetryCheck.WRONG_PASSWORD
-        val answer = api.ping(TelemetryServer(address, settings.telemetryPassword))
+        val answer = api.ping(TelemetryServer(address, settings.telemetryPassword, settings.homeServer))
         if (answer == TelemetryCheck.OK) {
             post {
                 round++
@@ -226,8 +227,9 @@ internal class TelemetryImpl(
         // в эфире — на сервер этого эфира, даже если адрес в настройках уже сменили
         val running = session
         val address = if (running != null) running.settings.telemetryAddress else config.address
+        val home = if (running != null) running.settings.homeServer else config.home
         target.value = if (config.enabled && config.password.isNotEmpty() && address != null) {
-            Target(TelemetryServer(address, config.password), live = running != null, round)
+            Target(TelemetryServer(address, config.password, home), live = running != null, round)
         } else {
             null
         }

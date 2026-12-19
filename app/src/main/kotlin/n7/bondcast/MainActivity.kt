@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import n7.bondcast.camerax.AndroidCameraHost
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
@@ -87,6 +88,8 @@ internal class MainActivity : ComponentActivity() {
             "cfg_bonding",
             "cfg_srtla_host",
             "cfg_srtla_port",
+            "cfg_home_host",
+            "cfg_server_password",
         )
 
         private fun hasSeedExtras(intent: Intent): Boolean = SEED_KEYS.any(intent::hasExtra)
@@ -98,6 +101,8 @@ internal class MainActivity : ComponentActivity() {
             bondingEnabled = intent.getBooleanExtra("cfg_bonding", current.bondingEnabled),
             srtlaHost = intent.getStringExtra("cfg_srtla_host") ?: current.srtlaHost,
             srtlaPort = intent.getIntExtra("cfg_srtla_port", current.srtlaPort),
+            homeHost = intent.getStringExtra("cfg_home_host") ?: current.homeHost,
+            telemetryPassword = intent.getStringExtra("cfg_server_password") ?: current.telemetryPassword,
             onboardingCompleted = true,
         )
     }
@@ -217,7 +222,11 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         )
     } else {
         StreamOverLockScreen(graph.streamController)
-        LocalNetworkGate(localNetwork, needed = currentSettings?.usesLocalNetwork == true)
+        LocalNetworkGate(
+            localNetwork,
+            wanted = currentSettings?.usesLocalNetwork == true,
+            needed = currentSettings?.needsLocalNetwork == true,
+        )
         StreamScreen(
             controller = graph.streamController,
             settings = currentSettings,

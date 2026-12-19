@@ -5,10 +5,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import n7.bondcast.bonding.CellularWaker
+import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.home.homeRoute
+import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.Log
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.obs.ObsController
@@ -17,6 +21,7 @@ import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.StreamController
+import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.networkArrivals
 import n7.bondcast.telemetry.telemetry
@@ -33,6 +38,12 @@ internal class AppContainer(bridge: MediaBridge) {
     // пишем с самого старта: к моменту жалобы в настройках журнал системы уже прокрутится
     val sessionLog = sessionLog(header()).apply { start() }
     val settingsRepository = SettingsRepository()
+
+    // сервер сам называет свой новый домашний адрес — QR-код второй раз не нужен
+    private val homeSearch = homeSearch { server, hosts ->
+        CoroutineScope(Dispatchers.Default).launch { settingsRepository.saveHome(server.password, hosts) }
+    }
+    private val homeRoute = homeRoute(homeSearch, ::homeInterface)
     val thermalMonitor = thermalMonitor { Log.i("Thermal", it) }
     val thermalMitigations = ThermalMitigations()
     val obsController = ObsController(settingsRepository)
@@ -42,7 +53,7 @@ internal class AppContainer(bridge: MediaBridge) {
     val twitchChat = twitchChat()
     val chatController = chatController(listOf(twitchChat.source), settingsRepository)
     val cameraHost = BridgeCameraHost(bridge)
-    val telemetry = telemetry(settingsRepository, thermalMonitor)
+    val telemetry = telemetry(settingsRepository, thermalMonitor, homeRoute)
     val streamController = StreamController(
         settingsRepository = settingsRepository,
         srtlaClient = srtlaClient(
@@ -51,6 +62,7 @@ internal class AppContainer(bridge: MediaBridge) {
 
                 override fun stop() = bridge.stopCellularWake()
             },
+            homeSearch = homeSearch,
         ),
         mitigations = thermalMitigations,
         // Фоновой службы, как на Android, у iOS нет: свернул приложение — камера останавливается
@@ -61,7 +73,7 @@ internal class AppContainer(bridge: MediaBridge) {
             override fun stop() = Unit
         },
         engineFactory = { initialCameraId ->
-            BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged)
+            StreamEngineWithHomeAddress(BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged), homeRoute)
         },
         observer = telemetry,
         networkArrivals = networkArrivals(),

@@ -2,6 +2,7 @@ package n7.bondcast.stream
 
 import android.app.Application
 import n7.bondcast.bonding.SrtlaClient
+import n7.bondcast.home.HomeRoute
 import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.thermal.ThermalMitigations
@@ -15,6 +16,7 @@ public fun StreamController(
     mitigations: ThermalMitigations,
     foreground: StreamForeground,
     overlayCompositor: OverlayCompositor,
+    homeRoute: HomeRoute,
     observer: StreamObserver = StreamObserver.None,
 ): StreamController {
     val usbMonitor = usbCameraMonitor(application)
@@ -23,7 +25,9 @@ public fun StreamController(
         srtlaClient = srtlaClient,
         mitigations = mitigations,
         foreground = foreground,
-        engineFactory = { initialCameraId -> StreamPackEngine(application, overlayCompositor, initialCameraId) },
+        engineFactory = { initialCameraId ->
+            StreamEngineWithHomeAddress(StreamPackEngine(application, overlayCompositor, initialCameraId), homeRoute)
+        },
         usbCameraConnected = usbMonitor.connected,
         observer = observer,
         networkArrivals = networkArrivals(application),

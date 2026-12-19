@@ -1,0 +1,88 @@
+package n7.bondcast.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class HomeAddressTest {
+
+    private val both = StreamSettings(
+        host = "203.0.113.7",
+        bondingEnabled = true,
+        srtlaHost = "203.0.113.7",
+        srtlaPort = 5001,
+        homeHost = "192.168.31.133,10.0.0.5",
+        telemetryPassword = "k7m2pqrs",
+    )
+
+    private val repository = SettingsRepository(
+        object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                transform(data.value).also { data.value = it }
+        },
+    )
+
+    private suspend fun saved() = repository.settings.first()
+
+    @Test
+    fun `из кода с двумя адресами получается один сервер`() {
+        val server = both.homeServer!!
+        assertEquals(listOf("192.168.31.133", "10.0.0.5"), server.hosts)
+        assertEquals("203.0.113.7" to 5001, server.outsideHost to server.outsidePort)
+        // дома роутер порты не меняет, поэтому там всегда свои порты сервера
+        assertEquals(5000, server.homePort)
+    }
+
+    @Test
+    fun `настроенный раньше телефон работает как раньше`() {
+        assertNull(both.copy(homeHost = "").homeServer)
+        assertFalse(both.copy(homeHost = "").usesLocalNetwork)
+        assertNull(StreamSettings(host = "192.168.31.133", telemetryPassword = "k7m2pqrs").homeServer)
+    }
+
+    @Test
+    fun `проверить сервер нечем и домашний адрес не нужен`() {
+        assertNull(both.copy(telemetryPassword = "").homeServer)
+        assertNull(both.copy(homeHost = "8.8.8.8").homeServer)
+        assertNull(both.copy(homeHost = "203.0.113.7").homeServer)
+        // Twitch напрямую: своего сервера нет
+        assertNull(both.copy(twitchDirectEnabled = true).homeServer)
+    }
+
+    @Test
+    fun `с двумя адресами доступ к домашней сети пригодится но не обязателен`() {
+        assertTrue(both.usesLocalNetwork)
+        assertFalse(both.needsLocalNetwork)
+        val onlyHome = both.copy(srtlaHost = "192.168.31.133", homeHost = "")
+        assertTrue(onlyHome.usesLocalNetwork)
+        assertTrue(onlyHome.needsLocalNetwork)
+    }
+
+    @Test
+    fun `сервер назвал новый адрес и остальное не тронуто`() = runTest {
+        repository.save(both)
+        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        assertEquals(both.copy(homeHost = "192.168.31.140"), saved())
+    }
+
+    @Test
+    fun `запоздалая новость не портит другие настройки`() = runTest {
+        // уже отсканировали код другого сервера
+        repository.save(both.copy(telemetryPassword = "другой"))
+        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        assertEquals(both.homeHost, saved().homeHost)
+        // или перешли на один адрес
+        repository.save(both.copy(homeHost = ""))
+        repository.saveHome("k7m2pqrs", listOf("192.168.31.140"))
+        assertEquals("", saved().homeHost)
+    }
+}

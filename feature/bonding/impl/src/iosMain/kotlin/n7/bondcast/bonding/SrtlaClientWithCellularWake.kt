@@ -16,6 +16,8 @@ internal class SrtlaClientWithCellularWake(
         return delegate.start(target)
     }
 
+    override suspend fun newEntrance(): SrtlaEntrance? = delegate.newEntrance()
+
     override suspend fun stop() {
         try {
             delegate.stop()

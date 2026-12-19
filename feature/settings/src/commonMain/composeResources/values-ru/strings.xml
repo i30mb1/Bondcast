@@ -24,6 +24,8 @@
 
     <string name="settings_host_label">Хост сервера</string>
     <string name="settings_host_info">Один IP на всё: SRT-сервер, srtla_rec для бондинга и пульт OBS живут на этой машине. Меняешь тут — меняется везде.\n\nЧто вписать:\n• IP компа в локалке (ipconfig → IPv4)\n• или адрес облака (belabox, IRLToolkit)\n\nПорт справа зависит от бондинга: с ним — порт srtla_rec, без — SRT-порт сервера.</string>
+    <string name="settings_home_host_label">Домашний адрес</string>
+    <string name="settings_home_host_info">Тот же сервер, но в домашней сети. Приходит с QR-кодом из панели, а новый сервер сообщит сам.\n\nПо Wi-Fi приложение проверяет, правда ли там отвечает твой сервер. Отвечает — эфир идёт коротким путём, нет — на основной адрес. Сотовая всегда идёт на основной.\n\nНесколько адресов — через запятую. Пусто — только основной адрес.</string>
     <string name="settings_port_label">Порт</string>
 
     <string name="settings_stream_name_label">Имя стрима</string>

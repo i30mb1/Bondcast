@@ -76,6 +76,12 @@ internal object TestPackets {
         return buf
     }
 
+    fun regErr(): ByteArray {
+        val buf = ByteArray(2)
+        putU16(buf, 0, PacketType.SRTLA_REG_ERR)
+        return buf
+    }
+
     fun receiverId(senderId: ByteArray): ByteArray {
         val id = senderId.copyOf()
         val half = PacketType.SRTLA_ID_LEN / 2

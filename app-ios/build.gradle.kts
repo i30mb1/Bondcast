@@ -15,6 +15,7 @@ kotlin {
             implementation(project(":core:logging"))
             implementation(project(":core:ui"))
             implementation(project(":feature:bonding:impl"))
+            implementation(project(":feature:home"))
             implementation(project(":feature:settings"))
             implementation(project(":feature:thermal"))
             implementation(project(":feature:obs"))

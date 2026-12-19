@@ -20,6 +20,8 @@ public sealed interface QrPayload {
         val obsPassword: String? = null,
         /** Пароль приёма данных об эфире. */
         val telemetryPassword: String? = null,
+        /** Домашние адреса того же сервера через запятую; [host] тогда внешний. */
+        val homeHost: String? = null,
     ) : QrPayload
 
     public data class Unknown(val raw: String) : QrPayload

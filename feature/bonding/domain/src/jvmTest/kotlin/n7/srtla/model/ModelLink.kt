@@ -1,5 +1,7 @@
 package n7.srtla.model
 
+import n7.srtla.protocol.PacketType
+import n7.srtla.protocol.SrtInspector
 import java.util.ArrayDeque
 import kotlin.random.Random
 
@@ -20,6 +22,11 @@ internal class LinkSpec(
 internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolean, private val random: Random) {
     private class Item(val data: ByteArray, var bytes: Double, val arriveAt: Double = 0.0)
 
+    /**
+     * Удача пакетов регистрации — отдельно: иначе лишний оклик в начале сдвигал бы всю последовательность, и
+     * правка регистрации меняла бы числа, которые к ней отношения не имеют.
+     */
+    private val setupRandom = Random(SETUP_SEED)
     private val waiting = ArrayDeque<Item>()
     private val flying = ArrayDeque<Item>()
     private var waitingBytes = 0.0
@@ -27,11 +34,14 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
 
     fun offer(data: ByteArray, length: Int, nowMs: Double) {
         val sec = nowMs / 1000
-        if (spec.dead(sec) || random.nextDouble() < spec.loss) return
+        if (spec.dead(sec) || luck(data).nextDouble() < spec.loss) return
         if (limited && waitingBytes > spec.queueMs * maxOf(spec.kbps(sec), QUEUE_AT_LEAST_KBPS) / 8) return
         waiting.add(Item(data.copyOf(length), length.toDouble()))
         waitingBytes += length
     }
+
+    private fun luck(data: ByteArray) =
+        if (SrtInspector.srtType(data, data.size) in PacketType.SRTLA_REG1..PacketType.SRTLA_REG_NAK) setupRandom else random
 
     /** Одна миллисекунда работы сети; отдаёт всё, что успело доехать. */
     fun step(nowMs: Double, deliver: (ByteArray) -> Unit) {
@@ -47,7 +57,7 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
             if (head.bytes > 0) break
             waiting.poll()
             if (spec.dead(nowMs / 1000)) continue
-            lastArrive = maxOf(lastArrive, nowMs + spec.delayMs + random.nextDouble() * spec.jitterMs)
+            lastArrive = maxOf(lastArrive, nowMs + spec.delayMs + luck(head.data).nextDouble() * spec.jitterMs)
             flying.add(Item(head.data, 0.0, lastArrive))
         }
         while (true) {
@@ -58,6 +68,7 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
     }
 
     private companion object {
+        const val SETUP_SEED = 19122026
         const val QUEUE_AT_LEAST_KBPS = 300.0
     }
 }

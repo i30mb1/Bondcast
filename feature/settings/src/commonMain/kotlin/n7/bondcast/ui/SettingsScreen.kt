@@ -84,6 +84,7 @@ public fun SettingsScreen(
 ) {
     // один IP на всё: SRT-сервер, srtla_rec и пульт OBS живут на этой машине
     var host by remember { mutableStateOf(initial.srtlaHost.ifBlank { initial.obsHost.ifBlank { initial.host } }) }
+    var homeHost by rememberSaveable { mutableStateOf(initial.homeHost) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var streamName by remember { mutableStateOf(initial.streamName) }
     var passphrase by remember { mutableStateOf(initial.passphrase) }
@@ -170,6 +171,7 @@ public fun SettingsScreen(
         bondingEnabled = bonding && !twitchDirect,
         srtlaHost = host.trim(),
         srtlaPort = srtlaPortInt ?: 5000,
+        homeHost = homeHost.trim(),
         // пульт OBS не сочетается со стримом напрямую в Twitch — нет своей машины-сервера
         obsEnabled = obsEnabled && !twitchDirect,
         obsHost = host.trim(),
@@ -226,7 +228,11 @@ public fun SettingsScreen(
                     }
 
                     is QrPayload.ServerConfig -> {
-                        (payload.host ?: payload.srtlaHost)?.let { host = it }
+                        (payload.host ?: payload.srtlaHost)?.let {
+                            host = it
+                            // и пустой тоже: прежний домашний адрес был от другого сервера
+                            homeHost = payload.homeHost.orEmpty()
+                        }
                         payload.port?.let { port = it.toString() }
                         payload.srtlaPort?.let { srtlaPort = it.toString() }
                         payload.streamName?.let { streamName = it }
@@ -484,6 +490,8 @@ public fun SettingsScreen(
                         ) {
                             Column {
                                 RowDivider()
+                                HomeHostField(value = homeHost, onValueChange = { homeHost = it })
+                                RowDivider()
                                 DiscordSwitchRow(
                                     label = stringResource(Res.string.settings_bonding_label),
                                     checked = bonding,
@@ -612,6 +620,7 @@ public fun SettingsScreen(
                             bondingEnabled = bonding && !twitchDirect,
                             srtlaHost = host.trim(),
                             srtlaPort = srtlaPortInt?.takeIf { srtlaPortValid } ?: TELEMETRY_PORT,
+                            homeHost = homeHost,
                             twitchDirectEnabled = twitchDirect,
                             telemetryEnabled = telemetryEnabled,
                             telemetryPassword = telemetryPassword.trim(),
