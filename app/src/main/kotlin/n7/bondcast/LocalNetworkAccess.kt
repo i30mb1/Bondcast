@@ -76,12 +76,14 @@ internal fun rememberLocalNetworkAccess(): LocalNetworkAccess {
 /**
  * Сервер или OBS в домашней сети — просим доступ до эфира, а не посреди него. Отказали — говорим,
  * чем это кончится: сама система о причине молчит, эфир просто не подключится.
+ *
+ * @param wanted доступ пригодится. @param needed без него эфира не будет; когда есть и внешний адрес, об отказе молчим.
  */
 @Composable
-internal fun LocalNetworkGate(access: LocalNetworkAccess, needed: Boolean) {
+internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, needed: Boolean) {
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(needed) { denied = needed && !access.request() }
+    LaunchedEffect(wanted, needed) { denied = wanted && !access.request() && needed }
     if (!denied || access.allowed) return
     AlertDialog(
         onDismissRequest = { denied = false },

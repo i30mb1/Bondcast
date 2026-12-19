@@ -29,17 +29,20 @@ internal class QrPayloadParserImpl : QrPayloadParser {
             .associate { pair ->
                 pair.substringBefore('=') to decode(pair.substringAfter('=', ""))
             }
+        // код «дома, по Wi-Fi»: старым сборкам host — домашний, а внешний лежит рядом
+        val outside = params["outside"]?.ifBlank { null }
         return QrPayload.ServerConfig(
-            host = params["host"],
+            host = outside ?: params["host"],
             port = params["port"]?.toIntOrNull(),
             streamName = params["name"],
             passphrase = params["pass"],
             bonding = params["bonding"]?.let { it == "1" || it.equals("true", ignoreCase = true) },
-            srtlaHost = params["srtlaHost"],
+            srtlaHost = outside ?: params["srtlaHost"],
             srtlaPort = params["srtlaPort"]?.toIntOrNull(),
             obsPort = params["obsPort"]?.toIntOrNull(),
             obsPassword = params["obsPass"],
             telemetryPassword = params["telemetry"]?.ifBlank { null },
+            homeHost = if (outside == null) params["home"]?.ifBlank { null } else params["host"],
         )
     }
 

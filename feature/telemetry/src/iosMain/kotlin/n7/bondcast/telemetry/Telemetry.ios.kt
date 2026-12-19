@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.io.files.Path
+import n7.bondcast.home.HomeRoute
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.thermal.ThermalMonitor
 import platform.Foundation.NSApplicationSupportDirectory
@@ -29,7 +30,7 @@ import kotlin.experimental.ExperimentalNativeApi
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 
-public fun telemetry(settings: SettingsRepository, thermal: ThermalMonitor): Telemetry {
+public fun telemetry(settings: SettingsRepository, thermal: ThermalMonitor, homeRoute: HomeRoute): Telemetry {
     // не Caches: его система чистит сама
     val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String
     val dir = "$support/telemetry"
@@ -37,7 +38,9 @@ public fun telemetry(settings: SettingsRepository, thermal: ThermalMonitor): Tel
     return TelemetryImpl(
         settings = settings.settings,
         files = TelemetryFiles(Path(dir.also(::keepOutOfBackup))),
-        api = TelemetryApiWithLogging(TelemetryApiImpl(http) { Clock.System.now().toEpochMilliseconds() }),
+        api = TelemetryApiWithLogging(
+            TelemetryApiWithHomeAddress(TelemetryApiImpl(http) { Clock.System.now().toEpochMilliseconds() }, homeRoute),
+        ),
         app = appInfo(),
         thermal = thermal,
         power = batteryMonitor,

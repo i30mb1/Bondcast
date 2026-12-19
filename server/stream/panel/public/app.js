@@ -1416,13 +1416,22 @@ function setNetMode(mode) {
   renderFlowList();
 }
 
+// Код несёт оба адреса, и приложение выбирает само. Без пароля данных об эфире второго адреса в коде
+// нет — тогда и обещать нечего. С другим приложением код ни при чём: там адрес вписывают руками.
+function netModeNote(mode) {
+  const host = hostsForScope(mode)[0];
+  const both = activeFlowId === 'bondcast' && host && /&(home|outside)=/.test(host.bondcastUri);
+  if (mode === 'lan') return both ? 'Дома — сразу, на улице — как откроешь порт на роутере. Код тот же' : 'Только дома: телефон и компьютер — в одной Wi-Fi';
+  return both ? 'На улице и дома: телефон сам выберет короткий путь' : '';
+}
+
 // Переключатель режима — первым шагом чек-листа. Если внешний адрес неизвестен
 // (или, наоборот, машина смотрит в интернет напрямую и локального нет), выбирать
 // нечего — шаг не рисуем.
 function netModeStepHtml() {
   if (availableScopes().length < 2) return '';
   const mode = effectiveNetMode();
-  return stepHtml(NUM, 'Откуда подключается телефон', mode === 'lan' ? 'Телефон и компьютер — в одной Wi-Fi' : '', `
+  return stepHtml(NUM, 'Откуда подключается телефон', netModeNote(mode), `
     <div class="seg" style="margin-top:8px">
       <button type="button" data-netmode="lan" class="${mode === 'lan' ? 'active' : ''}">Дома, по Wi-Fi</button>
       <button type="button" data-netmode="internet" class="${mode === 'internet' ? 'active' : ''}">Через интернет</button>

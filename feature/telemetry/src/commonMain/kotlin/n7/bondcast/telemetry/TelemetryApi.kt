@@ -1,9 +1,11 @@
 package n7.bondcast.telemetry
 
+import n7.bondcast.home.HomeServer
 import n7.bondcast.settings.TelemetryAddress
 import n7.bondcast.settings.TelemetryCheck
 
-internal data class TelemetryServer(val address: TelemetryAddress, val password: String)
+/** @param home тот же сервер в домашней сети, см. [TelemetryApiWithHomeAddress]. */
+internal data class TelemetryServer(val address: TelemetryAddress, val password: String, val home: HomeServer? = null)
 
 internal sealed interface SendResult {
     /** [size] — сколько байт файла есть на сервере. [matched] — наш кусок подошёл. */

@@ -46,6 +46,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             bondingEnabled = bondingEnabled,
             srtlaHost = preferences[SRTLA_HOST] ?: default.srtlaHost,
             srtlaPort = preferences[SRTLA_PORT] ?: default.srtlaPort,
+            homeHost = preferences[HOME_HOST] ?: default.homeHost,
             obsEnabled = obsEnabled,
             obsHost = preferences[OBS_HOST] ?: default.obsHost,
             obsPort = preferences[OBS_PORT] ?: default.obsPort,
@@ -91,6 +92,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[BONDING_ENABLED] = settings.bondingEnabled
             preferences[SRTLA_HOST] = settings.srtlaHost
             preferences[SRTLA_PORT] = settings.srtlaPort
+            preferences[HOME_HOST] = settings.homeHost
             preferences[OBS_ENABLED] = settings.obsEnabled
             preferences[OBS_HOST] = settings.obsHost
             preferences[OBS_PORT] = settings.obsPort
@@ -119,6 +121,17 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /**
+     * Сервер назвал другие домашние адреса. Только этот ключ и только если пароль всё ещё от того сервера: иначе запись
+     * вернула бы настройки, которые человек тем временем поменял.
+     */
+    public suspend fun saveHome(password: String, hosts: List<String>) {
+        dataStore.edit { preferences ->
+            val known = !preferences[HOME_HOST].isNullOrBlank()
+            if (known && preferences[TELEMETRY_PASSWORD] == password) preferences[HOME_HOST] = hosts.joinToString(",")
+        }
+    }
+
     private companion object {
         val HOST = stringPreferencesKey("host")
         val PORT = intPreferencesKey("port")
@@ -135,6 +148,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val BONDING_ENABLED = booleanPreferencesKey("bonding_enabled")
         val SRTLA_HOST = stringPreferencesKey("srtla_host")
         val SRTLA_PORT = intPreferencesKey("srtla_port")
+        val HOME_HOST = stringPreferencesKey("home_host")
         val OBS_ENABLED = booleanPreferencesKey("obs_enabled")
         val OBS_HOST = stringPreferencesKey("obs_host")
         val OBS_PORT = intPreferencesKey("obs_port")

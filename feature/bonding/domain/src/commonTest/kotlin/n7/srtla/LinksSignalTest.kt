@@ -41,6 +41,19 @@ class LinksSignalTest {
     }
 
     @Test
+    fun `придержанное копится и с уходом линка не убывает`() {
+        val signal = LinksSignal()
+        signal.update(listOf(wifi.copy(held = 5), cell.copy(held = 100)))
+        signal.update(listOf(wifi.copy(held = 7), cell.copy(held = 140)))
+        assertEquals(147, signal.heldTotal)
+        signal.update(listOf(wifi.copy(held = 7)))
+        assertEquals(147, signal.heldTotal)
+        // линк вернулся с новым счётчиком
+        signal.update(listOf(wifi.copy(held = 7), cell.copy(held = 3)))
+        assertEquals(150, signal.heldTotal)
+    }
+
+    @Test
     fun queueIsWeightedByFlow() {
         val signal = LinksSignal()
         signal.update(listOf(wifi.copy(queueMs = 200), cell.copy(queueMs = 0)))

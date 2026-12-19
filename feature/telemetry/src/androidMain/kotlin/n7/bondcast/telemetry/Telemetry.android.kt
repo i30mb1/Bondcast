@@ -9,16 +9,19 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.io.files.Path
+import n7.bondcast.home.HomeRoute
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.thermal.ThermalMonitor
 
-public fun telemetry(context: Context, settings: SettingsRepository, thermal: ThermalMonitor): Telemetry {
+public fun telemetry(context: Context, settings: SettingsRepository, thermal: ThermalMonitor, homeRoute: HomeRoute): Telemetry {
     val app = context.applicationContext
     return TelemetryImpl(
         settings = settings.settings,
         // не кэш: его система чистит сама. И мимо резервных копий — данным там делать нечего
         files = TelemetryFiles(Path(app.noBackupFilesDir.path, "telemetry")),
-        api = TelemetryApiWithLogging(TelemetryApiImpl(HttpClient(OkHttp) { telemetryDefaults() }, System::currentTimeMillis)),
+        api = TelemetryApiWithLogging(
+            TelemetryApiWithHomeAddress(TelemetryApiImpl(HttpClient(OkHttp) { telemetryDefaults() }, System::currentTimeMillis), homeRoute),
+        ),
         app = appInfo(app),
         thermal = thermal,
         power = batteryMonitor(app),

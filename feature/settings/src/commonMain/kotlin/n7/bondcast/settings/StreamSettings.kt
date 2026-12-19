@@ -1,5 +1,8 @@
 package n7.bondcast.settings
 
+import n7.bondcast.home.HomeServer
+import n7.bondcast.home.homeAddresses
+
 public data class StreamSettings(
     val host: String = "10.0.2.2",
     val port: Int = 10080,
@@ -27,6 +30,11 @@ public data class StreamSettings(
     val bondingEnabled: Boolean = false,
     val srtlaHost: String = "",
     val srtlaPort: Int = 5000,
+    /**
+     * Домашние адреса сервера через запятую: приходят с QR-кодом, дальше сервер сам сообщает новые. Пусто — телефон
+     * знает один адрес и ходит только на него.
+     */
+    val homeHost: String = "",
     /** Пульт OBS (obs-websocket v5): выключен — ни настроек, ни иконки на стрим-экране. */
     val obsEnabled: Boolean = false,
     val obsHost: String = "",
@@ -80,6 +88,18 @@ public data class StreamSettings(
             bondingEnabled -> TelemetryAddress(srtlaHost.trim(), srtlaPort)
             else -> TelemetryAddress(host.trim(), TELEMETRY_PORT)
         }?.takeIf { it.host.isNotEmpty() }
+
+    /**
+     * Тот же сервер в домашней сети. null — домашнего адреса нет или проверить его нечем: без пароля чужое устройство не
+     * отличить от своего сервера, а вслепую туда не ходим.
+     */
+    val homeServer: HomeServer?
+        get() {
+            val outside = telemetryAddress ?: return null
+            val hosts = homeAddresses(homeHost) - outside.host
+            if (hosts.isEmpty() || telemetryPassword.isEmpty()) return null
+            return HomeServer(hosts, outside.host, outside.port, telemetryPassword)
+        }
 }
 
 public data class TelemetryAddress(val host: String, val port: Int)

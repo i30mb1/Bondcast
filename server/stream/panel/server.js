@@ -8,6 +8,7 @@ const path = require('path');
 const { PassThrough } = require('stream');
 const { EventEmitter } = require('events');
 const QRCode = require('qrcode');
+const { bondcastLink } = require('./bondcast-link');
 const { WebSocketServer } = require('ws');
 const { OBSWebSocket } = require('obs-websocket-js');
 const { createLogger } = require('./logger');
@@ -277,7 +278,7 @@ const SPECS = {
   [TELEMETRY_CONTAINER]: {
     name: TELEMETRY_CONTAINER,
     Image: 'bondcast-telemetry:latest',
-    Env: [`TZ_OFFSET_MIN=${process.env.TZ_OFFSET_MIN || 0}`],
+    Env: [`TZ_OFFSET_MIN=${process.env.TZ_OFFSET_MIN || 0}`, `LAN_IPS=${process.env.LAN_IPS || ''}`],
     ExposedPorts: { '5000/tcp': {} },
     HostConfig: {
       RestartPolicy: { Name: 'unless-stopped' },
@@ -691,16 +692,16 @@ app.get('/api/connections', async (req, res) => {
   const rawName = String(req.query.name || 'livestream').trim() || 'livestream';
   const name = STREAM_NAME_RE.test(rawName) ? rawName : 'livestream';
 
+  const outside = entries.find((entry) => entry.isPublic)?.address;
   const hosts = await Promise.all(
     entries.map(async ({ address, label, isPublic, scope }) => {
-      // Формат зашит в мобильном парсере (QrPayloadParserImpl.parseBondcast).
-      const bondcastUri =
-        `bondcast://config?host=${encodeURIComponent(address)}` +
-        `&srtlaHost=${encodeURIComponent(address)}&srtlaPort=5000` +
-        `&port=10080&name=${encodeURIComponent(name)}&bonding=1` +
-        // Пароль данных об эфире. Сервис не ответил — ключа нет, и код остаётся прежним;
-        // приложение, которое о нём не знает, лишний ключ пропускает.
-        (telemetryPassword ? `&telemetry=${encodeURIComponent(telemetryPassword)}` : '');
+      const bondcastUri = bondcastLink({
+        address,
+        name,
+        password: telemetryPassword,
+        homes: isPublic ? lanAddresses : [],
+        outside: isPublic ? null : outside,
+      });
       // Рендерим QR на сервере (не в браузере) — так шаг с QR не зависит от CDN.
       const qrDataUrl = await QRCode.toDataURL(bondcastUri, { width: 220, margin: 1 });
 

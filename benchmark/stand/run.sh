@@ -6,7 +6,7 @@ set -u
 export MSYS_NO_PATHCONV=1
 root=$(cd "$(dirname "$0")/../.." && (pwd -W 2>/dev/null || pwd))
 jobs=${JOBS:-8}
-echo "сервер|сценарий|latency|abr|inputbw|повторы %|зря %|не дошло %|битая картинка, с|кбит/с|RTT|задержка p50|p99|доли линков"
+echo "сервер|сценарий|latency|abr|inputbw|повторы %|зря %|не дошло %|поздно %|битая картинка, с|кбит/с|RTT|задержка p50|p99|доли линков"
 i=0
 for spec in "$@"; do
   read -r server scenario rest <<< "$spec"

@@ -271,7 +271,7 @@ public class StreamController(
                         // relay стартует лениво и переживает SRT-реконнекты;
                         // если старт упал — попробуем снова на следующей итерации
                         val port = localPort
-                            ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort))
+                            ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort, settings.homeServer))
                                 .also { localPort = it }
                         val entrance = srtlaClient.newEntrance() ?: SrtlaEntrance("127.0.0.1", port)
                         settings.copy(
@@ -325,9 +325,6 @@ public class StreamController(
         _phase.value = phase
         if (phase != StreamPhase.Idle) observer.onPhase(phase)
     }
-
-    private fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int) =
-        AbrConfig(minKbps = minKbps.coerceAtMost(maxKbps), maxKbps = maxKbps, latencyMs = latencyMs)
 
     private fun buildAbr(enabled: Boolean, config: AbrConfig): AbrController? =
         if (enabled) abrController(config) { Log.i(TAG, it) } else null
@@ -428,6 +425,7 @@ public class StreamController(
                                 pktDropTotal = stats.pktDropTotal,
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
+                                pktHeldTotal = links.heldTotal,
                             ),
                         )
                         desiredKbps = decision.targetKbps
@@ -485,4 +483,4 @@ public class StreamController(
     }
 }
 
-private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)
+private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs, held)

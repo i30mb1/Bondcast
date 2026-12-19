@@ -20,7 +20,7 @@ internal class LinkSpec(
 
 /** Направление сети: очередь с настоящей скоростью обслуживания, задержка, дрожание, потери. Порядок сохраняется. */
 internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolean, private val random: Random) {
-    private class Item(val data: ByteArray, var bytes: Double, val arriveAt: Double = 0.0)
+    private class Item(val data: ByteArray, var bytes: Double, val arriveAt: Double = 0.0, val offeredAt: Double = 0.0)
 
     /**
      * Удача пакетов регистрации — отдельно: иначе лишний оклик в начале сдвигал бы всю последовательность, и
@@ -32,11 +32,15 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
     private var waitingBytes = 0.0
     private var lastArrive = 0.0
 
+    /** Сколько ждал в очереди последний отданный пакет. */
+    var lastWaitMs = 0.0
+        private set
+
     fun offer(data: ByteArray, length: Int, nowMs: Double) {
         val sec = nowMs / 1000
         if (spec.dead(sec) || luck(data).nextDouble() < spec.loss) return
         if (limited && waitingBytes > spec.queueMs * maxOf(spec.kbps(sec), QUEUE_AT_LEAST_KBPS) / 8) return
-        waiting.add(Item(data.copyOf(length), length.toDouble()))
+        waiting.add(Item(data.copyOf(length), length.toDouble(), offeredAt = nowMs))
         waitingBytes += length
     }
 
@@ -58,12 +62,14 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
             waiting.poll()
             if (spec.dead(nowMs / 1000)) continue
             lastArrive = maxOf(lastArrive, nowMs + spec.delayMs + luck(head.data).nextDouble() * spec.jitterMs)
-            flying.add(Item(head.data, 0.0, lastArrive))
+            flying.add(Item(head.data, 0.0, lastArrive, head.offeredAt))
         }
         while (true) {
             val head = flying.peek() ?: break
             if (head.arriveAt > nowMs) break
-            deliver(flying.poll().data)
+            flying.poll()
+            lastWaitMs = nowMs - head.offeredAt - spec.delayMs
+            deliver(head.data)
         }
     }
 

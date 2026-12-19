@@ -24,7 +24,7 @@ async function main() {
     tzOffsetMin,
     log,
   });
-  const ingest = createIngest({ store, log });
+  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS });
   const api = createApi({ store, recorder, log });
   ingest.listen(PUBLIC_PORT);
   api.listen(INTERNAL_PORT);

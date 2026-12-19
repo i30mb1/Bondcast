@@ -16,6 +16,10 @@ internal class TelemetryControlWithLocalNetwork(
 
     override suspend fun check(settings: StreamSettings): TelemetryCheck {
         val local = settings.telemetryAddress?.let { isLocalNetworkHost(it.host) } == true
-        return if (local && !access.request()) TelemetryCheck.NO_LOCAL_ACCESS else delegate.check(settings)
+        // есть и внешний адрес — отказ не помеха, проверяем через него
+        if (local || settings.homeServer != null) {
+            if (!access.request() && local) return TelemetryCheck.NO_LOCAL_ACCESS
+        }
+        return delegate.check(settings)
     }
 }

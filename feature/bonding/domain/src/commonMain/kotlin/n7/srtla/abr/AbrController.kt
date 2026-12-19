@@ -10,4 +10,5 @@ public interface AbrController {
     public fun updateConfig(config: AbrConfig)
 }
 
-public fun abrController(config: AbrConfig, log: (String) -> Unit = {}): AbrController = AbrControllerWithLogging(AbrControllerImpl(config), log)
+public fun abrController(config: AbrConfig, log: (String) -> Unit = {}): AbrController = 
+    AbrControllerWithLogging(AbrControllerWithProvenCeiling(AbrControllerImpl(config), config), log)
