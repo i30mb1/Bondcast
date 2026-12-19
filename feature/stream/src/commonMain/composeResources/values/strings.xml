@@ -52,6 +52,7 @@
     <string name="stream_info_abr">Steers the bitrate itself on the fly: pipe can't keep up, it backs off; things ease up, it climbs back toward "Max bitrate." A gentle quality dip instead of a frozen frame.\n\nHow to use it:\n• on/off and "min" are changeable live\n• "min" is the floor — it won't cut below that\n• turn it off and the bitrate just holds steady at "Max bitrate"</string>
 
     <!-- LinksPanel transport labels -->
+    <string name="stream_link_spare">standby</string>
     <string name="stream_transport_wifi">WiFi</string>
     <string name="stream_transport_cellular">Cellular</string>
     <string name="stream_transport_ethernet">Ethernet</string>

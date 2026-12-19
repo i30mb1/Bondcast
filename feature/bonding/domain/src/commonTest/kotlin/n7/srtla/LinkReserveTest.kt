@@ -1,0 +1,183 @@
+package n7.srtla
+
+import n7.srtla.protocol.PacketType
+import n7.srtla.protocol.SrtInspector
+import n7.srtla.scheduler.SchedulerActionSink
+import n7.srtla.scheduler.SchedulerEvent
+import n7.srtla.scheduler.SrtlaScheduler
+import n7.srtla.scheduler.Transport
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LinkReserveTest {
+
+    /** Сеть с задержкой 5 мс и заданным временем на пакет. Сервер подтверждает каждый десятый, как настоящий. */
+    private inner class Net(var packetMs: Double) {
+        var dead = false
+        var refuses = false
+        val stream = ArrayList<Int>()
+        val repeats = ArrayList<Int>()
+        private val queue = ArrayDeque<Pair<Double, ByteArray>>()
+        private var busyUntil = 0.0
+        private val batch = ArrayList<Int>()
+
+        fun offer(data: ByteArray) {
+            if (dead) return
+            val isData = SrtInspector.srtDataSeqnum(data, data.size) >= 0
+            busyUntil = maxOf(busyUntil, nowMs) + if (isData) packetMs else 0.0
+            queue.add(busyUntil + 5 to data)
+        }
+
+        fun answers(): List<ByteArray> = buildList {
+            while (!dead && queue.isNotEmpty() && queue.first().first <= nowMs) {
+                val data = queue.removeFirst().second
+                val seq = SrtInspector.srtDataSeqnum(data, data.size)
+                if (seq < 0) {
+                    if (SrtInspector.srtType(data, data.size) == PacketType.SRTLA_KEEPALIVE) add(data)
+                    continue
+                }
+                batch.add(seq)
+                if (batch.size == 10) {
+                    add(TestPackets.srtlaAck(*batch.toIntArray()))
+                    batch.clear()
+                }
+            }
+        }
+    }
+
+    private var nowMs = 1_000.0
+    private val nanos get() = (nowMs * 1_000_000).toLong()
+    private val scheduler = SrtlaScheduler(ByteArray(PacketType.SRTLA_ID_LEN) { it.toByte() })
+    private val nets = LinkedHashMap<Int, Net>()
+    private var seq = 0
+
+    private val sink = object : SchedulerActionSink {
+        override fun sendOnLink(linkId: Int, data: ByteArray, length: Int): Boolean {
+            val net = nets.getValue(linkId)
+            if (net.refuses) return false
+            val number = SrtInspector.srtDataSeqnum(data, length)
+            if (number >= 0) (if (SrtInspector.isRetransmit(data, length)) net.repeats else net.stream).add(number)
+            net.offer(data.copyOf(length))
+            return true
+        }
+
+        override fun sendToLocal(data: ByteArray, length: Int) = Unit
+    }
+
+    private fun deliver(id: Int, data: ByteArray) = scheduler.onEvent(SchedulerEvent.LinkPacket(id, data, data.size), nanos, sink)
+
+    private fun addLink(id: Int, packetMs: Double): Net {
+        val net = Net(packetMs)
+        nets[id] = net
+        scheduler.onEvent(SchedulerEvent.LinkUp(id, Transport.CELLULAR), nanos, sink)
+        if (!scheduler.isEstablished) deliver(id, TestPackets.reg2(TestPackets.receiverId(ByteArray(PacketType.SRTLA_ID_LEN) { it.toByte() })))
+        deliver(id, TestPackets.reg3())
+        return net
+    }
+
+    private fun send(repeat: Boolean = false) {
+        val data = TestPackets.srtData(seq++)
+        if (repeat) data[4] = 0x04
+        scheduler.onEvent(SchedulerEvent.LocalSrtPacket(data, data.size), nanos, sink)
+    }
+
+    /** Эфир: пакет каждые 4 мс, это около 2,6 Мбит/с. */
+    private fun stream(seconds: Double) {
+        repeat((seconds * 1_000).toInt()) {
+            nowMs += 1.0
+            for ((id, net) in nets) for (answer in net.answers()) deliver(id, answer)
+            if (it % 4 == 0) send()
+            if (it % 200 == 0) scheduler.onEvent(SchedulerEvent.Tick(nanos), nanos, sink)
+            // общий SRT ACK
+            if (it % 10 == 0) deliver(nets.keys.first(), TestPackets.srtAck(seq - 5))
+        }
+    }
+
+    @Test
+    fun `новая медленная сеть получает только копии`() {
+        val wifi = addLink(1, packetMs = 0.1)
+        val cell = addLink(2, packetMs = 200.0)
+        stream(10.0)
+        assertTrue(scheduler.isSpare(2))
+        assertEquals(emptyList(), cell.stream)
+        assertTrue(cell.repeats.size in 3..9, "проб ${cell.repeats.size}")
+        assertTrue(wifi.stream.containsAll(cell.repeats))
+    }
+
+    @Test
+    fun `рабочая сеть замедлилась ушла в запас и вернулась когда ожила`() {
+        addLink(1, packetMs = 0.1)
+        val cell = addLink(2, packetMs = 2.0)
+        stream(5.0)
+        assertFalse(scheduler.isSpare(2))
+        assertTrue(cell.stream.size > 100)
+
+        cell.packetMs = 200.0
+        stream(3.0)
+        assertTrue(scheduler.isSpare(2))
+        val had = cell.stream.size
+        stream(3.0)
+        assertEquals(had, cell.stream.size)
+
+        cell.packetMs = 2.0
+        stream(90.0)
+        assertFalse(scheduler.isSpare(2))
+        assertTrue(cell.stream.size > had + 100)
+    }
+
+    /** Wi-Fi и запасная, которая уже поправилась, но очередной пробы ещё не было. */
+    private fun withSpare(): List<Net> {
+        val wifi = addLink(1, packetMs = 0.1)
+        val cell = addLink(2, packetMs = 200.0)
+        stream(6.0)
+        cell.packetMs = 2.0
+        stream(1.0)
+        assertTrue(scheduler.isSpare(2))
+        assertEquals(emptyList(), cell.stream)
+        return listOf(wifi, cell)
+    }
+
+    @Test
+    fun `главная замолчала — запасная работает через доли секунды`() {
+        val (wifi, cell) = withSpare()
+        wifi.dead = true
+        stream(0.3)
+        assertTrue(cell.stream.isNotEmpty())
+        stream(0.7)
+        val had = cell.stream.size
+        stream(1.0)
+        assertTrue(cell.stream.size - had >= 240, "из 250 пакетов по запасной ушло ${cell.stream.size - had}")
+    }
+
+    @Test
+    fun `главная пропала — следующий же пакет идёт по запасной`() {
+        val (_, cell) = withSpare()
+        scheduler.onEvent(SchedulerEvent.LinkDown(1), nanos, sink)
+        send()
+        assertEquals(listOf(seq - 1), cell.stream)
+    }
+
+    @Test
+    fun `сокет главной отказал — тот же пакет уходит по запасной`() {
+        val (wifi, cell) = withSpare()
+        wifi.refuses = true
+        send()
+        assertEquals(listOf(seq - 1), cell.stream)
+    }
+
+    @Test
+    fun `повтор идёт по самой быстрой сети`() {
+        val fast = addLink(1, packetMs = 0.1)
+        val slow = addLink(2, packetMs = 4.0)
+        stream(5.0)
+        assertFalse(scheduler.isSpare(2))
+        assertTrue(slow.stream.size > 100)
+        val copies = slow.repeats.size
+        fast.repeats.clear()
+        repeat(8) { send(repeat = true) }
+        assertEquals(8, fast.repeats.size)
+        assertEquals(copies, slow.repeats.size)
+    }
+}

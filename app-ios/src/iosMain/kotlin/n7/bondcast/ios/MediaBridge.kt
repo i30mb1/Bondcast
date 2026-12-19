@@ -25,6 +25,13 @@ public interface MediaBridge {
     /** Вид с превью. Один на всё приложение: экран вставляет его в разметку и вынимает обратно. */
     public fun previewView(): UIView
 
+    /**
+     * Показывать кадры на экране или нет. Выключенное превью снимается с выходов видеотракта
+     * целиком — иначе кадры всё равно обрабатывались бы на GPU, и выключение ради охлаждения
+     * почти ничего бы не давало.
+     */
+    public fun setPreviewEnabled(enabled: Boolean)
+
     /** Возможности текущей камеры; меняются после [selectCamera]. */
     public fun capabilities(): BridgeCameraCapabilities
 

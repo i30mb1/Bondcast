@@ -14,9 +14,13 @@ internal enum class StatsSignal(val bars: Int, val attention: AttentionLevel) {
 /**
  * Значок судит не только по замерам, но и по фазе: во время обрыва замеров нет вовсе, и «нет плохих
  * новостей» выглядело бы как полная связь — стример, который смотрит только на кнопки, обрыв бы пропустил.
+ *
+ * @param reconnecting эфир рвался, и это повторная попытка: без него значок гас бы на каждую попытку,
+ *   то есть почти половину обрыва выглядел бы спокойным.
  */
-internal fun statsSignal(phase: StreamPhase, health: HealthLevel?): StatsSignal = when (phase) {
-    StreamPhase.Idle, StreamPhase.Connecting -> StatsSignal.OFF
+internal fun statsSignal(phase: StreamPhase, health: HealthLevel?, reconnecting: Boolean = false): StatsSignal = when (phase) {
+    StreamPhase.Idle -> StatsSignal.OFF
+    StreamPhase.Connecting -> if (reconnecting) StatsSignal.BAD else StatsSignal.OFF
     is StreamPhase.Retrying -> StatsSignal.BAD
     is StreamPhase.Live -> when (health) {
         HealthLevel.BAD -> StatsSignal.BAD

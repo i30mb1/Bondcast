@@ -44,5 +44,5 @@ internal fun testSecond(rtt: Int = 48, buffer: Int = 110, links: List<LinkInfo> 
 /** Секунда без соединения: идёт переподключение. */
 internal val emptySecond = StreamSecond(null, 0, 0, 0, 0, 0, emptyList())
 
-internal fun testLink(id: Int, alive: Boolean = true) =
-    LinkInfo(id, Transport.WIFI, RegState.ACTIVE, alive, sendRateKbps = 2100, queueMs = 8, inFlight = 14, window = 20000)
+internal fun testLink(id: Int, alive: Boolean = true, spare: Boolean = false) =
+    LinkInfo(id, Transport.WIFI, RegState.ACTIVE, alive, sendRateKbps = 2100, queueMs = 8, inFlight = 14, window = 20000, spare = spare)

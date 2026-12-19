@@ -39,7 +39,22 @@ internal class LinkState(
     private var unconfirmedPackets: Int = 0
     private var ackDueSinceNanos: Long = 0L
 
+    /** Место в [sentSeqnums], до которого линк всё подтвердил. */
+    private var confirmedIdx = 0
+    private var lastDelayNanos: Long = 0L
+    private var lastDelayAtNanos: Long = 0L
+
+    /** Сколько пакетов линк на самом деле доставляет. */
+    val flow = FlowMeter()
+    val spare = SpareState()
+    private val spread = DelaySpread()
+
     fun reset() {
+        confirmedIdx = sentIdx
+        lastDelayNanos = 0L
+        flow.reset()
+        spare.reset()
+        spread.reset()
         unconfirmedPackets = 0
         ackDelayNanos = 0L
         floorNanos = Long.MAX_VALUE
@@ -76,11 +91,51 @@ internal class LinkState(
         if (silenceNanos(nowNanos) > nanos) unconfirmedPackets = 0
     }
 
-    /** Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. */
+    /**
+     * Насколько подтверждения линка опаздывают против его же нормы, мс: это очередь в его сети. Норма — самая
+     * спокойная секунда, а не самый быстрый пакет: иначе дрожание сотовой автобитрейт принимал бы за перегрузку.
+     */
     fun queueMs(nowNanos: Long): Int {
         val floor = min(floorNanos, prevFloorNanos)
         if (ackDelayNanos == 0L || floor == Long.MAX_VALUE) return 0
-        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor) / 1_000_000L).coerceAtLeast(0L).toInt()
+        return ((max(ackDelayNanos, silenceNanos(nowNanos)) - floor - calmNanos(floor)) / 1_000_000L).coerceAtLeast(0L).toInt()
+    }
+
+    private fun calmNanos(floor: Long): Long = min(spread.calmNanos(floor), params.reserve?.spreadMaxNanos ?: 0L)
+
+    val measured: Boolean get() = ackDelayNanos != 0L
+
+    /**
+     * За сколько линк доставил бы пакет сейчас. Отставание видно раньше, чем [stalled] и [queueMs]: сервер
+     * подтверждает каждый десятый пакет, и если после подтверждённого ушло больше, ответ уже обязан быть.
+     */
+    fun steadyDelayNanos(nowNanos: Long): Long = max(ackDelayNanos, max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
+
+    /**
+     * То же, но падению задержки верим сразу: порядок внутри линка сохраняется, и раз пакет прошёл быстро, очереди
+     * перед ним уже нет. Сглаженная помнила бы её ещё десяток ответов, и поток шёл бы в соседнюю, уже забитую сеть.
+     */
+    fun delayNanos(nowNanos: Long): Long =
+        max(min(ackDelayNanos, lastDelayNanos), max(silenceNanos(nowNanos), overdueNanos(nowNanos)))
+
+    fun queueNanos(nowNanos: Long): Long =
+        if (measured) (delayNanos(nowNanos) - normNanos()).coerceAtLeast(0L) else 0L
+
+    /** Самый свежий замер, без сглаживания, показал, что очередь рассосалась. */
+    fun drained(limitNanos: Long, nowNanos: Long): Boolean =
+        lastDelayNanos != 0L && nowNanos - lastDelayAtNanos < FRESH_DELAY_NANOS && lastDelayNanos - normNanos() < limitNanos
+
+    fun normNanos(): Long = min(floorNanos, prevFloorNanos)
+
+    /** Обычный разброс задержки этой сети, см. [DelaySpread]. */
+    fun spreadNanos(): Long = spread.nanos(normNanos())
+
+    /** Сколько пакетов ушло после последнего подтверждённого. */
+    val unanswered: Int get() = (sentIdx - confirmedIdx + sentSeqnums.size) % sentSeqnums.size
+
+    private fun overdueNanos(nowNanos: Long): Long {
+        if (unanswered < params.overduePackets) return 0L
+        return nowNanos - sentNanos[(confirmedIdx + params.overduePackets - 1) % sentSeqnums.size]
     }
 
     private fun silenceNanos(nowNanos: Long): Long =
@@ -90,16 +145,24 @@ internal class LinkState(
     fun onAck(seqnum: Int, nowNanos: Long) {
         unconfirmedPackets = 0
         val logIdx = if (seqnum < 0) -1 else sentSeqnums.indexOf(seqnum)
-        if (logIdx >= 0) onDelay(nowNanos - sentNanos[logIdx], nowNanos)
+        if (logIdx >= 0) {
+            confirmedIdx = (logIdx + 1) % sentSeqnums.size
+            onDelay(nowNanos - sentNanos[logIdx], nowNanos)
+        }
     }
 
     /** Сервер вернул keepalive, отправленный в [sentAtNanos]. */
     fun onKeepaliveEcho(sentAtNanos: Long, nowNanos: Long) {
         unconfirmedPackets = 0
+        // порядок внутри линка сохраняется: всё, что ушло раньше, либо дошло, либо потеряно
+        while (confirmedIdx != sentIdx && sentNanos[confirmedIdx] <= sentAtNanos) confirmedIdx = (confirmedIdx + 1) % sentSeqnums.size
         onDelay(nowNanos - sentAtNanos, nowNanos)
     }
 
     private fun onDelay(delay: Long, nowNanos: Long) {
+        spread.add(delay, nowNanos)
+        lastDelayNanos = delay
+        lastDelayAtNanos = nowNanos
         ackDelayNanos = if (ackDelayNanos == 0L) delay else ackDelayNanos + (delay - ackDelayNanos) / ACK_DELAY_SMOOTHING
         if (nowNanos - floorSinceNanos > DELAY_FLOOR_NANOS) {
             prevFloorNanos = floorNanos
@@ -129,5 +192,8 @@ internal class LinkState(
     private companion object {
         const val ACK_DELAY_SMOOTHING = 4
         const val DELAY_FLOOR_NANOS = 10_000_000_000L
+
+        /** Свободному линку keepalive уходит раз в секунду, ответ старше — уже не про сейчас. */
+        const val FRESH_DELAY_NANOS = 2_500_000_000L
     }
 }

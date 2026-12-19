@@ -1,0 +1,304 @@
+package n7.srtla.model
+
+import n7.srtla.TestPackets
+import n7.srtla.abr.AbrConfig
+import n7.srtla.abr.AbrSample
+import n7.srtla.abr.LinkLoad
+import n7.srtla.abr.LinksSignal
+import n7.srtla.abr.SendPace
+import n7.srtla.abr.abrController
+import n7.srtla.protocol.PacketType
+import n7.srtla.protocol.SrtInspector
+import n7.srtla.protocol.SrtlaCodec
+import n7.srtla.scheduler.SchedulerActionSink
+import n7.srtla.scheduler.SchedulerEvent
+import n7.srtla.scheduler.SrtlaScheduler
+import n7.srtla.scheduler.Transport
+import n7.srtla.scheduler.WindowParams
+import kotlin.random.Random
+
+internal class ModelResult(
+    /** Что зритель получил вовремя, кбит/с в среднем. */
+    val watchedKbps: Double,
+    val targetKbps: Double,
+    /** Пакеты, которых зритель не дождался. */
+    val missed: Int,
+    /** Секунды с битой картинкой: от потери до следующего ключевого кадра. */
+    val brokenSec: Double,
+    /** Наибольшее отставание буфера отправки, мс. */
+    val maxBufferMs: Int,
+    val repeats: Int,
+    val cuts: Int,
+    /** Сколько времени линк был в запасе, %. */
+    val sparePercent: List<Int>,
+    val linkKbps: List<Int>,
+) {
+    override fun toString() = "смотрят %4.0f задано %4.0f не дошло %5d битых %5.1f с буфер %4d повторов %5d снижений %3d запас %s кбит/с %s".format(
+        watchedKbps, targetKbps, missed, brokenSec, maxBufferMs, repeats, cuts, sparePercent, linkKbps,
+    )
+}
+
+/**
+ * Бондинг в виртуальном времени с шагом 1 мс: планировщик и автобитрейт настоящие, а сети, srtla-приёмник
+ * и SRT с обеих сторон — упрощённые. Повторы, допуск перестановки и выброс опоздавшего — как на сервере.
+ */
+internal class BondModel(private val specs: List<LinkSpec>, params: WindowParams, seed: Int, private val seconds: Int = 90) : SchedulerActionSink {
+    private val random = Random(seed)
+    private val up = specs.map { ModelPipe(it, limited = true, random) }
+    private val down = specs.map { ModelPipe(it, limited = false, random) }
+    private val scheduler = SrtlaScheduler(ByteArray(PacketType.SRTLA_ID_LEN) { it.toByte() }, params)
+    private var nowMs = 0.0
+    private val nanos get() = (nowMs * 1e6).toLong() + 1_000_000_000L
+
+    private val maxPackets = seconds * MAX_KBPS / 8 * 1000 / PAYLOAD * 2
+    private val bornAt = DoubleArray(maxPackets)
+    private val gopOf = IntArray(maxPackets)
+
+    private var encoded = 0
+    private var sent = 0
+    private var acked = 0
+    private val repeatQueue = ArrayDeque<Int>()
+    private val repeatQueued = BooleanArray(maxPackets)
+    private var losses = 0
+    private var repeats = 0
+    private var senderDrops = 0
+    private var rttMs = 100.0
+    private val packet = ByteArray(PAYLOAD + 16)
+
+    private val got = BooleanArray(maxPackets)
+    private val missed = BooleanArray(maxPackets)
+    private val lostSince = DoubleArray(maxPackets) { -1.0 }
+    private val nakAt = DoubleArray(maxPackets) { -1e9 }
+    private var received = 0
+    private var highest = -1
+    private var clockOffset = Double.MAX_VALUE
+    private val batches = Array(specs.size) { IntArray(10) }
+    private val batchSizes = IntArray(specs.size)
+    private val ackSentAt = DoubleArray(1 shl 12)
+    private var ackSerial = 0
+    private var nakSerial = 1
+
+    private val linkBytes = LongArray(specs.size)
+
+    override fun sendOnLink(linkId: Int, data: ByteArray, length: Int): Boolean {
+        linkBytes[linkId] += length.toLong()
+        up[linkId].offer(data, length, nowMs)
+        return true
+    }
+
+    override fun sendToLocal(data: ByteArray, length: Int) {
+        when (SrtInspector.srtType(data, length)) {
+            PacketType.SRT_ACK -> {
+                acked = maxOf(acked, SrtInspector.srtAckLastAck(data, length))
+                rttMs = readU32(data, 20) / 1000.0
+                val reply = ByteArray(16)
+                TestPackets.putU16(reply, 0, SRT_ACKACK)
+                data.copyInto(reply, 4, 4, 8)
+                scheduler.onEvent(SchedulerEvent.LocalSrtPacket(reply, reply.size), nanos, this)
+            }
+
+            PacketType.SRT_NAK -> for (seq in SrtInspector.nakLostSeqnums(data, length)) {
+                if (seq < acked) continue
+                losses++
+                if (!repeatQueued[seq]) {
+                    repeatQueued[seq] = true
+                    repeatQueue.add(seq)
+                }
+            }
+        }
+    }
+
+    fun run(): ModelResult {
+        specs.indices.forEach { scheduler.onEvent(SchedulerEvent.LinkUp(it, Transport.CELLULAR), nanos, this) }
+        val config = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = LATENCY_MS)
+        val abr = abrController(config) {}.apply { reset(config.startKbps) }
+        val signal = LinksSignal()
+        val pace = SendPace().apply { onBitrate(config.startKbps, nanos) }
+        var target = config.startKbps
+        var credit = 0.0
+        var encoderCredit = 0.0
+        var frame = 0
+        val rateBytes = LongArray(specs.size)
+        val rateKbps = IntArray(specs.size)
+        val spareTicks = IntArray(specs.size)
+        var targetSum = 0.0
+        var samples = 0
+        var cuts = 0
+        var maxBuffer = 0
+
+        while (nowMs < seconds * 1000.0) {
+            nowMs += 1.0
+            val ms = nowMs.toInt()
+            for (id in specs.indices) {
+                up[id].step(nowMs) { onServerPacket(id, it) }
+                down[id].step(nowMs) { scheduler.onEvent(SchedulerEvent.LinkPacket(id, it, it.size), nanos, this) }
+            }
+            serverTimers(ms)
+            if (ms > START_MS) {
+                if (ms >= START_MS + frame * 1000.0 / FPS) {
+                    // ключевой кадр впятеро больше обычного, средний поток равен заданному
+                    val key = frame % GOP == 0
+                    encoderCredit += target * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
+                    while (encoderCredit > 0 && encoded < maxPackets) {
+                        encoderCredit -= PAYLOAD
+                        bornAt[encoded] = nowMs
+                        gopOf[encoded++] = frame / GOP
+                    }
+                    frame++
+                }
+                credit = minOf(credit + pace.kbps * PACE_HEADROOM / 8, 3.0 * PAYLOAD)
+                while (credit > 0) {
+                    val seq = repeatQueue.removeFirstOrNull()
+                    if (seq != null) {
+                        repeatQueued[seq] = false
+                        if (seq < acked) continue
+                        repeats++
+                        send(seq, repeat = true)
+                    } else if (sent < encoded) {
+                        send(sent++, repeat = false)
+                    } else {
+                        break
+                    }
+                    credit -= PAYLOAD
+                }
+                while (acked < sent && nowMs - bornAt[acked] > maxOf(LATENCY_MS, SERVER_LATENCY_MS) + 20) {
+                    acked++
+                    senderDrops++
+                }
+            }
+            if (ms % 200 == 0) {
+                scheduler.onEvent(SchedulerEvent.Tick(nanos), nanos, this)
+                if (ms % 1000 == 0) for (id in specs.indices) {
+                    rateKbps[id] = ((linkBytes[id] - rateBytes[id]) * 8 / 1000).toInt()
+                    rateBytes[id] = linkBytes[id]
+                }
+                if (ms > START_MS + 400) {
+                    specs.indices.forEach { if (scheduler.isSpare(it)) spareTicks[it]++ }
+                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
+                    val buffer = if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0
+                    maxBuffer = maxOf(maxBuffer, buffer)
+                    val decision = abr.onSample(
+                        AbrSample(nanos, rttMs.toInt().coerceAtLeast(1), buffer, acked.toLong() * PAYLOAD + 1, losses, senderDrops, signal.queueMs, signal.lostShare),
+                    )
+                    if (decision.targetKbps < target) cuts++
+                    target = decision.targetKbps
+                    pace.onStats(buffer, rttMs.toInt(), nanos)
+                    if (decision.changed) pace.onBitrate(target, nanos)
+                    targetSum += target
+                    samples++
+                }
+            }
+        }
+        // последние две секунды ещё в пути, по ним судить рано
+        val end = (0 until encoded).indexOfFirst { bornAt[it] > (seconds - 2) * 1000.0 }.let { if (it < 0) encoded else it }
+        val lost = (0 until end).filter { !got[it] || missed[it] }
+        return ModelResult(
+            watchedKbps = (end - lost.size) * PAYLOAD * 8.0 / ((seconds - 2) * 1000.0 - START_MS),
+            targetKbps = targetSum / samples,
+            missed = lost.size,
+            brokenSec = lost.groupBy { gopOf[it] }.values.sumOf { seqs ->
+                val first = seqs.first()
+                val gopStart = START_MS + gopOf[first] * GOP * 1000.0 / FPS
+                (GOP * 1000.0 / FPS - (bornAt[first] - gopStart)).coerceAtLeast(0.0) / 1000
+            },
+            maxBufferMs = maxBuffer,
+            repeats = repeats,
+            cuts = cuts,
+            sparePercent = spareTicks.map { it * 100 / samples },
+            linkKbps = linkBytes.map { (it * 8 / 1000 / seconds).toInt() },
+        )
+    }
+
+    private fun send(seq: Int, repeat: Boolean) {
+        TestPackets.putU32(packet, 0, seq)
+        packet[4] = if (repeat) 0x04 else 0
+        scheduler.onEvent(SchedulerEvent.LocalSrtPacket(packet, packet.size), nanos, this)
+    }
+
+    private fun onServerPacket(link: Int, data: ByteArray) {
+        fun reply(answer: ByteArray) = down[link].offer(answer, answer.size, nowMs)
+        val type = SrtInspector.srtType(data, data.size)
+        when {
+            type == PacketType.SRTLA_REG1 -> reply(TestPackets.reg2(data.copyOfRange(2, 2 + PacketType.SRTLA_ID_LEN)))
+            type == PacketType.SRTLA_REG2 -> reply(TestPackets.reg3())
+            type == PacketType.SRTLA_KEEPALIVE -> reply(data)
+            type == SRT_ACKACK -> {
+                val measured = nowMs - ackSentAt[readU32(data, 4) % ackSentAt.size]
+                serverRtt = if (serverRtt == 0.0) measured else serverRtt * 7 / 8 + measured / 8
+            }
+
+            SrtInspector.srtDataSeqnum(data, data.size) >= 0 -> {
+                val seq = SrtInspector.srtDataSeqnum(data, data.size)
+                batches[link][batchSizes[link]++] = seq
+                if (batchSizes[link] == 10) {
+                    batchSizes[link] = 0
+                    reply(TestPackets.srtlaAck(*batches[link]))
+                }
+                onData(seq)
+            }
+        }
+    }
+
+    private var serverRtt = 0.0
+
+    private fun onData(seq: Int) {
+        clockOffset = minOf(clockOffset, nowMs - bornAt[seq])
+        if (seq < received) return
+        got[seq] = true
+        if (seq > highest) {
+            for (hole in highest + 1 until seq) if (!got[hole]) lostSince[hole] = nowMs
+            highest = seq
+        }
+    }
+
+    private fun serverTimers(ms: Int) {
+        while (true) {
+            while (received <= highest && got[received]) received++
+            if (received > highest) break
+            // показать пора следующий дошедший пакет, а дыра так и не закрылась
+            val next = (received..highest).first { got[it] }
+            if (nowMs < bornAt[next] + clockOffset + SERVER_LATENCY_MS) break
+            for (hole in received until next) missed[hole] = true
+            received = next
+        }
+        if (highest < 0) return
+        if (ms % 10 == 0) {
+            val ack = ByteArray(44)
+            TestPackets.putU16(ack, 0, PacketType.SRT_ACK)
+            ackSerial++
+            ackSentAt[ackSerial % ackSentAt.size] = nowMs
+            TestPackets.putU32(ack, 4, ackSerial)
+            TestPackets.putU32(ack, 16, received)
+            TestPackets.putU32(ack, 20, ((if (serverRtt == 0.0) 100.0 else serverRtt) * 1000).toInt())
+            for (pipe in down) pipe.offer(ack, ack.size, nowMs)
+        }
+        if (ms % 10 == 5) {
+            val lost = (received..highest)
+                .filter { !got[it] && nowMs - lostSince[it] >= REORDER_MS && nowMs - nakAt[it] >= maxOf(NAK_REPEAT_MS, serverRtt * 1.5) }
+                .take(300)
+            if (lost.isEmpty()) return
+            val nak = TestPackets.srtNakSingle(*lost.toIntArray())
+            TestPackets.putU32(nak, 8, nakSerial++)
+            for (seq in lost) nakAt[seq] = nowMs
+            for (pipe in down) pipe.offer(nak, nak.size, nowMs)
+        }
+    }
+
+    private fun readU32(data: ByteArray, at: Int): Int =
+        (0..3).fold(0) { value, i -> (value shl 8) or (data[at + i].toInt() and 0xFF) }
+
+    private companion object {
+        const val SRT_ACKACK = 0x8006
+        const val PAYLOAD = 1_316
+        const val MAX_KBPS = 4_500
+        const val LATENCY_MS = 1_000
+        const val SERVER_LATENCY_MS = 1_500
+        const val REORDER_MS = 250
+        const val NAK_REPEAT_MS = 150.0
+        const val PACE_HEADROOM = 1.25
+        const val START_MS = 1_000
+        const val FPS = 24
+        const val GOP = 48
+        const val KEY_WEIGHT = 5
+    }
+}
