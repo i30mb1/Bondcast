@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -243,7 +244,15 @@ public fun StreamScreen(
         controller.engine.prepare(current)
     }
 
-    val statsSignal by remember { derivedStateOf { statsSignal(phase, healthState.value?.overall) } }
+    var reconnecting by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(phase) {
+        when (phase) {
+            is StreamPhase.Retrying -> reconnecting = true
+            is StreamPhase.Live, StreamPhase.Idle -> reconnecting = false
+            StreamPhase.Connecting -> Unit
+        }
+    }
+    val statsSignal by remember { derivedStateOf { statsSignal(phase, healthState.value?.overall, reconnecting) } }
     val overallHealth by remember { derivedStateOf { healthState.value?.overall } }
     val thermalAttention = when (thermalState.alert) {
         HeatAlert.BAD -> AttentionLevel.BAD

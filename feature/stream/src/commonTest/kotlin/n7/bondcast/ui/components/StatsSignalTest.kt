@@ -31,6 +31,11 @@ class StatsSignalTest {
     }
 
     @Test
+    fun `повторная попытка подключения остаётся красной`() {
+        assertEquals(StatsSignal.BAD, statsSignal(StreamPhase.Connecting, health = null, reconnecting = true))
+    }
+
+    @Test
     fun `в эфире столбики показывают качество связи`() {
         assertEquals(StatsSignal.GOOD, statsSignal(live, HealthLevel.OK))
         assertEquals(StatsSignal.WARN, statsSignal(live, HealthLevel.WARN))
