@@ -1,6 +1,6 @@
 // Разбор потока FLV на целые теги. Нужен записи видео по двум причинам: файл всегда
 // кончается целым кадром, а по меткам времени в тегах видно, какой секунде файла
-// соответствуют часы сервера. Сами данные не меняются.
+// соответствуют часы сервера. Сами кадры не меняются.
 const HEADER_BYTES = 9 + 4;
 const TAG_HEADER = 11;
 const MAX_TAG = 16 * 1024 * 1024;
@@ -40,4 +40,12 @@ function createFlvParser({ onHeader, onTag }) {
   };
 }
 
-module.exports = { createFlvParser };
+// Тот же тег с другой меткой времени. Копия: исходный буфер общий с соседними тегами.
+function shiftTag(data, ts) {
+  const out = Buffer.from(data);
+  out.writeUIntBE(ts & 0xffffff, 4, 3);
+  out[7] = (ts >>> 24) & 0xff;
+  return out;
+}
+
+module.exports = { createFlvParser, shiftTag };

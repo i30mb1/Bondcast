@@ -444,6 +444,9 @@ test('запись: выключена сама по себе, переподк�
   // Последний кадр (61000) пришёл «сейчас», значит начало файла — секундой раньше.
   assert.ok(Math.abs(done.startedAt - (at - 1000)) < 300, String(done.startedAt - at));
   assert.equal(done.size, FLV_HEAD.length + 3 * 35, 'недописанный кадр в файл не попал');
+  const times = [];
+  createFlvParser({ onHeader() {}, onTag: ({ ts }) => times.push(ts) })(fs.readFileSync(path.join(dir, 'video', done.file)));
+  assert.deepEqual(times, [0, 10, 1000], 'время в файле — от его начала');
   const other = make();
   assert.equal(other.state().on, true);
   await other.close();
@@ -462,6 +465,17 @@ test('запись: два потока с одинаковым после оч�
   viewers.forEach((v) => v.write(tag(9, 40)));
   await until(async () => (await recorder.list()).filter((v) => v.size > 0 && v.active).length === 2);
   assert.equal(fs.readdirSync(path.join(dir, 'video')).filter((f) => f.endsWith('.flv')).length, 2);
+});
+
+test('запись: время в потоке скачет — файлы не плодятся', async (t) => {
+  const { recorder, viewers, until } = await setupRecorder(t, { options: { retryMs: 300 } });
+  await recorder.setOn(true);
+  let seen = 0;
+  const bad = setInterval(() => { for (; seen < viewers.length; seen++) viewers[seen].write(Buffer.concat([tag(8, 0xfffffea0), tag(9, 0), tag(9, 40)])); }, 2);
+  t.after(() => clearInterval(bad));
+  await until(() => viewers.length >= 2);
+  await new Promise((r) => setTimeout(r, 700));
+  assert.ok(viewers.length <= 5, `подключений ${viewers.length}`);
 });
 
 test('запись: звука ещё нет — ждём, но не вечно', async (t) => {

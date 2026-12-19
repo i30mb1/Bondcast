@@ -5,7 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const http = require('http');
 const path = require('path');
-const { createFlvParser } = require('./flv');
+const { createFlvParser, shiftTag } = require('./flv');
 const { streamHash } = require('./sign');
 const { writeAtomic } = require('./store');
 const { createTimeline } = require('./timeline');
@@ -58,7 +58,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
 
   async function start(name) {
     const hash = streamHash(name);
-    const rec = { name, hash, file: await pickFile(name), bytes: 0, firstTs: null, lastTs: 0, timeline: createTimeline(), savedAt: 0, ended: false, seenAt: now() };
+    const rec = { name, hash, file: await pickFile(name), bytes: 0, firstTs: null, lastTs: 0, timeline: createTimeline(), savedAt: 0, ended: false, openedAt: now(), seenAt: now() };
     active.set(name, rec);
     const full = path.join(videoDir, rec.file);
     const out = fs.createWriteStream(full, { flags: 'wx' });
@@ -81,7 +81,9 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
       if (rec.ended) return rec.closed;
       rec.ended = true;
       if (req) req.destroy();
-      retryAt.set(name, now() + (reason === 'limit' ? 0 : opts.retryMs));
+      // Файл не прожил и паузы — поток сам не свой, и без неё пустышки плодились бы сотнями.
+      const steady = reason === 'limit' && now() - rec.openedAt >= opts.retryMs;
+      retryAt.set(name, now() + (steady ? 0 : opts.retryMs));
       rec.closed = new Promise((resolve) => {
         const finish = async () => {
           active.delete(name);
@@ -132,12 +134,13 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
             rec.stop('limit');
             return;
           }
-          write(data, res);
-          if (!isMedia) return;
-          if (rec.firstTs == null) {
+          if (isMedia && rec.firstTs == null) {
             rec.firstTs = ts;
             log(`запись видео [${hash}] началась`);
           }
+          // Телефон считает время от своего включения: без сдвига файл начинался бы с 16-го часа.
+          write(shiftTag(data, rec.firstTs == null ? 0 : Math.max(0, ts - rec.firstTs)), res);
+          if (!isMedia) return;
           rec.lastTs = Math.max(rec.lastTs, ts);
           rec.timeline.push(ts - rec.firstTs, now());
           if (now() - rec.savedAt > 10000) {
