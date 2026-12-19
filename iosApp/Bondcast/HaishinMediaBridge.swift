@@ -265,19 +265,18 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     // MARK: - Внутреннее
 
     private func connectSrt(_ target: BridgeTarget) async throws {
-        var components = URLComponents()
-        components.scheme = "srt"
-        components.host = target.host
-        components.port = Int(target.port)
-        var query = [
-            URLQueryItem(name: "streamid", value: target.streamId),
-            // SRTO_LATENCY у libsrt — в миллисекундах, как и в настройках
-            URLQueryItem(name: "latency", value: String(target.latencyMs)),
-        ]
+        // Запрос собираем строкой, а не URLQueryItem: тот экранирует «=» и «#» в streamid
+        // (#!::r=live/имя,m=publish → %23!::r%3Dlive/имя,m%3Dpublish), а HaishinKit режет
+        // absoluteString по «?» и «=» без раскодирования — SRS получал имя «имя,m%3Dpublish».
+        var query = "streamid=\(target.streamId)"
+        // SRTO_LATENCY у libsrt — в миллисекундах, как и в настройках
+        query += "&latency=\(target.latencyMs)"
         if !target.passphrase.isEmpty {
-            query.append(URLQueryItem(name: "passphrase", value: target.passphrase))
+            query += "&passphrase=\(target.passphrase)"
         }
-        components.queryItems = query
+        guard let url = URL(string: "srt://\(target.host):\(target.port)?\(query)") else {
+            throw BridgeError.badSrtUrl
+        }
 
         let connection = SRTConnection()
         let stream = SRTStream(connection: connection)
@@ -286,7 +285,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         await mixer.addOutput(stream)
         srtConnection = connection
         srtStream = stream
-        try await connection.connect(components.url)
+        try await connection.connect(url)
         await stream.publish()
     }
 
@@ -396,6 +395,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     private enum BridgeError: Error {
         case badRtmpUrl
+        case badSrtUrl
     }
 }
 
