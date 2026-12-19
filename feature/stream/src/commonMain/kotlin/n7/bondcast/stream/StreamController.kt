@@ -1,6 +1,7 @@
 package n7.bondcast.stream
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,14 +13,19 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -60,6 +66,7 @@ public sealed interface StreamPhase {
  * @param engineFactory пайплайн; параметр — какую камеру поднять первой (желаемая на момент старта).
  * @param usbCameraConnected подключена ли USB-камера (на iOS — всегда false).
  * @param observer кому рассказывать об эфире.
+ * @param networkArrivals событие, когда появилась сеть: после обрыва подключаемся сразу, не досиживая паузу.
  * @param onClose освободить платформенные ресурсы после остановки (монитор USB и т.п.).
  */
 public class StreamController(
@@ -70,11 +77,14 @@ public class StreamController(
     engineFactory: (initialCameraId: () -> String?) -> StreamEngine,
     private val usbCameraConnected: StateFlow<Boolean> = MutableStateFlow(false),
     observer: StreamObserver = StreamObserver.None,
+    private val networkArrivals: Flow<Unit> = emptyFlow(),
     private val onClose: () -> Unit = {},
+    dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val observer: StreamObserver = StreamObserverGuarded(observer)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     val engine: StreamEngine = engineFactory { _desiredCamera.value?.id }
 
@@ -225,7 +235,18 @@ public class StreamController(
         _minBitrateKbps.value = settings.minVideoBitrateKbps
         foreground.start()
         observer.onSessionStart(settings)
-        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled) }
+        val arrivals = MutableStateFlow(0)
+        launch {
+            merge(
+                networkArrivals.catch { Log.w(TAG, "за сетью не следим: $it") },
+                srtlaClient.links.linkArrivals(),
+            ).collect {
+                Log.i(TAG, "появилась сеть или линк")
+                arrivals.update { it + 1 }
+            }
+        }
+        val pause = ReconnectPause(timeSource)
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, onStats = pause::onStats) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -238,10 +259,10 @@ public class StreamController(
         )
         try {
             var localPort: Int? = null
-            var attempt = 0
             while (currentCoroutineContext().isActive) {
                 setPhase(StreamPhase.Connecting)
                 var failure: Throwable? = null
+                val arrivalsBefore = arrivals.value
                 try {
                     val latency = _latencyMs.value
                     val maxKbps = _maxBitrateKbps.value
@@ -256,9 +277,11 @@ public class StreamController(
                         settings.copy(latencyMs = latency, videoBitrateKbps = maxKbps)
                     }
                     engine.startStream(effective)
-                    attempt = 0
+                    pause.onLive()
                     setPhase(StreamPhase.Live(Clock.System.now().toEpochMilliseconds()))
-                    if (awaitDisconnectOrLatencyChange(latency)) {
+                    val latencyChanged = awaitDisconnectOrLatencyChange(latency)
+                    pause.onLiveEnded()
+                    if (latencyChanged) {
                         engine.stopStream()
                         continue
                     }
@@ -270,10 +293,9 @@ public class StreamController(
                     Log.w(TAG, "старт не удался: $e")
                 }
                 engine.stopStream()
-                attempt++
-                val backoffSeconds = min(30, 1 shl min(attempt, 5))
-                setPhase(StreamPhase.Retrying(attempt, failure?.message ?: engine.lastError?.message))
-                delay(backoffSeconds * 1_000L)
+                val wait = pause.next()
+                setPhase(StreamPhase.Retrying(pause.attempt, failure?.message ?: engine.lastError?.message))
+                awaitRetry(wait, arrivals, arrivalsBefore)
             }
         } finally {
             withContext(NonCancellable) {
@@ -318,7 +340,7 @@ public class StreamController(
     }
 
     /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
-    private suspend fun sampleStats(canAdapt: Boolean) {
+    private suspend fun sampleStats(canAdapt: Boolean, onStats: (StreamStats) -> Unit) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
@@ -382,6 +404,7 @@ public class StreamController(
                     _health.value = null
                 }
                 if (stats != null) {
+                    onStats(stats)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     second.add(stats, links.queueMs)
                 }

@@ -26,6 +26,7 @@ public fun StreamController(
         engineFactory = { initialCameraId -> StreamPackEngine(application, overlayCompositor, initialCameraId) },
         usbCameraConnected = usbMonitor.connected,
         observer = observer,
+        networkArrivals = networkArrivals(application),
         onClose = { usbMonitor.close() },
     )
 }
