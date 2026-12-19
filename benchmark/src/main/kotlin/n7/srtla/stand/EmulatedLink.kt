@@ -22,11 +22,18 @@ class LinkSpec(
 
 class InFlight(val atNanos: Long, val data: ByteArray)
 
-/** Одно направление линка: задержка, дрожание, потери, потолок скорости. Порядок внутри линка сохраняется. */
+private class Waiting(val atNanos: Long, val data: ByteArray, var left: Double)
+
+/**
+ * Одно направление линка: задержка, дрожание, потери, потолок скорости. Порядок внутри линка сохраняется.
+ * Очередь едет с нынешней скоростью сети, а не с той, что была, когда пакет в неё встал: ожила сеть — разошлась и очередь.
+ */
 class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, seed: Long) {
     private val random = Random(seed)
     private val queue = ArrayDeque<InFlight>()
-    private var busyUntil = 0L
+    private val waiting = ArrayDeque<Waiting>()
+    private var waitingBytes = 0.0
+    private var freeAt = 0L
     private var lastOut = 0L
     private var jitter = 0.0
 
@@ -36,38 +43,47 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
     /** true — пакет поехал, false — сеть его потеряла. */
     fun offer(data: ByteArray, length: Int, now: Long, sec: Double): Boolean {
         if (spec.dead(sec) || spec.broken(sec) || random.nextDouble() < spec.loss) return drop()
-        var out = now
-        if (limited) {
-            val start = maxOf(now, busyUntil)
-            if (start - now > spec.queueMs * 1_000_000L) return drop()
-            busyUntil = servedAt(start, length * 8.0, now, sec)
-            out = busyUntil
+        if (!limited) {
+            depart(data.copyOf(length), now)
+            return true
         }
-        // плавное блуждание вместо независимых бросков: у сотовой сети задержка ползёт, а не мигает
-        jitter = (jitter + random.nextGaussian() * spec.jitterMs * JITTER_STEP).coerceIn(0.0, spec.jitterMs.toDouble())
-        out = maxOf(lastOut, out + ((spec.delayMs + jitter) * 1_000_000).toLong())
-        lastOut = out
-        queue.add(InFlight(out, data.copyOf(length)))
+        val kbps = spec.kbps(sec)
+        // замершая сеть (0 кбит/с) не теряет, а копит
+        if (kbps > 0 && waitingBytes * 8 > spec.queueMs.toDouble() * kbps) return drop()
+        waiting.add(Waiting(now, data.copyOf(length), length.toDouble()))
+        waitingBytes += length
         return true
     }
 
-    /**
-     * Когда сеть увезёт пакет, начав в [start]. Скорость берём на каждый момент, а не одну на весь пакет: иначе
-     * накопившаяся очередь ехала бы с той скоростью, при которой в неё встали, а замершая сеть — никогда.
-     */
-    private fun servedAt(start: Long, bits: Double, now: Long, sec: Double): Long {
-        var at = start
-        var left = bits
+    private fun serve(now: Long, sec: Double) {
+        val kbps = spec.kbps(sec)
         while (true) {
-            val kbps = spec.kbps(sec + (at - now) / 1e9)
-            val perStep = kbps * STEP_NANOS / 1e6
-            if (left <= perStep) return at + (left / kbps * 1e6).toLong()
-            left -= perStep
-            at += STEP_NANOS
+            val head = waiting.peek() ?: return
+            val start = maxOf(freeAt, head.atNanos)
+            val bytes = (now - start) * kbps / 8e6
+            if (bytes < head.left) {
+                head.left -= bytes
+                waitingBytes -= bytes
+                freeAt = now
+                return
+            }
+            freeAt = start + (head.left * 8e6 / kbps).toLong()
+            waitingBytes -= head.left
+            waiting.poll()
+            depart(head.data, freeAt)
         }
     }
 
-    fun poll(now: Long): ByteArray? {
+    private fun depart(data: ByteArray, at: Long) {
+        // плавное блуждание вместо независимых бросков: у сотовой сети задержка ползёт, а не мигает
+        jitter = (jitter + random.nextGaussian() * spec.jitterMs * JITTER_STEP).coerceIn(0.0, spec.jitterMs.toDouble())
+        val out = maxOf(lastOut, at + ((spec.delayMs + jitter) * 1_000_000).toLong())
+        lastOut = out
+        queue.add(InFlight(out, data))
+    }
+
+    fun poll(now: Long, sec: Double): ByteArray? {
+        serve(now, sec)
         val head = queue.peek() ?: return null
         if (head.atNanos > now) return null
         return queue.poll().data
@@ -79,7 +95,6 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
     }
 
     private companion object {
-        const val STEP_NANOS = 1_000_000L
         const val JITTER_STEP = 0.08
     }
 }
