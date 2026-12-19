@@ -121,6 +121,8 @@ class StreamObserverTest {
         val limited = next<Triple<Int, Int, String>>()
         assertTrue(limited.second <= 1000, "$limited")
 
+        // до обрыва: после него контроллер через 2 с подключится снова, и медленная машина это застаёт
+        assertEquals(1, started)
         disconnected.complete(Unit)
         assertEquals(StreamPhase.Retrying(1, "сеть пропала"), next<StreamPhase>())
         val empty = next<StreamSecond> { it.stats == null }
@@ -128,7 +130,6 @@ class StreamObserverTest {
 
         controller.stop()
         assertEquals("end", next<String>())
-        assertEquals(1, started)
         controller.close()
     }
 }
