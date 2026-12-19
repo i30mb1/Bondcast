@@ -164,7 +164,7 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         }
 
         try {
-            return socket.send(packet.buffer, buildMsgCtrl(packet)).also(confirmed::onSent)
+            return socket.send(packet.buffer, buildMsgCtrl(packet)).also { confirmed.onSent(it) }
         } catch (t: Throwable) {
             isOnError = true
             if (completionException != null) {
