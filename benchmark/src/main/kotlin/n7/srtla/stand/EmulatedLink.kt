@@ -51,7 +51,9 @@ class EmulatedPipe(private val spec: LinkSpec, private val limited: Boolean, see
             depart(data.copyOf(length), now, tag)
             return true
         }
-        if (waitingBytes * 8 > spec.queueMs.toDouble() * spec.kbps(sec)) return drop()
+        val kbps = spec.kbps(sec)
+        // замершая сеть (0 кбит/с) не теряет, а копит
+        if (kbps > 0 && waitingBytes * 8 > spec.queueMs.toDouble() * kbps) return drop()
         waiting.add(Waiting(now, data.copyOf(length), length.toDouble(), tag))
         waitingBytes += length
         return true

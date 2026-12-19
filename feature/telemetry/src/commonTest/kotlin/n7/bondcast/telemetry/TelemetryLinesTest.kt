@@ -40,6 +40,14 @@ class TelemetryLinesTest {
     }
 
     @Test
+    fun `придержанные пакеты видны у сети которая отказала`() {
+        val links = listOf(testLink(1), testLink(2).copy(held = 34))
+        val line = secondLine(0, StreamPhase.Live(0), testSecond(links = links), heat = null, power = null)
+        assertEquals(1, line.split("\"hd\":").size - 1)
+        assertEquals(true, line.endsWith(""""w":20000,"hd":34}]}"""))
+    }
+
+    @Test
     fun `чего не знаем — того в строке нет`() = assertEquals(
         """{"k":"s","t":5,"ph":"retry"}""",
         secondLine(5, StreamPhase.Retrying(1, null), emptySecond, heat = null, power = null),
