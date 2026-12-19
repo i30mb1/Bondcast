@@ -47,15 +47,13 @@ static SRTSOCKET dial(const char *host, int port, const char *sid, int latency) 
     return s;
 }
 
-// send host port streamid latencyMs kbps seconds inputbwScale oheadbw lag
+// send host port streamid latencyMs kbps seconds inputbwScale oheadbw
 static int run_send(char **v) {
     int latency = atoi(v[3]);
     double kbps = atof(v[4]);
     int seconds = atoi(v[5]);
     double scale = atof(v[6]); // 8 — как сейчас в приложении (биты вместо байтов), 1 — по документации
     int oheadbw = atoi(v[7]);
-    int lag = atoi(v[8]); // 1 — потолок опускается только после того, как ушла накопленная очередь
-    int64_t lower = 0;
     SRTSOCKET s = SRT_INVALID_SOCK;
     for (int i = 0; i < 5 && s == SRT_INVALID_SOCK; i++) s = dial(v[0], atoi(v[1]), v[2], latency);
     if (s == SRT_INVALID_SOCK) return 1;
@@ -77,17 +75,13 @@ static int run_send(char **v) {
         ssize_t n = read(0, cmd, sizeof cmd - 1);
         if (n > 0) {
             cmd[n] = 0;
+            // b — битрейт кодера, p — темп для libsrt; их решает код приложения
             char *last = strrchr(cmd, 'b');
+            if (last) kbps = atof(last + 1);
+            last = strrchr(cmd, 'p');
             if (last) {
-                kbps = atof(last + 1);
-                int64_t want = (int64_t)(kbps * 125 * scale);
-                if (lag && want < inbw) {
-                    lower = want;
-                } else {
-                    lower = 0;
-                    inbw = want;
-                    srt_setsockflag(s, SRTO_INPUTBW, &inbw, sizeof inbw);
-                }
+                inbw = (int64_t)(atof(last + 1) * 125 * scale);
+                srt_setsockflag(s, SRTO_INPUTBW, &inbw, sizeof inbw);
             }
         }
         int key = f % GOP == 0;
@@ -116,13 +110,9 @@ static int run_send(char **v) {
         if (f % 5 == 0) { // ~5 раз в секунду
             SRT_TRACEBSTATS st;
             srt_bistats(s, &st, 1, 1);
-            if (lower && st.msSndBuf < 200) {
-                inbw = lower;
-                lower = 0;
-                srt_setsockflag(s, SRTO_INPUTBW, &inbw, sizeof inbw);
-            }
-            printf("S %.1f %d %d %d %d %d %.3f %.0f\n", st.msRTT, st.pktSndLossTotal, st.pktRetransTotal,
-                   st.pktSndDropTotal, st.msSndBuf, st.pktFlightSize, st.mbpsSendRate, kbps);
+            printf("S %.1f %d %d %d %d %d %.3f %.0f %lld\n", st.msRTT, st.pktSndLossTotal, st.pktRetransTotal,
+                   st.pktSndDropTotal, st.msSndBuf, st.pktFlightSize, st.mbpsSendRate, kbps,
+                   (long long)st.byteSentUniqueTotal - (long long)st.pktFlightSize * (CHUNK + 44));
         }
         fflush(stdout);
     }
@@ -162,8 +152,8 @@ static int run_recv(char **v) {
 int main(int c, char **v) {
     srt_startup();
     srt_setloglevel(2);
-    if (c >= 11 && !strcmp(v[1], "send")) return run_send(v + 2);
+    if (c >= 10 && !strcmp(v[1], "send")) return run_send(v + 2);
     if (c >= 7 && !strcmp(v[1], "recv")) return run_recv(v + 2);
-    fprintf(stderr, "send host port sid latency kbps sec scale oheadbw lag | recv host port sid latency out\n");
+    fprintf(stderr, "send host port sid latency kbps sec scale oheadbw | recv host port sid latency out\n");
     return 64;
 }

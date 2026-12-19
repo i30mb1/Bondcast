@@ -2,12 +2,14 @@ package n7.srtla.stand
 
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrSample
+import n7.srtla.abr.LinksSignal
+import n7.srtla.abr.SendPace
 import n7.srtla.abr.abrController
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
+import kotlin.math.sin
 import kotlin.system.exitProcess
 
 private const val FPS = 24
@@ -38,6 +40,30 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
     "shallow" to listOf(LinkSpec("a", 25, queueMs = 60, kbps = half), LinkSpec("b", 40, queueMs = 60, kbps = half)),
     // слабая сеть с настоящими потерями, гонять с kbps=900: допуск перестановки в пакетах тут растягивается
     "weak" to listOf(LinkSpec("a", 25, kbps = { 700 }), LinkSpec("b", 105, loss = 0.02, kbps = { 700 })),
+    // ниже — сценарии для автобитрейта, гонять с abr=1
+    "flat" to listOf(LinkSpec("a", 25, jitterMs = 40, kbps = half), LinkSpec("b", 60, jitterMs = 80, loss = 0.005, kbps = half)),
+    // Wi-Fi ушёл, остался один медленный линк с большей задержкой: RTT вырос, но это не перегрузка
+    "switch" to listOf(
+        LinkSpec("a", 10, kbps = { 8_000 }, dead = { it >= 12.0 }),
+        LinkSpec("b", 110, jitterMs = 40, kbps = { 3_000 }),
+    ),
+    // сота на ходу: скорость плавно гуляет от 1 до 3 Мбит/с на линк
+    "walk" to listOf(
+        LinkSpec("a", 30, jitterMs = 40, loss = 0.003, kbps = { (2_000 + 1_000 * sin(it / 2.5)).toInt() }),
+        LinkSpec("b", 50, jitterMs = 60, loss = 0.003, kbps = { (2_000 + 1_000 * sin(it / 4.0 + 1)).toInt() }),
+    ),
+    // как дома: почти всё несёт быстрый Wi-Fi, и сужаются оба. RTT соединения очереди в Wi-Fi не видит
+    "lopsided" to listOf(
+        LinkSpec("a", 6, kbps = { if (it in 12.0..24.0) 750 else 4_000 }),
+        LinkSpec("b", 45, jitterMs = 40, loss = 0.003, kbps = { if (it in 12.0..24.0) 750 else 4_000 }),
+    ),
+    // сеть свободна, но раз в пару секунд замирает примерно на 150 мс
+    "spikes" to listOf(
+        LinkSpec("a", 25, kbps = { if (it % 2.3 < 0.12) 900 else 9_000 }),
+        LinkSpec("b", 45, kbps = { if (it % 3.1 < 0.12) 900 else 9_000 }),
+    ),
+    // сеть сузилась и такой осталась: сколько раз автобитрейт упрётся в потолок снова
+    "step" to listOf(LinkSpec("a", 25, kbps = { if (it > 12.0) 1_200 else 3_500 }), LinkSpec("b", 40, kbps = { if (it > 12.0) 1_200 else 3_500 })),
     "squeeze" to listOf(
         LinkSpec("a", 25, kbps = { if (it in 12.0..24.0) 750 else 3_500 }),
         LinkSpec("b", 40, kbps = { if (it in 12.0..24.0) 750 else 3_500 }),
@@ -55,6 +81,7 @@ fun main(args: Array<String>) {
     val kbps = opt["kbps"]?.toInt() ?: 4_000
     val bwScale = opt["bw"] ?: "8"
     val abrOn = opt["abr"] == "1"
+    val trace = opt["trace"] == "1"
 
     val bond = Bond(specs, InetSocketAddress("127.0.0.1", 5_000)).also { it.start() }
     repeat(50) { if (!bond.established) Thread.sleep(100) }
@@ -63,18 +90,20 @@ fun main(args: Array<String>) {
     val received = File("/tmp/received.txt")
     val sender = ProcessBuilder(
         "standsrt", "send", "127.0.0.1", "${bond.localPort}", opt.getValue("pub"), "$latency", "$kbps", "$seconds", bwScale,
-        opt["oh"] ?: "25", opt["lag"] ?: "0",
+        opt["oh"] ?: "25",
     ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     val receiver = ProcessBuilder(
         "standsrt", "recv", "127.0.0.1", opt.getValue("playPort"), opt.getValue("play"), "120", received.path,
     ).redirectErrorStream(true).redirectOutput(File("/tmp/recv.log")).start()
 
-    val abr = if (abrOn) abrController(appAbrConfig(kbps, latency)).apply { reset(kbps) } else null
+    val abrConfig = AbrConfig(minKbps = 800, maxKbps = kbps, latencyMs = latency)
+    val abr = if (abrOn) abrController(abrConfig).apply { reset(abrConfig.startKbps) } else null
+    val links = LinksSignal()
+    val pace = SendPace().apply { onBitrate(abrConfig.startKbps, System.nanoTime()) }
     val sent = ArrayList<Sent>()
     val rates = ArrayList<Double>()
     val rtts = ArrayList<Double>()
     val commands = sender.outputStream.bufferedWriter()
-    var statLines = 0
     sender.inputStream.bufferedReader().forEachLine { line ->
         val f = line.split(' ')
         if (f[0] == "P") {
@@ -82,10 +111,30 @@ fun main(args: Array<String>) {
         } else {
             rtts.add(f[1].toDouble())
             rates.add(f[8].toDouble())
-            // приложение опрашивает статистику раз в секунду
-            if (abr != null && statLines++ % STATS_PER_SECOND == 0) {
-                val decision = abr.onSample(AbrSample(System.nanoTime(), f[5].toInt(), f[2].toInt()))
-                if (decision.changed) runCatching { commands.write("b${decision.targetKbps}\n"); commands.flush() }
+            if (trace) println("T|$scenario|${sent.lastOrNull()?.frame?.div(FPS.toDouble()) ?: 0.0}|" + f.drop(1).joinToString("|") + "|${links.queueMs}")
+            if (abr != null) {
+                links.update(bond.loads)
+                val decision = abr.onSample(
+                    AbrSample(
+                        nowNanos = System.nanoTime(),
+                        rttMs = f[1].toDouble().toInt(),
+                        sndBufferMs = f[5].toInt(),
+                        deliveredBytesTotal = f[9].toLong(),
+                        pktLossTotal = f[2].toInt(),
+                        pktDropTotal = f[4].toInt(),
+                        linkQueueMs = links.queueMs,
+                        lostShare = links.lostShare,
+                    ),
+                )
+                if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")
+                val now = System.nanoTime()
+                val paceChanged = pace.onStats(f[5].toInt(), f[1].toDouble().toInt(), now) or
+                    (decision.changed && pace.onBitrate(decision.targetKbps, now))
+                runCatching {
+                    if (decision.changed) commands.write("b${decision.targetKbps}\n")
+                    if (paceChanged) commands.write("p${pace.kbps}\n")
+                    commands.flush()
+                }
             }
         }
     }
@@ -98,15 +147,6 @@ fun main(args: Array<String>) {
     }
     report(opt, scenario, specs, bond, sent, received, rates, rtts, seconds)
 }
-
-/** Те же числа, что собирает StreamController.buildAbr. */
-private fun appAbrConfig(maxKbps: Int, latencyMs: Int) = AbrConfig(
-    minKbps = 800,
-    maxKbps = maxKbps,
-    sndBufHighMs = (latencyMs / 2).coerceAtLeast(300),
-    sndBufLowMs = (latencyMs / 5).coerceAtLeast(150),
-    increaseStepKbps = max(500, maxKbps / 25),
-)
 
 private fun report(
     opt: Map<String, String>,
@@ -147,7 +187,7 @@ private fun report(
             scenario,
             opt["latency"] ?: "1000",
             if (opt["abr"] == "1") "abr" else "-",
-            (opt["bw"] ?: "8") + (opt["oh"]?.let { "/oh$it" } ?: "") + (if (opt["lag"] == "1") "/lag" else ""),
+            (opt["bw"] ?: "8") + (opt["oh"]?.let { "/oh$it" } ?: ""),
             100.0 * bond.retransmitted / bond.originals.coerceAtLeast(1),
             100.0 * wasted / bond.originals.coerceAtLeast(1),
             100.0 * missing.size / inWindow.size,

@@ -1,5 +1,6 @@
 package n7.srtla.stand
 
+import n7.srtla.abr.LinkLoad
 import n7.srtla.protocol.GroupId
 import n7.srtla.protocol.SrtInspector
 import n7.srtla.scheduler.SchedulerActionSink
@@ -24,6 +25,8 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         val down = EmulatedPipe(spec, limited = false, seed + 1)
         var dataSent = 0
         var dataLost = 0
+        var rateBytes = 0
+        var kbps = 0
     }
 
     private val selector = Selector.open()
@@ -62,6 +65,11 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
     val localPort: Int get() = (local.localAddress as InetSocketAddress).port
     val established: Boolean get() = scheduler.isEstablished
 
+    /** То же, что SrtlaClient.links в приложении. */
+    @Volatile
+    var loads: List<LinkLoad> = emptyList()
+        private set
+
     private val thread = Thread(::loop, "bond").apply { isDaemon = true }
 
     fun start() = thread.start()
@@ -82,6 +90,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         val buf = ByteBuffer.allocateDirect(2048)
         links.indices.forEach { scheduler.onEvent(SchedulerEvent.LinkUp(it, Transport.CELLULAR), System.nanoTime(), this) }
         var lastTick = System.nanoTime()
+        var lastRate = lastTick
         while (running) {
             selector.select(1)
             selector.selectedKeys().clear()
@@ -118,6 +127,16 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
             if (now - lastTick >= TICK_NANOS) {
                 scheduler.onEvent(SchedulerEvent.Tick(now), now, this)
                 lastTick = now
+                if (now - lastRate >= RATE_NANOS) {
+                    for (link in links) {
+                        link.kbps = (link.rateBytes * 8_000_000L / (now - lastRate)).toInt()
+                        link.rateBytes = 0
+                    }
+                    lastRate = now
+                }
+                loads = links.mapIndexed { id, link ->
+                    LinkLoad(id, scheduler.isAlive(id, now), link.kbps, scheduler.queueMsOf(id, now))
+                }
             }
         }
     }
@@ -126,6 +145,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
         val link = links[linkId]
         val now = System.nanoTime()
         if (link.spec.broken(sec(now))) return false
+        link.rateBytes += length
         val delivered = link.up.offer(data, length, now, sec(now))
         if (SrtInspector.srtDataSeqnum(data, length) >= 0) {
             link.dataSent++
@@ -144,6 +164,7 @@ class Bond(specs: List<LinkSpec>, server: InetSocketAddress) : SchedulerActionSi
 
     private companion object {
         const val TICK_NANOS = 200_000_000L
+        const val RATE_NANOS = 1_000_000_000L
         const val SOCKET_BUFFER = 4 * 1024 * 1024
         const val SEED = 20261219L
     }
