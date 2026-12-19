@@ -22,8 +22,10 @@ import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.thermal.generated.resources.*
 import n7.bondcast.temperatureColor
+import n7.bondcast.thermal.HeatAlert
 import n7.bondcast.thermal.ThermalState
 import n7.bondcast.thermal.ThermalStatus
+import n7.bondcast.thermal.alert
 import n7.bondcast.ui.formatDecimal
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
@@ -116,9 +118,8 @@ public fun ThermalPanel(
             BrightnessChip(stringResource(Res.string.thermal_brightness_10), 0.1f, brightness, onBrightness)
         }
 
-        // те же пороги, что красят пламя: до MODERATE телефон справляется сам
-        val needsCooling = state.status >= ThermalStatus.MODERATE || state.heat >= 0.65f
-        if (needsCooling) {
+        // то же правило, что красит пламя: до него телефон справляется сам
+        if (state.alert != HeatAlert.NONE) {
             StreetSectionLabel(stringResource(Res.string.thermal_cooldown_label))
             AdviceRow(stringResource(Res.string.thermal_advice_preview)) { onOpenCameras() }
             AdviceRow(stringResource(Res.string.thermal_advice_bitrate)) { onOpenStats() }
