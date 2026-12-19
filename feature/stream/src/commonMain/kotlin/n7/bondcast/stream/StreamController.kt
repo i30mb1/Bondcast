@@ -59,6 +59,7 @@ public sealed interface StreamPhase {
  *
  * @param engineFactory пайплайн; параметр — какую камеру поднять первой (желаемая на момент старта).
  * @param usbCameraConnected подключена ли USB-камера (на iOS — всегда false).
+ * @param observer кому рассказывать об эфире.
  * @param onClose освободить платформенные ресурсы после остановки (монитор USB и т.п.).
  */
 public class StreamController(
@@ -68,8 +69,11 @@ public class StreamController(
     private val foreground: StreamForeground,
     engineFactory: (initialCameraId: () -> String?) -> StreamEngine,
     private val usbCameraConnected: StateFlow<Boolean> = MutableStateFlow(false),
+    observer: StreamObserver = StreamObserver.None,
     private val onClose: () -> Unit = {},
 ) {
+    private val observer: StreamObserver = StreamObserverGuarded(observer)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val engine: StreamEngine = engineFactory { _desiredCamera.value?.id }
@@ -220,6 +224,7 @@ public class StreamController(
         _abrEnabled.value = settings.abrEnabled
         _minBitrateKbps.value = settings.minVideoBitrateKbps
         foreground.start()
+        observer.onSessionStart(settings)
         val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
@@ -276,6 +281,8 @@ public class StreamController(
                 engine.stopStream()
                 if (bonding) srtlaClient.stop()
                 foreground.stop()
+                // до Idle: с ним оживает кнопка, и новый эфир не должен попасть под конец старого
+                observer.onSessionEnd()
                 setPhase(StreamPhase.Idle)
                 _stats.value = null
                 _health.value = null
@@ -287,6 +294,7 @@ public class StreamController(
     private fun setPhase(phase: StreamPhase) {
         Log.i(TAG, "фаза → $phase")
         _phase.value = phase
+        if (phase != StreamPhase.Idle) observer.onPhase(phase)
     }
 
     private fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int) =
@@ -325,7 +333,19 @@ public class StreamController(
         var prevStats: StreamStats? = null
         var prevAtMs = 0L
         val sendRates = ArrayList<Int>(PUBLISH_EVERY)
+        val second = SecondMeter()
+        var ticks = 0
+        var seenLinks = emptyList<LinkInfo>()
         while (currentCoroutineContext().isActive) {
+            val linksNow = srtlaClient.links.value
+            if (linksNow != seenLinks) {
+                seenLinks = linksNow
+                observer.onLinks(linksNow)
+            }
+            if (ticks++ == PUBLISH_EVERY) {
+                ticks = 1
+                observer.onSecond(second.take(appliedKbps, linksNow))
+            }
             if (_latencyMs.value != abrLatency || _maxBitrateKbps.value != curMax ||
                 _abrEnabled.value != abrOn || _minBitrateKbps.value != curMin
             ) {
@@ -337,6 +357,7 @@ public class StreamController(
                 desiredKbps = desiredKbps.coerceIn(config.minKbps, config.maxKbps)
                 // включили посреди эфира — начинаем с текущего битрейта, сдвинули пределы — сеть помним
                 abr = if (!abrOn) null else abr?.also { it.updateConfig(config) } ?: buildAbr(true, config)?.also { it.reset(desiredKbps) }
+                observer.onLimits(StreamLimits(curMax, curMin, abrLatency, abrOn))
             }
             val live = _phase.value is StreamPhase.Live
             if (live) {
@@ -348,6 +369,7 @@ public class StreamController(
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     engine.setVideoBitrate(desiredKbps)
                     _videoBitrateKbps.value = desiredKbps
+                    observer.onBitrate(0, desiredKbps, "start")
                     appliedKbps = desiredKbps
                     prevStats = null
                     sendRates.clear()
@@ -359,10 +381,14 @@ public class StreamController(
                     _stats.value = null
                     _health.value = null
                 }
+                if (stats != null) {
+                    links.update(srtlaClient.links.value.map(LinkInfo::load))
+                    second.add(stats, links.queueMs)
+                }
+                var reason = "limits"
                 if (abr != null && canAdapt) {
                     if (stats != null) {
-                        links.update(srtlaClient.links.value.map(LinkInfo::load))
-                        desiredKbps = abr.onSample(
+                        val decision = abr.onSample(
                             AbrSample(
                                 nowNanos = monotonicNanos(),
                                 rttMs = stats.rttMs,
@@ -373,7 +399,9 @@ public class StreamController(
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
                             ),
-                        ).targetKbps
+                        )
+                        desiredKbps = decision.targetKbps
+                        if (decision.changed) reason = decision.reason
                     }
                 } else {
                     desiredKbps = curMax
@@ -382,6 +410,7 @@ public class StreamController(
                 val effective = cap?.let { min(desiredKbps, it) } ?: desiredKbps
                 if (effective != appliedKbps) {
                     engine.setVideoBitrate(effective)
+                    observer.onBitrate(appliedKbps, effective, if (effective < desiredKbps) "heat" else reason)
                     _videoBitrateKbps.value = effective
                     appliedKbps = effective
                 }

@@ -22,7 +22,7 @@ internal class SessionLogImpl(private val context: Context) : SessionLog {
 
     override fun start() {
         if (job != null) return
-        val target = SessionLogWriter(Path(context.cacheDir.path, LOG_DIR_NAME), MAX_FILE_BYTES)
+        val target = SessionLogWriter(Path(context.cacheDir.path, LOG_DIR_NAME))
         writer = target
         deviceSummary(context).lines().forEach(target::append)
         job = scope.launch {
@@ -48,7 +48,7 @@ internal class SessionLogImpl(private val context: Context) : SessionLog {
     }
 
     override fun dump(header: String, secrets: List<String>): Path? = dumpLogs(
-        files = writer?.files().orEmpty(),
+        dir = Path(context.cacheDir.path, LOG_DIR_NAME),
         out = Path(context.cacheDir.path, SHARE_DIR_NAME, SHARE_FILE_NAME),
         header = header,
         secrets = secrets,

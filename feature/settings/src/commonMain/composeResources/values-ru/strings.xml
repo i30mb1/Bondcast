@@ -68,7 +68,7 @@
     <string name="settings_feedback_attach_log_label">Приложить лог работы</string>
     <string name="settings_feedback_attach_log_info">Файл с техническими записями за этот и прошлый запуск приложения — по нему видно, что происходило с камерой, кодировщиком и сетью.
 
-Ключ трансляции, passphrase и пароль OBS из лога вырезаны. Адрес сервера остаётся — без него разбирать проблемы с подключением бессмысленно.
+Ключ трансляции, passphrase и пароли из лога вырезаны. Адрес сервера остаётся — без него разбирать проблемы с подключением бессмысленно.
 
 Вложение видно в почтовике до отправки: можно посмотреть или удалить.</string>
     <string name="settings_feedback_send_button">Отправить</string>
@@ -79,4 +79,21 @@
     <string name="settings_feedback_open_button">Написать автору</string>
     <string name="settings_feedback_send_failed">Не вышло открыть письмо. Напиши на %1$s</string>
     <string name="settings_feedback_chooser_title">Чем отправить</string>
+
+    <string name="settings_section_telemetry">Данные об эфире</string>
+    <string name="settings_telemetry_label">Отправлять данные об эфире</string>
+    <string name="settings_telemetry_hint">Раз в секунду: связь, битрейт, нагрев и заряд. Уходит на твой сервер, туда же, куда стрим.\nВидео, звук, пароли, адреса и имя стрима не отправляем.</string>
+    <string name="settings_telemetry_twitch">Недоступно для Twitch напрямую: данные принимает только свой сервер.</string>
+    <string name="settings_telemetry_password_label">Пароль</string>
+    <string name="settings_telemetry_password_placeholder">Подставится из QR-кода панели</string>
+    <string name="settings_telemetry_password_info">Вводить руками не нужно: отсканируй QR-код в панели сервера, пароль подставится сам.\n\nСамо сканирование отправку не включает — только этот переключатель.</string>
+    <string name="settings_telemetry_check_button">Проверить</string>
+    <string name="settings_telemetry_checking">Проверяю…</string>
+    <string name="settings_telemetry_ok">Работает</string>
+    <string name="settings_telemetry_wrong_password">Неверный пароль. Отсканируй QR-код в панели ещё раз.</string>
+    <string name="settings_telemetry_no_answer">Сервер не отвечает. Открой порт %1$d TCP на роутере и проверь, что сервер запущен и обновлён.</string>
+    <string name="settings_telemetry_unexpected">По этому адресу отвечает не приёмник данных. Обнови сервер.</string>
+    <string name="settings_telemetry_no_password">Нужен пароль: отсканируй QR-код в панели.</string>
+    <string name="settings_telemetry_pending">Ждёт отправки: %1$d КБ</string>
+    <string name="settings_telemetry_sent">Всё отправлено</string>
 </resources>

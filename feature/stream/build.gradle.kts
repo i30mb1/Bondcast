@@ -18,6 +18,10 @@ kotlin {
             implementation(project(":feature:steps"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            // хранилище настроек в памяти
+            implementation(libs.datastore.preferences)
+        }
         androidMain.dependencies {
             implementation(libs.streampack.core)
             implementation(libs.streampack.srt)

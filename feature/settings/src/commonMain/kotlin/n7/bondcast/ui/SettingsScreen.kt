@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,8 @@ import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.logging.SessionLog
 import n7.bondcast.qr.QrPayload
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.TELEMETRY_PORT
+import n7.bondcast.settings.TelemetryControl
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.ui.BackHandler
 import n7.bondcast.ui.rememberToast
@@ -76,6 +79,8 @@ public fun SettingsScreen(
     onFetchTwitchStreamKey: (suspend () -> String?)? = null,
     /** Лог сеанса для вложения в письмо с пожеланием; null — приложить нечего. */
     sessionLog: SessionLog? = null,
+    /** Отправка данных об эфире; null — этого раздела нет. */
+    telemetry: TelemetryControl? = null,
 ) {
     // один IP на всё: SRT-сервер, srtla_rec и пульт OBS живут на этой машине
     var host by remember { mutableStateOf(initial.srtlaHost.ifBlank { initial.obsHost.ifBlank { initial.host } }) }
@@ -94,6 +99,8 @@ public fun SettingsScreen(
     var twitchDirect by remember { mutableStateOf(initial.twitchDirectEnabled) }
     var twitchStreamKey by remember { mutableStateOf(initial.twitchStreamKey) }
     var twitchIngestUrl by remember { mutableStateOf(initial.twitchIngestUrl) }
+    var telemetryEnabled by rememberSaveable { mutableStateOf(initial.telemetryEnabled) }
+    var telemetryPassword by rememberSaveable { mutableStateOf(initial.telemetryPassword) }
     var twitchFetching by remember { mutableStateOf(false) }
     var twitchFetchError by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -144,7 +151,7 @@ public fun SettingsScreen(
     val nameValid = twitchDirect || streamName.isNotBlank()
     val valid = nameValid && bitrateValid && latencyValid && destinationValid && obsValid
 
-    fun buildSettings(): StreamSettings = StreamSettings(
+    fun buildSettings(): StreamSettings = initial.copy(
         host = host.trim(),
         port = portInt ?: initial.port,
         streamName = streamName.trim(),
@@ -183,6 +190,8 @@ public fun SettingsScreen(
         twitchDirectEnabled = twitchDirect,
         twitchStreamKey = twitchStreamKey.trim(),
         twitchIngestUrl = twitchIngestUrl.trim().ifBlank { initial.twitchIngestUrl },
+        telemetryEnabled = telemetryEnabled,
+        telemetryPassword = telemetryPassword.trim(),
         expertMode = expertMode,
     )
 
@@ -231,6 +240,8 @@ public fun SettingsScreen(
                             obsPassword = it
                             obsEnabled = true
                         }
+                        // только пароль: отправлять данные об эфире человек решает сам
+                        payload.telemetryPassword?.let { telemetryPassword = it }
                     }
 
                     is QrPayload.Unknown ->
@@ -589,6 +600,27 @@ public fun SettingsScreen(
                             }
                         }
                     }
+                }
+
+                if (telemetry != null) {
+                    SectionLabel(stringResource(Res.string.settings_section_telemetry))
+                    TelemetryCard(
+                        control = telemetry,
+                        // проверяем и показываем то, что на экране, а не то, что сохранено
+                        settings = initial.copy(
+                            host = host.trim(),
+                            bondingEnabled = bonding && !twitchDirect,
+                            srtlaHost = host.trim(),
+                            srtlaPort = srtlaPortInt?.takeIf { srtlaPortValid } ?: TELEMETRY_PORT,
+                            twitchDirectEnabled = twitchDirect,
+                            telemetryEnabled = telemetryEnabled,
+                            telemetryPassword = telemetryPassword.trim(),
+                        ),
+                        savedPassword = initial.telemetryPassword,
+                        onEnabledChange = { telemetryEnabled = it },
+                        onPasswordChange = { telemetryPassword = it },
+                    )
+                    Spacer(Modifier.height(8.dp))
                 }
 
                 SettingsCard {

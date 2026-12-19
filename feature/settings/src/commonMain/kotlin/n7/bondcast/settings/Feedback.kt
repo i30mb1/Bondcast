@@ -9,7 +9,7 @@ public const val FEEDBACK_EMAIL: String = "fate.i30mb1@gmail.com"
  * Адреса и порты сюда НЕ входят — без них разбирать проблемы с подключением бессмысленно.
  */
 internal fun StreamSettings.secretsForLog(): List<String> =
-    listOf(passphrase, twitchStreamKey, obsPassword)
+    listOf(passphrase, twitchStreamKey, obsPassword, telemetryPassword)
 
 /** Настройки эфира одной строкой — половина вопросов «а как у тебя настроено» отпадает сразу. */
 internal fun StreamSettings.summaryForMail(): String = buildString {

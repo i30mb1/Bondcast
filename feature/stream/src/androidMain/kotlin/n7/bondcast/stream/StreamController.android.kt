@@ -15,6 +15,7 @@ public fun StreamController(
     mitigations: ThermalMitigations,
     foreground: StreamForeground,
     overlayCompositor: OverlayCompositor,
+    observer: StreamObserver = StreamObserver.None,
 ): StreamController {
     val usbMonitor = usbCameraMonitor(application)
     return StreamController(
@@ -24,6 +25,7 @@ public fun StreamController(
         foreground = foreground,
         engineFactory = { initialCameraId -> StreamPackEngine(application, overlayCompositor, initialCameraId) },
         usbCameraConnected = usbMonitor.connected,
+        observer = observer,
         onClose = { usbMonitor.close() },
     )
 }

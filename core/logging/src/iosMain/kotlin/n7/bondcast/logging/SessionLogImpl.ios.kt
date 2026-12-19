@@ -21,7 +21,7 @@ private class SessionLogImpl(private val header: String) : SessionLog {
 
     override fun start() {
         if (writer != null) return
-        val target = SessionLogWriter(Path(cacheDir(), LOG_DIR_NAME), MAX_FILE_BYTES)
+        val target = SessionLogWriter(Path(cacheDir(), LOG_DIR_NAME))
         writer = target
         header.lines().forEach(target::append)
         Log.tap.store { line ->
@@ -41,7 +41,7 @@ private class SessionLogImpl(private val header: String) : SessionLog {
     }
 
     override fun dump(header: String, secrets: List<String>): Path? = dumpLogs(
-        files = writer?.files().orEmpty(),
+        dir = Path(cacheDir(), LOG_DIR_NAME),
         out = Path(cacheDir(), SHARE_DIR_NAME, SHARE_FILE_NAME),
         header = header,
         secrets = secrets,

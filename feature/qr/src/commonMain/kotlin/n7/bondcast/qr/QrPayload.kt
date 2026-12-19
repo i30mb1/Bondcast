@@ -18,6 +18,8 @@ public sealed interface QrPayload {
         val srtlaPort: Int? = null,
         val obsPort: Int? = null,
         val obsPassword: String? = null,
+        /** Пароль приёма данных об эфире. */
+        val telemetryPassword: String? = null,
     ) : QrPayload
 
     public data class Unknown(val raw: String) : QrPayload

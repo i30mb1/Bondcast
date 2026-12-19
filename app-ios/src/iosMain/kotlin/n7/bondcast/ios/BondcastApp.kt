@@ -113,6 +113,7 @@ private fun App(graph: AppContainer) {
             onTwitchLogout = { graph.twitchChat.session.logout() },
             onFetchTwitchStreamKey = { graph.twitchChat.session.streamKey() },
             sessionLog = graph.sessionLog,
+            telemetry = graph.telemetry,
         )
     } else if (showSettings && current != null) {
         SettingsScreen(
@@ -127,6 +128,7 @@ private fun App(graph: AppContainer) {
             onTwitchLogout = { graph.twitchChat.session.logout() },
             onFetchTwitchStreamKey = { graph.twitchChat.session.streamKey() },
             sessionLog = graph.sessionLog,
+            telemetry = graph.telemetry,
         )
     } else {
         StreamScreen(

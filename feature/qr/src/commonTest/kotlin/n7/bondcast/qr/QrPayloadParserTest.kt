@@ -62,6 +62,16 @@ class QrPayloadParserTest {
     }
 
     @Test
+    fun parsesTelemetryPasswordFromPanelQr() {
+        // ровно то, что собирает server/stream/panel/server.js, плюс новый ключ
+        val old = "bondcast://config?host=192.168.1.5&srtlaHost=192.168.1.5&srtlaPort=5000&port=10080&name=phone&bonding=1"
+        val before = parser.parse(old) as QrPayload.ServerConfig
+        assertEquals(null, before.telemetryPassword)
+        assertEquals(before.copy(telemetryPassword = "k7m2 p&q"), parser.parse("$old&telemetry=k7m2%20p%26q"))
+        assertEquals(before, parser.parse("$old&telemetry="))
+    }
+
+    @Test
     fun urlDecodesPasswordWithSpecialChars() {
         val result = parser.parse("bondcast://config?pass=p%40ss%20word%26")
         assertEquals("p@ss word&", (result as QrPayload.ServerConfig).passphrase)

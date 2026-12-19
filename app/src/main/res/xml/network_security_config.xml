@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- obs-websocket умеет только ws:// без TLS, а хост — произвольный LAN IP из настроек,
-     поэтому cleartext разрешён глобально. Единственный HTTP-трафик приложения — этот
-     локальный WebSocket; SRT/SRTLA ходят по сырому UDP и этой политики не касаются. -->
+     поэтому cleartext разрешён глобально. По голому HTTP ходят этот WebSocket и данные об
+     эфире (feature/telemetry) — на сервер стримера, у которого нет своего сертификата; пароль
+     по сети не идёт, запросы подписаны. SRT/SRTLA — сырой UDP, их эта политика не касается. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

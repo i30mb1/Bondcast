@@ -15,6 +15,7 @@ import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
 
@@ -31,6 +32,7 @@ internal class AppGraph(application: Application) {
     val stepsOverlay = StepsOverlay()
     val twitchChat = twitchChat(application)
     val chatController = chatController(listOf(twitchChat.source), settingsRepository)
+    val telemetry = telemetry(application, settingsRepository, thermalMonitor)
     val streamController =
         StreamController(
             application,
@@ -42,6 +44,7 @@ internal class AppGraph(application: Application) {
                 override fun stop() = StreamService.stop(application)
             },
             overlayCompositor,
+            observer = telemetry,
         )
 }
 

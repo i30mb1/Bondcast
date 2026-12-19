@@ -64,9 +64,25 @@ public data class StreamSettings(
     val twitchDirectEnabled: Boolean = false,
     val twitchStreamKey: String = "",
     val twitchIngestUrl: String = "rtmp://live.twitch.tv/app",
+    /** Отправлять данные об эфире (связь, битрейт, нагрев) на свой сервер. */
+    val telemetryEnabled: Boolean = false,
+    val telemetryPassword: String = "",
 ) {
     /** streamid в формате SRS: поток попадёт в live/<streamName>. */
     val streamId: String get() = "#!::r=live/$streamName,m=publish"
     val url: String get() = "srt://$host:$port"
     val twitchRtmpUrl: String get() = "${twitchIngestUrl.trimEnd('/')}/$twitchStreamKey"
+
+    /** Куда слать данные об эфире: туда же, куда идёт сам эфир. У Twitch приёмника нет — null. */
+    val telemetryAddress: TelemetryAddress?
+        get() = when {
+            twitchDirectEnabled -> null
+            bondingEnabled -> TelemetryAddress(srtlaHost.trim(), srtlaPort)
+            else -> TelemetryAddress(host.trim(), TELEMETRY_PORT)
+        }?.takeIf { it.host.isNotEmpty() }
 }
+
+public data class TelemetryAddress(val host: String, val port: Int)
+
+/** Порт приёма данных об эфире — тот же номер, что у бондинга, но TCP. */
+public const val TELEMETRY_PORT: Int = 5000

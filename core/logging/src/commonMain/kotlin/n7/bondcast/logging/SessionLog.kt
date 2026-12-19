@@ -17,7 +17,7 @@ public interface SessionLog {
     public fun stop()
 
     /**
-     * Собирает прошлый и текущий запуск в один файл, вырезая секреты, и отдаёт его.
+     * Собирает прошлый и текущий запуск в один файл до 8 МБ, вырезая секреты, и отдаёт его.
      *
      * @param header что дописать в начало файла: версия, устройство, настройки эфира. Всё это
      *   живёт здесь, а не в теле письма — человека сбивает с толку текст, который он не писал,
@@ -35,6 +35,3 @@ internal const val SHARE_DIR_NAME = "share"
 internal const val SHARE_FILE_NAME = "bondcast-log.txt"
 
 internal const val LOG_DIR_NAME = "logs"
-
-/** Одно поколение лога. Два поколения — верхняя граница вложения, ~2 МБ. */
-internal const val MAX_FILE_BYTES = 1024L * 1024L

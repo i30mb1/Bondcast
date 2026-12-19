@@ -7,65 +7,50 @@ import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readString
 import kotlinx.io.writeString
 
-/** Лог текущего запуска. */
-public const val CURRENT_LOG_NAME: String = "session.log"
-
-/** Лог прошлого запуска — то, что нужно после падения, когда текущий уже пустой. */
-public const val PREVIOUS_LOG_NAME: String = "session.1.log"
-
 /**
- * Пишет строки в файл с ротацией на два поколения.
- *
- * Двух хватает и по делу, и по размеру письма: текущий сеанс плюс предыдущий. Больше — это
- * уже мегабайты вложения, которые почтовик может и не пропустить.
+ * Пишет лог запуска кусками и следит, чтобы он не разросся, — см. [LogLimits].
  *
  * Класс намеренно ничего не знает про платформу (файлы — через kotlinx-io) — так его поведение
  * проверяется обычным тестом, а не на устройстве, и он один и тот же на Android и iOS.
  */
 public class SessionLogWriter(
     private val dir: Path,
-    private val maxFileBytes: Long,
+    private val limits: LogLimits = LogLimits(),
 ) {
 
-    private val current = Path(dir, CURRENT_LOG_NAME)
-    private val previous = Path(dir, PREVIOUS_LOG_NAME)
+    // новый запуск — новые файлы: после падения важно видеть, где именно оборвался прошлый
+    private val run: Int
+    private var part = 0
+    private var partBytes = 0L
     private var out: Sink? = null
 
     init {
-        SystemFileSystem.createDirectories(dir)
-        // лог прошлого запуска сдвигаем, а не дописываем: после падения важно видеть,
-        // где именно оборвался предыдущий сеанс, не смешивая его с новым
-        if (current.size() > 0) rotate()
+        runCatching {
+            SystemFileSystem.createDirectories(dir)
+            adoptOldLogs(dir)
+        }
+        run = (logRuns(dir).lastOrNull()?.number ?: 0) + 1
+        pruneLogs(dir, limits, run)
     }
 
     public fun append(line: String) {
-        val stream = out ?: openStream()
+        val bytes = (line + "\n").encodeToByteArray()
         runCatching {
-            stream.writeString(line)
-            stream.writeString("\n")
+            val stream = out ?: SystemFileSystem.sink(logPartPath(dir, run, part), append = true).buffered().also { out = it }
+            stream.write(bytes)
             // сбрасываем сразу: если приложение упадёт, самое интересное — последние строки
             stream.flush()
+            partBytes += bytes.size
+        }.onFailure { close() }
+        if (partBytes >= if (part == 0) limits.headBytes else limits.partBytes) {
+            close()
+            part++
+            partBytes = 0L
+            pruneLogs(dir, limits, run)
         }
-        if (current.size() >= maxFileBytes) rotate()
     }
-
-    /** Прошлый запуск первым, текущий последним — читать письмо надо по порядку. */
-    public fun files(): List<Path> = listOf(previous, current).filter { it.size() > 0 }
 
     public fun close() {
-        closeStream()
-    }
-
-    private fun openStream(): Sink =
-        SystemFileSystem.sink(current, append = true).buffered().also { out = it }
-
-    private fun rotate() {
-        closeStream()
-        runCatching { SystemFileSystem.delete(previous, mustExist = false) }
-        runCatching { SystemFileSystem.atomicMove(current, previous) }
-    }
-
-    private fun closeStream() {
         runCatching { out?.close() }
         out = null
     }
@@ -81,19 +66,4 @@ public fun Path.readText(): String =
 /** Перезаписывает файл текстом. */
 public fun Path.writeText(text: String) {
     SystemFileSystem.sink(this).buffered().use { it.writeString(text) }
-}
-
-/**
- * Склеивает прошлый и текущий запуск в один файл [out] с шапкой [header], вырезая [secrets].
- * Общая часть [SessionLog.dump] для обеих платформ.
- */
-internal fun dumpLogs(files: List<Path>, out: Path, header: String, secrets: List<String>): Path? {
-    if (files.isEmpty()) return null
-    val body = files.joinToString("\n") { it.readText() }
-    val raw = if (header.isBlank()) body else header.trimEnd() + "\n\n" + body
-    return runCatching {
-        out.parent?.let(SystemFileSystem::createDirectories)
-        out.writeText(redactLog(raw, secrets))
-        out
-    }.getOrNull()
 }

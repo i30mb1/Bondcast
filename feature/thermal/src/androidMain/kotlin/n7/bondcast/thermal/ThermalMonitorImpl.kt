@@ -15,7 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 public fun thermalMonitor(context: Context, log: (String) -> Unit = {}): ThermalMonitor =
-    ThermalMonitorWithLogging(ThermalMonitorImpl(context), log)
+    ThermalMonitorShared(ThermalMonitorWithLogging(ThermalMonitorImpl(context), log))
 
 internal class ThermalMonitorImpl(private val context: Context) : ThermalMonitor {
 

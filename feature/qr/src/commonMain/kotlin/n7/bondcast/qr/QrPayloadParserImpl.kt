@@ -39,6 +39,7 @@ internal class QrPayloadParserImpl : QrPayloadParser {
             srtlaPort = params["srtlaPort"]?.toIntOrNull(),
             obsPort = params["obsPort"]?.toIntOrNull(),
             obsPassword = params["obsPass"],
+            telemetryPassword = params["telemetry"]?.ifBlank { null },
         )
     }
 

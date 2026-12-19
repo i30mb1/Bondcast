@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.ButtonShape
@@ -173,6 +175,8 @@ public fun DiscordField(
     minLines: Int = 1,
     placeholder: String? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    /** Прятать введённое точками. */
+    secret: Boolean = false,
 ) {
     Column(modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         FieldLabel(label, info)
@@ -196,7 +200,8 @@ public fun DiscordField(
                 minLines = minLines,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = DiscordColors.textPrimary),
                 cursorBrush = SolidColor(DiscordColors.blurple),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboardType),
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 modifier = Modifier.weight(1f),
                 decorationBox = { inner ->
                     // BasicTextField своего placeholder'а не имеет — подкладываем подсказку под текст
@@ -423,6 +428,7 @@ public fun DiscordSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     info: String? = null,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -432,7 +438,7 @@ public fun DiscordSwitchRow(
     ) {
         Text(
             text = label,
-            color = DiscordColors.textPrimary,
+            color = if (enabled) DiscordColors.textPrimary else DiscordColors.textMuted,
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
@@ -443,6 +449,7 @@ public fun DiscordSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = DiscordColors.onAccent,
                 checkedTrackColor = DiscordColors.blurple,

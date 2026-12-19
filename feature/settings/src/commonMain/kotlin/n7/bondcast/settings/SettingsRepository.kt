@@ -68,6 +68,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             twitchDirectEnabled = preferences[TWITCH_DIRECT_ENABLED] ?: default.twitchDirectEnabled,
             twitchStreamKey = preferences[TWITCH_STREAM_KEY] ?: default.twitchStreamKey,
             twitchIngestUrl = twitchIngestUrl,
+            telemetryEnabled = preferences[TELEMETRY_ENABLED] ?: default.telemetryEnabled,
+            telemetryPassword = preferences[TELEMETRY_PASSWORD] ?: default.telemetryPassword,
             expertMode = preferences[EXPERT_MODE] ?: legacyExpertGuess,
         )
     }
@@ -111,6 +113,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[TWITCH_DIRECT_ENABLED] = settings.twitchDirectEnabled
             preferences[TWITCH_STREAM_KEY] = settings.twitchStreamKey
             preferences[TWITCH_INGEST_URL] = settings.twitchIngestUrl
+            preferences[TELEMETRY_ENABLED] = settings.telemetryEnabled
+            preferences[TELEMETRY_PASSWORD] = settings.telemetryPassword
             preferences[EXPERT_MODE] = settings.expertMode
         }
     }
@@ -153,6 +157,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val TWITCH_DIRECT_ENABLED = booleanPreferencesKey("twitch_direct_enabled")
         val TWITCH_STREAM_KEY = stringPreferencesKey("twitch_stream_key")
         val TWITCH_INGEST_URL = stringPreferencesKey("twitch_ingest_url")
+        val TELEMETRY_ENABLED = booleanPreferencesKey("telemetry_enabled")
+        val TELEMETRY_PASSWORD = stringPreferencesKey("telemetry_password")
         val EXPERT_MODE = booleanPreferencesKey("expert_mode")
     }
 }

@@ -68,7 +68,7 @@
     <string name="settings_feedback_attach_log_label">Attach the app log</string>
     <string name="settings_feedback_attach_log_info">A file of technical records from this run and the previous one — it shows what the camera, encoder and network were actually doing.
 
-Your stream key, SRT passphrase and OBS password are stripped out. The server address stays: without it, connection problems can't be diagnosed.
+Your stream key, SRT passphrase and passwords are stripped out. The server address stays: without it, connection problems can't be diagnosed.
 
 The attachment is visible in your mail app before you send — look it over or drop it.</string>
     <string name="settings_feedback_send_button">Send</string>
@@ -79,4 +79,21 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_feedback_open_button">Write to the author</string>
     <string name="settings_feedback_send_failed">Couldn't open the message. Write to %1$s</string>
     <string name="settings_feedback_chooser_title">Send with</string>
+
+    <string name="settings_section_telemetry">Stream data</string>
+    <string name="settings_telemetry_label">Send stream data</string>
+    <string name="settings_telemetry_hint">Once a second: connection, bitrate, heat and battery. It goes to your own server, the same place as the stream.\nVideo, audio, passwords, addresses and the stream name are never sent.</string>
+    <string name="settings_telemetry_twitch">Not available with Twitch direct: only your own server can receive this data.</string>
+    <string name="settings_telemetry_password_label">Password</string>
+    <string name="settings_telemetry_password_placeholder">Filled in from the panel's QR code</string>
+    <string name="settings_telemetry_password_info">No need to type it: scan the QR code in the server panel and the password fills itself in.\n\nScanning alone doesn't turn sending on — only this switch does.</string>
+    <string name="settings_telemetry_check_button">Check</string>
+    <string name="settings_telemetry_checking">Checking…</string>
+    <string name="settings_telemetry_ok">Works</string>
+    <string name="settings_telemetry_wrong_password">Wrong password. Scan the panel's QR code again.</string>
+    <string name="settings_telemetry_no_answer">The server isn't answering. Open port %1$d TCP on your router and check that the server is running and up to date.</string>
+    <string name="settings_telemetry_unexpected">Something else is answering at this address. Update the server.</string>
+    <string name="settings_telemetry_no_password">Password needed: scan the QR code in the panel.</string>
+    <string name="settings_telemetry_pending">Waiting to be sent: %1$d KB</string>
+    <string name="settings_telemetry_sent">All sent</string>
 </resources>

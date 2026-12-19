@@ -18,6 +18,7 @@ import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
 import platform.Foundation.NSBundle
@@ -40,6 +41,7 @@ internal class AppContainer(bridge: MediaBridge) {
     val twitchChat = twitchChat()
     val chatController = chatController(listOf(twitchChat.source), settingsRepository)
     val cameraHost = BridgeCameraHost(bridge)
+    val telemetry = telemetry(settingsRepository, thermalMonitor)
     val streamController = StreamController(
         settingsRepository = settingsRepository,
         srtlaClient = srtlaClient(
@@ -60,6 +62,7 @@ internal class AppContainer(bridge: MediaBridge) {
         engineFactory = { initialCameraId ->
             BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged)
         },
+        observer = telemetry,
     )
 
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение

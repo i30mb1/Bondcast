@@ -10,7 +10,8 @@ import platform.Foundation.NSProcessInfoThermalState
 import platform.Foundation.NSProcessInfoThermalStateDidChangeNotification
 import platform.Foundation.thermalState
 
-public fun thermalMonitor(log: (String) -> Unit = {}): ThermalMonitor = ThermalMonitorWithLogging(ThermalMonitorImpl(), log)
+public fun thermalMonitor(log: (String) -> Unit = {}): ThermalMonitor =
+    ThermalMonitorShared(ThermalMonitorWithLogging(ThermalMonitorImpl(), log))
 
 /**
  * Нагрев на iOS: только четыре уровня `thermalState`. Запаса до троттлинга (headroom) и
