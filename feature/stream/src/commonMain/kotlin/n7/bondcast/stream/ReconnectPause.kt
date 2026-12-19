@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -27,10 +28,21 @@ internal class ReconnectPause(private val time: TimeSource = TimeSource.Monotoni
 
     private var steps = 0
     private var liveSince: TimeMark? = null
+
+    // пишет корутина замеров, читает корутина эфира
+    @Volatile
+    private var deliveredBytes = 0L
     private var lostAt: TimeMark? = null
 
     fun onLive() {
+        deliveredBytes = 0L
         liveSince = time.markNow()
+    }
+
+    /** Свежий замер живого соединения. У RTMP замеров нет. */
+    fun onStats(stats: StreamStats) {
+        // наибольшее: в конце обрыва выбрасывается и то, что отправить не успели, и оценка падает
+        deliveredBytes = maxOf(deliveredBytes, stats.arrivedBytes)
     }
 
     /** Соединение кончилось: оборвалось или его закрыли, чтобы подключиться с другой задержкой. */
@@ -39,7 +51,8 @@ internal class ReconnectPause(private val time: TimeSource = TimeSource.Monotoni
         liveSince = null
         // «Занято» и отказ в публикации приходят уже после рукопожатия, то есть тоже выглядят как короткий
         // эфир. Прими его за настоящий — и постоянный отказ превратился бы в попытку каждую секунду.
-        if (since.elapsedNow() < REAL_LIVE) return
+        // Различаем по данным, а не по времени: на плохом месте и восемь секунд картинки — настоящий эфир.
+        if (deliveredBytes < REAL_LIVE_BYTES && since.elapsedNow() < REAL_LIVE) return
         attempt = 0
         steps = 0
         lostAt = time.markNow()
@@ -53,6 +66,14 @@ internal class ReconnectPause(private val time: TimeSource = TimeSource.Monotoni
     }
 
     private companion object {
+        /**
+         * Столько сервер до отказа принять не успевает. «Занято» и мгновенный отказ SRS — ноль байт, а пока он
+         * секунду спрашивал разрешение у другого сервера, принял 11 КБ при 400 кбит/с. Больше брать нельзя:
+         * на плохом месте битрейт низкий, и короткий настоящий эфир до порога не дорос бы. 400 кбит/с — это 3 с.
+         */
+        const val REAL_LIVE_BYTES = 128 * 1024L
+
+        /** Для RTMP: там доставленное не видно. */
         val REAL_LIVE = 10.seconds
 
         // 5 с таймаута на сервере и запас: телефон может заметить обрыв раньше него

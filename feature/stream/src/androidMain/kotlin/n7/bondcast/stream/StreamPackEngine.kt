@@ -39,9 +39,6 @@ private const val GOP_DURATION_S = 2f
 
 private const val AUDIO_BPS = 128_000L
 
-/** Пакет SRT с TS: 1316 байт данных и 44 — заголовки. */
-private const val PACKET_BYTES = 1_360L
-
 internal class StreamPackEngine(
     private val context: Context,
     private val overlayCompositor: OverlayCompositor,
