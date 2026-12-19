@@ -193,15 +193,6 @@ internal class StreamPackEngine(
         }
     }
 
-    override suspend fun requestKeyFrame() {
-        val current = streamer ?: return
-        streamerLock.withLock {
-            if (!current.isStreamingFlow.value) return@withLock
-            runCatching { current.videoEncoder?.requestKeyFrame() }
-                .onFailure { Log.w("StreamCamera", "ключевой кадр не запрошен: $it") }
-        }
-    }
-
     private fun applyPace() {
         runCatching { sink?.setInputBandwidth(pace.kbps * 1000L + AUDIO_BPS) }
     }

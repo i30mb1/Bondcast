@@ -24,12 +24,6 @@ public interface StreamEngine {
 
     suspend fun setVideoBitrate(kbps: Int)
 
-    /**
-     * Просит кодер выдать ключевой кадр сейчас, не дожидаясь расписания. По умолчанию ничего не делает:
-     * в HaishinKit на iOS такого запроса наружу нет, там картинка чинится по расписанию.
-     */
-    suspend fun requestKeyFrame(): Unit = Unit
-
     fun availableCameras(): List<CameraOption>
 
     /** Меняет источник видео. Result.failure — источник не открылся (UVC/CameraX), камеру не сменили. */

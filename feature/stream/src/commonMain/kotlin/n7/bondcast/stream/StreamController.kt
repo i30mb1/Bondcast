@@ -349,7 +349,6 @@ public class StreamController(
         var config = abrConfig(curMin, curMax, abrLatency)
         var abr = buildAbr(abrOn, config)
         val links = LinksSignal()
-        val keyFrame = KeyFrameAfterLoss(timeSource)
         var wasLive = false
         var desiredKbps = curMax
         var appliedKbps = 0
@@ -395,7 +394,6 @@ public class StreamController(
                     observer.onBitrate(0, desiredKbps, "start")
                     appliedKbps = desiredKbps
                     prevStats = null
-                    keyFrame.reset()
                     sendRates.clear()
                     delay(STATS_INTERVAL_MS)
                     continue
@@ -408,10 +406,6 @@ public class StreamController(
                 if (stats != null) {
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     second.add(stats, links.queueMs)
-                    if (keyFrame.onStats(stats.pktDropTotal, stats.sndBufferMs)) {
-                        Log.i(TAG, "ключевой кадр вне расписания: выброшено ${stats.pktDropTotal}, очередь ${stats.sndBufferMs} мс")
-                        engine.requestKeyFrame()
-                    }
                 }
                 var reason = "limits"
                 if (abr != null && canAdapt) {
