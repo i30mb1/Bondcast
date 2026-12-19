@@ -15,6 +15,11 @@ const { createSceneSwitcher } = require('./scene-switcher');
 const { createSrtHealth, parseStatsLine } = require('./srt-health');
 const { createTelemetry } = require('./telemetry');
 const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-check');
+const { createObsPicture, mountObsPicture } = require('./obs-picture');
+const { createEncoderFile } = require('./obs-encoder-file');
+const { measureFps } = require('./stream-fps');
+const { measureUplink } = require('./uplink-check');
+const { ownPageOnly } = require('./own-page');
 
 // Единый логгер стека: сюда пишет и сама панель, и коллектор докеровских логов
 // (см. attachCollector ниже). Папка /logs bind-монтирована с хоста — файл оттуда
@@ -492,6 +497,9 @@ app.post('/api/netcheck/report', async (req, res) => {
 });
 
 app.use(auth);
+// С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
+// сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
+app.use('/api', ownPageOnly);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {
@@ -1603,7 +1611,7 @@ async function ensureObsConnected() {
 // таймауту — следующий вызов переподключится через ensureObsConnected.
 const OBS_CALL_TIMEOUT_MS = 5000;
 
-async function obsCall(requestType, requestData) {
+async function obsCall(requestType, requestData, timeoutMs = OBS_CALL_TIMEOUT_MS) {
   const client = await ensureObsConnected();
   let timer;
   try {
@@ -1612,8 +1620,8 @@ async function obsCall(requestType, requestData) {
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           obs.disconnect().catch(() => {});
-          reject(new Error(`OBS не ответил на ${requestType} за ${OBS_CALL_TIMEOUT_MS / 1000} с`));
-        }, OBS_CALL_TIMEOUT_MS);
+          reject(new Error(`OBS не ответил на ${requestType} за ${timeoutMs / 1000} с`));
+        }, timeoutMs);
       }),
     ]);
   } finally {
@@ -1622,6 +1630,18 @@ async function obsCall(requestType, requestData) {
 }
 
 const sceneSwitcher = createSceneSwitcher({ obsCall, logger });
+
+// «Картинка для зрителей» (obs-picture.js): проверка OBS и правки по кнопке. Запас прежних
+// настроек — в /data, папка профилей OBS — в /obs-profiles (docker-compose.yml).
+mountObsPicture(app, createObsPicture({
+  obsCall,
+  logger,
+  statePath: path.join(process.env.DATA_DIR || '/data', 'obs-picture.json'),
+  encoderFile: createEncoderFile({ dir: process.env.OBS_PROFILES_DIR || '/obs-profiles' }),
+  getStreams: () => getActiveSrsStreams({ includeEnhanced: true }),
+  measureFps: (name) => measureFps(`http://srs:8080/live/${name}.flv`),
+  measureUplink,
+}));
 
 // Общий поллинг раз в 2с: обновляет streamFirstSeenAt (аптайм для сайдбара) и,
 // если включён переключатель сцен, следит за пропаданием/появлением именно того
