@@ -28,7 +28,7 @@ class TelemetryLinesTest {
     @Test
     fun `доставлено это подтверждённое сервером без выброшенного`() {
         val second = testSecond()
-        val stats = testStats().copy(deliveredBytesTotal = 2_000_000, pktDropTotal = 900, confirmedBytesTotal = 654_321)
+        val stats = testStats().copy(pktDropTotal = 900, confirmedBytesTotal = 654_321)
         val line = secondLine(0, StreamPhase.Live(0), second.copy(stats = stats), heat = null, power = null)
         assertTrue(""""dl":654321,""" in line, line)
     }

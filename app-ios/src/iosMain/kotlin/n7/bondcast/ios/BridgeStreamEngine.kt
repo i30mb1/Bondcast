@@ -6,6 +6,7 @@ import n7.bondcast.logging.Log
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.stream.CameraOption
+import n7.bondcast.stream.ConfirmedEstimate
 import n7.bondcast.stream.StreamEngine
 import n7.bondcast.stream.StreamStats
 import kotlin.concurrent.Volatile
@@ -22,6 +23,8 @@ internal class BridgeStreamEngine(
     /** Мост открыл камеру — экрану пора перечитать её возможности. */
     private val onCameraOpened: () -> Unit = {},
 ) : StreamEngine {
+
+    private val confirmed = ConfirmedEstimate()
 
     @Volatile
     private var appliedConfig: BridgeVideoConfig? = null
@@ -68,6 +71,7 @@ internal class BridgeStreamEngine(
         prepare(settings)
         check(appliedConfig == settings.toVideoConfig()) { "video encoder is not configured" }
         disconnected = CompletableDeferred()
+        confirmed.reset()
         val target = BridgeTarget(
             host = settings.host,
             port = settings.port,
@@ -99,7 +103,7 @@ internal class BridgeStreamEngine(
             pktDropTotal = it.pktDropTotal,
             sndBufferMs = it.sndBufferMs,
             bandwidthKbps = it.bandwidthKbps,
-            deliveredBytesTotal = it.deliveredBytesTotal,
+            confirmedBytesTotal = confirmed.total(it.deliveredBytesTotal, it.pktDropTotal),
             // VideoToolbox не отдаёт отставание кодера наружу — на iOS показатель не считается
             encoderLagMs = 0,
             acksTotal = it.acksTotal,

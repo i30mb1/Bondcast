@@ -60,8 +60,7 @@ class SilentServerTest {
                     pktDropTotal = if (answering) 0 else (age / 10).toInt(),
                     sndBufferMs = if (answering) 45 else age.coerceIn(1, 1_510).toInt(),
                     bandwidthKbps = 5_000,
-                    // так считала и настоящая библиотека: выброшенное тоже ушло из пути
-                    deliveredBytesTotal = age * 125,
+                    confirmedBytesTotal = if (answering) age * 125 else 0,
                     encoderLagMs = 0,
                     acksTotal = acks.takeIf { acksCounted },
                 )

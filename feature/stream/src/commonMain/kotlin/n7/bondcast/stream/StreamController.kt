@@ -420,12 +420,11 @@ public class StreamController(
                                 nowNanos = monotonicNanos(),
                                 rttMs = stats.rttMs,
                                 sndBufferMs = stats.sndBufferMs,
-                                deliveredBytesTotal = stats.deliveredBytesTotal,
+                                deliveredBytesTotal = stats.confirmedBytesTotal,
                                 pktLossTotal = stats.pktLossTotal,
                                 pktDropTotal = stats.pktDropTotal,
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
-                                pktHeldTotal = links.heldTotal,
                             ),
                         )
                         desiredKbps = decision.targetKbps
@@ -483,4 +482,4 @@ public class StreamController(
     }
 }
 
-private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs, held)
+private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)

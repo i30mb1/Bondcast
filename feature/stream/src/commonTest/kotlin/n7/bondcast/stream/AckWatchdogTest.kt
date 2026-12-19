@@ -93,7 +93,7 @@ class AckWatchdogTest {
         pktDropTotal = 0,
         sndBufferMs = buffer,
         bandwidthKbps = 5_000,
-        deliveredBytesTotal = 0,
+        confirmedBytesTotal = 0,
         encoderLagMs = 0,
         acksTotal = acks?.toInt(),
     )

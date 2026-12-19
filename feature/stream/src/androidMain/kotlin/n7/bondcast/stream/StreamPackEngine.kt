@@ -185,10 +185,9 @@ internal class StreamPackEngine(
             pktDropTotal = stats.pktSndDropTotal,
             sndBufferMs = stats.msSndBuf,
             bandwidthKbps = (stats.mbpsBandwidth * 1000).roundToInt(),
-            deliveredBytesTotal = stats.byteSentUniqueTotal - stats.pktFlightSize * PACKET_BYTES,
+            confirmedBytesTotal = sink?.confirmedBytes(stats) ?: 0L,
             encoderLagMs = sink?.encoderLagMs ?: 0,
             acksTotal = stats.pktRecvACKTotal,
-            confirmedBytesTotal = sink?.confirmedBytes(stats) ?: 0L,
         )
     }
 

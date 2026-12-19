@@ -292,7 +292,7 @@ class ReconnectTest {
         pktDropTotal = dropped,
         sndBufferMs = 50,
         bandwidthKbps = 5_000,
-        deliveredBytesTotal = deliveredBytes,
+        confirmedBytesTotal = deliveredBytes,
         encoderLagMs = 0,
     )
 

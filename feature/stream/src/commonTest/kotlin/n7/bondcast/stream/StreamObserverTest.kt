@@ -46,7 +46,7 @@ class StreamObserverTest {
                 pktDropTotal = 0,
                 sndBufferMs = -5,
                 bandwidthKbps = 5000,
-                deliveredBytesTotal = reads * 25_000L,
+                confirmedBytesTotal = reads * 25_000L,
                 encoderLagMs = 0,
             )
         }
