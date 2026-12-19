@@ -236,7 +236,7 @@ internal class LinkIoLoop(
             scheduler.onEvent(SchedulerEvent.LinkUp(id, uplink.transport), now, this)
             id
         } catch (t: Throwable) {
-            Log.w(TAG, "линк ${uplink.transport} → $dest не открылся", t)
+            Log.w(TAG, "линк ${uplink.transport} → $dest не открылся: $t")
             null
         }
     }
