@@ -141,4 +141,34 @@ class HomeLinksTest {
         assertEquals(listOf(false, true, false, true), seen.map { it.second })
         assertTrue(alive)
     }
+
+    @Test
+    fun `дома сервер ожил и эфир выходит сразу а не через полминуты`() {
+        // роутер наружу не пускает, приёмник данных жив, а бондинг на компьютере лежал двенадцать секунд
+        val stand = stand(TestUplink(WIFI, never, TestPath(2) { it !in 10_000 until 22_000 }, receiver = { true }))
+        stand.runUntil(40_000)
+        check(stand.backAfter(22_000), atMost = 3_000)
+    }
+
+    @Test
+    fun `компьютер перезагрузился целиком и телефон находит его за три секунды`() {
+        val stand = stand(TestUplink(WIFI, never, TestPath(2) { it !in 10_000 until 100_000 }))
+        stand.runUntil(140_000)
+        check(stand.backAfter(100_000), atMost = 3_000)
+    }
+
+    @Test
+    fun `эфир идёт по сотовой и дома телефон не частит`() {
+        val stand = stand(TestUplink(CELLULAR, street), TestUplink(WIFI, never, TestPath(2) { false }, receiver = { true })).apply { runUntil(60_000) }
+        val calm = stand.homeOpened
+        assertTrue(calm in 1..3, "за минуту $calm")
+        stand.unbroken()
+    }
+
+    @Test
+    fun `сотовая пропала посреди большой паузы и домашний пробуем сразу`() {
+        val cellular = TestUplink(CELLULAR, street, present = { it < 20_000 })
+        val stand = stand(cellular, TestUplink(WIFI, never, TestPath(2) { it >= 15_000 }, receiver = { true })).apply { runUntil(40_000) }
+        check(stand.backAfter(20_000), atMost = 3_000)
+    }
 }

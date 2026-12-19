@@ -98,7 +98,7 @@ internal class IosLinkIoLoop(
     private val homeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val homeWatch = target.home?.let { server ->
         homeSearch?.let { search ->
-            HomeWatch<LinkCandidate>(homeScope, server, search) { network, host ->
+            HomeWatch<LinkCandidate>(homeScope, server, search, homeLinks.online) { network, host ->
                 foundHome.trySend(network to host)
                 wake?.wake()
             }

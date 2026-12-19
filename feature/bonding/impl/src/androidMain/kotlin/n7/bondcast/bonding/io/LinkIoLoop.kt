@@ -70,7 +70,7 @@ internal class LinkIoLoop(
     private val homeLinks = HomeLinks(this)
     private val homeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val homeWatch = target.home?.let { server ->
-        homeSearch?.let { search -> HomeWatch<Network>(homeScope, server, search) { network, host -> post(NetworkEvent.Home(network, host)) } }
+        homeSearch?.let { search -> HomeWatch<Network>(homeScope, server, search, homeLinks.online) { network, host -> post(NetworkEvent.Home(network, host)) } }
     }
     private val pendingEvents = ConcurrentLinkedQueue<NetworkEvent>()
     private val closed = AtomicBoolean(false)

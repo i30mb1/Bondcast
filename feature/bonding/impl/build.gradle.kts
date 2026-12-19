@@ -12,6 +12,8 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+            // подпись ответа «я твой сервер»
+            implementation(libs.okio)
         }
         androidMain.dependencies {
             implementation(libs.core.ktx)

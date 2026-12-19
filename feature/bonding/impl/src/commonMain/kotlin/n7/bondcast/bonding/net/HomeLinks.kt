@@ -1,5 +1,8 @@
 package n7.bondcast.bonding.net
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import n7.bondcast.bonding.LinkInfo
 
 /** Чем [HomeLinks] управляет: сокеты и проверки держит io-цикл платформы. */
@@ -43,6 +46,11 @@ internal class HomeLinks<N : Any>(private val port: HomeLinksPort<N>) {
 
     private val routes = LinkedHashMap<N, Route>()
 
+    private val _online = MutableStateFlow(false)
+
+    /** Хоть один линк любой сети отвечает. Нет — поиску домашнего адреса не до экономии, см. [HomeWatch]. */
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+
     /** @param mayBeHome Wi-Fi или кабель. */
     fun up(network: N, mayBeHome: Boolean, nowNanos: Long) {
         if (network in routes) return
@@ -82,6 +90,7 @@ internal class HomeLinks<N : Any>(private val port: HomeLinksPort<N>) {
     }
 
     fun tick(nowNanos: Long) {
+        _online.value = routes.values.any { route -> listOfNotNull(route.home, route.outside).any(port::isAlive) }
         for ((network, route) in routes) {
             if (route.home != null) reviewHome(network, route, nowNanos)
             if (route.homeAliveNanos == 0L) openOutside(network, route, nowNanos)
@@ -109,8 +118,14 @@ internal class HomeLinks<N : Any>(private val port: HomeLinksPort<N>) {
         route.home = null
         route.homeHost = null
         route.homeSilentNanos = 0L
-        // ответил на проверку, а бондинг не принимает: частить незачем, внешний линк при этом работает
-        port.search(network, if (worked) SEARCH_LOST_MS else SEARCH_REFUSED_MS)
+        val pause = when {
+            worked -> SEARCH_LOST_MS
+            // ответил на проверку, а бондинг не принимает: частить незачем, эфир идёт другим путём
+            _online.value -> SEARCH_REFUSED_MS
+            // другого пути нет, а домашний линк и так ждали JOIN_NANOS: сервер мог ожить в эту же секунду
+            else -> 0L
+        }
+        port.search(network, pause)
     }
 
     private fun openOutside(network: N, route: Route, nowNanos: Long) {

@@ -1,5 +1,15 @@
 package n7.bondcast.bonding.net
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import n7.bondcast.home.HomeNetwork
+import n7.bondcast.home.HomeServer
+import n7.bondcast.home.homeSearch
 import n7.srtla.protocol.GroupId
 import n7.srtla.protocol.PacketType
 import n7.srtla.protocol.SrtInspector
@@ -7,6 +17,8 @@ import n7.srtla.scheduler.SchedulerActionSink
 import n7.srtla.scheduler.SchedulerEvent
 import n7.srtla.scheduler.SrtlaScheduler
 import n7.srtla.scheduler.Transport
+import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
 import kotlin.random.Random
 
 /** Путь от сети телефона до сервера по одному из адресов. Время — мс от начала. */
@@ -15,19 +27,22 @@ internal class TestPath(val delayMs: Int, val works: (Int) -> Boolean = { true }
 /**
  * @param home путь по домашнему адресу; null — там никого.
  * @param checkMs за сколько приходит ответ проверки домашнего адреса.
+ * @param receiver отвечает ли по домашнему адресу приёмник данных; сам бондинг при этом может и лежать.
  */
 internal class TestUplink(
     val transport: Transport,
     val outside: TestPath,
     val home: TestPath? = null,
     val checkMs: Int = 20,
+    val receiver: (Int) -> Boolean = { home?.works?.invoke(it) == true },
     val present: (Int) -> Boolean = { true },
 )
 
 /**
- * Настоящие планировщик и [HomeLinks] против сервера по правилам irlserver/srtla. Поток — 400 пакетов в секунду, потерянное
- * повторяется по просьбе сервера, как в SRT. Проверка домашнего адреса — задержка и ответ, сама она в модуле home.
+ * Настоящие планировщик, [HomeLinks] и [HomeWatch] против сервера по правилам irlserver/srtla. Поток — 400 пакетов в секунду,
+ * потерянное повторяется по просьбе сервера, как в SRT.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActionSink, HomeLinksPort<Int> {
     private class Parcel(val atMs: Int, val socket: Int, val data: ByteArray)
     private class Socket(val link: Int, val network: Int, val home: Boolean) {
@@ -41,7 +56,14 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
     private val links = LinkedHashMap<Int, Int>()
     private val up = ArrayList<Parcel>()
     private val down = ArrayList<Parcel>()
-    private val searches = HashMap<Int, Int>()
+    private val clock = TestCoroutineScheduler()
+    private val found = Channel<Pair<Int, String>>(Channel.UNLIMITED)
+    private val watch = HomeWatch<Int>(
+        CoroutineScope(StandardTestDispatcher(clock)),
+        HomeServer(listOf(HOME), OUTSIDE, 5000, PASSWORD),
+        homeSearch { _, _ -> },
+        homeLinks.online,
+    ) { network, host -> found.trySend(network to host) }
     private val present = HashSet<Int>()
     private var group: ByteArray? = null
     private var nextLink = 1
@@ -59,6 +81,13 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
     /** Самое большое опоздание пакета из отправленных в этот отрезок: больше 1500 мс приёмник не ждёт. */
     fun worstDelay(from: Int, until: Int): Int =
         sentAt.indices.filter { sentAt[it] in from until until }.maxOf { if (arrivedAt[it] < 0) Int.MAX_VALUE else arrivedAt[it] - sentAt[it] }
+
+    /** Через сколько после [ms] сервер снова принял пакет; отправленные раньше не в счёт. */
+    fun backAfter(ms: Int): Int =
+        sentAt.indices.filter { sentAt[it] >= ms && arrivedAt[it] >= 0 }.minOfOrNull { arrivedAt[it] - ms } ?: Int.MAX_VALUE
+
+    /** Сколько раз пробовали домашний адрес. */
+    val homeOpened get() = sockets.count { it.home }
 
     /** Какими адресами сейчас открыты линки сети. */
     fun addresses(network: Int): List<String> =
@@ -79,18 +108,13 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
             val here = uplink.present(nowMs)
             if (here && present.add(network)) homeLinks.up(network, uplink.transport != Transport.CELLULAR, nanos)
             if (!here && present.remove(network)) {
-                searches -= network
+                watch.stop(network)
                 homeLinks.down(network)
             }
         }
-        for ((network, at) in searches.toMap()) if (at <= nowMs) {
-            val uplink = uplinks[network]
-            if (uplink.transport != Transport.CELLULAR && uplink.home?.works?.invoke(nowMs) == true) {
-                searches -= network
-                homeLinks.onHome(network, "192.168.31.133", nanos)
-            } else {
-                searches[network] = nowMs + 1_000
-            }
+        while (true) {
+            val (network, host) = found.tryReceive().getOrNull() ?: break
+            homeLinks.onHome(network, host, nanos)
         }
         deliver(up) { onServer(it.socket, it.data) }
         deliver(down) { parcel ->
@@ -108,6 +132,21 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
             homeLinks.tick(nanos)
         }
         nowMs++
+        clock.advanceTimeBy(1)
+        clock.runCurrent()
+    }
+
+    /** Проверка домашнего адреса по TCP: отвечает приёмник данных, а не бондинг. */
+    private inner class Via(private val network: Int) : HomeNetwork {
+        override val key: Any = network
+
+        override suspend fun exchange(host: String, port: Int, request: ByteArray): ByteArray? {
+            val uplink = uplinks[network]
+            val (answers, ms) = if (host == HOME) uplink.receiver to uplink.checkMs else uplink.outside.works to uplink.outside.delayMs * 2
+            if (!answers(nowMs) || !uplink.present(nowMs)) awaitCancellation()
+            delay(ms.toLong())
+            return signedReply(request)
+        }
     }
 
     private fun deliver(queue: ArrayList<Parcel>, onParcel: (Parcel) -> Unit) {
@@ -202,7 +241,7 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
     override fun isAlive(linkId: Int): Boolean = scheduler.isAlive(linkId, nanos)
 
     override fun search(network: Int, afterMs: Long) {
-        searches[network] = nowMs + afterMs.toInt() + uplinks[network].checkMs
+        watch.start(network, Via(network), mayBeHome = uplinks[network].transport != Transport.CELLULAR, afterMs)
     }
 
     private fun putU16(buf: ByteArray, at: Int, value: Int) {
@@ -214,4 +253,16 @@ internal class HomeStand(private val uplinks: List<TestUplink>) : SchedulerActio
         putU16(buf, at, value ushr 16)
         putU16(buf, at + 2, value)
     }
+}
+
+internal const val HOME = "192.168.31.133"
+internal const val OUTSIDE = "203.0.113.7"
+internal const val PASSWORD = "k7m2pqrsk7m2pqrs"
+
+/** Ответ настоящего приёмника данных: та же формула, что в server/stream/telemetry. */
+internal fun signedReply(request: ByteArray): ByteArray {
+    val body = """{"home":["$HOME"]}"""
+    val nonce = request.decodeToString().substringAfter("\r\n\r\n")
+    val sign = Buffer().writeUtf8("v1-home\n$nonce\n$body").hmacSha256(PASSWORD.encodeUtf8()).hex()
+    return "HTTP/1.1 200 OK\r\nX-Bondcast-Sign: $sign\r\n\r\n$body".encodeToByteArray()
 }
