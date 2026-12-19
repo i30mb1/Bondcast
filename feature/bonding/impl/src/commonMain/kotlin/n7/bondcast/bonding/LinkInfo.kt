@@ -14,4 +14,6 @@ public data class LinkInfo(
     val queueMs: Int,
     val inFlight: Int,
     val window: Int,
+    /** В запасе: связь держит, а поток несёт, только когда остальные не справляются. */
+    val spare: Boolean = false,
 )
