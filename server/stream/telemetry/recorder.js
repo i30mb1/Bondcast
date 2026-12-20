@@ -11,6 +11,7 @@ const { streamHash } = require('./sign');
 const { writeAtomic } = require('./store');
 const { isCodecConfig, unwrap } = require('./stream-time');
 const { createTimeline } = require('./timeline');
+const { createTrackCheck, markTracks } = require('./track-check');
 
 const GB = 1024 ** 3;
 const DEFAULTS = {
@@ -19,7 +20,9 @@ const DEFAULTS = {
   tickMs: 2000,
   stallMs: 15 * 1000,
   retryMs: 5000,
-  audioWaitMs: 6000,
+  trackWaitMs: 6000, // ждём и звук, и картинку, прежде чем начать
+  trackLackMs: 5000, // дорожка есть у SRS, а в записи нет — новый файл
+  trackLackMaxMs: 10 * 60 * 1000,
 };
 // Служебный поток «Улучшения картинки» — копия того же эфира.
 const ENHANCE_SUFFIX = '_enh';
@@ -43,7 +46,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
 
   const active = new Map(); // имя потока -> запись
   const retryAt = new Map();
-  const firstSeen = new Map(); // имя потока -> когда увидели, что он идёт
+  const trackCheck = createTrackCheck({ waitMs: opts.trackWaitMs, lackMs: opts.trackLackMs, maxLackMs: opts.trackLackMaxMs, now });
   let noSpace = false;
   let ticking = false;
 
@@ -60,7 +63,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
 
   async function start(name) {
     const hash = streamHash(name);
-    const rec = { name, hash, file: await pickFile(name), bytes: 0, firstTs: null, lastTs: 0, timeline: createTimeline(), savedAt: 0, ended: false, openedAt: now(), seenAt: now() };
+    const rec = { name, hash, file: await pickFile(name), bytes: 0, tracks: { video: false, audio: false }, firstTs: null, lastTs: 0, timeline: createTimeline(), savedAt: 0, ended: false, openedAt: now(), seenAt: now() };
     active.set(name, rec);
     const full = path.join(videoDir, rec.file);
     const out = fs.createWriteStream(full, { flags: 'wx' });
@@ -92,6 +95,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
           // Ни одного кадра — поток уже кончился, пустышка в папке не нужна.
           if (rec.firstTs == null) await fsp.rm(full, { force: true }).catch(() => {});
           else {
+            await markTracks(full, rec.tracks).catch(() => {});
             await saveInfo();
             log(`запись видео [${hash}] закончена: ${Math.round(rec.bytes / 1e6)} МБ, ${Math.round(info().durationMs / 1000)} с`);
           }
@@ -144,6 +148,7 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
           // Телефон считает время от своего включения: без сдвига файл начинался бы с 16-го часа.
           write(shiftTag(standardHevc(type, data), rec.firstTs == null ? 0 : Math.max(0, (isMedia ? ts : rec.lastTs) - rec.firstTs)), res);
           if (!isMedia) return;
+          rec.tracks[type === VIDEO ? 'video' : 'audio'] = true;
           rec.lastTs = Math.max(rec.lastTs, ts);
           rec.timeline.push(ts - rec.firstTs, now());
           if (now() - rec.savedAt > 10000) {
@@ -216,13 +221,17 @@ function createRecorder({ dir, srsApi, srsHttp, freeSpace, now = Date.now, tzOff
         return; // SRS перезапускается — спросим в следующий раз
       }
       const names = streams.map((s) => s.name);
-      for (const name of firstSeen.keys()) if (!names.includes(name)) firstSeen.delete(name);
-      for (const { name, audio } of streams) {
-        if (!firstSeen.has(name)) firstSeen.set(name, now());
-        if (!on || active.has(name) || now() < (retryAt.get(name) || 0)) continue;
-        // Есть ли звук, SRS решает в момент подключения зрителя: придёшь раньше первого
-        // звукового пакета — вся запись будет немой. Эфир совсем без звука ждём недолго.
-        if (!audio && now() - firstSeen.get(name) < opts.audioWaitMs) continue;
+      trackCheck.keepOnly(names);
+      for (const stream of streams) {
+        const { name } = stream;
+        const ready = trackCheck.ready(stream);
+        const rec = active.get(name);
+        const lost = rec && !rec.ended && trackCheck.lost(rec, stream);
+        if (lost) {
+          log(`запись видео [${rec.hash}]: ${lost === 'video' ? 'картинка' : 'звук'} в эфире есть, а в файл не идёт — начинаю новый файл`);
+          rec.stop('limit');
+        }
+        if (!on || rec || !ready || now() < (retryAt.get(name) || 0)) continue;
         await start(name);
       }
       for (const name of retryAt.keys()) if (!names.includes(name)) retryAt.delete(name);

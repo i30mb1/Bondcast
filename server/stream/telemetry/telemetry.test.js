@@ -406,12 +406,12 @@ test('FLV режется на целые теги при любой нарезк
   assert.throws(() => createFlvParser({ onHeader() {}, onTag() {} })(Buffer.from('<html>не то</html>')));
 });
 
-async function setupRecorder(t, { options = {}, free = async () => 1e12, name = 'мой/поток', names = [name], silent = false } = {}) {
+async function setupRecorder(t, { options = {}, free = async () => 1e12, name = 'мой/поток', names = [name], tracks = { audio: true, video: true } } = {}) {
   const dir = tempDir();
   const viewers = [];
   let live = [name];
   const srs = http.createServer((req, res) => {
-    if (req.url.startsWith('/api/')) res.end(JSON.stringify({ streams: [...live, `${name}_enh`].map((n) => ({ app: 'live', name: n, publish: { active: true }, audio: silent ? null : { codec: 'AAC' } })) }));
+    if (req.url.startsWith('/api/')) res.end(JSON.stringify({ streams: [...live, `${name}_enh`].map((n) => ({ app: 'live', name: n, publish: { active: true }, audio: tracks.audio ? { codec: 'AAC' } : null, video: tracks.video ? { codec: 'HEVC' } : null })) }));
     else {
       assert.ok(names.some((n) => decodeURIComponent(req.url) === `/live/${n}.flv`), req.url);
       res.writeHead(200);
@@ -424,7 +424,7 @@ async function setupRecorder(t, { options = {}, free = async () => 1e12, name = 
   const recorder = make();
   t.after(async () => { await recorder.close(); srs.closeAllConnections(); srs.close(); });
   const until = async (check) => { for (let i = 0; i < 200; i++) { if (await check()) return; await new Promise((r) => setTimeout(r, 10)); } assert.fail('не дождались'); };
-  return { dir, recorder, make, viewers, until, setLive: (v) => { live = v; } };
+  return { dir, recorder, make, viewers, until, tracks, setLive: (v) => { live = v; } };
 }
 
 test('запись: выключена сама по себе, переподключение — новый файл, состояние переживает перезапуск', async (t) => {
@@ -523,12 +523,65 @@ test('HEVC в записи подписан по стандарту, остал�
   for (const [type, head] of [[9, 0x17], [9, 0x90], [8, 0x1c]]) { const b = tag(type, 1); b[11] = head; assert.equal(standardHevc(type, b), b); }
 });
 
-test('запись: звука ещё нет — ждём, но не вечно', async (t) => {
-  const { recorder, viewers, until } = await setupRecorder(t, { silent: true, options: { audioWaitMs: 250 } });
+test('запись: нет звука или картинки — ждём, но не вечно', async (t) => {
+  for (const tracks of [{ audio: false, video: true }, { audio: true, video: false }]) {
+    const { recorder, viewers, until } = await setupRecorder(t, { tracks, options: { trackWaitMs: 250 } });
+    await recorder.setOn(true);
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(viewers.length, 0);
+    await until(() => viewers.length === 1);
+  }
+});
+
+test('запись ждёт картинку и начинается сразу как она появилась', async (t) => {
+  const { recorder, viewers, until, tracks } = await setupRecorder(t, { tracks: { audio: true, video: false } });
   await recorder.setOn(true);
-  await new Promise((r) => setTimeout(r, 120));
+  await new Promise((r) => setTimeout(r, 150));
   assert.equal(viewers.length, 0);
+  tracks.video = true;
   await until(() => viewers.length === 1);
+});
+
+const flagsOf = (dir, file) => fs.readFileSync(path.join(dir, 'video', file))[4];
+
+// Случай 20.12.2026: картинка на сервер шла, а записи SRS отдавал один звук.
+for (const [has, lacks, flag] of [[8, 9, 4], [9, 8, 1]]) {
+  test(`запись без ${lacks === 9 ? 'картинки' : 'звука'} переподключается новым файлом`, async (t) => {
+    const { recorder, viewers, until, dir } = await setupRecorder(t, { options: { trackLackMs: 150 } });
+    await recorder.setOn(true);
+    await until(() => viewers.length === 1);
+    const at = Date.now();
+    // Одного описания кодека мало: кадров за ним нет.
+    viewers[0].write(Buffer.concat([config(lacks, 0), tag(has, 0), tag(has, 40)]));
+    await until(() => viewers.length === 2);
+    assert.ok(Date.now() - at >= 100, 'не раньше срока');
+    viewers[1].write(Buffer.concat([tag(has, 80), tag(lacks, 90)]));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(viewers.length, 2, 'обе дорожки есть — файл больше не меняется');
+    await recorder.setOn(false);
+    const files = (await recorder.list()).map((v) => flagsOf(dir, v.file)).sort();
+    assert.deepEqual(files, [flag, 5], 'в заголовке — то, что в файле есть на самом деле');
+  });
+}
+
+test('запись: дорожка так и не пришла — файлы не плодятся', async (t) => {
+  const { recorder, viewers, until } = await setupRecorder(t, { options: { trackLackMs: 60 } });
+  await recorder.setOn(true);
+  let ts = 0;
+  const sound = setInterval(() => { ts += 10; viewers.forEach((v) => v.write(tag(8, ts))); }, 10);
+  t.after(() => clearInterval(sound));
+  await until(() => viewers.length >= 3);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.ok(viewers.length <= 5, `подключений ${viewers.length}`);
+});
+
+test('запись: картинка была и прервалась — файл тот же', async (t) => {
+  const { recorder, viewers, until } = await setupRecorder(t, { options: { trackLackMs: 60 } });
+  await recorder.setOn(true);
+  await until(() => viewers.length === 1);
+  viewers[0].write(Buffer.concat([tag(9, 0), tag(8, 5)]));
+  for (let ts = 10; ts < 400; ts += 20) { viewers[0].write(tag(8, ts)); await new Promise((r) => setTimeout(r, 20)); }
+  assert.equal(viewers.length, 1);
 });
 
 test('место в записи: провал связи сдвигает всё, что после него', () => {
