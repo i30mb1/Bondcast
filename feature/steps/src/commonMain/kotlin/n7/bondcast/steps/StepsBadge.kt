@@ -17,24 +17,23 @@ public object StepsBadge {
     public const val HEIGHT: Float = 96f
 
     /**
-     * Место по умолчанию — низ слева.
+     * Место по умолчанию — верх справа, левее ряда кнопок.
      *
-     * Верх кадра занят системной строкой состояния и наклейкой «не в эфире»: там рамку не видно
-     * целиком и не ухватить пальцем. Низ слева свободен — чат уходит туда только когда включён,
-     * кнопка «в эфир» стоит по центру, а рейл кнопок вообще лежит за пределами кадра.
+     * Слева вверху наклейка и окна, слева внизу чат, по центру внизу кнопка эфира: там рамку закрывает, и её не видно и не
+     * ухватить. Правее нельзя: на стоящем телефоне и на складном кадр доходит до края экрана, и рамка ушла бы под кнопки.
      */
-    public const val DEFAULT_X: Float = 0.04f
-    public const val DEFAULT_Y: Float = 0.78f
+    public const val DEFAULT_X: Float = 0.66f
+    public const val DEFAULT_Y: Float = 0.1f
 
-    /** Место по умолчанию до переезда вниз — рамка там перекрывалась наклейкой «не в эфире». */
-    private val LEGACY_DEFAULT = OverlayPoint(0.04f, 0.08f)
+    /** Прежние места по умолчанию: первое закрывала наклейка «не в эфире», второе — чат. */
+    private val LEGACY_DEFAULTS = listOf(OverlayPoint(0.04f, 0.08f), OverlayPoint(0.04f, 0.78f))
 
     /**
      * Переезд дефолта: у тех, кто уже включал шагомер, старое место успело сохраниться в настройках,
      * и новый дефолт сам по себе их бы не сдвинул. Двигаем только нетронутое место — если рамку уже
      * перетаскивали куда-то ещё, оставляем как есть.
      */
-    public fun migrated(position: OverlayPoint): OverlayPoint = if (position == LEGACY_DEFAULT) OverlayPoint(DEFAULT_X, DEFAULT_Y) else position
+    public fun migrated(position: OverlayPoint): OverlayPoint = if (position in LEGACY_DEFAULTS) OverlayPoint(DEFAULT_X, DEFAULT_Y) else position
 
     /** Доля ширины кадра, которую занимает рамка. */
     public fun widthFraction(frameWidth: Float, frameHeight: Float): Float = if (frameWidth <= 0f) 0f else WIDTH * frameHeight / OverlayLayout.DESIGN_HEIGHT / frameWidth

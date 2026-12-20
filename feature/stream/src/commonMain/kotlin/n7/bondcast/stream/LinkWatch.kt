@@ -35,18 +35,36 @@ public class LinkWatch internal constructor(
     phase: StateFlow<StreamPhase>,
     links: StateFlow<List<LinkInfo>>,
     load: (WeakLink) -> Boolean,
+    confirmed: () -> Long?,
     scope: CoroutineScope,
     time: TimeSource,
 ) {
     public constructor(
         controller: StreamController,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    ) : this(controller.phase, controller.links, { it.update(controller.health.value, controller.videoBitrateKbps.value, controller.maxBitrateKbps.value) }, scope, TimeSource.Monotonic)
+    ) : this(
+        controller.phase,
+        controller.links,
+        { it.update(controller.health.value, controller.videoBitrateKbps.value, controller.maxBitrateKbps.value) },
+        { controller.stats.value?.confirmedBytesTotal },
+        scope,
+        TimeSource.Monotonic,
+    )
 
     private val _networks = MutableStateFlow<Map<Transport, NetworkState>>(emptyMap())
 
     /** Пусто без эфира и без бондинга: тогда сеть одна и выбрал её телефон. */
     public val networks: StateFlow<Map<Transport, NetworkState>> = _networks.asStateFlow()
+
+    private val _bonded = MutableStateFlow(false)
+
+    /** В этом эфире хотя бы одна сеть уже держала эфир. Пустой [networks] после этого значит, что сетей не осталось. */
+    internal val bonded: StateFlow<Boolean> = _bonded.asStateFlow()
+
+    private val single = ConnectionTraffic()
+
+    /** Сколько унесло соединение целиком: единственный итог там, где сетей по отдельности не видно. */
+    internal val singleBytes: Long get() = single.total
 
     private val _weak = MutableStateFlow(false)
 
@@ -56,28 +74,27 @@ public class LinkWatch internal constructor(
     private val _notice = MutableStateFlow<ShownNotice?>(null)
     public val notice: StateFlow<ShownNotice?> = _notice.asStateFlow()
 
-    public val signal: StateFlow<LinkSignal> = combine(
-        phase.runningFold(phase.value to false) { (_, reconnecting), now ->
-            now to when (now) {
-                is StreamPhase.Retrying -> true
-                StreamPhase.Connecting -> reconnecting
-                is StreamPhase.Live, StreamPhase.Idle -> false
-            }
-        },
-        _weak,
-        _networks,
-    ) { (now, reconnecting), weak, networks ->
-        linkSignal(now, trouble = weak || networks.values.any { it == NetworkState.SILENT }, reconnecting)
+    private val course: StateFlow<Course> = phase.runningFold(Course(phase.value), Course::next)
+        .stateIn(scope, SharingStarted.Eagerly, Course(phase.value))
+
+    /** Выходил ли уже этот эфир; после конца — выходил ли прошедший. */
+    public val reached: StateFlow<Boolean> = course.map { it.reached }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    public val signal: StateFlow<LinkSignal> = combine(course, _weak, _networks, _bonded) { now, weak, networks, bonded ->
+        val states = networks.values
+        val trouble = weak || states.any { it == NetworkState.SILENT } || bonded && states.none { it.connected }
+        linkSignal(now.phase, trouble, now.reconnecting)
     }.stateIn(scope, SharingStarted.Eagerly, LinkSignal.OFF)
 
     init {
-        scope.launchWatch(phase, links, load, time)
+        scope.launchWatch(phase, links, load, confirmed, time)
     }
 
     private fun CoroutineScope.launchWatch(
         phase: StateFlow<StreamPhase>,
         links: StateFlow<List<LinkInfo>>,
         load: (WeakLink) -> Boolean,
+        confirmed: () -> Long?,
         time: TimeSource,
     ) = launch {
         phase.map { it != StreamPhase.Idle }.distinctUntilChanged().collectLatest { onAir ->
@@ -85,6 +102,8 @@ public class LinkWatch internal constructor(
             _weak.value = false
             _notice.value = null
             if (!onAir) return@collectLatest
+            _bonded.value = false
+            single.reset()
             val start = time.markNow()
             val states = NetworkStates()
             val notices = NetworkNotices()
@@ -92,9 +111,11 @@ public class LinkWatch internal constructor(
             while (true) {
                 val now = start.elapsedNow()
                 _networks.value = states.update(now, links.value)
-                val live = phase.value is StreamPhase.Live
-                _weak.value = load(weakLink) && live
-                notices.update(now, live, _networks.value)?.let { _notice.value = ShownNotice(it, time.markNow()) }
+                if (_networks.value.values.any { it.connected }) _bonded.value = true
+                val live = phase.value as? StreamPhase.Live
+                _weak.value = load(weakLink) && live != null
+                single.update(live, confirmed())
+                notices.update(now, live != null, _networks.value)?.let { _notice.value = ShownNotice(it, time.markNow()) }
                 delay(1.seconds)
             }
         }
@@ -102,4 +123,15 @@ public class LinkWatch internal constructor(
 
     /** Записку прочли или её время вышло. */
     public fun dismiss(shown: ShownNotice): Unit = _notice.update { if (it === shown) null else it }
+}
+
+/** Где эфир сейчас и что с ним уже было. */
+private data class Course(val phase: StreamPhase, val reconnecting: Boolean = false, val reached: Boolean = false) {
+
+    fun next(now: StreamPhase): Course = when (now) {
+        is StreamPhase.Retrying -> Course(now, reconnecting = true, reached)
+        StreamPhase.Connecting -> Course(now, reconnecting, reached && phase != StreamPhase.Idle)
+        is StreamPhase.Live -> Course(now, reached = true)
+        StreamPhase.Idle -> Course(now, reached = reached)
+    }
 }

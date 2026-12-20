@@ -106,6 +106,8 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_stream_name_text">The stream is shown under this name in the panel</string>
     <string name="settings_telemetry_novice_text">Connection, heat and battery. Only to your own server.</string>
     <string name="settings_novice_auto_hint">The app picks the picture quality itself. Your Expert numbers are kept and come back with it.</string>
+    <string name="settings_one_network_hint">This way the stream uses one network. To use Wi-Fi and cellular together, scan the QR code in the server panel.</string>
+    <string name="settings_twitch_login_needed">Sign in to your account to stream to Twitch</string>
     <string name="server_not_set">No server connected yet</string>
     <string name="server_not_set_text">Scan the QR code in the server panel, the rest fills in by itself.</string>
     <string name="server_unchecked">Server address is set</string>

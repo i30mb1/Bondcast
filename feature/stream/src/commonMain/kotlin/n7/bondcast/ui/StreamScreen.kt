@@ -22,8 +22,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +42,13 @@ import n7.bondcast.chat.impl.ChatController
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.OverlayCompositor
+import n7.bondcast.settings.MissingDestination
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.forAir
+import n7.bondcast.settings.forChat
+import n7.bondcast.settings.missingDestination
+import n7.bondcast.settings.usesBonding
+import n7.bondcast.settings.usesObs
 import n7.bondcast.steps.StepsCounter
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.stream.LinkSignal
@@ -54,6 +61,7 @@ import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.ui.components.ChatIcon
 import n7.bondcast.ui.components.ChatPanel
+import n7.bondcast.ui.components.DestinationCard
 import n7.bondcast.ui.components.GearIcon
 import n7.bondcast.ui.components.GoLiveButton
 import n7.bondcast.ui.components.LinkIcon
@@ -131,13 +139,24 @@ public fun StreamScreen(
         }
 
         var goLiveWidth by remember { mutableIntStateOf(0) }
-        if (settings?.chatEnabled == true) ChatOnAir(chatController, settings, with(LocalDensity.current) { goLiveWidth.toDp() })
+        if (settings?.chatEnabled == true) ChatOnAir(chatController, settings.forChat(), with(LocalDensity.current) { goLiveWidth.toDp() })
 
-        Status(phase, twitchViewerCount, linkWatch, serverTrouble, panels)
+        val missing = settings?.missingDestination
+        var refused by rememberSaveable { mutableStateOf(false) }
+        Status(phase, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
 
         GoLiveButton(
             streaming = onAir,
-            onClick = { if (onAir) controller.stop() else controller.start() },
+            onClick = {
+                when {
+                    onAir -> controller.stop()
+                    missing == null -> controller.start()
+                    else -> {
+                        refused = true
+                        panels.close()
+                    }
+                }
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -160,7 +179,7 @@ public fun StreamScreen(
             CameraRailButton(controller, cameraHost, tuning, panels)
             LinkRailButton(linkWatch, panels)
             HeatRailButton(heat, mitigations, expert, panels)
-            if (settings?.obsEnabled == true && settings.obsHost.isNotBlank()) ObsRailButton(obsController, panels)
+            if (settings?.usesObs == true) ObsRailButton(obsController, panels)
             RailButton(stringResource(Res.string.rail_chat), panels.isOpen(Panel.CHAT), { panels.toggle(Panel.CHAT) }) { ChatIcon(color = it) }
             if (stepsCounter.available) {
                 RailButton(stringResource(Res.string.rail_overlays), panels.isOpen(Panel.OVERLAYS), { panels.toggle(Panel.OVERLAYS) }) {
@@ -170,7 +189,7 @@ public fun StreamScreen(
             RailButton(stringResource(Res.string.rail_settings), active = false, onClick = onOpenSettings, enabled = !onAir) { GearIcon(color = it) }
         }
 
-        PanelSlot(panels, Panel.LINK) { LinkPanel(controller, linkWatch, expert, panels::close) }
+        PanelSlot(panels, Panel.LINK) { LinkPanel(controller, linkWatch, serverTrouble, settings.qrAddsNetwork, expert, panels::close) }
         PanelSlot(panels, Panel.HEAT) { HeatPanelHost(heat, mitigations, expert, panels) }
         PanelSlot(panels, Panel.CAMERA) { CameraPanelHost(controller, cameraHost, tuning, mitigations, expert, panels::close) }
         PanelSlot(panels, Panel.OBS) { ObsPanelHost(obsController, expert, panels::close) }
@@ -197,7 +216,15 @@ public fun StreamScreen(
 
 /** Наклейка, а под ней — записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
 @Composable
-private fun BoxScope.Status(phase: StreamPhase, viewers: Int?, watch: LinkWatch, trouble: ServerTrouble?, panels: PanelManager) {
+private fun BoxScope.Status(
+    phase: StreamPhase,
+    viewers: Int?,
+    watch: LinkWatch,
+    trouble: ServerTrouble?,
+    missing: MissingDestination?,
+    onOpenSettings: () -> Unit,
+    panels: PanelManager,
+) {
     if (panels.anyOpen && !panels.isOpen(Panel.CHAT)) return
     Column(
         modifier = Modifier
@@ -208,9 +235,14 @@ private fun BoxScope.Status(phase: StreamPhase, viewers: Int?, watch: LinkWatch,
     ) {
         // значок связи краснеет на весь обрыв: попытки внутри него — всё ещё то же переподключение
         val signal by watch.signal.collectAsState()
-        StickerBadge(phase, reconnecting = signal == LinkSignal.BAD, viewers, onViewersClick = { panels.toggle(Panel.VIEWERS) })
+        val reached by watch.reached.collectAsState()
+        StickerBadge(phase, reconnecting = signal == LinkSignal.BAD, reached, viewers, onViewersClick = { panels.toggle(Panel.VIEWERS) })
         // про поломку сервера важнее, чем про сети: записка подождёт или устареет
-        if (trouble != null) ServerTroubleCard(trouble) else NoticeCard(watch)
+        when {
+            missing != null && phase == StreamPhase.Idle -> DestinationCard(missing, onOpenSettings)
+            trouble != null -> ServerTroubleCard(trouble)
+            else -> NoticeCard(watch)
+        }
     }
 }
 
@@ -253,6 +285,7 @@ private fun BoxScope.Frame(
 @Composable
 private fun LinkRailButton(watch: LinkWatch, panels: PanelManager) {
     val signal by watch.signal.collectAsState()
+    val reached by watch.reached.collectAsState()
     RailButton(
         label = stringResource(Res.string.rail_link),
         active = panels.isOpen(Panel.LINK),
@@ -263,13 +296,16 @@ private fun LinkRailButton(watch: LinkWatch, panels: PanelManager) {
             LinkSignal.GOOD, LinkSignal.OFF -> null
         },
         state = when (signal) {
-            LinkSignal.BAD -> stringResource(Res.string.rail_link_bad)
+            LinkSignal.BAD -> stringResource(if (reached) Res.string.rail_link_bad else Res.string.link_title_no_connection)
             LinkSignal.WARN -> stringResource(Res.string.rail_link_warn)
             LinkSignal.GOOD -> stringResource(Res.string.rail_link_good)
             LinkSignal.OFF -> null
         },
     ) { LinkIcon(color = it, bars = signal.bars) }
 }
+
+/** Свой сервер без бондинга: вторую сеть добавит код из его панели. С Twitch напрямую сеть всегда одна. */
+private val StreamSettings?.qrAddsNetwork: Boolean get() = this != null && !usesBonding && !twitchDirectEnabled
 
 /** Соотношение кадра эфира, пока настройки не загрузились. */
 private const val DEFAULT_ASPECT = 16f / 9f

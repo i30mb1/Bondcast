@@ -2,6 +2,10 @@
 <resources>
     <string name="qr_scanner_title_label">Scan QR</string>
     <string name="qr_scanner_aim_label">Point at a QR code</string>
+    <string name="qr_scanner_where_label">The code is in the server panel on your computer</string>
+    <string name="qr_scanner_back">Back</string>
+    <string name="qr_scanner_torch">Flashlight</string>
+    <string name="qr_scanner_info">Which code fits</string>
     <string name="qr_scanner_hint_label">Point at a QR code — OBS details or Bondcast settings</string>
     <string name="qr_scanner_scheme_obs" translatable="false">obsws://</string>
     <string name="qr_scanner_scheme_bondcast" translatable="false">bondcast://</string>

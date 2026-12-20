@@ -56,6 +56,8 @@ internal class SettingsForm(private val initial: StreamSettings) {
         get() = if (bonding) srtlaPort else port
         set(value) = if (bonding) srtlaPort = value else port = value
 
+    /** Адрес был, а теперь стёрт. Пустое поле у того, кто сервер ещё не подключал, — не ошибка. */
+    val hostErased: Boolean get() = host.isBlank() && initial.serverAddresses().host.isNotBlank()
     val activePortValid: Boolean get() = activePort.port() != null
     val obsPortValid: Boolean get() = obsPort.port() != null
     val bitrateValid: Boolean get() = bitrate.inside(500..20_000) != null
@@ -63,8 +65,6 @@ internal class SettingsForm(private val initial: StreamSettings) {
 
     fun build(): StreamSettings {
         val server = host.trim().ifEmpty { initial.serverAddresses().host }
-        // без ключа в Twitch не выйти, а на свой сервер ещё можно
-        val twitch = twitchDirect && (twitchStreamKey.isNotBlank() || initial.twitchDirectEnabled)
         return initial.copy(
             host = server,
             port = port.port() ?: initial.port,
@@ -77,17 +77,17 @@ internal class SettingsForm(private val initial: StreamSettings) {
             videoCodec = VideoCodec.H265,
             videoBitrateKbps = bitrate.inside(500..20_000) ?: initial.videoBitrateKbps,
             latencyMs = latency.inside(20..8_000) ?: initial.latencyMs,
-            // бондинг и Twitch-напрямую взаимоисключающие — второе всегда побеждает
-            bondingEnabled = bonding && !twitch,
+            // с Twitch напрямую бондинг и пульт OBS не работают, но запоминаются: заглянул в Twitch и вернулся — всё на месте
+            bondingEnabled = bonding,
             srtlaHost = server,
             srtlaPort = srtlaPort.port() ?: initial.srtlaPort,
             homeHost = homeHost.trim(),
-            // пульт OBS не сочетается со стримом напрямую в Twitch — нет своей машины-сервера
-            obsEnabled = obsEnabled && !twitch,
+            obsEnabled = obsEnabled,
             obsHost = obsHost.trim().ifEmpty { server },
             obsPort = obsPort.port() ?: initial.obsPort,
             obsPassword = obsPassword,
-            twitchDirectEnabled = twitch,
+            // и без ключа: выбор человека молча не отменяем, чего не хватает — скажет экран эфира
+            twitchDirectEnabled = twitchDirect,
             twitchStreamKey = twitchStreamKey.trim(),
             twitchIngestUrl = twitchIngestUrl.trim().ifEmpty { initial.twitchIngestUrl },
             telemetryEnabled = telemetryEnabled,

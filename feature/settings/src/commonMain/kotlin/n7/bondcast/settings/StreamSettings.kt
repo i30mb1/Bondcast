@@ -4,7 +4,8 @@ import n7.bondcast.home.HomeServer
 import n7.bondcast.home.homeAddresses
 
 public data class StreamSettings(
-    val host: String = "10.0.2.2",
+    /** Пусто — сервер ещё не подключали. */
+    val host: String = "",
     val port: Int = 10080,
     val streamName: String = "phone",
     val passphrase: String = "",
@@ -56,8 +57,8 @@ public data class StreamSettings(
     val chatAutoEraseEnabled: Boolean = false,
     /** Шагомер, запекаемый в кадр. Позиция — доли кадра (левый верхний угол рамки). */
     val stepsOverlayEnabled: Boolean = false,
-    val stepsOverlayX: Float = 0.04f,
-    val stepsOverlayY: Float = 0.78f,
+    val stepsOverlayX: Float = 0.66f,
+    val stepsOverlayY: Float = 0.1f,
     /**
      * База счётчика: показываем «сырое число с датчика минус база».
      *

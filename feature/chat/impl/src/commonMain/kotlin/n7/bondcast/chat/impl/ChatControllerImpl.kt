@@ -25,6 +25,7 @@ import n7.bondcast.chat.ChatTarget
 import n7.bondcast.chat.ConnectionState
 import n7.bondcast.chat.ModerationKind
 import n7.bondcast.settings.SettingsRepository
+import n7.bondcast.settings.forChat
 
 internal class ChatControllerImpl(
     private val sources: List<ChatSource>,
@@ -76,6 +77,7 @@ internal class ChatControllerImpl(
     // лимит, «прятать команды» и автостирание — чисто визуальные, применяются НА ЛЕТУ, без переподключения
     private suspend fun watchDisplayConfig() {
         settingsRepository.settings
+            .map { it.forChat() }
             .map { Triple(it.chatMessageLimit.coerceIn(MIN_LIMIT, MAX_LIMIT), it.chatHideCommands, it.chatAutoEraseEnabled) }
             .distinctUntilChanged()
             .collect { (newLimit, newHide, newAutoErase) ->

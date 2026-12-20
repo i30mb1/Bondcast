@@ -2,6 +2,7 @@ package n7.bondcast.settings
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AirSettingsTest {
 
@@ -51,5 +52,25 @@ class AirSettingsTest {
         val saved = tuned.copy(expertMode = false)
         saved.forAir()
         assertEquals(tuned, saved.copy(expertMode = true).forAir())
+    }
+
+    @Test
+    fun `выключенные экспертом ники у новичка на месте а размер его`() {
+        val expert = tuned.copy(chatShowNicknames = false, chatOpacityPercent = 0, chatMessageLimit = 5, chatFontSizeSp = 20, chatChannel = "lena")
+        assertEquals(expert, expert.forChat())
+        val novice = expert.copy(expertMode = false).forChat()
+        assertTrue(novice.chatShowNicknames)
+        assertEquals(80, novice.chatOpacityPercent)
+        assertEquals(30, novice.chatMessageLimit)
+        assertEquals(20, novice.chatFontSizeSp)
+        assertEquals("lena", novice.chatChannel)
+    }
+
+    @Test
+    fun `в письме автору числа с которыми эфир шёл на самом деле`() {
+        val expert = tuned.summaryForMail()
+        assertTrue("режим: эксперт" in expert && "1280x720@60" in expert && "9000 кбит/с" in expert && "4000 мс" in expert, expert)
+        val novice = tuned.copy(expertMode = false).summaryForMail()
+        assertTrue("режим: новичок" in novice && "1920x1080@24" in novice && "4500 кбит/с, ABR" in novice && "1000 мс" in novice, novice)
     }
 }

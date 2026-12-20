@@ -1,12 +1,17 @@
 package n7.bondcast.ui
 
 import n7.bondcast.qr.QrPayload
+import n7.bondcast.settings.MissingDestination
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryCheck
 import n7.bondcast.settings.forAir
+import n7.bondcast.settings.missingDestination
+import n7.bondcast.settings.usesBonding
+import n7.bondcast.settings.usesObs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsFormTest {
@@ -61,13 +66,36 @@ class SettingsFormTest {
     }
 
     @Test
-    fun `твич без ключа не отбирает свой сервер`() {
-        val form = SettingsForm(saved).apply { twitchDirect = true }
-        assertFalse(form.build().twitchDirectEnabled)
-        assertTrue(form.build().bondingEnabled)
-        form.twitchStreamKey = "key"
-        assertTrue(form.build().twitchDirectEnabled)
-        assertFalse(form.build().bondingEnabled)
+    fun `сходил в твич и вернулся на свой сервер без потерь`() {
+        val own = saved.copy(obsEnabled = true, expertMode = false)
+        val twitch = SettingsForm(own).apply { twitchDirect = true; twitchStreamKey = "key" }.build()
+        assertTrue(twitch.twitchDirectEnabled)
+        assertFalse(twitch.usesBonding)
+        assertFalse(twitch.usesObs)
+
+        val back = SettingsForm(twitch).apply { twitchDirect = false }.build()
+        assertEquals(own.copy(twitchStreamKey = "key"), back)
+        assertTrue(back.usesBonding)
+        assertTrue(back.usesObs)
+    }
+
+    @Test
+    fun `твич без ключа остаётся выбранным и говорит чего не хватает`() {
+        val twitch = SettingsForm(saved).apply { twitchDirect = true }.build()
+        assertTrue(twitch.twitchDirectEnabled)
+        assertEquals(MissingDestination.TWITCH_KEY, twitch.missingDestination)
+        assertNull(twitch.copy(twitchStreamKey = "key").missingDestination)
+    }
+
+    @Test
+    fun `без сервера поле адреса пустое и в эфир идти некуда`() {
+        val form = SettingsForm(StreamSettings())
+        assertEquals("", form.host)
+        assertFalse(form.hostErased)
+        assertEquals(MissingDestination.SERVER, form.build().missingDestination)
+        form.host = "203.0.113.9"
+        assertNull(form.build().missingDestination)
+        assertTrue(SettingsForm(saved).apply { host = "" }.hostErased)
     }
 
     @Test

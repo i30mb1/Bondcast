@@ -42,6 +42,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +58,7 @@ import n7.bondcast.ui.street.BackIcon
 import n7.bondcast.ui.street.InfoIcon
 import n7.bondcast.ui.street.StreetShape
 import n7.bondcast.ui.street.StreetTooltip
+import n7.bondcast.ui.street.streetBody
 import n7.bondcast.ui.street.streetButton
 import n7.bondcast.ui.street.streetClickable
 import n7.bondcast.ui.street.streetLabel
@@ -89,6 +94,8 @@ private const val SPACE_BELOW = 344f
 public fun QrScannerScreen(
     onResult: (QrPayload) -> Unit,
     onBack: () -> Unit,
+    /** Показать, какие адреса бывают в коде: новичку они ничего не говорят. */
+    expert: Boolean = false,
 ) {
     BackHandler(onBack = onBack)
 
@@ -158,7 +165,7 @@ public fun QrScannerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            QrRailButton(onClick = onBack) { tint ->
+            QrRailButton(stringResource(Res.string.qr_scanner_back), onClick = onBack) { tint ->
                 BackIcon(color = tint, modifier = Modifier.size(22.dp))
             }
             Text(
@@ -185,7 +192,7 @@ public fun QrScannerScreen(
                         hasTorch = hasTorch,
                         onTorch = { torchOn = !torchOn },
                     )
-                    ScanningFooter()
+                    ScanningFooter(expert)
                 }
 
                 is ScanUiState.Found -> {
@@ -302,11 +309,11 @@ private fun ScannerRail(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (hasTorch) {
-                QrRailButton(active = torchOn, enabled = enabled, onClick = onTorch) { tint ->
+                QrRailButton(stringResource(Res.string.qr_scanner_torch), active = torchOn, enabled = enabled, onClick = onTorch) { tint ->
                     FlashIcon(tint, Modifier.size(22.dp))
                 }
             }
-            QrRailButton(enabled = enabled, onClick = { infoOpen = !infoOpen }) { tint ->
+            QrRailButton(stringResource(Res.string.qr_scanner_info), enabled = enabled, onClick = { infoOpen = !infoOpen }) { tint ->
                 Box {
                     InfoIcon(tint, Modifier.size(20.dp))
                     if (infoOpen) StreetTooltip(text = hint, onDismissRequest = { infoOpen = false })
@@ -318,7 +325,7 @@ private fun ScannerRail(
 
 /** Что делать → какие схемы подойдут → куда за готовым сервером. */
 @Composable
-private fun ScanningFooter() {
+private fun ScanningFooter(expert: Boolean) {
     val uriHandler = LocalUriHandler.current
     val landingUrl = stringResource(Res.string.qr_scanner_landing_url)
     Column(
@@ -342,20 +349,12 @@ private fun ScanningFooter() {
             )
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        if (expert) Schemes() else {
             Text(
-                text = stringResource(Res.string.qr_scanner_scheme_obs),
+                text = stringResource(Res.string.qr_scanner_where_label),
                 color = DiscordColors.textSecondary,
-                style = streetUnit.copy(fontSize = 12.sp),
-            )
-            Box(Modifier.size(3.dp).background(DiscordColors.textMuted, CircleShape))
-            Text(
-                text = stringResource(Res.string.qr_scanner_scheme_bondcast),
-                color = DiscordColors.textSecondary,
-                style = streetUnit.copy(fontSize = 12.sp),
+                style = streetBody,
+                textAlign = TextAlign.Center,
             )
         }
 
@@ -375,6 +374,26 @@ private fun ScanningFooter() {
             )
             ArrowIcon(DiscordColors.link, Modifier.size(16.dp))
         }
+    }
+}
+
+@Composable
+private fun Schemes() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.qr_scanner_scheme_obs),
+            color = DiscordColors.textSecondary,
+            style = streetUnit.copy(fontSize = 12.sp),
+        )
+        Box(Modifier.size(3.dp).background(DiscordColors.textMuted, CircleShape))
+        Text(
+            text = stringResource(Res.string.qr_scanner_scheme_bondcast),
+            color = DiscordColors.textSecondary,
+            style = streetUnit.copy(fontSize = 12.sp),
+        )
     }
 }
 
@@ -572,6 +591,8 @@ private fun BigButton(
 
 @Composable
 private fun QrRailButton(
+    /** Прочитает TalkBack: на самой кнопке только значок. */
+    label: String,
     onClick: () -> Unit,
     active: Boolean = false,
     enabled: Boolean = true,
@@ -587,7 +608,11 @@ private fun QrRailButton(
                 width = 2.dp,
                 color = if (active) DiscordColors.accent else DiscordColors.iconBorder,
                 shape = RailButtonShape,
-            ),
+            )
+            .semantics {
+                contentDescription = label
+                selected = active
+            },
     ) {
         glyph(
             when {

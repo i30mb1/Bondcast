@@ -44,15 +44,17 @@ import kotlin.time.Clock
 internal fun StickerBadge(
     phase: StreamPhase,
     reconnecting: Boolean,
+    /** Эфир в этот раз уже выходил: до этого переподключать нечего. */
+    reached: Boolean,
     viewerCount: Int?,
     onViewersClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (dot, label) = when {
+        phase == StreamPhase.Idle -> DiscordColors.disabled to stringResource(Res.string.stream_status_offline)
         phase is StreamPhase.Live -> DiscordColors.live to stringResource(Res.string.stream_status_live)
-        phase is StreamPhase.Retrying || reconnecting -> DiscordColors.live to stringResource(Res.string.stream_status_reconnecting)
-        phase is StreamPhase.Connecting -> DiscordColors.yellow to stringResource(Res.string.stream_status_connecting)
-        else -> DiscordColors.disabled to stringResource(Res.string.stream_status_offline)
+        reached && (phase is StreamPhase.Retrying || reconnecting) -> DiscordColors.live to stringResource(Res.string.stream_status_reconnecting)
+        else -> DiscordColors.yellow to stringResource(Res.string.stream_status_connecting)
     }
     Row(
         modifier = modifier

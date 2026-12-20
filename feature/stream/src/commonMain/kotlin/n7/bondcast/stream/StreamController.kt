@@ -116,6 +116,9 @@ public class StreamController(
     private val _minBitrateKbps = MutableStateFlow(StreamSettings().minVideoBitrateKbps)
     val minBitrateKbps: StateFlow<Int> = _minBitrateKbps.asStateFlow()
 
+    /** Сколько пределов, нажатых в окне «Связь», ещё пишется в настройки. */
+    private val ownSaves = MutableStateFlow(0)
+
     private val baseCameras = engine.availableCameras().filterNot { it.id == USB_CAMERA_ID }
     private val usbOption = CameraOption(USB_CAMERA_ID, "USB", false)
 
@@ -156,10 +159,11 @@ public class StreamController(
             }
         }
         scope.launch {
-            // у новичка пределы автоматические. Включил «Эксперта» — панель сразу показывает его собственные, иначе первое же
-            // нажатие «+» записало бы поверх них чужое число
-            settingsRepository.settings.distinctUntilChangedBy { it.expertMode }.collect { saved ->
-                if (!isSessionActive) showLimits(saved.forAir())
+            // пределы поменяли в настройках или включили «Эксперта», у которого они свои, — окно «Связь» показывает новые сразу:
+            // иначе первое же нажатие «+» записало бы поверх них прежнее число
+            settingsRepository.settings.distinctUntilChangedBy { it.forAir().limits }.collect {
+                // свои нажатия приходят сюда же с опозданием и отменили бы следующее
+                if (!isSessionActive && ownSaves.value == 0) showLimits(settingsRepository.settings.first().forAir())
             }
         }
     }
@@ -202,35 +206,35 @@ public class StreamController(
     fun setLatency(ms: Int) {
         val clamped = ms.coerceIn(LATENCY_MIN_MS, LATENCY_MAX_MS)
         if (clamped == _latencyMs.value) return
+        saveLimit { copy(latencyMs = clamped) }
         _latencyMs.value = clamped
-        scope.launch {
-            runCatching { settingsRepository.save(settingsRepository.settings.first().copy(latencyMs = clamped)) }
-        }
     }
 
     fun setMaxBitrate(kbps: Int) {
         val clamped = kbps.coerceIn(MAX_BITRATE_MIN_KBPS, MAX_BITRATE_MAX_KBPS)
         if (clamped == _maxBitrateKbps.value) return
+        saveLimit { copy(videoBitrateKbps = clamped) }
         _maxBitrateKbps.value = clamped
-        scope.launch {
-            runCatching { settingsRepository.save(settingsRepository.settings.first().copy(videoBitrateKbps = clamped)) }
-        }
     }
 
     fun setAbrEnabled(enabled: Boolean) {
         if (enabled == _abrEnabled.value) return
+        saveLimit { copy(abrEnabled = enabled) }
         _abrEnabled.value = enabled
-        scope.launch {
-            runCatching { settingsRepository.save(settingsRepository.settings.first().copy(abrEnabled = enabled)) }
-        }
     }
 
     fun setMinBitrate(kbps: Int) {
         val clamped = kbps.coerceIn(MIN_BITRATE_FLOOR_KBPS, _maxBitrateKbps.value)
         if (clamped == _minBitrateKbps.value) return
+        saveLimit { copy(minVideoBitrateKbps = clamped) }
         _minBitrateKbps.value = clamped
+    }
+
+    private fun saveLimit(change: StreamSettings.() -> StreamSettings) {
+        ownSaves.update { it + 1 }
         scope.launch {
-            runCatching { settingsRepository.save(settingsRepository.settings.first().copy(minVideoBitrateKbps = clamped)) }
+            runCatching { settingsRepository.save(settingsRepository.settings.first().change()) }
+            ownSaves.update { it - 1 }
         }
     }
 
@@ -493,5 +497,7 @@ public class StreamController(
         const val MIN_BITRATE_FLOOR_KBPS = 300
     }
 }
+
+private val StreamSettings.limits get() = StreamLimits(videoBitrateKbps, minVideoBitrateKbps, latencyMs, abrEnabled)
 
 private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)

@@ -114,7 +114,8 @@ private fun OwnServer(form: SettingsForm, telemetry: TelemetryControl?, onScan: 
                 value = form.host,
                 onValueChange = { form.host = it },
                 keyboardType = KeyboardType.Decimal,
-                isError = form.host.isBlank(),
+                isError = form.hostErased,
+                placeholder = HOST_EXAMPLE,
                 modifier = Modifier.weight(2f),
             )
             DiscordField(
@@ -127,6 +128,9 @@ private fun OwnServer(form: SettingsForm, telemetry: TelemetryControl?, onScan: 
             )
         }
     }
+    // вторую сеть включает код из панели: у чужого сервера по голому адресу бондинга может и не быть, и включать его вслепую
+    // нельзя — эфир не выйдет вовсе
+    if (!form.bonding && (manual || form.host.isNotBlank())) DiscordHint(stringResource(Res.string.settings_one_network_hint))
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         retry?.let { Link(stringResource(Res.string.server_check_again), it) }
         if (!manual) Link(stringResource(Res.string.settings_manual_address)) { manual = true }
@@ -186,4 +190,6 @@ internal fun FeedbackCard(onClick: () -> Unit) {
     }
 }
 
+/** Как выглядит адрес: сервер чаще всего стоит дома. */
+internal const val HOST_EXAMPLE = "192.168.1.10"
 private val BigShape = RoundedCornerShape(10.dp)

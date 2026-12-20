@@ -38,5 +38,12 @@ class LocalNetworkTest {
         // пульт OBS работает и при внешнем сервере
         assertFalse(StreamSettings(host = wan, obsHost = lan).usesLocalNetwork)
         assertTrue(StreamSettings(host = wan, obsHost = lan, obsEnabled = true).usesLocalNetwork)
+        // с Twitch напрямую пульта нет, даже если он запомнен
+        assertFalse(StreamSettings(host = wan, obsHost = lan, obsEnabled = true, twitchDirectEnabled = true).usesLocalNetwork)
+    }
+
+    @Test
+    fun `без сервера доступ к домашней сети не просим`() {
+        assertFalse(StreamSettings().usesLocalNetwork)
     }
 }

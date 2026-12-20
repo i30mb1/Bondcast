@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -29,14 +30,15 @@ public fun ObsIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
+    // это рисунок, а не текст: от крупного шрифта телефона он не влез бы в кнопку
+    val density = Density(LocalDensity.current.density, fontScale = 1f)
     val measurer = rememberTextMeasurer()
     val layout = remember(measurer, density) {
         measurer.measure(OBS_TEXT, TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold), density = density)
     }
     val widthDp = with(density) { layout.size.width.toDp() }
     Canvas(modifier = modifier.size(width = widthDp, height = 22.dp)) {
-        val inkCenter = layout.firstBaseline - CAP_HEIGHT * 13.sp.toPx() / 2f
+        val inkCenter = layout.firstBaseline - CAP_HEIGHT * with(density) { 13.sp.toPx() } / 2f
         drawText(
             textLayoutResult = layout,
             color = color,

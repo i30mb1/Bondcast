@@ -28,6 +28,7 @@ import kotlinx.serialization.json.put
 import n7.bondcast.home.HomeRoute
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
+import n7.bondcast.settings.usesObs
 import kotlin.concurrent.Volatile
 import kotlin.math.min
 import kotlin.time.TimeSource
@@ -121,7 +122,7 @@ public class ObsController(
             while (currentCoroutineContext().isActive) {
                 val settings = settingsRepository.settings.first()
                 setPhase(ObsPhase.Connecting)
-                val host = if (settings.obsEnabled) route.hostFor(settings) else ""
+                val host = if (settings.usesObs) route.hostFor(settings) else ""
                 if (host.isBlank()) {
                     setPhase(ObsPhase.Disconnected)
                     return@coroutineScope

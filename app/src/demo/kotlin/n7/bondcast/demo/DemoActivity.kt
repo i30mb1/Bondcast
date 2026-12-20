@@ -100,7 +100,7 @@ internal class DemoGraph(val scene: DemoScene) {
             settings.save(
                 StreamSettings(
                     streamName = "livestream",
-                    bondingEnabled = true,
+                    bondingEnabled = scene.bonding,
                     srtlaHost = if (scene.server) "203.0.113.7" else "",
                     host = if (scene.server) "203.0.113.7" else "",
                     homeHost = if (scene.server) "192.168.1.10" else "",
@@ -111,6 +111,7 @@ internal class DemoGraph(val scene: DemoScene) {
                     videoBitrateKbps = if (scene.custom) 8_000 else 4_500,
                     onboardingCompleted = true,
                     chatEnabled = scene.chatPerSecond >= 0,
+                    chatShowNicknames = scene.nicknames,
                     stepsOverlayEnabled = scene.steps >= 0,
                     stepsOverlayX = scene.stepsX,
                     stepsOverlayY = scene.stepsY,

@@ -3,6 +3,7 @@ package n7.bondcast.steps
 import n7.bondcast.overlay.OverlayPoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class StepsBadgeTest {
 
@@ -41,11 +42,17 @@ class StepsBadgeTest {
     }
 
     @Test
-    fun oldDefaultMovesDownToTheNewOne() {
-        assertEquals(
-            OverlayPoint(StepsBadge.DEFAULT_X, StepsBadge.DEFAULT_Y),
-            StepsBadge.migrated(OverlayPoint(0.04f, 0.08f)),
-        )
+    fun oldDefaultsMoveToTheNewOne() {
+        for (old in listOf(OverlayPoint(0.04f, 0.08f), OverlayPoint(0.04f, 0.78f))) {
+            assertEquals(OverlayPoint(StepsBadge.DEFAULT_X, StepsBadge.DEFAULT_Y), StepsBadge.migrated(old))
+        }
+    }
+
+    @Test
+    fun `место по умолчанию не под рядом кнопок на стоящем телефоне`() {
+        // кадр во всю ширину 360 dp, справа 64 dp занимают кнопки с отступом
+        val right = StepsBadge.DEFAULT_X + StepsBadge.widthFraction(1920f, 1080f)
+        assertTrue(right * 360 <= 360 - 64, "$right")
     }
 
     @Test

@@ -33,8 +33,8 @@ internal class DemoLinks(private val scene: DemoScene, private val scope: Corout
         job = scope.launch {
             var tick = 0
             // эфир как будто идёт уже двенадцать минут; в эфир с нуля или со второй попытки — ничего не добавляем
-            if (traffic.snapshot().isEmpty() && scene.name != "cafe") traffic.counter(Transport.WIFI).takeIf { scene.name != "cell" }?.add(386_000_000)
-            traffic.counter(Transport.CELLULAR).takeIf { traffic.snapshot()[Transport.CELLULAR] == null && scene.name != "spare" }?.add(94_000_000)
+            if (traffic.snapshot().isEmpty() && scene.name !in setOf("cafe", "never")) traffic.counter(Transport.WIFI).takeIf { scene.name != "cell" }?.add(386_000_000)
+            traffic.counter(Transport.CELLULAR).takeIf { traffic.snapshot()[Transport.CELLULAR] == null && scene.name !in setOf("spare", "never") }?.add(94_000_000)
             while (true) {
                 _links.value = snapshot(tick++)
                 for (link in _links.value) traffic.counter(link.transport).add(link.sendRateKbps * 1000 / 8 / 5)
@@ -61,6 +61,9 @@ internal class DemoLinks(private val scene: DemoScene, private val scope: Corout
             "joining" -> listOf(silent(1, Transport.WIFI).takeIf { second > 1 }, cell.copy(sendRateKbps = 4_000)).filterNotNull()
             "joined" -> if (second < 15) listOf(cell) else listOf(cell, wifi)
             "lost" -> if (second < 15) listOf(wifi, cell) else listOf(cell.copy(sendRateKbps = 3_300 + wave))
+            "tunnel" -> if (second < 12) listOf(wifi, cell) else emptyList()
+            "silent" -> if (second < 12) listOf(wifi, cell) else listOf(silent(1, Transport.WIFI), silent(2, Transport.CELLULAR))
+            "never" -> listOf(silent(1, Transport.WIFI), silent(2, Transport.CELLULAR))
             "reconnect" -> if (second < 12) listOf(wifi, cell) else listOf(silent(1, Transport.WIFI), silent(2, Transport.CELLULAR))
             else -> listOf(wifi, cell)
         }
@@ -91,7 +94,7 @@ internal class DemoEngine(private val scene: DemoScene) : StreamEngine {
     override suspend fun prepare(settings: StreamSettings): Unit = Unit
 
     override suspend fun startStream(settings: StreamSettings) {
-        if (scene.name == "reconnect" && sessions++ > 0) {
+        if (scene.name == "never" || scene.name == "reconnect" && sessions++ > 0) {
             delay(3_000)
             error("сервер не отвечает")
         }

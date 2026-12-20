@@ -2,6 +2,10 @@
 <resources>
     <string name="qr_scanner_title_label">Сканировать QR</string>
     <string name="qr_scanner_aim_label">Наведи на QR</string>
+    <string name="qr_scanner_where_label">Код — в панели сервера на компьютере</string>
+    <string name="qr_scanner_back">Назад</string>
+    <string name="qr_scanner_torch">Фонарик</string>
+    <string name="qr_scanner_info">Какой код подойдёт</string>
     <string name="qr_scanner_hint_label">Наведи на QR: сведения OBS или настройки Bondcast</string>
 
     <string name="qr_scanner_found_label">Код распознан</string>

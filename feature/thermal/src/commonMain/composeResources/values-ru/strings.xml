@@ -3,6 +3,7 @@
     <string name="thermal_panel_title">Температура</string>
     <string name="thermal_hot_title">Телефон греется</string>
     <string name="thermal_hot_text">Эфир идёт как обычно. Чтобы телефон остыл, сделай экран темнее или выключи на нём картинку.</string>
+    <string name="thermal_cooled_text">Сейчас телефон не греется. Яркость и картинку можно вернуть.</string>
     <string name="thermal_cooled_title">Телефон остыл</string>
     <string name="thermal_preview_label">Картинка на экране</string>
     <string name="thermal_preview_text">Зрители видят эфир и без неё. Ещё помогает тень и снятый чехол.</string>

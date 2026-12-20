@@ -145,7 +145,7 @@ private fun StepButton(sign: String, description: String, enabled: Boolean, onCl
 /** Подпись строки в окне: белая, синий оставлен тому, что выбрано. */
 @Composable
 public fun StreetRowLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text = text.upper(), color = DiscordColors.textPrimary, style = streetRow, modifier = modifier)
+    Text(text = text.upper(), color = DiscordColors.textPrimary, style = streetRow, modifier = modifier, autoSize = streetRow.shrinkToFit())
 }
 
 private val SwitchShape = RoundedCornerShape(8.dp)

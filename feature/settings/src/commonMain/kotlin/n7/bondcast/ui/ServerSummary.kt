@@ -54,7 +54,7 @@ internal enum class ServerSummary {
 }
 
 internal fun serverSummary(settings: StreamSettings, canCheck: Boolean, result: TelemetryCheck?): ServerSummary = when {
-    settings.telemetryAddress.let { it == null || it.host == StreamSettings().host } -> ServerSummary.NOT_SET
+    settings.telemetryAddress == null -> ServerSummary.NOT_SET
     !canCheck || settings.telemetryPassword.isEmpty() -> ServerSummary.UNCHECKED
     else -> when (result) {
         null -> ServerSummary.CHECKING

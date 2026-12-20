@@ -25,13 +25,17 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val latencyMs = preferences[LATENCY_MS] ?: default.latencyMs
         val bondingEnabled = preferences[BONDING_ENABLED] ?: default.bondingEnabled
         val obsEnabled = preferences[OBS_ENABLED] ?: default.obsEnabled
+        // адрес эмулятора раньше стоял сам собой и сохранялся вместе со всем остальным: человек видел чужие цифры в поле адреса,
+        // а приложение просило доступ к домашней сети, где у него ничего нет. С кодом из панели он настоящий
+        val ownAddresses = preferences[ADDRESSES_OWN] == true || bondingEnabled || !preferences[TELEMETRY_PASSWORD].isNullOrEmpty()
+        fun address(key: Preferences.Key<String>): String? = preferences[key]?.takeIf { ownAddresses || it != OLD_DEFAULT_HOST }
         val twitchIngestUrl = preferences[TWITCH_INGEST_URL] ?: default.twitchIngestUrl
         // до появления явного переключателя режим угадывали по «продвинутости» настроек —
         // оставляем эту эвристику как фолбэк для тех, кто ещё ни разу не тронул переключатель
         val legacyExpertGuess = bondingEnabled || obsEnabled || passphrase.isNotBlank() ||
             latencyMs != default.latencyMs || fps >= 60 || twitchIngestUrl != default.twitchIngestUrl
         StreamSettings(
-            host = preferences[HOST] ?: default.host,
+            host = address(HOST) ?: default.host,
             port = preferences[PORT] ?: default.port,
             streamName = preferences[STREAM_NAME] ?: default.streamName,
             passphrase = passphrase,
@@ -46,11 +50,11 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             minVideoBitrateKbps = preferences[MIN_VIDEO_BITRATE_KBPS] ?: default.minVideoBitrateKbps,
             latencyMs = latencyMs,
             bondingEnabled = bondingEnabled,
-            srtlaHost = preferences[SRTLA_HOST] ?: default.srtlaHost,
+            srtlaHost = address(SRTLA_HOST) ?: default.srtlaHost,
             srtlaPort = preferences[SRTLA_PORT] ?: default.srtlaPort,
             homeHost = preferences[HOME_HOST] ?: default.homeHost,
             obsEnabled = obsEnabled,
-            obsHost = preferences[OBS_HOST] ?: default.obsHost,
+            obsHost = address(OBS_HOST) ?: default.obsHost,
             obsPort = preferences[OBS_PORT] ?: default.obsPort,
             obsPassword = preferences[OBS_PASSWORD] ?: default.obsPassword,
             chatEnabled = preferences[CHAT_ENABLED] ?: default.chatEnabled,
@@ -79,6 +83,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     suspend fun save(settings: StreamSettings) {
         dataStore.edit { preferences ->
+            preferences[ADDRESSES_OWN] = true
             preferences[HOST] = settings.host
             preferences[PORT] = settings.port
             preferences[STREAM_NAME] = settings.streamName
@@ -138,6 +143,10 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 
     private companion object {
+        const val OLD_DEFAULT_HOST = "10.0.2.2"
+
+        /** Адреса записаны уже этой версией: каким бы ни был адрес, его выбрал человек. */
+        val ADDRESSES_OWN = booleanPreferencesKey("addresses_own")
         val HOST = stringPreferencesKey("host")
         val PORT = intPreferencesKey("port")
         val STREAM_NAME = stringPreferencesKey("stream_name")

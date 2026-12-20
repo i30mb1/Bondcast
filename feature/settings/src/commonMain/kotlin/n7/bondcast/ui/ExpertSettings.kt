@@ -97,7 +97,8 @@ private fun ServerFields(form: SettingsForm, onScan: () -> Unit) {
             onValueChange = { form.host = it },
             // хост — это IP: Decimal даёт цифровую панель с точкой
             keyboardType = KeyboardType.Decimal,
-            isError = form.host.isBlank(),
+            isError = form.hostErased,
+            placeholder = HOST_EXAMPLE,
             modifier = Modifier.weight(2f),
             info = stringResource(Res.string.settings_host_info),
             trailingIcon = {

@@ -11,10 +11,15 @@ public const val FEEDBACK_EMAIL: String = "fate.i30mb1@gmail.com"
 internal fun StreamSettings.secretsForLog(): List<String> =
     listOf(passphrase, twitchStreamKey, obsPassword, telemetryPassword)
 
-/** Настройки эфира одной строкой — половина вопросов «а как у тебя настроено» отпадает сразу. */
+/**
+ * Настройки эфира одной строкой — половина вопросов «а как у тебя настроено» отпадает сразу. Числа — те, с которыми эфир
+ * идёт на самом деле: у новичка сохранённые могли остаться от «Эксперта» и ничего не значат.
+ */
 internal fun StreamSettings.summaryForMail(): String = buildString {
-    appendLine("видео: ${width}x$height@$fps, ${videoCodec.name}, $videoBitrateKbps кбит/с" + if (abrEnabled) ", ABR" else "")
-    appendLine("задержка SRT: $latencyMs мс")
+    val air = forAir()
+    appendLine("режим: " + if (expertMode) "эксперт" else "новичок, числа выбирает приложение")
+    appendLine("видео: ${air.width}x${air.height}@${air.fps}, ${air.videoCodec.name}, ${air.videoBitrateKbps} кбит/с" + if (air.abrEnabled) ", ABR" else "")
+    appendLine("задержка SRT: ${air.latencyMs} мс")
     val target = when {
         twitchDirectEnabled -> "Twitch напрямую"
         bondingEnabled -> "свой сервер, бондинг SRTLA"

@@ -1,10 +1,14 @@
 package n7.bondcast.demo
 
 import android.content.Intent
+import n7.bondcast.steps.StepsBadge
 
 /** Что показать: приходит параметрами запуска, по умолчанию — обычный эфир по Wi-Fi и сотовой. */
 internal class DemoScene(intent: Intent) {
-    /** idle, live, spare, cafe, cell, lost, reconnect, joining, joined. */
+    /**
+     * idle, live, spare, cafe, cell, lost, reconnect, joining, joined, tunnel (обе сети пропали, обрыв ещё не замечен), silent
+     * (сервер молчит), never (эфир ни разу не вышел).
+     */
     val name: String = intent.getStringExtra("scene") ?: "live"
     val expert: Boolean = intent.getBooleanExtra("expert", false)
 
@@ -14,8 +18,8 @@ internal class DemoScene(intent: Intent) {
     /** Сколько сообщений в секунду приходит в чат; -1 — чат выключен. */
     val chatPerSecond: Int = intent.getIntExtra("chat", -1)
     val steps: Int = intent.getIntExtra("steps", -1)
-    val stepsX: Float = intent.getFloatExtra("stepsx", 0.04f)
-    val stepsY: Float = intent.getFloatExtra("stepsy", 0.78f)
+    val stepsX: Float = intent.getFloatExtra("stepsx", StepsBadge.DEFAULT_X)
+    val stepsY: Float = intent.getFloatExtra("stepsy", StepsBadge.DEFAULT_Y)
     val stepsSensor: Boolean = intent.getBooleanExtra("sensor", true)
 
     /** Уровень нагрева, как у PowerManager. Через [coolAfter] секунд телефон остывает. */
@@ -32,6 +36,10 @@ internal class DemoScene(intent: Intent) {
     val check: String = intent.getStringExtra("check") ?: "OK"
     val twitch: Boolean = intent.getBooleanExtra("twitch", false)
     val server: Boolean = intent.getBooleanExtra("server", true)
+    val bonding: Boolean = intent.getBooleanExtra("bonding", true)
+
+    /** Ники в чате выключены ещё «Экспертом». */
+    val nicknames: Boolean = intent.getBooleanExtra("nicknames", true)
     val viewers: Int = intent.getIntExtra("viewers", 25)
 
     /** Считать перерисовки каждой функции и писать их в журнал раз в минуту. */

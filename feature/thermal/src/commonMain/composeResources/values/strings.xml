@@ -3,6 +3,7 @@
     <string name="thermal_panel_title">Temperature</string>
     <string name="thermal_hot_title">Phone is getting hot</string>
     <string name="thermal_hot_text">The stream runs as usual. To cool the phone down, dim the screen or turn the picture on it off.</string>
+    <string name="thermal_cooled_text">The phone is not hot right now. You can bring back the brightness and the picture.</string>
     <string name="thermal_cooled_title">Phone has cooled down</string>
     <string name="thermal_preview_label">Picture on screen</string>
     <string name="thermal_preview_text">Viewers see the stream without it. Shade and taking the case off help too.</string>

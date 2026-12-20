@@ -1,13 +1,16 @@
 package n7.bondcast.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
@@ -53,7 +56,7 @@ public fun ThermalPanel(
         modifier = modifier,
         info = if (expert) stringResource(Res.string.thermal_info_main) else null,
     ) {
-        if (hot) Note(stringResource(Res.string.thermal_hot_text))
+        HotOrNot(hot)
         StreetRowLabel(stringResource(Res.string.thermal_brightness_label))
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (level in BRIGHTNESS) {
@@ -68,6 +71,18 @@ public fun ThermalPanel(
         StreetSwitchRow(stringResource(Res.string.thermal_preview_label), previewEnabled, onPreviewEnabled)
         Note(stringResource(Res.string.thermal_preview_text))
         if (expert) Readings(state, hot, onOpenLimits)
+    }
+}
+
+/**
+ * Место всегда под оба текста: телефон остывает сам по себе, и строка, исчезнув, увела бы кнопки яркости из-под пальца.
+ */
+@Composable
+private fun HotOrNot(hot: Boolean) {
+    Box {
+        for ((text, shown) in listOf(Res.string.thermal_hot_text to hot, Res.string.thermal_cooled_text to !hot)) {
+            Box(if (shown) Modifier else Modifier.alpha(0f).clearAndSetSemantics {}) { Note(stringResource(text)) }
+        }
     }
 }
 

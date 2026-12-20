@@ -24,8 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.logging.SessionLog
+import n7.bondcast.settings.MissingDestination
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryControl
+import n7.bondcast.settings.missingDestination
 import n7.bondcast.ui.components.DiscordSegment
 import n7.bondcast.ui.components.DiscordTopBar
 import org.jetbrains.compose.resources.stringResource
@@ -57,6 +59,7 @@ public fun SettingsScreen(
                 showScanner = false
             },
             onBack = { showScanner = false },
+            expert = form.expertMode,
         )
         return
     }
@@ -66,8 +69,11 @@ public fun SettingsScreen(
         return
     }
 
+    val twitchLoginNeeded = stringResource(Res.string.settings_twitch_login_needed)
     fun saveAndBack() {
-        onSave(form.build())
+        val saved = form.build()
+        if (saved.missingDestination == MissingDestination.TWITCH_KEY) toast(twitchLoginNeeded)
+        onSave(saved)
         onBack()
     }
     BackHandler(onBack = ::saveAndBack)

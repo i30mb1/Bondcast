@@ -18,4 +18,18 @@ public fun StreamSettings.forAir(): StreamSettings = if (expertMode) this else c
     latencyMs = Auto.latencyMs,
 )
 
+/**
+ * С какими настройками показывать чат. У новичка в окне «Чат» есть только вход, канал и размер: выключенные «Экспертом» ники
+ * вернуть ему было бы негде. Сохранённое, как и в [forAir], не меняется.
+ */
+public fun StreamSettings.forChat(): StreamSettings = if (expertMode) this else copy(
+    chatShowNicknames = Auto.chatShowNicknames,
+    chatShowBadges = Auto.chatShowBadges,
+    chatHideCommands = Auto.chatHideCommands,
+    chatOpacityPercent = Auto.chatOpacityPercent,
+    chatMessageLimit = Auto.chatMessageLimit,
+    chatFadeTopEnabled = Auto.chatFadeTopEnabled,
+    chatAutoEraseEnabled = Auto.chatAutoEraseEnabled,
+)
+
 private val Auto = StreamSettings()
