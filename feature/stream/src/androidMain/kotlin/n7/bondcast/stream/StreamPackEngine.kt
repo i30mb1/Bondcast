@@ -32,6 +32,7 @@ import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.uvc.UvcVideoSourceFactory
+import n7.srtla.abr.InputRate
 import n7.srtla.abr.SendPace
 import n7.srtla.abr.Sparing
 import kotlin.math.roundToInt
@@ -60,6 +61,8 @@ internal class StreamPackEngine(
     private var sink: SendTimeSrtSink? = null
     private var voice: StreamPackVoiceFirst? = null
     private val pace = SendPace()
+    private val input = InputRate()
+    private val encoderRate = EncoderRate()
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
@@ -127,11 +130,13 @@ internal class StreamPackEngine(
     }
 
     private suspend fun configure(streamer: SingleStreamer, settings: StreamSettings, mime: String) {
+        // прямой Twitch идёт мимо SRT и без автобитрейта: там кодеру слушаться некого
+        encoderRate.choose(mime, wanted = !settings.twitchDirectEnabled)
         streamer.setConfig(
             AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000),
             VideoCodecConfig(
                 mimeType = mime,
-                startBitrate = settings.videoBitrateKbps * 1000,
+                startBitrate = encoderRate.askKbps(settings.videoBitrateKbps) * 1000,
                 resolution = Size(settings.width, settings.height),
                 fps = settings.fps,
                 // I-кадр раз в 2 с вместо дефолтной 1 с: I весит в разы больше P, и при GOP=1s
@@ -140,6 +145,7 @@ internal class StreamPackEngine(
                 // Расплата: артефакт после потери живёт дольше до следующего I. Для SRT с ARQ
                 // приемлемо; Twitch RTMP — тоже (их рекомендация как раз 2 с).
                 gopDurationInS = GOP_DURATION_S,
+                customize = { fallback -> encoderRate.customize(this, fallback) },
             ),
         )
     }
@@ -174,7 +180,10 @@ internal class StreamPackEngine(
             )
         }
         // новый сокет начинает с темпа из конфига кодека
-        streamerLock.withLock { pace.reset() }
+        streamerLock.withLock {
+            pace.reset()
+            input.reset()
+        }
         current.startStream()
     }
 
@@ -188,7 +197,9 @@ internal class StreamPackEngine(
         if (!current.isOpenFlow.value) return@withLock null
         val stats = runCatching { sink?.metrics }.getOrNull() ?: return@withLock null
         val rttMs = stats.msRTT.roundToInt()
-        if (pace.onStats(stats.msSndBuf, rttMs, System.nanoTime())) applyPace()
+        val now = System.nanoTime()
+        sink?.let { input.onTotal(it.writtenBytes, now) }
+        if (pace.onStats(stats.msSndBuf, rttMs, now, input.kbps)) applyPace()
         StreamStats(
             sendRateKbps = (stats.mbpsSendRate * 1000).roundToInt(),
             rttMs = rttMs,
@@ -202,6 +213,7 @@ internal class StreamPackEngine(
             acksTotal = stats.pktRecvACKTotal,
             audioKbps = voice?.audioKbps,
             stillPicture = voice?.picture?.still == true,
+            inputKbps = input.kbps,
         )
     }
 
@@ -209,7 +221,7 @@ internal class StreamPackEngine(
         val current = streamer ?: return
         streamerLock.withLock {
             if (!current.isStreamingFlow.value) return@withLock
-            runCatching { current.videoEncoder?.bitrate = kbps * 1000 }
+            runCatching { current.videoEncoder?.bitrate = encoderRate.askKbps(kbps) * 1000 }
             if (pace.onBitrate(kbps, System.nanoTime())) applyPace()
         }
     }

@@ -3,6 +3,7 @@ package n7.srtla.model
 import n7.srtla.TestPackets
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrSample
+import n7.srtla.abr.InputRate
 import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.SendPace
@@ -40,6 +41,8 @@ internal class ModelResult(
     val videoPercent: Double = 100.0,
     /** Дольше всего пакет пролежал в очереди сети, мс. */
     val maxQueueMs: Int = 0,
+    /** Дольше всего подряд битрейт простоял на дне, с. */
+    val stuckSec: Double = 0.0,
 ) {
     fun street() = "видео %4.0f кбит/с (%3.0f %%) звук %5.1f %% битых %5.1f с очередь %5d мс задано %4.0f снижений %3d".format(
         videoKbps, videoPercent, audioPercent, brokenSec, maxQueueMs, targetKbps, cuts,
@@ -64,6 +67,8 @@ internal class BondModel(
     private val config: AbrConfig = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000),
     /** false — обычный SRT по одной сети: про очередь в линках автобитрейт ничего не знает. */
     private val bonding: Boolean = true,
+    /** false — темп отправки верит заданному битрейту, как до 20.12.2026. */
+    private val measuredInput: Boolean = true,
     /** Ход прогона, строка на замер автобитрейта: разобраться, почему вышло так. */
     private val trace: ((String) -> Unit)? = null,
 ) : SchedulerActionSink {
@@ -87,6 +92,7 @@ internal class BondModel(
     private val gopOf = IntArray(maxPackets)
 
     private var encoded = 0
+    private var encodedBytes = 0L
     private var sent = 0
     private var acked = 0
     private val repeatQueue = ArrayDeque<Int>()
@@ -150,6 +156,7 @@ internal class BondModel(
         val abr = abrController(config) {}.apply { reset(config.startKbps) }
         val signal = LinksSignal()
         val pace = SendPace().apply { onBitrate(config.startKbps, nanos) }
+        val input = InputRate()
         var target = config.startKbps
         var credit = 0.0
         var encoderCredit = 0.0
@@ -162,6 +169,8 @@ internal class BondModel(
         var samples = 0
         var cuts = 0
         var maxBuffer = 0
+        var low = 0
+        var longestLow = 0
 
         while (nowMs < seconds * 1000.0) {
             nowMs += 1.0
@@ -230,16 +239,19 @@ internal class BondModel(
                         ),
                     )
                     trace?.invoke(
-                        "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d повторов %d".format(
+                        "%6.1f с сеть %s задано %4d → %4d %-28s кодер %4d темп %5d rtt %5.0f буфер %4d очередь %5d повторов %d".format(
                             nowMs / 1000, specs.map { it.kbps(nowMs / 1000).toInt() }, target, decision.targetKbps, decision.reason,
-                            rttMs, buffer, signal.queueMs, repeats,
+                            input.kbps, pace.kbps, rttMs, buffer, signal.queueMs, repeats,
                         ),
                     )
                     if (decision.targetKbps < target) cuts++
                     target = decision.targetKbps
-                    pace.onStats(buffer, rttMs.toInt(), nanos)
+                    input.onTotal(encodedBytes, nanos)
+                    pace.onStats(buffer, rttMs.toInt(), nanos, if (camera == null || !measuredInput) 0 else input.kbps)
                     if (decision.changed) pace.onBitrate(target, nanos)
                     targetSum += target
+                    low = if (target <= config.floorKbps) low + 1 else 0
+                    longestLow = maxOf(longestLow, low)
                     samples++
                 }
             }
@@ -266,6 +278,7 @@ internal class BondModel(
             videoKbps = ((0 until end).sumOf { if (sound[it]) 0 else bytesOf[it] } - lost.sumOf { if (sound[it]) 0 else bytesOf[it] }) *
                 8.0 / ((seconds - 2) * 1000.0 - startMs),
             maxQueueMs = maxQueueMs.toInt(),
+            stuckSec = longestLow / 5.0,
         )
     }
 
@@ -278,6 +291,7 @@ internal class BondModel(
         if (encoded >= maxPackets) return
         bornAt[encoded] = nowMs
         bytesOf[encoded] = bytes
+        encodedBytes += bytes + HEADER
         sound[encoded] = isSound
         gopOf[encoded++] = gop
     }
@@ -375,6 +389,7 @@ internal class BondModel(
     private companion object {
         const val SRT_ACKACK = 0x8006
         const val PAYLOAD = 1_316
+        const val HEADER = 44
         const val MAX_KBPS = 4_500
 
         /** Кадр AAC в трёх TS-пакетах: короткий пакет 47 раз в секунду. */

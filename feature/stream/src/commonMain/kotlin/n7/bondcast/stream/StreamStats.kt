@@ -18,6 +18,8 @@ public data class StreamStats(
     val audioKbps: Int? = null,
     /** Картинка замерла, чтобы дошёл голос. */
     val stillPicture: Boolean = false,
+    /** Сколько кодеры отдают на самом деле — видео, звук и обвязка, кбит/с; null — платформа не измеряет. */
+    val inputKbps: Int? = null,
 )
 
 public const val AUDIO_KBPS: Int = 128

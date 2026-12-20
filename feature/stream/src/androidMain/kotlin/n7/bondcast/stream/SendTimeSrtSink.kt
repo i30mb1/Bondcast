@@ -85,6 +85,9 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         return confirmed.total(buffer, stats.byteSndDropTotal)
     }
 
+    /** Сколько отдано libsrt с начала соединения: видео, звук и обвязка. */
+    val writtenBytes: Long get() = confirmed.sentBytes
+
     override val isOpenFlow = life.isOpen
 
     override fun configure(config: SinkConfiguration) {
