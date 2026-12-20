@@ -5,10 +5,12 @@ import n7.srtla.scheduler.WindowParams
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Опыт: что даёт и чего стоит высокий потолок автоматики. Не тест: запускать main. */
+/** Опыт: что даёт и чего стоит правка автобитрейта на одних и тех же сетях. Не тест: запускать main. */
 internal object CeilingStudy {
     private fun flat(kbps: Int, seconds: Int = 90, queueMs: Int = 60_000) =
         VoiceStudy.Net(seconds, { listOf(LinkSpec("cell", 30, 20, 0.0005, queueMs, kbps = { kbps.toDouble() })) })
+
+    private fun walk(trace: IntArray) = VoiceStudy.Net(trace.size, { listOf(StreetNet.cell(trace)) })
 
     private fun street(kbps: Int) = VoiceStudy.Net(120, { s -> listOf(StreetNet.cell(s, 120, kbps.toDouble())) })
 
@@ -59,6 +61,8 @@ internal object CeilingStudy {
         "прогулка слабая" to VoiceStudy.nets.getValue("прогулка слабая"),
         "прогулка быстрая" to VoiceStudy.nets.getValue("прогулка быстрая"),
         "прогулка камера" to VoiceStudy.nets.getValue("прогулка камера"),
+        "прогулка с пилой" to walk(WalkTrace.saw), "прогулка застрявшая" to walk(WalkTrace.stuck),
+        "сотовая 300" to flat(300), "сотовая 1000" to flat(1_000), "сотовая 2500" to flat(2_500),
         "сотовая 600" to flat(600), "сотовая 1500" to flat(1_500),
         "сотовая 3000" to flat(3_000), "сотовая 5000" to flat(5_000), "сотовая 7000" to flat(7_000),
         "сотовая 10000" to flat(10_000), "сотовая 15000" to flat(15_000),
@@ -121,7 +125,7 @@ internal object CeilingStudy {
             return
         }
         val pool = Executors.newFixedThreadPool(args.getOrElse(4) { "6" }.toInt())
-        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%"))
+        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s | %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%", "сниж/м", "очередь", "RTT"))
         val jobs = chosen.flatMap { (name, net) ->
             kinds.flatMap { (kind, encoder) ->
                 ceilings.map { c ->
@@ -134,9 +138,9 @@ internal object CeilingStudy {
             val all = runs.map { it.get() }
             val seconds = nets.getValue(key.first).seconds
             fun m(of: (VoiceResult) -> Double) = all.map(of).average()
-            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f".format(
+            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f | %6.1f %6.0f %6.0f".format(
                 key.first, key.second, key.third, m { it.videoPercent }, m { it.audio }, m { it.video }, m { it.target },
-                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }))
+                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }, m { it.cuts }, m { it.queueMs }, m { it.rttMs }))
         }
         pool.shutdown()
     }

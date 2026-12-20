@@ -51,6 +51,12 @@ internal class VoiceResult(
     val late: Double,
     /** Доля снятого видео, дошедшего вовремя, %. */
     val videoPercent: Double = 100.0,
+    /** Сколько раз в минуту снижали битрейт. */
+    val cuts: Double = 0.0,
+    /** Средняя очередь в сети, мс. */
+    val queueMs: Double = 0.0,
+    /** Средний RTT, мс. */
+    val rttMs: Double = 0.0,
 )
 
 /**
@@ -181,6 +187,9 @@ internal class VoiceModel(
         var samples = 0
         var thinTicks = 0
         var switches = 0
+        var cuts = 0
+        var queueSum = 0.0
+        var rttSum = 0.0
         var writes = 0
 
         while (nowMs < seconds * 1000.0) {
@@ -270,9 +279,9 @@ internal class VoiceModel(
                     sound = if (sparing.thinAudio) rig.thin else Sound.NORMAL
                     if (sound !== was) switches++
                     trace?.invoke(
-                        "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d %s%s".format(
+                        "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d %s%s отдано %d".format(
                             nowMs / 1000, specs.map { it.kbps(nowMs / 1000).toInt() }, target, decision.targetKbps, decision.reason,
-                            rttMs, buffer, signal.queueMs, sound.name, if (sparing.stillPicture) " стоит" else "",
+                            rttMs, buffer, signal.queueMs, sound.name, if (sparing.stillPicture) " стоит" else "", input.kbps,
                         ),
                     )
                     target = decision.targetKbps
@@ -282,6 +291,9 @@ internal class VoiceModel(
                     targetSum += target
                     samples++
                     if (sound !== Sound.NORMAL) thinTicks++
+                    if (decision.changed && decision.reason.startsWith("down")) cuts++
+                    queueSum += signal.queueMs
+                    rttSum += stats.rttMs
                 }
             }
         }
@@ -370,6 +382,9 @@ internal class VoiceModel(
             queue = silent * 100 / total,
             late = soundBySecond.copyOfRange(maxOf(0, seconds - 32), seconds - 2).sum() / 300,
             videoPercent = if (shotBytes == 0.0) 100.0 else arrivedBytes * 100 / shotBytes,
+            cuts = cuts * 300.0 / samples,
+            queueMs = queueSum / samples,
+            rttMs = rttSum / samples,
         )
     }
 
