@@ -35,6 +35,8 @@ import n7.bondcast.uvc.UvcVideoSourceFactory
 import n7.srtla.abr.InputRate
 import n7.srtla.abr.SendPace
 import n7.srtla.abr.Sparing
+import kotlin.concurrent.Volatile
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Интервал I-кадров, секунды. См. комментарий на месте использования. */
@@ -50,6 +52,8 @@ private const val AUDIO_BPS = AUDIO_KBPS * 1000L
  */
 private const val BONDING_HANDSHAKE_MS = 12_000
 
+private const val STILL_KBPS = 150
+
 internal class StreamPackEngine(
     private val context: Context,
     private val overlayCompositor: OverlayCompositor,
@@ -63,6 +67,10 @@ internal class StreamPackEngine(
     private val pace = SendPace()
     private val input = InputRate()
     private val encoderRate = EncoderRate()
+
+    /** Битрейт, который просил автобитрейт. */
+    @Volatile
+    private var wantedKbps = 0
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
@@ -71,7 +79,14 @@ internal class StreamPackEngine(
     private val streamerLock = Mutex()
 
     // пайплайн собирается заново, а у прямого RTMP этого и вовсе нет: спрашиваем каждый раз
-    override val voiceFirst: VoiceFirstTract = VoiceFirstTract { voice?.apply(it) }
+    override val voiceFirst: VoiceFirstTract = VoiceFirstTract { sparing ->
+        voice?.let {
+            // зовут пять раз в секунду, а кодер трогаем, только когда картинка замерла или ожила
+            val was = it.picture.still
+            it.apply(sparing)
+            if (it.picture.still != was) applyBitrate()
+        }
+    }
 
     override val lastError: Throwable?
         get() = streamer?.throwableFlow?.value
@@ -183,6 +198,7 @@ internal class StreamPackEngine(
         streamerLock.withLock {
             pace.reset()
             input.reset()
+            wantedKbps = settings.videoBitrateKbps
         }
         current.startStream()
     }
@@ -221,9 +237,19 @@ internal class StreamPackEngine(
         val current = streamer ?: return
         streamerLock.withLock {
             if (!current.isStreamingFlow.value) return@withLock
-            runCatching { current.videoEncoder?.bitrate = encoderRate.askKbps(kbps) * 1000 }
+            wantedKbps = kbps
+            applyBitrate()
             if (pace.onBitrate(kbps, System.nanoTime())) applyPace()
         }
+    }
+
+    /**
+     * Пока картинка стоит, кодер получает один и тот же кадр и лишний битрейт тратит на его дорисовку: на A024 при заданных 300
+     * кадр за шесть секунд вырастал со ста байт до килобайт. При 150 остаётся сотня, и сеть достаётся голосу.
+     */
+    private fun applyBitrate() {
+        val kbps = if (voice?.picture?.still == true) min(STILL_KBPS, wantedKbps) else wantedKbps
+        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps) * 1000 }
     }
 
     private fun applyPace() {

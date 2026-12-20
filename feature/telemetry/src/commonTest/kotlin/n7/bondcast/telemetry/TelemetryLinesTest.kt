@@ -43,7 +43,7 @@ class TelemetryLinesTest {
     fun `видно что голос пропущен вперёд`() {
         val second = testSecond().copy(stats = testStats().copy(audioKbps = 48), stillPercent = 60)
         val line = secondLine(0, StreamPhase.Live(0), second, heat = null, power = null)
-        assertTrue(""""qx":40,"au":48,"st":60""" in line, line)
+        assertTrue(""""qx":40,"in":3820,"au":48,"st":60""" in line, line)
     }
 
     @Test
