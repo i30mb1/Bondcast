@@ -47,7 +47,7 @@ internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
     override val stabilizationWanted = MutableStateFlow(true)
     override val stabilizationActive: StateFlow<Boolean> = stabilizationWanted
     override val noiseReductionSupported: StateFlow<Boolean> = MutableStateFlow(true)
-    override val noiseReductionWanted = MutableStateFlow(false)
+    override val noiseReductionWanted = MutableStateFlow(true)
 
     override fun setPipWanted(value: Boolean) { pipWanted.value = value }
     override fun setPipLayout(layout: PipLayout) { pipLayout.value = layout }

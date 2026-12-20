@@ -148,9 +148,13 @@ public fun StreamScreen(
         Rail(
             Modifier
                 .align(Alignment.CenterEnd)
-                // по бокам — от «островка» и кнопок системы, а сверху и снизу только от выреза: иначе семи кнопкам не хватит высоты
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(WindowInsets.displayCutout))
-                .padding(top = 12.dp, end = 8.dp, bottom = 12.dp)
+                // снизу полоска жестов ряду не мешает, она по центру: отступить и от неё — семи кнопкам не хватит высоты
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
+                        .union(WindowInsets.displayCutout)
+                        .union(WindowInsets(top = 12.dp, bottom = 8.dp)),
+                )
+                .padding(end = 8.dp)
                 .fillMaxHeight(),
         ) {
             CameraRailButton(controller, cameraHost, tuning, panels)

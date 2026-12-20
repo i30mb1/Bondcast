@@ -1,7 +1,9 @@
 package n7.bondcast.demo
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -43,7 +45,8 @@ import n7.bondcast.ui.StreamScreen
 internal class DemoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // приложение тёмное при любой теме телефона: значки системы всегда светлые
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val scene = DemoScene(intent)
         val graph = graph?.takeIf { savedInstanceState != null } ?: DemoGraph(scene).also {
