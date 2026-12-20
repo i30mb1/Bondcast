@@ -14,7 +14,7 @@
 
     <!-- ExpertStats.kt -->
     <string name="stream_max_bitrate_label">Макс битрейт</string>
-    <string name="stream_latency_label">Задержка, мс</string>
+    <string name="stream_latency_label">Задержка</string>
     <string name="stream_abr_label">Автобитрейт (ABR)</string>
     <string name="stream_abr_min_auto">авто</string>
 
@@ -77,7 +77,6 @@
     <string name="link_title">Связь</string>
     <string name="link_title_good">Связь отличная</string>
     <string name="link_title_weak">Связь слабая</string>
-    <string name="link_title_silent">Одна сеть не помогает</string>
     <string name="link_title_broken">Связь оборвалась</string>
     <string name="link_title_connecting">Подключаюсь</string>
     <string name="link_idle">Здесь будет видно, через какие сети идёт эфир и сколько унесла каждая.</string>

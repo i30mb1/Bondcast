@@ -121,7 +121,7 @@ public fun StreamScreen(
     val brightness by mitigations.screenBrightness.collectAsState()
     ScreenBrightness(brightness)
     if (settings != null && stepsOn) StepsOnAir(settings, onUpdateSettings, stepsCounter, stepsOverlay, overlayCompositor)
-    BackHandler(enabled = panels.anyOpen, onBack = panels::close)
+    PanelsBack(panels)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // Кадр вписан в соотношение эфира, а не растянут на весь экран: в ландшафте телефон шире 16:9, и стример видел бы не
@@ -133,17 +133,7 @@ public fun StreamScreen(
         var goLiveWidth by remember { mutableIntStateOf(0) }
         if (settings?.chatEnabled == true) ChatOnAir(chatController, settings, with(LocalDensity.current) { goLiveWidth.toDp() })
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 16.dp, top = 14.dp, end = 64.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StickerBadge(phase, twitchViewerCount, onViewersClick = { panels.toggle(Panel.VIEWERS) })
-            // про поломку сервера важнее, чем про сети: записка подождёт или устареет
-            if (serverTrouble != null) ServerTroubleCard(serverTrouble) else NoticeCard(linkWatch)
-        }
+        Status(phase, twitchViewerCount, linkWatch, serverTrouble, panels)
 
         GoLiveButton(
             streaming = onAir,
@@ -199,6 +189,30 @@ public fun StreamScreen(
             }
         }
     }
+}
+
+/** Наклейка, а под ней — записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
+@Composable
+private fun BoxScope.Status(phase: StreamPhase, viewers: Int?, watch: LinkWatch, trouble: ServerTrouble?, panels: PanelManager) {
+    if (panels.anyOpen && !panels.isOpen(Panel.CHAT)) return
+    Column(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(start = 16.dp, top = 14.dp, end = 64.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // значок связи краснеет на весь обрыв: попытки внутри него — всё ещё то же переподключение
+        val signal by watch.signal.collectAsState()
+        StickerBadge(phase, reconnecting = signal == LinkSignal.BAD, viewers, onViewersClick = { panels.toggle(Panel.VIEWERS) })
+        // про поломку сервера важнее, чем про сети: записка подождёт или устареет
+        if (trouble != null) ServerTroubleCard(trouble) else NoticeCard(watch)
+    }
+}
+
+@Composable
+private fun PanelsBack(panels: PanelManager) {
+    BackHandler(enabled = panels.anyOpen, onBack = panels::close)
 }
 
 /** Картинка с камеры, а поверх неё — то, что двигают пальцем. Касание мимо открытого окна закрывает его. */

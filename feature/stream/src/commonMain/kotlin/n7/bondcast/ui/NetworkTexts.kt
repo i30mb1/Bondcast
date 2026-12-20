@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import n7.bondcast.feature.stream.generated.resources.*
+import n7.bondcast.stream.NETWORK_ORDER
 import n7.srtla.scheduler.Transport
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
@@ -28,7 +29,7 @@ internal val Transport.words: NetworkWords
 /** «Wi-Fi и сотовая», «Wi-Fi, кабель и сотовая». */
 @Composable
 internal fun Set<Transport>.listed(word: (NetworkWords) -> StringResource): String {
-    val names = sorted().map { stringResource(word(it.words)) }
+    val names = sortedBy(NETWORK_ORDER::indexOf).map { stringResource(word(it.words)) }
     if (names.size < 2) return names.firstOrNull().orEmpty()
     return stringResource(Res.string.network_and, names.dropLast(1).joinToString(), names.last())
 }

@@ -32,6 +32,7 @@ import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
 import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
+import n7.bondcast.ui.components.StepsIcon
 
 /** Вместо камеры — нарисованная улица. Она неподвижна, поэтому все кадры экрана в замере — от интерфейса. */
 internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
@@ -79,7 +80,8 @@ internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
                             .border(scale * 3f, Color.White.copy(alpha = 0.86f), RoundedCornerShape(scale * 18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(StepsMath.format(badge.first), color = Color.White, fontSize = (frameHeight.value * 0.05f).sp, fontWeight = FontWeight.Bold)
+                        StepsIcon(Color.White, Modifier.align(Alignment.CenterStart).offset(scale * 18f).size(scale * 46f))
+                        Text(StepsMath.format(badge.first), Modifier.offset(scale * 26f), color = Color.White, fontSize = (frameHeight.value * 0.05f).sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

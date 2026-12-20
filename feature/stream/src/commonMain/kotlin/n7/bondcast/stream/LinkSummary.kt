@@ -26,20 +26,20 @@ internal data class LinkSummary(val rows: List<NetworkRow>) {
 }
 
 /** Порядок строк постоянный: прыгающие местами сети не прочесть. */
-private val ORDER = listOf(Transport.WIFI, Transport.ETHERNET, Transport.CELLULAR, Transport.RELAY, Transport.UNKNOWN)
+internal val NETWORK_ORDER = listOf(Transport.WIFI, Transport.ETHERNET, Transport.CELLULAR, Transport.RELAY, Transport.UNKNOWN)
 
 internal fun linkSummary(
     links: List<LinkInfo>,
     states: Map<Transport, NetworkState>,
     traffic: Map<Transport, Long>,
 ): LinkSummary {
-    val speeds = ORDER.associateWith { network ->
+    val speeds = NETWORK_ORDER.associateWith { network ->
         // запасная и молчащая сеть шлёт только служебное: эфира в этом нет, и скоростью это не назвать
         if (states[network] != NetworkState.WORKS) 0 else (links.filter { it.transport == network }.sumOf { it.sendRateKbps } + 50) / 100
     }
     val total = speeds.values.sum().coerceAtLeast(1)
     return LinkSummary(
-        ORDER.mapNotNull { network ->
+        NETWORK_ORDER.mapNotNull { network ->
             val bytes = traffic[network] ?: 0
             if (network !in states && bytes == 0L) return@mapNotNull null
             val speed = speeds.getValue(network)

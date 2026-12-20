@@ -43,15 +43,16 @@ import kotlin.time.Clock
 @Composable
 internal fun StickerBadge(
     phase: StreamPhase,
+    reconnecting: Boolean,
     viewerCount: Int?,
     onViewersClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val (dot, label) = when (phase) {
-        is StreamPhase.Idle -> DiscordColors.disabled to stringResource(Res.string.stream_status_offline)
-        is StreamPhase.Connecting -> DiscordColors.yellow to stringResource(Res.string.stream_status_connecting)
-        is StreamPhase.Live -> DiscordColors.live to stringResource(Res.string.stream_status_live)
-        is StreamPhase.Retrying -> DiscordColors.live to stringResource(Res.string.stream_status_reconnecting)
+    val (dot, label) = when {
+        phase is StreamPhase.Live -> DiscordColors.live to stringResource(Res.string.stream_status_live)
+        phase is StreamPhase.Retrying || reconnecting -> DiscordColors.live to stringResource(Res.string.stream_status_reconnecting)
+        phase is StreamPhase.Connecting -> DiscordColors.yellow to stringResource(Res.string.stream_status_connecting)
+        else -> DiscordColors.disabled to stringResource(Res.string.stream_status_offline)
     }
     Row(
         modifier = modifier

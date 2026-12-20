@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val White = Color(0xFFFFFFFF)
 private val Accent = Color(0xFF3B82F6)
@@ -64,6 +65,16 @@ private val ColorScheme = darkColorScheme(
     outlineVariant = Divider,
 )
 
+/** Обычный текст без разрядки Material: рядом с плотным курсивом заголовков она смотрится рыхло. */
+private val AppTypography = Typography().run {
+    copy(
+        bodyLarge = bodyLarge.copy(letterSpacing = 0.sp),
+        bodyMedium = bodyMedium.copy(letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(letterSpacing = 0.sp),
+        labelLarge = labelLarge.copy(letterSpacing = 0.sp),
+    )
+}
+
 public object DiscordColors {
     val background = Background
     val card = CardSurface
@@ -116,7 +127,7 @@ public fun AppTheme(
 ) {
     MaterialTheme(
         colorScheme = ColorScheme,
-        typography = Typography(),
+        typography = AppTypography,
         shapes = AppShapes,
         content = content,
     )

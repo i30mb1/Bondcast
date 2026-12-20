@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,8 @@ internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWid
                 .padding(bottom = if (fits) 0.dp else ABOVE_BUTTON)
                 // справа остаётся место под ряд кнопок
                 .width((if (fits) beside else maxWidth - 64.dp).coerceAtMost(MAX_WIDTH))
+                // выше не нужно: на стоящем телефоне чат закрыл бы всю картинку
+                .heightIn(max = MAX_HEIGHT)
                 .fillMaxHeight(),
         )
     }
@@ -58,6 +61,7 @@ internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWid
 private val GAP = 12.dp
 private val MIN_WIDTH = 240.dp
 private val MAX_WIDTH = 352.dp
+private val MAX_HEIGHT = 340.dp
 
 /** Кнопка эфира, отступ под ней и зазор. */
 private val ABOVE_BUTTON = 80.dp

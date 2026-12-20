@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.stream.generated.resources.*
+import n7.bondcast.stream.LinkSignal
 import n7.bondcast.stream.LinkSummary
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.NetworkRow
@@ -63,6 +64,8 @@ internal fun LinkPanel(
 ) {
     val phase by controller.phase.collectAsState()
     val weak by watch.weak.collectAsState()
+    val signal by watch.signal.collectAsState()
+    val broken = signal == LinkSignal.BAD
     val view by produceState(read(controller, watch), controller, watch) {
         while (true) {
             delay(REFRESH_MS)
@@ -70,28 +73,24 @@ internal fun LinkPanel(
         }
     }
     val rows = view.summary.rows
-    val silent = rows.any { it.state == NetworkState.SILENT }
+    val silent = rows.find { it.state == NetworkState.SILENT }
     StreetPanelScaffold(
-        title = stringResource(
-            when (phase) {
-                StreamPhase.Idle -> Res.string.link_title
-                StreamPhase.Connecting -> Res.string.link_title_connecting
-                is StreamPhase.Retrying -> Res.string.link_title_broken
-                is StreamPhase.Live -> when {
-                    weak -> Res.string.link_title_weak
-                    silent -> Res.string.link_title_silent
-                    else -> Res.string.link_title_good
-                }
-            },
-        ),
+        title = when {
+            broken -> stringResource(Res.string.link_title_broken)
+            phase == StreamPhase.Idle -> stringResource(Res.string.link_title)
+            phase !is StreamPhase.Live -> stringResource(Res.string.link_title_connecting)
+            weak -> stringResource(Res.string.link_title_weak)
+            silent != null -> stringResource(Res.string.notice_no_use, stringResource(silent.network.words.name))
+            else -> stringResource(Res.string.link_title_good)
+        },
         onClose = onClose,
         modifier = modifier,
     ) {
-        when (phase) {
-            StreamPhase.Idle -> Note(stringResource(if (rows.isEmpty()) Res.string.link_idle else Res.string.link_after))
-            StreamPhase.Connecting -> if (rows.isEmpty()) Note(stringResource(Res.string.link_connecting))
-            is StreamPhase.Retrying -> Note(stringResource(Res.string.link_broken))
-            is StreamPhase.Live -> {
+        when {
+            broken -> Note(stringResource(Res.string.link_broken))
+            phase == StreamPhase.Idle -> Note(stringResource(if (rows.isEmpty()) Res.string.link_idle else Res.string.link_after))
+            phase !is StreamPhase.Live -> Note(stringResource(Res.string.link_connecting))
+            else -> {
                 Speed(view)
                 if (weak) Note(stringResource(Res.string.link_weak))
             }

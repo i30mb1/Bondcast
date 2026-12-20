@@ -85,7 +85,8 @@ internal class DemoGraph(val scene: DemoScene) {
     val obs = ObsController(
         settings,
         object : HomeRoute {
-            override suspend fun hostFor(server: HomeServer): String? = null
+            // «дома»: иначе пульт пошёл бы на выдуманный внешний адрес, а не на подставной OBS
+            override suspend fun hostFor(server: HomeServer): String? = server.hosts.first()
             override fun failed(host: String?) = Unit
             override fun forget() = Unit
         },
@@ -112,6 +113,8 @@ internal class DemoGraph(val scene: DemoScene) {
                     stepsOverlayY = scene.stepsY,
                     obsEnabled = scene.obsHost.isNotEmpty(),
                     obsHost = scene.obsHost,
+                    // не 4455: на нём у разработчика обычно работает настоящий OBS
+                    obsPort = 45_455,
                     twitchDirectEnabled = scene.twitch,
                 ),
             )

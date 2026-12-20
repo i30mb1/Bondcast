@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.stream.LinkWatch
+import n7.bondcast.stream.NETWORK_ORDER
 import n7.bondcast.stream.NetworkNotice
 import n7.bondcast.ui.NetworkIcon
 import n7.bondcast.ui.listed
@@ -57,7 +58,7 @@ internal fun NoticeCard(watch: LinkWatch, modifier: Modifier = Modifier) {
     val text: String
     when (notice) {
         is NetworkNotice.Working -> {
-            network = notice.networks.min()
+            network = NETWORK_ORDER.first { it in notice.networks }
             val many = notice.networks.size > 1
             title = stringResource(if (many) Res.string.notice_work_many else Res.string.notice_work_one, notice.networks.listed { it.inList })
             text = stringResource(if (many) Res.string.notice_backup else Res.string.notice_no_backup)
@@ -90,7 +91,7 @@ internal fun NoticeCard(watch: LinkWatch, modifier: Modifier = Modifier) {
             .widthIn(max = 300.dp)
             .fillMaxWidth()
             .streetClickable(NoticeShape) { watch.dismiss(shown) }
-            .background(DiscordColors.panel.copy(alpha = 0.92f))
+            .background(DiscordColors.panel.copy(alpha = 0.97f))
             .padding(start = 14.dp, top = 11.dp, end = 14.dp, bottom = 12.dp)
             // TalkBack прочитает сам: человек смотрит в кадр, а не на угол экрана
             .semantics { liveRegion = LiveRegionMode.Polite },

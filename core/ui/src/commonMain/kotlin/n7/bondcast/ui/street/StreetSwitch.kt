@@ -112,15 +112,17 @@ public fun StreetStepperRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        StreetRowLabel(label, Modifier.weight(1f))
-        if (info != null) StreetInfo(info)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            StreetRowLabel(label, Modifier.weight(1f))
+            if (info != null) StreetInfo(info)
+        }
         StepButton("−", stringResource(Res.string.street_less, label), lessEnabled, onLess)
         Text(
             text = value,
             color = DiscordColors.textPrimary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 44.dp),
+            modifier = Modifier.widthIn(min = 36.dp),
         )
         StepButton("+", stringResource(Res.string.street_more, label), moreEnabled, onMore)
     }

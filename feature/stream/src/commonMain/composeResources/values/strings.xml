@@ -14,7 +14,7 @@
 
     <!-- ExpertStats.kt -->
     <string name="stream_max_bitrate_label">Max bitrate</string>
-    <string name="stream_latency_label">Latency, ms</string>
+    <string name="stream_latency_label">Latency</string>
     <string name="stream_abr_label">Auto bitrate (ABR)</string>
     <string name="stream_abr_min_auto">auto</string>
 
@@ -77,7 +77,6 @@
     <string name="link_title">Connection</string>
     <string name="link_title_good">Great connection</string>
     <string name="link_title_weak">Weak connection</string>
-    <string name="link_title_silent">One network is no help</string>
     <string name="link_title_broken">Connection lost</string>
     <string name="link_title_connecting">Connecting</string>
     <string name="link_idle">Once you are live, this shows which networks carry the stream and how much each one has sent.</string>
