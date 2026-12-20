@@ -79,10 +79,7 @@ internal fun NoticeCard(watch: LinkWatch, modifier: Modifier = Modifier) {
         is NetworkNotice.NoUse -> {
             network = notice.network
             title = stringResource(Res.string.notice_no_use, stringResource(network.words.name))
-            text = stringResource(
-                if (network == Transport.WIFI) Res.string.notice_no_use_wifi else Res.string.notice_no_use_text,
-                notice.others.listed { it.via },
-            )
+            text = stringResource(Res.string.notice_goes_via, notice.others.listed { it.via })
         }
     }
     val trouble = notice is NetworkNotice.Lost || notice is NetworkNotice.NoUse

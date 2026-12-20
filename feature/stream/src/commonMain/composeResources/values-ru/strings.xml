@@ -114,7 +114,7 @@
     <string name="network_state_gone">нет сети</string>
     <string name="network_why_spare">Возьмёт эфир, если другая сеть не справится.</string>
     <string name="network_why_silent">Сервер через эту сеть не отвечает.</string>
-    <string name="network_why_silent_wifi">Сервер через эту сеть не отвечает. В кафе, может быть, нужно войти на странице Wi-Fi.</string>
+    <string name="network_why_silent_wifi">Возможно, нужно войти в эту сеть.</string>
     <string name="network_wifi">Wi-Fi</string>
     <string name="network_cellular">Сотовая</string>
     <string name="network_cellular_list">сотовая</string>
@@ -136,8 +136,6 @@
     <string name="notice_back_f">%1$s вернулась</string>
     <string name="notice_goes_via">Эфир идёт через %1$s.</string>
     <string name="notice_no_use">%1$s не помогает</string>
-    <string name="notice_no_use_wifi">Эфир идёт через %1$s. Возможно, в кафе нужно войти на странице Wi-Fi.</string>
-    <string name="notice_no_use_text">Эфир идёт через %1$s. Сервер через эту сеть не отвечает.</string>
     <string name="preview_off_title">Картинка на экране выключена</string>
     <string name="preview_off_text">Зрители видят эфир как обычно.</string>
     <string name="preview_off_restore">Вернуть картинку</string>

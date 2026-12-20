@@ -104,7 +104,7 @@
     <string name="settings_manual_address">Ввести адрес вручную</string>
     <string name="settings_host_short_label">Адрес сервера</string>
     <string name="settings_stream_name_text">Под этим именем эфир виден в панели</string>
-    <string name="settings_telemetry_novice_text">Связь, нагрев и заряд. Только на твой сервер.</string>
+    <string name="settings_telemetry_novice_text">Графики связи и нагрева — у тебя в панели</string>
     <string name="settings_novice_auto_hint">Качество картинки приложение выбирает само. Твои числа из «Эксперта» сохранены и вернутся вместе с ним.</string>
     <string name="settings_one_network_hint">Так эфир идёт через одну сеть. Чтобы Wi-Fi и сотовая работали вместе, отсканируй QR-код в панели сервера.</string>
     <string name="settings_twitch_login_needed">Чтобы стримить в Twitch, войди в аккаунт</string>

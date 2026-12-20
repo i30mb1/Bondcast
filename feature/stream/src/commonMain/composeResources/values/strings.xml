@@ -114,7 +114,7 @@
     <string name="network_state_gone">no network</string>
     <string name="network_why_spare">Takes over if the other network can't cope.</string>
     <string name="network_why_silent">The server does not answer over this network.</string>
-    <string name="network_why_silent_wifi">The server does not answer over this network. In a cafe you may need to sign in on the Wi-Fi page.</string>
+    <string name="network_why_silent_wifi">You may need to sign in to this Wi-Fi.</string>
     <string name="network_wifi">Wi-Fi</string>
     <string name="network_cellular">Cellular</string>
     <string name="network_cellular_list">cellular</string>
@@ -136,8 +136,6 @@
     <string name="notice_back_f">%1$s is back</string>
     <string name="notice_goes_via">The stream goes over %1$s.</string>
     <string name="notice_no_use">%1$s is no help</string>
-    <string name="notice_no_use_wifi">The stream goes over %1$s. In a cafe you may need to sign in on the Wi-Fi page.</string>
-    <string name="notice_no_use_text">The stream goes over %1$s. The server does not answer over this network.</string>
     <string name="preview_off_title">Picture on screen is off</string>
     <string name="preview_off_text">Viewers see the stream as usual.</string>
     <string name="preview_off_restore">Show the picture</string>
