@@ -77,14 +77,16 @@ internal object VoiceStudy {
     val variants: Map<String, Variant> = linkedMapOf(
         "без правила" to Variant(false),
         "голос вперёд" to Variant(true),
-        "кодер от 300" to Variant(true, VoiceRig(encoderMinKbps = 300)),
+        "прежняя камера" to Variant(true, VoiceRig(encoder = null)),
         "кадры 600 байт" to Variant(true, VoiceRig(stillBytes = 600.0)),
+        // кодер с постоянным битрейтом добивает поток до 150 кбит/с и на замершей картинке
+        "кадры 2300 байт" to Variant(true, VoiceRig(stillBytes = 2_300.0)),
         "звук не тоньше" to Variant(true, VoiceRig(thin = Sound("128", 564, 1.0))),
     )
 
     fun run(net: Net, variant: Variant, seed: Int, trace: ((String) -> Unit)? = null): VoiceResult {
         val config = AbrConfig(minKbps = 800, maxKbps = 4_500, latencyMs = 1_000, floorKbps = 150, extraKbps = 200, thinExtraKbps = 80)
-        return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, Camera(seed, net.seconds, net.dark), config, variant.voiceFirst, variant.rig, trace).run()
+        return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, Camera(seed, net.seconds, variant.rig.encoder, net.dark), config, variant.voiceFirst, variant.rig, trace).run()
     }
 
     fun table(nets: Map<String, Net>, variants: Map<String, Variant>, seeds: Int, threads: Int) {

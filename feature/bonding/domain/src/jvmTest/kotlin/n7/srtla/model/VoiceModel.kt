@@ -3,6 +3,7 @@ package n7.srtla.model
 import n7.srtla.TestPackets
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrSample
+import n7.srtla.abr.InputRate
 import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.SendPace
@@ -33,8 +34,8 @@ internal class Sound(val name: String, val bytes: Int, frames: Double) {
 /** Чем телефон может отличаться от ожидаемого: проверка, держится ли правило. */
 internal data class VoiceRig(
     val thin: Sound = Sound.THIN,
-    /** Ниже этого кодер видео не опускается, сколько ни задай. */
-    val encoderMinKbps: Int = 0,
+    /** Как кодер видео слушается битрейта; null — только перебирает, см. [Camera]. */
+    val encoder: PhoneEncoder? = PhoneEncoder.obedient,
     /** Кадр замершей картинки: почти все блоки пропущены. */
     val stillBytes: Double = 120.0,
 )
@@ -87,6 +88,9 @@ internal class VoiceModel(
     private val soundMsOf = DoubleArray(maxPackets)
 
     private var encoded = 0
+
+    /** Сколько кодеры отдали с начала эфира. */
+    private var inputBytes = 0L
     private var sent = 0
     private var acked = 0
     private val repeatQueue = ArrayDeque<Int>()
@@ -150,6 +154,7 @@ internal class VoiceModel(
         var sparing = Sparing.None
         var sound = Sound.NORMAL
         val signal = LinksSignal()
+        val input = InputRate()
         val pace = SendPace().apply { onBitrate(config.startKbps, nanos) }
         var target = config.startKbps
         var credit = 0.0
@@ -196,7 +201,7 @@ internal class VoiceModel(
                     if (!idle) sinceKey = if (key) 1 else sinceKey + 1
                     frameStill.add(still)
                     frameKey.add(key)
-                    encoderCredit = maxOf(rig.encoderMinKbps.toDouble(), camera.videoKbps(nowMs / 1000, target)) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
+                    encoderCredit = camera.videoKbps(nowMs / 1000, target) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
                     if (still && !key) encoderCredit = rig.stillBytes
                     frameSkipped.add(idle)
                     frameFirst.add(encoded)
@@ -260,7 +265,8 @@ internal class VoiceModel(
                         ),
                     )
                     target = decision.targetKbps
-                    pace.onStats(buffer, rttMs.toInt(), nanos)
+                    input.onTotal(inputBytes, nanos)
+                    pace.onStats(buffer, rttMs.toInt(), nanos, input.kbps)
                     if (decision.changed) pace.onBitrate(target, nanos)
                     targetSum += target
                     samples++
@@ -355,6 +361,7 @@ internal class VoiceModel(
         if (encoded >= maxPackets) return
         bornAt[encoded] = nowMs
         bytesOf[encoded] = bytes
+        inputBytes += bytes
         isSoundOf[encoded] = isSound
         frameOf[encoded++] = frame
     }
