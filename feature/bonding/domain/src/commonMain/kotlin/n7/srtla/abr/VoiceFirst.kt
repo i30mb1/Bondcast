@@ -85,11 +85,10 @@ internal class VoiceFirst {
         if (targetKbps > LOW_KBPS) lowSince = 0L else if (lowSince == 0L) lowSince = now
         val low = lowSince != 0L && now - lowSince >= LOW_NANOS
         val unproven = provenKbps < PROVEN_KBPS && (targetKbps <= PROVEN_KBPS || quietSince == 0L)
-        // пропал линк, который нёс эфир: что тянет оставшийся, неизвестно
-        val lost = sample.lostShare >= LOST_SHARE
 
-        if (still) thaw(now, lag, sample.rttMs) else if (lag >= STILL_MS && (low || unproven)) freeze(now)
-        if (!thin && (lost || still && now - stillSince >= THIN_AFTER_NANOS)) makeThin(now)
+        if (still) thaw(now, lag, sample.rttMs) else if (lag >= STILL_MS && (low || unproven)) freeze(now, low)
+        // пропал линк — ещё не повод: оставшийся может тянуть эфир и с полным звуком. Не тянет — картинка замрёт сама
+        if (!thin && still && now - stillSince >= THIN_AFTER_NANOS) makeThin(now)
         if (thin) {
             if (still || targetKbps < goodKbps) goodSince = 0L else if (goodSince == 0L) goodSince = now
             if (goodSince != 0L && now - goodSince >= thickAfter) {
@@ -100,13 +99,14 @@ internal class VoiceFirst {
         return Sparing(thin, still)
     }
 
-    private fun freeze(now: Long) {
-        // второй раз подряд — сеть и правда слабая, тонкий звук нужен сразу
+    private fun freeze(now: Long, low: Boolean) {
+        // второй раз подряд и битрейт на дне — сеть и правда слабая, тонкий звук нужен сразу. Без дна это может быть
+        // хорошая сеть с заминками: в темноте кодер отдаёт мало, и сеть ещё не показала, что умеет
         val again = stillSince != 0L && now - stillSince < AGAIN_NANOS
         still = true
         probeAfter = if (probedNanos != 0L && now - probedNanos < AGAIN_NANOS) min(probeAfter * 2, PROBE_MAX_NANOS) else PROBE_NANOS
         stillSince = now
-        if (again && !thin) makeThin(now)
+        if (again && low && !thin) makeThin(now)
     }
 
     private fun thaw(now: Long, lag: Int, rttMs: Int) {

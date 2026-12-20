@@ -32,13 +32,16 @@ class VoiceModelTest {
 
     @Test
     fun `на хорошей сети правило ничего не трогает`() {
-        for (net in listOf("WiFi хороший", "сотовая с заминками", "потери 10%", "темнота")) {
+        for (net in listOf("WiFi хороший", "сотовая с заминками", "потери 10%", "темнота", "WiFi умер, 8000")) {
             val plain = run(net, voiceFirst = false)
             val guarded = run(net)
             assertEquals(0.0, guarded.sumOf { it.switches + it.thin }, net)
             assertEquals(plain.map { it.audio to it.video }, guarded.map { it.audio to it.video }, net)
         }
     }
+
+    @Test
+    fun `в темноте на хорошей сети заминки не сжимают звук`() = assertEquals(0.0, run("темнота с заминками").sumOf { it.thin })
 
     private companion object {
         const val SEEDS = 8

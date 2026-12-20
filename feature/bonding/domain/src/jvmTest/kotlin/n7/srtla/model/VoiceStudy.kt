@@ -67,6 +67,7 @@ internal object VoiceStudy {
         "потери 10%" to Net(90, { listOf(LinkSpec("cell", 40, 20, 0.1, 60_000, { 8_000.0 })) }),
         "потери 10%, 1200" to Net(90, { listOf(LinkSpec("cell", 40, 20, 0.1, 60_000, { 1_200.0 })) }),
         "темнота" to Net(90, { listOf(LinkSpec("cell", 40, 20, 0.003, 60_000, { 8_000.0 })) }, { true }),
+        "темнота с заминками" to Net(120, { s -> listOf(LinkSpec("cell", 25, 15, 0.001, 60_000, hiccup(s))) }, { true }),
         "WiFi хороший" to Net(90, { listOf(wifi()) }),
         "WiFi и сотовая 50" to Net(90, { listOf(wifi(), cell { 50.0 }) }),
     )

@@ -5,6 +5,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,7 +17,7 @@ import java.nio.ByteOrder
  * Живёт, только пока нужен тонкий звук, и работает в своём потоке: эфир его не ждёт.
  *
  * @param codecName тот же кодек, что у штатного: у другого своя задержка, и на стыке был бы щелчок.
- * @param onFrame готовые кадры по порядку, по одному на кусок звука; зовётся из потока кодера.
+ * @param onFrame готовые кадры по порядку, каждый с номером своего куска звука; зовётся из потока кодера.
  * @param onFailed кодер не поднялся или сломался, дальше пойдёт обычный звук.
  */
 internal class ThinAudioEncoder(
@@ -25,23 +26,30 @@ internal class ThinAudioEncoder(
     private val channels: Int,
     /** Описание звука у штатного кодера. Не совпадёт — зрителю пришлось бы менять декодер, поэтому тогда не начинаем. */
     private val description: ByteArray?,
-    private val onFrame: (ByteArray) -> Unit,
+    private val onFrame: (number: Long, ByteArray) -> Unit,
     private val onFailed: () -> Unit,
 ) {
-    private val thread = HandlerThread("thin-audio").apply { start() }
+    private val thread = HandlerThread("thin-audio", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     private val handler = Handler(thread.looper)
     private val info = MediaCodec.BufferInfo()
     private var codec: MediaCodec? = null
     private var failed = false
+    private val pace = ThinPace()
+
+    /** Самый свежий кусок звука: по нему видно, насколько кодер отстал. */
+    @Volatile
+    private var newest = 0L
 
     init {
         handler.post { guard { codec = start() } }
     }
 
-    fun feed(pcm: ByteArray, ptsUs: Long) {
+    fun feed(number: Long, pcm: ByteArray, ptsUs: Long) {
+        newest = number
         handler.post {
             guard {
                 val codec = codec ?: return@guard
+                if (!pace.take(number, newest)) return@guard
                 mixToCentre(pcm)
                 val index = freeInput(codec)
                 requireNotNull(codec.getInputBuffer(index)).put(pcm)
@@ -89,7 +97,8 @@ internal class ThinAudioEncoder(
             if (!config && info.size > 0) {
                 val buffer = requireNotNull(codec.getOutputBuffer(index))
                 buffer.position(info.offset).limit(info.offset + info.size)
-                onFrame(ByteArray(info.size).also(buffer::get))
+                val frame = ByteArray(info.size).also(buffer::get)
+                pace.onFrame()?.let { onFrame(it, frame) }
             }
             codec.releaseOutputBuffer(index, false)
         }

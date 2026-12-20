@@ -1,6 +1,7 @@
 package n7.bondcast.stream
 
 import android.media.AudioFormat
+import android.util.Log
 import io.github.thibaultbee.streampack.core.elements.data.Frame
 import io.github.thibaultbee.streampack.core.elements.data.RawFrame
 import io.github.thibaultbee.streampack.core.elements.data.copy
@@ -45,6 +46,9 @@ internal class MuxerWithThinAudio(
     var thin = false
         private set
 
+    /** Сколько обычных кадров подряд ушло, пока просили тонкие. */
+    private var late = 0
+
     fun request(on: Boolean) {
         val old = synchronized(lock) {
             if (on == wanted) return
@@ -63,7 +67,7 @@ internal class MuxerWithThinAudio(
         synchronized(lock) {
             if (!wanted) return data
             val encoder = encoder ?: createEncoder(number)?.also { encoder = it } ?: return data
-            encoder.feed(ByteArray(FRAME_BYTES).also(pcm::get), data.timestampInUs)
+            encoder.feed(number, ByteArray(FRAME_BYTES).also(pcm::get), data.timestampInUs)
         }
         return data
     }
@@ -74,14 +78,13 @@ internal class MuxerWithThinAudio(
         val stereo16 = config.channelConfig == AudioFormat.CHANNEL_IN_STEREO && config.byteFormat == AudioFormat.ENCODING_PCM_16BIT
         if (!stereo16) return null
         val description = description ?: return null
-        var number = first
-        swap.useFrom(first + WARM_UP_FRAMES)
+        swap.useFrom(first + ThinPace.WARM_UP_FRAMES)
         return ThinAudioEncoder(
             codecName = name,
             sampleRate = config.sampleRate,
             channels = 2,
             description = description,
-            onFrame = { frame -> synchronized(lock) { swap.onThin(number++, frame) } },
+            onFrame = { number, frame -> synchronized(lock) { swap.onThin(number, frame) } },
             onFailed = { synchronized(lock) { swap.useFrom(null) } },
         )
     }
@@ -100,11 +103,22 @@ internal class MuxerWithThinAudio(
         for (item in out) {
             val small = item.thin
             thin = small != null
+            watchLate()
             if (small == null) {
                 origin.write(item.frame, streamPid)
             } else {
                 item.frame.use { origin.write(it.copy(rawBuffer = ByteBuffer.wrap(small)), streamPid) }
             }
+        }
+    }
+
+    /** Экономии нет как раз тогда, когда она нужна, а по звуку этого не слышно: пусть будет видно в журнале. */
+    private fun watchLate() {
+        if (thin || !wanted) {
+            if (late >= LATE_FRAMES) Log.i(TAG, "тонкий звук пошёл или больше не нужен, обычных кадров было $late")
+            late = 0
+        } else if (++late == LATE_FRAMES) {
+            Log.w(TAG, "тонкий звук просят секунду, а идёт обычный")
         }
     }
 
@@ -150,8 +164,9 @@ internal class MuxerWithThinAudio(
     private companion object {
         /** Кадр AAC: 1024 отсчёта, два канала по 16 бит. */
         const val FRAME_BYTES = 4096
+        const val TAG = "ThinAudio"
 
-        /** Первые кадры нового кодера звучат хуже: он ещё не знает, что было до них. */
-        const val WARM_UP_FRAMES = 3
+        /** Секунда звука на 44,1 кГц. */
+        const val LATE_FRAMES = 43
     }
 }

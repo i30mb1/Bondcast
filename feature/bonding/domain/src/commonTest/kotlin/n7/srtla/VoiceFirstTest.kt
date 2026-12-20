@@ -117,6 +117,20 @@ class VoiceFirstTest {
     }
 
     @Test
+    fun `линк пропал а очереди нет — звук остаётся обычным`() {
+        val abr = abrController(config, voiceFirst = true)
+        abr.reset(config.startKbps)
+        var now = 1_000_000_000L
+        var bytes = 1_000_000L
+        val decisions = List(200) {
+            now += 200_000_000L
+            bytes += 125_000
+            abr.onSample(AbrSample(now, 60, 60, bytes, 0, 0, lostShare = if (it == 100) 1.0 else 0.0))
+        }
+        assertTrue(decisions.all { it.sparing == Sparing.None })
+    }
+
+    @Test
     fun `кодер не сжал звук — битрейт не завышаем`() {
         fun settled(obeys: Boolean): Double {
             val air = Air(obeys = obeys)
