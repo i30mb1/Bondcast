@@ -40,6 +40,13 @@ class TelemetryLinesTest {
     }
 
     @Test
+    fun `видно что голос пропущен вперёд`() {
+        val second = testSecond().copy(stats = testStats().copy(audioKbps = 48), stillPercent = 60)
+        val line = secondLine(0, StreamPhase.Live(0), second, heat = null, power = null)
+        assertTrue(""""qx":40,"au":48,"st":60""" in line, line)
+    }
+
+    @Test
     fun `чего не знаем — того в строке нет`() = assertEquals(
         """{"k":"s","t":5,"ph":"retry"}""",
         secondLine(5, StreamPhase.Retrying(1, null), emptySecond, heat = null, power = null),

@@ -13,6 +13,7 @@ import io.github.thibaultbee.streampack.core.elements.encoders.AudioCodecConfig
 import io.github.thibaultbee.streampack.core.elements.encoders.VideoCodecConfig
 import io.github.thibaultbee.streampack.core.elements.endpoints.composites.CompositeEndpointFactory
 import io.github.thibaultbee.streampack.core.elements.endpoints.composites.muxers.ts.TsMuxer
+import io.github.thibaultbee.streampack.core.elements.processing.video.DefaultSurfaceProcessorFactory
 import io.github.thibaultbee.streampack.core.elements.sources.video.IVideoSourceInternal
 import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNaturalToPortrait
 import io.github.thibaultbee.streampack.core.streamers.single.SingleStreamer
@@ -32,12 +33,13 @@ import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.uvc.UvcVideoSourceFactory
 import n7.srtla.abr.SendPace
+import n7.srtla.abr.Sparing
 import kotlin.math.roundToInt
 
 /** Интервал I-кадров, секунды. См. комментарий на месте использования. */
 private const val GOP_DURATION_S = 2f
 
-private const val AUDIO_BPS = 128_000L
+private const val AUDIO_BPS = AUDIO_KBPS * 1000L
 
 /**
  * Сколько ждать рукопожатия через бондинг. Штатных 3 с не хватает, когда до сервера и обратно больше секунды:
@@ -56,6 +58,7 @@ internal class StreamPackEngine(
 
     private var streamer: SingleStreamer? = null
     private var sink: SendTimeSrtSink? = null
+    private var voice: StreamPackVoiceFirst? = null
     private val pace = SendPace()
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
@@ -63,6 +66,9 @@ internal class StreamPackEngine(
     // таргет вморожен в endpointFactory на момент создания streamer — смена свой-сервер↔Twitch требует пересоздания
     private var appliedTarget: Boolean? = null
     private val streamerLock = Mutex()
+
+    // пайплайн собирается заново, а у прямого RTMP этого и вовсе нет: спрашиваем каждый раз
+    override val voiceFirst: VoiceFirstTract = VoiceFirstTract { voice?.apply(it) }
 
     override val lastError: Throwable?
         get() = streamer?.throwableFlow?.value
@@ -96,18 +102,23 @@ internal class StreamPackEngine(
     @SuppressLint("MissingPermission")
     private suspend fun createStreamer(settings: StreamSettings): SingleStreamer {
         val newSink = if (settings.twitchDirectEnabled) null else SendTimeSrtSink(Dispatchers.IO)
-        val factory = if (settings.twitchDirectEnabled) {
+        val newVoice = if (newSink == null) null else StreamPackVoiceFirst(TsMuxer().apply { addService(createDefaultTsServiceInfo()) })
+        val factory = if (newSink == null || newVoice == null) {
             RtmpEndpointFactory()
         } else {
             // свой sink вместо штатного: без srcTime из MediaCodec PTS (см. SendTimeSrtSink)
-            CompositeEndpointFactory(
-                TsMuxer().apply { addService(createDefaultTsServiceInfo()) },
-                requireNotNull(newSink),
-            )
+            CompositeEndpointFactory(newVoice.muxer, newSink)
         }
-        return cameraSingleStreamer(context, endpointFactory = factory, defaultRotation = landscapeRotation()).also {
+        return cameraSingleStreamer(
+            context,
+            endpointFactory = factory,
+            defaultRotation = landscapeRotation(),
+            surfaceProcessorFactory = newVoice?.picture ?: DefaultSurfaceProcessorFactory(),
+        ).also {
+            newVoice?.attach(it)
             streamer = it
             sink = newSink
+            voice = newVoice
             appliedTarget = settings.twitchDirectEnabled
             val camId = initialCameraId() ?: defaultCameraId()
             val res = runCatching { it.setVideoSource(sourceFactory(camId)) }
@@ -117,7 +128,7 @@ internal class StreamPackEngine(
 
     private suspend fun configure(streamer: SingleStreamer, settings: StreamSettings, mime: String) {
         streamer.setConfig(
-            AudioCodecConfig(startBitrate = 128_000),
+            AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000),
             VideoCodecConfig(
                 mimeType = mime,
                 startBitrate = settings.videoBitrateKbps * 1000,
@@ -137,6 +148,7 @@ internal class StreamPackEngine(
         runCatching { streamer?.release() }
         streamer = null
         sink = null
+        voice = null
         appliedSettings = null
     }
 
@@ -188,6 +200,8 @@ internal class StreamPackEngine(
             confirmedBytesTotal = sink?.confirmedBytes(stats) ?: 0L,
             encoderLagMs = sink?.encoderLagMs ?: 0,
             acksTotal = stats.pktRecvACKTotal,
+            audioKbps = voice?.audioKbps,
+            stillPicture = voice?.picture?.still == true,
         )
     }
 
@@ -310,6 +324,7 @@ internal class StreamPackEngine(
     override suspend fun stopStream() {
         val current = streamer ?: return
         streamerLock.withLock {
+            voice?.apply(Sparing.None)
             runCatching { current.stopStream() }
             runCatching { current.close() }
             appliedSettings = null
@@ -320,6 +335,7 @@ internal class StreamPackEngine(
         runCatching { streamer?.release() }
         streamer = null
         sink = null
+        voice = null
         appliedSettings = null
         appliedTarget = null
     }
