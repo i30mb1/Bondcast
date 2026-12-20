@@ -49,6 +49,11 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
         LinkSpec("a", 10, kbps = { 8_000 }, dead = { it >= 12.0 }),
         LinkSpec("b", 110, jitterMs = 40, kbps = { 3_000 }),
     ),
+    // вышли из дома в том же соединении: после Wi-Fi с rtt 10 мс сотовая не должна казаться забитой, когда её затор прошёл
+    "leave" to listOf(
+        LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }, dead = { it >= 12.0 }),
+        LinkSpec("cell", 45, jitterMs = 15, queueMs = 60_000, kbps = { if (it in 12.0..20.0) 300 else 3_000 }, dead = { it < 10.0 }),
+    ),
     // сота на ходу: скорость плавно гуляет от 1 до 3 Мбит/с на линк
     "walk" to listOf(
         LinkSpec("a", 30, jitterMs = 40, loss = 0.003, kbps = { (2_000 + 1_000 * sin(it / 2.5)).toInt() }),

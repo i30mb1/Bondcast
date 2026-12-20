@@ -28,8 +28,7 @@ public class SendPace {
     private var limitKbps = 0
     private var boostedAtNanos = 0L
 
-    /** Обычный RTT: минимум, который медленно забывается. */
-    private var rttNorm = 0.0
+    private val rttNorm = RttNorm()
 
     public var kbps: Int = 0
         private set
@@ -52,10 +51,10 @@ public class SendPace {
      * @param inputKbps сколько кодеры отдают на самом деле, см. [InputRate]; 0 — не известно.
      */
     public fun onStats(sndBufferMs: Int, rttMs: Int, nowNanos: Long, inputKbps: Int = 0): Boolean {
-        if (rttMs > 0) rttNorm = if (rttNorm == 0.0) rttMs.toDouble() else min(rttNorm * RTT_FADE, rttMs.toDouble())
+        rttNorm.onRtt(rttMs, nowNanos)
         // неподтверждённое лежит в буфере не меньше RTT, даже когда всё хорошо
         val drained = sndBufferMs in 0..max(DRAINED_MS, rttMs * 3 / 2)
-        val networkFree = rttMs <= rttNorm * 2 + FREE_MS
+        val networkFree = rttMs - rttNorm.ms <= min(rttNorm.ms, JAM_MS) + FREE_MS
         if (pendingKbps != 0 && (drained || nowNanos - pendingSinceNanos >= MAX_WAIT_NANOS)) {
             plainKbps = pendingKbps
             pendingKbps = 0
@@ -88,7 +87,7 @@ public class SendPace {
         pendingKbps = 0
         boostedKbps = 0
         limitKbps = 0
-        rttNorm = 0.0
+        rttNorm.reset()
     }
 
     private fun change(): Boolean {
@@ -108,6 +107,11 @@ public class SendPace {
         const val BACKLOG_MS = 500
         const val MAX_WAIT_NANOS = 5_000_000_000L
         const val FREE_MS = 40
+
+        /**
+         * Такая очередь — затор, сколько бы ни было обычно: в долгом заторе обычный RTT и сам растёт вслед за очередью.
+         */
+        const val JAM_MS = 300
         const val BOOST_STEP = 1.3
         const val NEAR_STEP = 1.05
         const val LIMIT_SHARE = 0.7
@@ -120,8 +124,5 @@ public class SendPace {
         const val INPUT_SHARE = 0.8
         const val AUDIO_KBPS = 128
         const val BOOST_EVERY_NANOS = 180_000_000L
-
-        /** За минуту норма подрастает на 6 %: сменился путь — догонит. */
-        const val RTT_FADE = 1.0002
     }
 }

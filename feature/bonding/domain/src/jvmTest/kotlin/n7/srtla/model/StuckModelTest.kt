@@ -16,6 +16,12 @@ class StuckModelTest {
         LinkSpec("wifi", 3, 4, kbps = { 20_000.0 }, dead = { t -> t < 20.0 }),
     )
 
+    /** Вышли из дома в том же соединении: Wi-Fi с RTT в единицы мс пропал, а осталась сотовая с [delayMs] в одну сторону. */
+    private fun leftHome(delayMs: Int, cellKbps: (Double) -> Double) = listOf(
+        LinkSpec("cell", delayMs, 15, queueMs = 60_000, kbps = cellKbps, dead = { t -> t < 13.0 }),
+        LinkSpec("wifi", 3, 4, kbps = { 20_000.0 }, dead = { t -> t > 15.0 }),
+    )
+
     @Test
     fun `прежний темп с непослушным кодером залипает как на прогулке`() {
         val old = runs("было", walk, WalkTrace.stuck.size, measuredInput = false) { PhoneEncoder.stubborn(it, WalkTrace.stuck.size) }
@@ -46,14 +52,37 @@ class StuckModelTest {
         assertTrue(new.sumOf { it.stuckSec } < old.sumOf { it.stuckSec } * 0.6, "было ${old.map { it.stuckSec }} стало ${new.map { it.stuckSec }}")
     }
 
+    /** Было: сотовая с RTT от 70 мс после домашних десяти казалась забитой, и битрейт стоял на дне до конца, 102 с из 120. */
+    @Test
+    fun `после домашнего Wi-Fi сотовая не кажется забитой`() {
+        for (delayMs in listOf(20, 30, 45, 80, 150)) {
+            val links = leftHome(delayMs) { t -> if (t in 15.0..25.0) 300.0 else 3_000.0 }
+            val all = runs("из дома $delayMs мс", links, 120, measuredInput = true) { PhoneEncoder.obedient }
+            // десять секунд сотовая не везла, остальное — уходит её очередь
+            assertTrue(all.all { it.stuckSec < 25 && it.audioPercent > 80 }, "$delayMs мс: ${all.map { it.stuckSec }} ${all.map { it.audioPercent }}")
+        }
+    }
+
+    @Test
+    fun `прогулка сразу после домашнего Wi-Fi не залипает`() {
+        val seconds = WalkTrace.stuck.size + HOME_SEC
+        for (delayMs in listOf(30, 45)) {
+            val links = leftHome(delayMs) { t -> WalkTrace.stuck[(t.toInt() - HOME_SEC).coerceIn(WalkTrace.stuck.indices)].toDouble() }
+            val all = runs("дом и прогулка $delayMs мс", links, seconds, measuredInput = true) { PhoneEncoder.obedient }
+            assertTrue(all.all { it.stuckSec < 20 && it.audioPercent > 95 }, "$delayMs мс: ${all.map { it.stuckSec }} ${all.map { it.audioPercent }}")
+        }
+    }
+
     private fun runs(name: String, links: List<LinkSpec>, seconds: Int, measuredInput: Boolean, encoder: (Int) -> PhoneEncoder) =
         (1..SEEDS).map { StreetSetup.run(links, it, seconds, encoder = encoder(it), measuredInput = measuredInput) }.also { all ->
-            println("%-14s на дне %5.1f с видео %5.0f кбит/с битых %5.1f с".format(
+            println("%-24s на дне %5.1f с видео %5.0f кбит/с битых %5.1f с звук %5.1f %%".format(
                 name, all.map { it.stuckSec }.average(), all.map { it.videoKbps.toDouble() }.average(), all.map { it.brokenSec }.average(),
+                all.map { it.audioPercent }.average(),
             ))
         }
 
     private companion object {
         const val SEEDS = 8
+        const val HOME_SEC = 15
     }
 }
