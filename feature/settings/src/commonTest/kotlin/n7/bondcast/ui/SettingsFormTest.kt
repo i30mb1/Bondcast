@@ -39,7 +39,7 @@ class SettingsFormTest {
         val novice = SettingsForm(saved).apply { expertMode = false }.build()
         assertEquals(1920, novice.forAir().width)
         assertEquals(24, novice.forAir().fps)
-        assertEquals(4500, novice.forAir().videoBitrateKbps)
+        assertEquals(8000, novice.forAir().videoBitrateKbps)
 
         val back = SettingsForm(novice).apply { expertMode = true }.build()
         assertEquals(saved, back)

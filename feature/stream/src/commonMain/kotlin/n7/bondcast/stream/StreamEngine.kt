@@ -24,6 +24,12 @@ public interface StreamEngine {
 
     suspend fun setVideoBitrate(kbps: Int)
 
+    /**
+     * Предел, который человек задал сам: больше него у кодера не просить даже ради качества. null — предела нет, решает
+     * автоматика. Платформе, которая и так просит ровно [setVideoBitrate], делать тут нечего.
+     */
+    suspend fun limitVideoBitrate(kbps: Int?): Unit = Unit
+
     /** null — платформа или адрес (прямой RTMP) этого не умеет: тогда на слабой сети помогает только битрейт видео. */
     val voiceFirst: VoiceFirstTract? get() = null
 

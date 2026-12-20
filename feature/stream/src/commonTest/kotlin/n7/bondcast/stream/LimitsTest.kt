@@ -4,10 +4,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import n7.bondcast.bonding.LinkInfo
@@ -20,7 +22,7 @@ import n7.bondcast.thermal.ThermalMitigations
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** Пределы в окне «Связь», пока эфира нет. */
+/** Пределы в окне «Связь» и что из них доходит до кодера. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LimitsTest {
 
@@ -31,6 +33,10 @@ class LimitsTest {
                 transform(data.value).also { data.value = it }
         },
     )
+
+    private val started = mutableListOf<StreamSettings>()
+    private val limits = mutableListOf<Int?>()
+    private val bitrates = mutableListOf<Int>()
 
     private fun TestScope.controller() = StreamController(
         settingsRepository = settings,
@@ -49,10 +55,17 @@ class LimitsTest {
             object : StreamEngine {
                 override val lastError: Throwable? = null
                 override suspend fun prepare(settings: StreamSettings) = Unit
-                override suspend fun startStream(settings: StreamSettings) = Unit
-                override suspend fun awaitDisconnect() = Unit
+                override suspend fun startStream(settings: StreamSettings) {
+                    started += settings
+                }
+                override suspend fun awaitDisconnect() = awaitCancellation()
                 override suspend fun readStats(): StreamStats? = null
-                override suspend fun setVideoBitrate(kbps: Int) = Unit
+                override suspend fun setVideoBitrate(kbps: Int) {
+                    bitrates += kbps
+                }
+                override suspend fun limitVideoBitrate(kbps: Int?) {
+                    limits += kbps
+                }
                 override fun availableCameras(): List<CameraOption> = emptyList()
                 override suspend fun switchCamera(cameraId: String): Result<Unit> = Result.success(Unit)
                 override suspend fun stopStream() = Unit
@@ -95,9 +108,45 @@ class LimitsTest {
         val controller = controller()
         settings.save(StreamSettings(expertMode = false, videoBitrateKbps = 9_000))
         runCurrent()
-        assertEquals(4_500, controller.maxBitrateKbps.value)
+        assertEquals(8_000, controller.maxBitrateKbps.value)
         settings.save(StreamSettings(expertMode = true, videoBitrateKbps = 9_000))
         runCurrent()
         assertEquals(9_000, controller.maxBitrateKbps.value)
     }
+
+    /** Секунда эфира с [saved]. */
+    private fun onAir(saved: StreamSettings, then: TestScope.(StreamController) -> Unit = {}) = runTest {
+        val controller = controller()
+        settings.save(saved)
+        runCurrent()
+        controller.start()
+        advanceTimeBy(1_000)
+        then(controller)
+        controller.stop()
+        runCurrent()
+    }
+
+    @Test
+    fun `новичку кодер даёт с запасом и начинает с малого`() = onAir(StreamSettings()) {
+        assertEquals(8_000, started.single().videoBitrateKbps)
+        assertEquals(1_500, started.single().startBitrateKbps)
+        assertEquals(1_500, bitrates.first())
+        assertEquals(listOf<Int?>(null), limits)
+    }
+
+    @Test
+    fun `предел эксперта доходит до кодера и меняется на ходу`() = onAir(StreamSettings(expertMode = true, videoBitrateKbps = 6_000)) {
+        assertEquals(listOf<Int?>(6_000), limits)
+        it.setMaxBitrate(6_500)
+        advanceTimeBy(1_000)
+        assertEquals(listOf<Int?>(6_000, 6_500), limits)
+    }
+
+    @Test
+    fun `без автобитрейта кодеру ровно заданное с первого кадра`() =
+        onAir(StreamSettings(expertMode = true, videoBitrateKbps = 6_000, abrEnabled = false)) {
+            assertEquals(6_000, started.single().startBitrateKbps)
+            assertEquals(listOf(6_000), bitrates)
+            assertEquals(listOf<Int?>(6_000), limits)
+        }
 }

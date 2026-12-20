@@ -17,30 +17,41 @@ import kotlin.concurrent.Volatile
  * настройке кодера, включить его посреди эфира на слабой сети нельзя, поэтому он стоит весь эфир, а хорошую сеть от
  * потери качества бережёт [encoderAskKbps].
  */
-internal class EncoderRate {
-    /** Кодер работает с постоянным битрейтом. */
+internal class EncoderRate(private val supportsCbr: (mime: String) -> Boolean = ::encoderSupportsCbr) {
+    private var wanted = false
+
+    /**
+     * Кодер работает с постоянным битрейтом. Меняется только вместе с самим кодером: StreamPack оставляет прежний, если настройка
+     * та же, и решай это [choose] — после переподключения запасной кодер, настроенный по-простому, снова считался бы послушным, а
+     * ему на слабой сети просьба с запасом стоила бы вдвое больше заданного.
+     */
     @Volatile
     private var obedient = false
 
-    /** Сколько просить у кодера, чтобы вышел битрейт [targetKbps]. */
-    fun askKbps(targetKbps: Int): Int = if (obedient) encoderAskKbps(targetKbps) else targetKbps
+    /** Сколько просить у кодера, чтобы вышел битрейт [targetKbps]; [limitKbps] — предел, заданный человеком. */
+    fun askKbps(targetKbps: Int, limitKbps: Int): Int = if (obedient) encoderAskKbps(targetKbps, limitKbps) else targetKbps
 
     /** Можно ли включить CBR на кодере, который система выберет для [mime]. Зовётся до настройки кодера. */
     fun choose(mime: String, wanted: Boolean) {
-        obedient = wanted && runCatching { supportsCbr(mime) }.getOrDefault(false)
-        Log.i("StreamCamera", "кодер $mime: ${if (obedient) "постоянный битрейт" else "обычный режим"}")
+        this.wanted = wanted && runCatching { supportsCbr(mime) }.getOrDefault(false)
     }
 
     /** @param fallback кодер уже отказался от полной настройки: просим самое простое, что он точно умеет. */
     fun customize(format: MediaFormat, fallback: Boolean) {
-        if (fallback) obedient = false
-        if (obedient) format.setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR)
+        if (created(fallback)) format.setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR)
+        Log.i("StreamCamera", "кодер: ${if (obedient) "постоянный битрейт" else "обычный режим"}")
     }
 
-    private fun supportsCbr(mime: String): Boolean {
-        // первый в списке и есть тот, кого система берёт по умолчанию. Иначе ради CBR она выбрала бы программный
-        val codec = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .firstOrNull { it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, ignoreCase = true) } } ?: return false
-        return codec.getCapabilitiesForType(mime).encoderCapabilities?.isBitrateModeSupported(BITRATE_MODE_CBR) == true
+    /** Кодер создаётся. true — с постоянным битрейтом. */
+    internal fun created(fallback: Boolean): Boolean {
+        obedient = wanted && !fallback
+        return obedient
     }
+}
+
+private fun encoderSupportsCbr(mime: String): Boolean {
+    // первый в списке и есть тот, кого система берёт по умолчанию. Иначе ради CBR она выбрала бы программный
+    val codec = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .firstOrNull { it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, ignoreCase = true) } } ?: return false
+    return codec.getCapabilitiesForType(mime).encoderCapabilities?.isBitrateModeSupported(BITRATE_MODE_CBR) == true
 }

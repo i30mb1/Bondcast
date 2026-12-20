@@ -10,6 +10,7 @@ import n7.bondcast.stream.CameraOption
 import n7.bondcast.stream.ConfirmedEstimate
 import n7.bondcast.stream.StreamEngine
 import n7.bondcast.stream.StreamStats
+import n7.bondcast.stream.startBitrateKbps
 import n7.srtla.abr.Sparing
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.resume
@@ -38,7 +39,7 @@ internal class BridgeStreamEngine(
 
     /**
      * Идёт эфир: битрейтом владеет автобитрейт. Настройки в это время меняются (потолок, место
-     * шагомера), и перенастройка кодера вернула бы битрейт к потолку. На Android — так же.
+     * шагомера), и перенастройка кодера вернула бы битрейт к стартовому. На Android — так же.
      */
     @Volatile
     private var live = false
@@ -159,7 +160,7 @@ internal class BridgeStreamEngine(
         width = width,
         height = height,
         fps = fps,
-        bitrateKbps = videoBitrateKbps,
+        bitrateKbps = startBitrateKbps,
         // Twitch RTMP не понимает HEVC — для прямого таргета H.264, как на Android
         hevc = videoCodec == VideoCodec.H265 && !twitchDirectEnabled,
         keyFrameIntervalSec = KEY_FRAME_INTERVAL_S,

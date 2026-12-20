@@ -50,8 +50,8 @@ class LinkSignalTest {
         return streamHealth(before, now, elapsedMs = 1_000, targetKbps = 4_000, latencyMs = 1_000)
     }
 
-    private fun WeakLink.seconds(count: Int, health: StreamHealth?, bitrate: Int = 4_000): Boolean =
-        List(count) { update(health, bitrate, maxBitrateKbps = 4_500) }.last()
+    private fun WeakLink.seconds(count: Int, health: StreamHealth?, bitrate: Int = 4_000, max: Int = 8_000): Boolean =
+        List(count) { update(health, bitrate, max) }.last()
 
     @Test
     fun `потери и задержка сами по себе значок не желтят`() {
@@ -81,5 +81,18 @@ class LinkSignalTest {
     fun `сильно сжатая картинка это слабая связь`() {
         assertTrue(WeakLink().seconds(3, health(), bitrate = 700))
         assertFalse(WeakLink().seconds(3, health(), bitrate = 1_500))
+    }
+
+    @Test
+    fun `порог сжатой картинки не растёт вместе с потолком`() {
+        for (max in listOf(4_500, 8_000, 20_000)) {
+            assertTrue(WeakLink().seconds(3, health(), bitrate = 1_100, max), "$max")
+            assertFalse(WeakLink().seconds(3, health(), bitrate = 1_200, max), "$max")
+        }
+    }
+
+    @Test
+    fun `кто сам попросил мало не видит вечно жёлтый значок`() {
+        assertFalse(WeakLink().seconds(60, health(), bitrate = 1_000, max = 1_000))
     }
 }

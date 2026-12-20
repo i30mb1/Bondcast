@@ -26,6 +26,13 @@ internal fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int): AbrConfig {
     )
 }
 
+/**
+ * На какой битрейт настраивать кодер: с него пойдёт и первый ключевой кадр, раньше любого решения автобитрейта. Поэтому это не
+ * потолок, а то, с чего автобитрейт начинает. Без него — ровно заданное.
+ */
+public val StreamSettings.startBitrateKbps: Int
+    get() = if (!abrEnabled || twitchDirectEnabled) videoBitrateKbps else abrConfig(minVideoBitrateKbps, videoBitrateKbps, latencyMs).startKbps
+
 /** Кадр почти замирает, но видно, что эфир жив, а в сети на 400 кбит/с остаётся место звуку. */
 private const val AUTO_FLOOR_KBPS = 150
 

@@ -1,5 +1,7 @@
 package n7.bondcast.stream
 
+import kotlin.math.min
+
 /** Значок связи: сколько столбиков горит. Красный — только обрыв, жёлтый — эфир идёт, но с сетями что-то не так. */
 public enum class LinkSignal(public val bars: Int) {
     OFF(0),
@@ -33,7 +35,7 @@ internal class WeakLink {
 
     /** Раз в секунду. */
     fun update(health: StreamHealth?, bitrateKbps: Int, maxBitrateKbps: Int): Boolean {
-        val squeezed = bitrateKbps in 1 until maxBitrateKbps / SQUEEZED
+        val squeezed = bitrateKbps in 1 until min(SQUEEZED_KBPS, maxBitrateKbps / SQUEEZED)
         val now = health != null && (health.bufLevel != HealthLevel.OK || health.dropLevel != HealthLevel.OK || squeezed)
         if (now) {
             bad++
@@ -48,7 +50,13 @@ internal class WeakLink {
     }
 
     private companion object {
-        /** Осталась меньше чем четверть потока: мыло видно уже на экране телефона. */
+        /**
+         * Меньше этого мыло видно уже на экране телефона. От потолка не зависит: картинка на 1500 кбит/с не стала хуже оттого, что
+         * автоматике разрешили 8000.
+         */
+        const val SQUEEZED_KBPS = 1_125
+
+        /** Человек сам попросил мало: тогда беда — меньше четверти от его числа. */
         const val SQUEEZED = 4
         const val BAD_SECONDS = 3
         const val CALM_SECONDS = 5

@@ -263,7 +263,7 @@ public class StreamController(
             }
         }
         val pause = ReconnectPause(timeSource)
-        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, onStats = pause::onStats) }
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, ownLimit = settings.expertMode, onStats = pause::onStats) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -282,7 +282,12 @@ public class StreamController(
                 val arrivalsBefore = arrivals.value
                 try {
                     val latency = _latencyMs.value
-                    val maxKbps = _maxBitrateKbps.value
+                    val wanted = settings.copy(
+                        latencyMs = latency,
+                        videoBitrateKbps = _maxBitrateKbps.value,
+                        minVideoBitrateKbps = _minBitrateKbps.value,
+                        abrEnabled = _abrEnabled.value,
+                    )
                     val effective = if (bonding) {
                         // relay стартует лениво и переживает SRT-реконнекты;
                         // если старт упал — попробуем снова на следующей итерации
@@ -290,14 +295,12 @@ public class StreamController(
                             ?: srtlaClient.start(SrtlaTarget(settings.srtlaHost, settings.srtlaPort, settings.homeServer))
                                 .also { localPort = it }
                         val entrance = srtlaClient.newEntrance() ?: SrtlaEntrance("127.0.0.1", port)
-                        settings.copy(
+                        wanted.copy(
                             host = entrance.host,
                             port = entrance.port,
-                            latencyMs = latency,
-                            videoBitrateKbps = maxKbps,
                         )
                     } else {
-                        settings.copy(latencyMs = latency, videoBitrateKbps = maxKbps)
+                        wanted
                     }
                     engine.startStream(effective)
                     pause.onLive()
@@ -359,8 +362,11 @@ public class StreamController(
         }
     }
 
-    /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
-    private suspend fun sampleStats(canAdapt: Boolean, onStats: (StreamStats) -> Unit) {
+    /**
+     * @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок.
+     * @param ownLimit потолок задал человек, и он твёрдый.
+     */
+    private suspend fun sampleStats(canAdapt: Boolean, ownLimit: Boolean, onStats: (StreamStats) -> Unit) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
@@ -399,6 +405,7 @@ public class StreamController(
                 desiredKbps = desiredKbps.coerceIn(config.minKbps, config.maxKbps)
                 // включили посреди эфира — начинаем с текущего битрейта, сдвинули пределы — сеть помним
                 abr = if (!abrOn) null else abr?.also { it.updateConfig(config) } ?: buildAbr(true, config)?.also { it.reset(desiredKbps) }
+                if (wasLive) engine.limitVideoBitrate(curMax.takeIf { ownLimit })
                 observer.onLimits(StreamLimits(curMax, curMin, abrLatency, abrOn))
             }
             val live = _phase.value is StreamPhase.Live
@@ -409,6 +416,7 @@ public class StreamController(
                     desiredKbps = if (abr != null && canAdapt) config.startKbps else curMax
                     abr?.reset(desiredKbps)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
+                    engine.limitVideoBitrate(curMax.takeIf { ownLimit })
                     engine.setVideoBitrate(desiredKbps)
                     _videoBitrateKbps.value = desiredKbps
                     observer.onBitrate(0, desiredKbps, "start")

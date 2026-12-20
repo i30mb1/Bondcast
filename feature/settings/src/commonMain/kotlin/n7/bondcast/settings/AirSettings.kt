@@ -12,7 +12,7 @@ public fun StreamSettings.forAir(): StreamSettings = if (expertMode) this else c
     width = Auto.width,
     height = Auto.height,
     fps = Auto.fps,
-    videoBitrateKbps = Auto.videoBitrateKbps,
+    videoBitrateKbps = if (twitchDirectEnabled) Auto.videoBitrateKbps else AUTO_TOP_KBPS,
     abrEnabled = Auto.abrEnabled,
     minVideoBitrateKbps = Auto.minVideoBitrateKbps,
     latencyMs = Auto.latencyMs,
@@ -33,3 +33,11 @@ public fun StreamSettings.forChat(): StreamSettings = if (expertMode) this else 
 )
 
 private val Auto = StreamSettings()
+
+/**
+ * Потолок автоматики на свой сервер, кбит/с. Замер 20.12.2026, A024, HEVC 1080p24, тряская улица, оценка того, что видит зритель
+ * после перекодирования в OBS (VMAF): прежний потолок 4500 — 72,9, этот — 78, а ещё выше — уже плюс два за каждые три мегабита.
+ *
+ * Прямой Twitch остаётся на прежнем: у него свой предел около 6000, а битрейт под сеть там не подстраивается.
+ */
+private const val AUTO_TOP_KBPS = 8_000

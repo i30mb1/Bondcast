@@ -38,13 +38,20 @@ class AirSettingsTest {
                 width = 1920,
                 height = 1080,
                 fps = 24,
-                videoBitrateKbps = auto.videoBitrateKbps,
+                videoBitrateKbps = 8_000,
                 abrEnabled = true,
                 minVideoBitrateKbps = auto.minVideoBitrateKbps,
                 latencyMs = auto.latencyMs,
             ),
             air,
         )
+    }
+
+    @Test
+    fun `прямой Twitch выше своего предела не поднимаем`() {
+        val twitch = tuned.copy(expertMode = false, twitchDirectEnabled = true)
+        assertEquals(4_500, twitch.forAir().videoBitrateKbps)
+        assertEquals(9_000, twitch.copy(expertMode = true).forAir().videoBitrateKbps)
     }
 
     @Test
@@ -71,6 +78,6 @@ class AirSettingsTest {
         val expert = tuned.summaryForMail()
         assertTrue("режим: эксперт" in expert && "1280x720@60" in expert && "9000 кбит/с" in expert && "4000 мс" in expert, expert)
         val novice = tuned.copy(expertMode = false).summaryForMail()
-        assertTrue("режим: новичок" in novice && "1920x1080@24" in novice && "4500 кбит/с, ABR" in novice && "1000 мс" in novice, novice)
+        assertTrue("режим: новичок" in novice && "1920x1080@24" in novice && "8000 кбит/с, ABR" in novice && "1000 мс" in novice, novice)
     }
 }

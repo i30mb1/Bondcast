@@ -73,6 +73,10 @@ internal class StreamPackEngine(
     /** Битрейт, который просил автобитрейт. */
     @Volatile
     private var wantedKbps = 0
+
+    /** Предел, заданный человеком, см. [limitVideoBitrate]. */
+    @Volatile
+    private var limitKbps = Int.MAX_VALUE
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
@@ -156,7 +160,8 @@ internal class StreamPackEngine(
             AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000),
             VideoCodecConfig(
                 mimeType = mime,
-                startBitrate = encoderRate.askKbps(settings.videoBitrateKbps) * 1000,
+                // не с потолка: первый же ключевой кадр залил бы слабую сеть
+                startBitrate = settings.startBitrateKbps * 1000,
                 resolution = Size(settings.width, settings.height),
                 fps = settings.fps,
                 // I-кадр раз в 2 с вместо дефолтной 1 с: I весит в разы больше P, и при GOP=1s
@@ -203,7 +208,7 @@ internal class StreamPackEngine(
         streamerLock.withLock {
             pace.reset()
             input.reset()
-            wantedKbps = settings.videoBitrateKbps
+            wantedKbps = settings.startBitrateKbps
         }
         current.startStream()
     }
@@ -248,13 +253,20 @@ internal class StreamPackEngine(
         }
     }
 
+    override suspend fun limitVideoBitrate(kbps: Int?) = streamerLock.withLock {
+        val limit = kbps ?: Int.MAX_VALUE
+        if (limit == limitKbps) return@withLock
+        limitKbps = limit
+        if (streamer?.isStreamingFlow?.value == true) applyBitrate()
+    }
+
     /**
      * Пока картинка стоит, кодер получает один и тот же кадр и лишний битрейт тратит на его дорисовку: на A024 при заданных 300
      * кадр за шесть секунд вырастал со ста байт до килобайт. При 150 остаётся сотня, и сеть достаётся голосу.
      */
     private fun applyBitrate() {
         val kbps = if (voice?.picture?.still == true) min(STILL_KBPS, wantedKbps) else wantedKbps
-        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps) * 1000 }
+        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps, limitKbps) * 1000 }
     }
 
     private fun applyPace() {
