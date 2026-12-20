@@ -40,6 +40,7 @@ import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.forAir
+import n7.bondcast.settings.hardLimitKbps
 import n7.bondcast.thermal.ThermalMitigations
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrController
@@ -117,6 +118,9 @@ public class StreamController(
     private val _minBitrateKbps = MutableStateFlow(StreamSettings().minVideoBitrateKbps)
     val minBitrateKbps: StateFlow<Int> = _minBitrateKbps.asStateFlow()
 
+    /** Твёрдый предел битрейта, заданный человеком; null — потолок выбрала автоматика. */
+    private val hardLimitKbps = MutableStateFlow<Int?>(null)
+
     /** Сколько пределов, нажатых в окне «Связь», ещё пишется в настройки. */
     private val ownSaves = MutableStateFlow(0)
 
@@ -162,9 +166,9 @@ public class StreamController(
         scope.launch {
             // пределы поменяли в настройках или включили «Эксперта», у которого они свои, — окно «Связь» показывает новые сразу:
             // иначе первое же нажатие «+» записало бы поверх них прежнее число
-            settingsRepository.settings.distinctUntilChangedBy { it.forAir().limits }.collect {
+            settingsRepository.settings.distinctUntilChangedBy { it.forAir().limits to it.hardLimitKbps }.collect {
                 // свои нажатия приходят сюда же с опозданием и отменили бы следующее
-                if (!isSessionActive && ownSaves.value == 0) showLimits(settingsRepository.settings.first().forAir())
+                if (!isSessionActive && ownSaves.value == 0) showLimits(settingsRepository.settings.first())
             }
         }
     }
@@ -214,7 +218,8 @@ public class StreamController(
     fun setMaxBitrate(kbps: Int) {
         val clamped = kbps.coerceIn(MAX_BITRATE_MIN_KBPS, MAX_BITRATE_MAX_KBPS)
         if (clamped == _maxBitrateKbps.value) return
-        saveLimit { copy(videoBitrateKbps = clamped) }
+        saveLimit { copy(videoBitrateKbps = clamped, bitrateChosen = true) }
+        hardLimitKbps.value = clamped
         _maxBitrateKbps.value = clamped
     }
 
@@ -234,12 +239,19 @@ public class StreamController(
     private fun saveLimit(change: StreamSettings.() -> StreamSettings) {
         ownSaves.update { it + 1 }
         scope.launch {
-            runCatching { settingsRepository.save(settingsRepository.settings.first().change()) }
+            runCatching {
+                val saved = settingsRepository.settings.first().change()
+                settingsRepository.save(saved)
+                // без автобитрейта потолок автоматики стал бы самим битрейтом, и слабую сеть он бы залил
+                if (hardLimitKbps.value == null) _maxBitrateKbps.value = saved.forAir().videoBitrateKbps
+            }
             ownSaves.update { it - 1 }
         }
     }
 
-    private fun showLimits(settings: StreamSettings) {
+    private fun showLimits(saved: StreamSettings) {
+        val settings = saved.forAir()
+        hardLimitKbps.value = saved.hardLimitKbps
         _latencyMs.value = settings.latencyMs
         _maxBitrateKbps.value = settings.videoBitrateKbps
         _abrEnabled.value = settings.abrEnabled
@@ -247,8 +259,9 @@ public class StreamController(
     }
 
     private suspend fun runSession() = coroutineScope {
-        val settings = settingsRepository.settings.first().forAir()
-        showLimits(settings)
+        val saved = settingsRepository.settings.first()
+        val settings = saved.forAir()
+        showLimits(saved)
         srtlaClient.traffic.reset()
         foreground.start()
         observer.onSessionStart(settings)
@@ -263,7 +276,7 @@ public class StreamController(
             }
         }
         val pause = ReconnectPause(timeSource)
-        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, ownLimit = settings.expertMode, onStats = pause::onStats) }
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, onStats = pause::onStats) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -362,16 +375,14 @@ public class StreamController(
         }
     }
 
-    /**
-     * @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок.
-     * @param ownLimit потолок задал человек, и он твёрдый.
-     */
-    private suspend fun sampleStats(canAdapt: Boolean, ownLimit: Boolean, onStats: (StreamStats) -> Unit) {
+    /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
+    private suspend fun sampleStats(canAdapt: Boolean, onStats: (StreamStats) -> Unit) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
         var abrOn = _abrEnabled.value
         var curMin = _minBitrateKbps.value
+        var curLimit = hardLimitKbps.value
         var config = abrConfig(curMin, curMax, abrLatency)
         var abr = buildAbr(abrOn, config)
         val links = LinksSignal()
@@ -395,17 +406,18 @@ public class StreamController(
                 observer.onSecond(second.take(appliedKbps, linksNow))
             }
             if (_latencyMs.value != abrLatency || _maxBitrateKbps.value != curMax ||
-                _abrEnabled.value != abrOn || _minBitrateKbps.value != curMin
+                _abrEnabled.value != abrOn || _minBitrateKbps.value != curMin || hardLimitKbps.value != curLimit
             ) {
                 abrLatency = _latencyMs.value
                 curMax = _maxBitrateKbps.value
                 abrOn = _abrEnabled.value
                 curMin = _minBitrateKbps.value
+                curLimit = hardLimitKbps.value
                 config = abrConfig(curMin, curMax, abrLatency)
                 desiredKbps = desiredKbps.coerceIn(config.minKbps, config.maxKbps)
                 // включили посреди эфира — начинаем с текущего битрейта, сдвинули пределы — сеть помним
                 abr = if (!abrOn) null else abr?.also { it.updateConfig(config) } ?: buildAbr(true, config)?.also { it.reset(desiredKbps) }
-                if (wasLive) engine.limitVideoBitrate(curMax.takeIf { ownLimit })
+                if (wasLive) engine.limitVideoBitrate(curLimit)
                 observer.onLimits(StreamLimits(curMax, curMin, abrLatency, abrOn))
             }
             val live = _phase.value is StreamPhase.Live
@@ -416,7 +428,7 @@ public class StreamController(
                     desiredKbps = if (abr != null && canAdapt) config.startKbps else curMax
                     abr?.reset(desiredKbps)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
-                    engine.limitVideoBitrate(curMax.takeIf { ownLimit })
+                    engine.limitVideoBitrate(curLimit)
                     engine.setVideoBitrate(desiredKbps)
                     _videoBitrateKbps.value = desiredKbps
                     observer.onBitrate(0, desiredKbps, "start")

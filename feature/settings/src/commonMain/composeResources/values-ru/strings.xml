@@ -33,6 +33,8 @@
     <string name="settings_resolution_label">Разрешение</string>
     <string name="settings_bitrate_label">Битрейт видео, kbps</string>
     <string name="settings_bitrate_info">Сколько килобит в секунду тратим на красоту. H.265 умеет в магию сжатия, так что задирать не нужно: выше рекомендации картинка почти не хорошеет, зато телефон греется и роняет кадры.\n\nКак выбрать:\n• жми пресет ниже — мы уже посчитали\n• комната статичная — прощает низкий битрейт\n• улица с листвой и движением — самый прожорливый контент</string>
+    <string name="settings_bitrate_auto_hint">Предел выбрало приложение. Впишешь своё число — выше него не поднимемся.</string>
+    <string name="settings_bitrate_auto_back">Пусть предел выбирает приложение</string>
     <string name="settings_preset_indoor">🏠 %1$d</string>
     <string name="settings_preset_outdoor">🌳 %1$d</string>
 

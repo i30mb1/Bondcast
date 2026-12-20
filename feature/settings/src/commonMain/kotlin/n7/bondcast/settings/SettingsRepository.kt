@@ -46,6 +46,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 ?.let { name -> VideoCodec.entries.firstOrNull { it.name == name } }
                 ?: default.videoCodec,
             videoBitrateKbps = preferences[VIDEO_BITRATE_KBPS] ?: default.videoBitrateKbps,
+            bitrateChosen = preferences[BITRATE_CHOSEN] ?: default.bitrateChosen,
             abrEnabled = preferences[ABR_ENABLED] ?: default.abrEnabled,
             minVideoBitrateKbps = preferences[MIN_VIDEO_BITRATE_KBPS] ?: default.minVideoBitrateKbps,
             latencyMs = latencyMs,
@@ -93,6 +94,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[FPS] = settings.fps
             preferences[VIDEO_CODEC] = settings.videoCodec.name
             preferences[VIDEO_BITRATE_KBPS] = settings.videoBitrateKbps
+            preferences[BITRATE_CHOSEN] = settings.bitrateChosen
             preferences[ABR_ENABLED] = settings.abrEnabled
             preferences[MIN_VIDEO_BITRATE_KBPS] = settings.minVideoBitrateKbps
             preferences[LATENCY_MS] = settings.latencyMs
@@ -156,6 +158,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val FPS = intPreferencesKey("fps")
         val VIDEO_CODEC = stringPreferencesKey("video_codec")
         val VIDEO_BITRATE_KBPS = intPreferencesKey("video_bitrate_kbps")
+        val BITRATE_CHOSEN = booleanPreferencesKey("bitrate_chosen")
         val ABR_ENABLED = booleanPreferencesKey("abr_enabled")
         val MIN_VIDEO_BITRATE_KBPS = intPreferencesKey("min_video_bitrate_kbps")
         val LATENCY_MS = intPreferencesKey("latency_ms")

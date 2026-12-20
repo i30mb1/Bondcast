@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.settings.TelemetryControl
-import n7.bondcast.settings.forAir
+import n7.bondcast.settings.hasExpertNumbers
 import n7.bondcast.ui.components.DiscordField
 import n7.bondcast.ui.components.DiscordHint
 import n7.bondcast.ui.components.DiscordSegment
@@ -77,8 +77,7 @@ internal fun NoviceSettings(
         }
     }
     // числа «Эксперта» целы, но эфир идёт не с ними: молчать об этом нельзя
-    val saved = form.build()
-    if (saved.forAir() != saved) {
+    if (form.build().hasExpertNumbers) {
         Spacer(Modifier.padding(top = 8.dp))
         DiscordHint(stringResource(Res.string.settings_novice_auto_hint))
     }

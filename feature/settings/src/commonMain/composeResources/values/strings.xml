@@ -33,6 +33,8 @@
     <string name="settings_resolution_label">Resolution</string>
     <string name="settings_bitrate_label">Video bitrate, kbps</string>
     <string name="settings_bitrate_info">How many kilobits per second we burn on making things look pretty. H.265 does compression witchcraft, so cranking this up doesn't help much — past the recommendation the picture barely improves, but your phone gets hot and starts dropping frames.\n\nHow to pick:\n• tap a preset below — we already did the math\n• a still room forgives a low bitrate\n• leaves rustling and people moving outdoors is the hungriest content there is</string>
+    <string name="settings_bitrate_auto_hint">The app picked this limit. Type your own number and we will never go above it.</string>
+    <string name="settings_bitrate_auto_back">Let the app pick the limit</string>
     <string name="settings_preset_indoor">🏠 %1$d</string>
     <string name="settings_preset_outdoor">🌳 %1$d</string>
 

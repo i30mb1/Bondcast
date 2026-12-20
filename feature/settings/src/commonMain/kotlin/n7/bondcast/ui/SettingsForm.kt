@@ -12,6 +12,7 @@ import n7.bondcast.qr.QrPayload
 import n7.bondcast.settings.ServerAddresses
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
+import n7.bondcast.settings.forAir
 import n7.bondcast.settings.serverAddresses
 
 /**
@@ -36,7 +37,8 @@ internal class SettingsForm(private val initial: StreamSettings) {
     var srtlaPort by field(initial.srtlaPort.toString())
     var streamName by field(initial.streamName)
     var passphrase by field(initial.passphrase)
-    var bitrate by field(initial.videoBitrateKbps.toString())
+    private var savedBitrate by field(initial.videoBitrateKbps.toString())
+    private var bitrateChosen by field(initial.bitrateChosen)
     var latency by field(initial.latencyMs.toString())
     var is1080p by field(initial.width >= 1920)
     var is60fps by field(initial.fps >= 60)
@@ -56,11 +58,38 @@ internal class SettingsForm(private val initial: StreamSettings) {
         get() = if (bonding) srtlaPort else port
         set(value) = if (bonding) srtlaPort = value else port = value
 
+    /** Что стоит в поле битрейта: своё число, а пока его не выбрали — потолок автоматики. Любая правка делает число своим. */
+    var bitrate: String
+        get() = if (bitrateAuto) withBitrate().forAir().videoBitrateKbps.toString() else savedBitrate
+        set(value) {
+            savedBitrate = value
+            bitrateChosen = true
+        }
+
+    /** Потолок выбирает приложение. */
+    val bitrateAuto: Boolean get() = !bitrateChosen && savedBitrate == StreamSettings().videoBitrateKbps.toString()
+
+    fun resetBitrate() {
+        savedBitrate = StreamSettings().videoBitrateKbps.toString()
+        bitrateChosen = false
+    }
+
+    /** Опечатка прежнего выбора не меняет. */
+    private fun withBitrate(): StreamSettings {
+        val typed = savedBitrate.inside(BITRATES)
+        return initial.copy(
+            expertMode = true,
+            twitchDirectEnabled = twitchDirect,
+            videoBitrateKbps = typed ?: initial.videoBitrateKbps,
+            bitrateChosen = if (typed != null) bitrateChosen else initial.bitrateChosen,
+        )
+    }
+
     /** Адрес был, а теперь стёрт. Пустое поле у того, кто сервер ещё не подключал, — не ошибка. */
     val hostErased: Boolean get() = host.isBlank() && initial.serverAddresses().host.isNotBlank()
     val activePortValid: Boolean get() = activePort.port() != null
     val obsPortValid: Boolean get() = obsPort.port() != null
-    val bitrateValid: Boolean get() = bitrate.inside(500..20_000) != null
+    val bitrateValid: Boolean get() = savedBitrate.inside(BITRATES) != null
     val latencyValid: Boolean get() = latency.inside(20..8_000) != null
 
     fun build(): StreamSettings {
@@ -75,7 +104,8 @@ internal class SettingsForm(private val initial: StreamSettings) {
             fps = if (is60fps) 60 else 24,
             // сервер свой и всегда умеет H.265 — меню кодека не показываем
             videoCodec = VideoCodec.H265,
-            videoBitrateKbps = bitrate.inside(500..20_000) ?: initial.videoBitrateKbps,
+            videoBitrateKbps = withBitrate().videoBitrateKbps,
+            bitrateChosen = withBitrate().bitrateChosen,
             latencyMs = latency.inside(20..8_000) ?: initial.latencyMs,
             // с Twitch напрямую бондинг и пульт OBS не работают, но запоминаются: заглянул в Twitch и вернулся — всё на месте
             bondingEnabled = bonding,
@@ -154,6 +184,8 @@ internal class SettingsForm(private val initial: StreamSettings) {
 internal fun rememberSettingsForm(initial: StreamSettings): SettingsForm = rememberSaveable(
     saver = listSaver(save = { it.save() }, restore = { SettingsForm(initial).apply { restore(it) } }),
 ) { SettingsForm(initial) }
+
+private val BITRATES = 500..20_000
 
 private fun String.inside(range: IntRange): Int? = trim().toIntOrNull()?.takeIf { it in range }
 

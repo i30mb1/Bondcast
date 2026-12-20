@@ -18,6 +18,7 @@ import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.forAir
 import n7.bondcast.thermal.ThermalMitigations
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,6 +38,9 @@ class LimitsTest {
     private val started = mutableListOf<StreamSettings>()
     private val limits = mutableListOf<Int?>()
     private val bitrates = mutableListOf<Int>()
+
+    /** На iPhone он свой. */
+    private val autoTop = StreamSettings().forAir().videoBitrateKbps
 
     private fun TestScope.controller() = StreamController(
         settingsRepository = settings,
@@ -78,7 +82,7 @@ class LimitsTest {
     @Test
     fun `плюс прибавляет к числу из настроек а не к прежнему`() = runTest {
         val controller = controller()
-        settings.save(StreamSettings(expertMode = true))
+        settings.save(StreamSettings(expertMode = true, bitrateChosen = true))
         runCurrent()
         assertEquals(4_500, controller.maxBitrateKbps.value)
         settings.save(StreamSettings(expertMode = true, videoBitrateKbps = 8_000, latencyMs = 2_000, minVideoBitrateKbps = 1_500))
@@ -95,7 +99,7 @@ class LimitsTest {
     @Test
     fun `частые нажатия не теряются`() = runTest {
         val controller = controller()
-        settings.save(StreamSettings(expertMode = true))
+        settings.save(StreamSettings(expertMode = true, bitrateChosen = true))
         runCurrent()
         repeat(4) { controller.setMaxBitrate(controller.maxBitrateKbps.value + 500) }
         runCurrent()
@@ -108,7 +112,7 @@ class LimitsTest {
         val controller = controller()
         settings.save(StreamSettings(expertMode = false, videoBitrateKbps = 9_000))
         runCurrent()
-        assertEquals(8_000, controller.maxBitrateKbps.value)
+        assertEquals(autoTop, controller.maxBitrateKbps.value)
         settings.save(StreamSettings(expertMode = true, videoBitrateKbps = 9_000))
         runCurrent()
         assertEquals(9_000, controller.maxBitrateKbps.value)
@@ -121,14 +125,18 @@ class LimitsTest {
         runCurrent()
         controller.start()
         advanceTimeBy(1_000)
-        then(controller)
-        controller.stop()
-        runCurrent()
+        try {
+            then(controller)
+        } finally {
+            // иначе упавшая проверка оставит эфир идти, и тест не закончится никогда
+            controller.stop()
+            runCurrent()
+        }
     }
 
     @Test
     fun `новичку кодер даёт с запасом и начинает с малого`() = onAir(StreamSettings()) {
-        assertEquals(8_000, started.single().videoBitrateKbps)
+        assertEquals(autoTop, started.single().videoBitrateKbps)
         assertEquals(1_500, started.single().startBitrateKbps)
         assertEquals(1_500, bitrates.first())
         assertEquals(listOf<Int?>(null), limits)
@@ -149,4 +157,32 @@ class LimitsTest {
             assertEquals(listOf(6_000), bitrates)
             assertEquals(listOf<Int?>(6_000), limits)
         }
+
+    @Test
+    fun `нетронутые 4500 эксперта не предел а умолчание`() = onAir(StreamSettings(expertMode = true)) {
+        assertEquals(autoTop, started.single().videoBitrateKbps)
+        assertEquals(autoTop, it.maxBitrateKbps.value)
+        assertEquals(listOf<Int?>(null), limits)
+        // нажал — и с этого мгновения число его
+        it.setMaxBitrate(autoTop - 500)
+        advanceTimeBy(1_000)
+        assertEquals(listOf<Int?>(null, autoTop - 500), limits)
+    }
+
+    @Test
+    fun `выбранные 4500 эксперта твёрдые`() = onAir(StreamSettings(expertMode = true, bitrateChosen = true)) {
+        assertEquals(4_500, started.single().videoBitrateKbps)
+        assertEquals(listOf<Int?>(4_500), limits)
+    }
+
+    @Test
+    fun `автобитрейт выключили и потолок автоматики не стал битрейтом`() = onAir(StreamSettings(expertMode = true)) {
+        it.setAbrEnabled(false)
+        advanceTimeBy(1_000)
+        assertEquals(4_500, it.maxBitrateKbps.value)
+        assertEquals(4_500, bitrates.last())
+        it.setAbrEnabled(true)
+        advanceTimeBy(1_000)
+        assertEquals(autoTop, it.maxBitrateKbps.value)
+    }
 }

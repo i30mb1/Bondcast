@@ -24,6 +24,7 @@ import n7.bondcast.DiscordColors
 import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.settings.TelemetryControl
 import n7.bondcast.ui.components.DiscordField
+import n7.bondcast.ui.components.DiscordHint
 import n7.bondcast.ui.components.DiscordSegmentedRow
 import n7.bondcast.ui.components.DiscordStepperField
 import n7.bondcast.ui.components.DiscordSwitchRow
@@ -186,14 +187,20 @@ private fun VideoCard(form: SettingsForm) {
             isError = !form.bitrateValid,
             info = stringResource(Res.string.settings_bitrate_info),
             trailing = {
-                RecommendChip(stringResource(Res.string.settings_preset_indoor, indoor), form.bitrate == indoor.toString()) {
+                RecommendChip(stringResource(Res.string.settings_preset_indoor, indoor), !form.bitrateAuto && form.bitrate == indoor.toString()) {
                     form.bitrate = indoor.toString()
                 }
-                RecommendChip(stringResource(Res.string.settings_preset_outdoor, outdoor), form.bitrate == outdoor.toString()) {
+                RecommendChip(stringResource(Res.string.settings_preset_outdoor, outdoor), !form.bitrateAuto && form.bitrate == outdoor.toString()) {
                     form.bitrate = outdoor.toString()
                 }
             },
         )
+        when {
+            // без подстройки под сеть это не потолок, а сам битрейт
+            form.twitchDirect -> Unit
+            form.bitrateAuto -> DiscordHint(stringResource(Res.string.settings_bitrate_auto_hint))
+            else -> DiscordHint(stringResource(Res.string.settings_bitrate_auto_back), onClick = form::resetBitrate)
+        }
         RowDivider()
         DiscordSegmentedRow(
             label = stringResource(Res.string.settings_fps_label),

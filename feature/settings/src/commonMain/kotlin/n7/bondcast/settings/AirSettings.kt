@@ -6,17 +6,39 @@ package n7.bondcast.settings
  * У новичка разрешение, кадры, битрейт и задержку решает приложение: на его экране этих чисел нет, и оставшееся от «Эксперта»
  * портило бы картинку без видимой причины. Сохранённое при этом не меняется и возвращается вместе с «Экспертом».
  *
+ * Нетронутый битрейт «Эксперта» — тоже дело приложения: 4500 стоит там само собой, и считать его пределом, который задал
+ * человек, нельзя. Иначе тот, кто включил «Эксперта» ради цифр связи, терял бы в качестве, ничего не выбрав.
+ *
  * Пароль SRT и адреса действуют всегда: это не вкус, а условия, на которых сервер пускает.
  */
-public fun StreamSettings.forAir(): StreamSettings = if (expertMode) this else copy(
-    width = Auto.width,
-    height = Auto.height,
-    fps = Auto.fps,
-    videoBitrateKbps = if (twitchDirectEnabled) Auto.videoBitrateKbps else AUTO_TOP_KBPS,
-    abrEnabled = Auto.abrEnabled,
-    minVideoBitrateKbps = Auto.minVideoBitrateKbps,
-    latencyMs = Auto.latencyMs,
-)
+public fun StreamSettings.forAir(): StreamSettings {
+    val air = if (expertMode) this else copy(
+        width = Auto.width,
+        height = Auto.height,
+        fps = Auto.fps,
+        videoBitrateKbps = Auto.videoBitrateKbps,
+        bitrateChosen = Auto.bitrateChosen,
+        abrEnabled = Auto.abrEnabled,
+        minVideoBitrateKbps = Auto.minVideoBitrateKbps,
+        latencyMs = Auto.latencyMs,
+    )
+    // прямой Twitch и эфир без автобитрейта под сеть не подстраиваются: там это не потолок, а сам битрейт
+    val adapts = air.abrEnabled && !air.twitchDirectEnabled
+    return if (adapts && !air.hasOwnBitrate) air.copy(videoBitrateKbps = autoTopKbps) else air
+}
+
+/** Битрейт задал человек, и это твёрдый предел. Спрашивать у сохранённого, а не у [forAir]: там уже число автоматики. */
+public val StreamSettings.hasOwnBitrate: Boolean
+    get() = bitrateChosen || videoBitrateKbps != Auto.videoBitrateKbps
+
+/** Предел, выше которого нельзя даже ради качества, кбит/с. null — человек его не задавал. */
+public val StreamSettings.hardLimitKbps: Int?
+    get() = videoBitrateKbps.takeIf { expertMode && hasOwnBitrate }
+
+/** У «Эксперта» свои числа картинки или задержки, и новичку о них стоит напомнить. */
+public val StreamSettings.hasExpertNumbers: Boolean
+    get() = hasOwnBitrate || width != Auto.width || height != Auto.height || fps != Auto.fps || abrEnabled != Auto.abrEnabled ||
+        minVideoBitrateKbps != Auto.minVideoBitrateKbps || latencyMs != Auto.latencyMs
 
 /**
  * С какими настройками показывать чат. У новичка в окне «Чат» есть только вход, канал и размер: выключенные «Экспертом» ники
@@ -33,11 +55,3 @@ public fun StreamSettings.forChat(): StreamSettings = if (expertMode) this else 
 )
 
 private val Auto = StreamSettings()
-
-/**
- * Потолок автоматики на свой сервер, кбит/с. Замер 20.12.2026, A024, HEVC 1080p24, тряская улица, оценка того, что видит зритель
- * после перекодирования в OBS (VMAF): прежний потолок 4500 — 72,9, этот — 78, а ещё выше — уже плюс два за каждые три мегабита.
- *
- * Прямой Twitch остаётся на прежнем: у него свой предел около 6000, а битрейт под сеть там не подстраивается.
- */
-private const val AUTO_TOP_KBPS = 8_000

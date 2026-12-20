@@ -39,7 +39,7 @@ class SettingsFormTest {
         val novice = SettingsForm(saved).apply { expertMode = false }.build()
         assertEquals(1920, novice.forAir().width)
         assertEquals(24, novice.forAir().fps)
-        assertEquals(8000, novice.forAir().videoBitrateKbps)
+        assertEquals(StreamSettings().forAir().videoBitrateKbps, novice.forAir().videoBitrateKbps)
 
         val back = SettingsForm(novice).apply { expertMode = true }.build()
         assertEquals(saved, back)
@@ -123,5 +123,36 @@ class SettingsFormTest {
         // эфиру пароль данных не нужен, пугать нечем
         assertEquals(ServerSummary.OLD_CODE, serverSummary(secret, true, TelemetryCheck.WRONG_PASSWORD))
         assertEquals(ServerSummary.NO_ANSWER, serverSummary(secret, true, TelemetryCheck.NO_ANSWER))
+    }
+
+    @Test
+    fun `нетронутый битрейт показывает потолок автоматики и остаётся автоматическим`() {
+        val auto = StreamSettings(expertMode = true)
+        val form = SettingsForm(auto)
+        assertTrue(form.bitrateAuto)
+        assertEquals(auto.forAir().videoBitrateKbps.toString(), form.bitrate)
+        assertEquals(auto, form.build())
+        form.twitchDirect = true
+        assertEquals("4500", form.bitrate)
+    }
+
+    @Test
+    fun `выбранные 4500 остаются своими и возвращаются к автоматике по просьбе`() {
+        val form = SettingsForm(StreamSettings(expertMode = true))
+        form.bitrate = "4500"
+        assertFalse(form.bitrateAuto)
+        assertEquals(4500, form.build().forAir().videoBitrateKbps)
+        assertTrue(SettingsForm(form.build()).run { !bitrateAuto && bitrate == "4500" })
+        form.resetBitrate()
+        assertEquals(StreamSettings(expertMode = true), form.build())
+    }
+
+    @Test
+    fun `стёртое поле битрейта остаётся пустым и ничего не меняет`() {
+        val form = SettingsForm(StreamSettings(expertMode = true))
+        form.bitrate = ""
+        assertEquals("", form.bitrate)
+        assertFalse(form.bitrateValid)
+        assertEquals(StreamSettings(expertMode = true), form.build())
     }
 }

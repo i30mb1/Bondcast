@@ -15,6 +15,8 @@ public data class StreamSettings(
     // сервер всегда свой (SRS 6) и умеет HEVC, поэтому кодек не настраивается в UI
     val videoCodec: VideoCodec = VideoCodec.H265,
     val videoBitrateKbps: Int = 4500,
+    /** Человек сам выбрал 4500: без этой отметки такое же число — просто умолчание, см. [hasOwnBitrate]. */
+    val bitrateChosen: Boolean = false,
     val abrEnabled: Boolean = true,
     val minVideoBitrateKbps: Int = 800,
     /**
