@@ -44,9 +44,10 @@ internal class VoiceFirst {
     private var thin = false
 
     /**
-     * Насколько сеть заслужила полный звук: хорошее время прибавляет, плохое столько же отнимает. Раньше двадцать хороших секунд
-     * нужны были подряд, а битрейт на ходу каждые 5–8 с на полсекунды проваливается, и 20.12.2026 сжатый звук не вернулся за восемь
-     * минут, хотя картинка шла по 2 Мбит/с. Сеть, которой полный звук не по силам, нужного так и не накопит.
+     * Насколько сеть заслужила полный звук: хорошее время прибавляет, плохое отнимает вдвое. Раньше двадцать хороших секунд нужны были
+     * подряд, а битрейт на ходу каждые 5–8 с на полсекунды проваливается, и 20.12.2026 сжатый звук не вернулся за восемь минут, хотя
+     * картинка шла по 2 Мбит/с. Отнимай плохое столько же — сеть, хорошая лишь чуть чаще, чем плохая, копила бы нужное через провалы,
+     * и звук возвращался бы на несколько секунд.
      */
     private var goodNanos = 0L
     private var lastNanos = 0L
@@ -99,7 +100,7 @@ internal class VoiceFirst {
         if (!thin && still && now - stillSince >= THIN_AFTER_NANOS) makeThin(now)
         if (thin) {
             val step = min(now - lastNanos, SECOND)
-            goodNanos = max(0L, goodNanos + if (still || targetKbps < goodKbps) -step else step)
+            goodNanos = max(0L, goodNanos + if (still || targetKbps < goodKbps) -step * BAD_WEIGHT else step)
             if (goodNanos >= thickAfter) {
                 thin = false
                 thickNanos = now
@@ -175,6 +176,7 @@ internal class VoiceFirst {
         const val THIN_AFTER_NANOS = 1_500 * MS
         const val AGAIN_NANOS = 10 * SECOND
         const val THICK_NANOS = 20 * SECOND
+        const val BAD_WEIGHT = 2
         const val THICK_AGAIN_NANOS = 30 * SECOND
         const val THICK_MAX_NANOS = 60 * SECOND
 

@@ -57,7 +57,11 @@ internal class VoiceResult(
     val queueMs: Double = 0.0,
     /** Средний RTT, мс. */
     val rttMs: Double = 0.0,
+    /** Сколько раз полный звук вернулся меньше чем на [SHORT_SOUND_SECONDS] секунд: такое переключение слышно зря. */
+    val shortSound: Double = 0.0,
 )
+
+private const val SHORT_SOUND_SECONDS = 30
 
 /**
  * Бондинг в виртуальном времени с шагом 1 мс: планировщик и автобитрейт настоящие, а сети, srtla-приёмник
@@ -188,6 +192,8 @@ internal class VoiceModel(
         var samples = 0
         var thinTicks = 0
         var switches = 0
+        var fullSinceMs = -1
+        var shortSound = 0
         var cuts = 0
         var queueSum = 0.0
         var rttSum = 0.0
@@ -278,11 +284,14 @@ internal class VoiceModel(
                     val decision = abr.onSample(sample)
                     sparing = decision.sparing
                     sound = if (sparing.thinAudio) rig.thin else Sound.NORMAL
-                    if (sound !== was) switches++
+                    if (sound !== was) {
+                        switches++
+                        if (sound === Sound.NORMAL) fullSinceMs = ms else if (fullSinceMs >= 0 && ms - fullSinceMs < SHORT_SOUND_SECONDS * 1000) shortSound++
+                    }
                     trace?.invoke(
-                        "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d %s%s отдано %d".format(
+                        "%6.1f с сеть %s задано %4d → %4d %-28s rtt %5.0f буфер %4d очередь %5d %s%s отдано %d надбавка %.2f".format(
                             nowMs / 1000, specs.map { it.kbps(nowMs / 1000).toInt() }, target, decision.targetKbps, decision.reason,
-                            rttMs, buffer, signal.queueMs, sound.name, if (sparing.stillPicture) " стоит" else "", input.kbps,
+                            rttMs, buffer, signal.queueMs, sound.name, if (sparing.stillPicture) " стоит" else "", input.kbps, decision.qualityExtra,
                         ),
                     )
                     target = decision.targetKbps
@@ -387,6 +396,7 @@ internal class VoiceModel(
             cuts = cuts * 300.0 / samples,
             queueMs = queueSum / samples,
             rttMs = rttSum / samples,
+            shortSound = shortSound.toDouble(),
         )
     }
 

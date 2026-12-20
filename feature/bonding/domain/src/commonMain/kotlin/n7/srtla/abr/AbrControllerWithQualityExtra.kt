@@ -11,7 +11,9 @@ import kotlin.math.min
  * росла уже с 1500, и телефон сам забивал сеть.
  *
  * Даём её по частям, а отнимаем сразу, но только вместе со снижением битрейта. Споткнулись на надбавке — вернём на ступень меньше, а
- * выше попробуем нескоро, с каждым разом вдвое позже.
+ * выше попробуем нескоро, с каждым разом вдвое позже. Но если сеть тут же увезла очередь со скоростью, которой хватило бы и на полную
+ * надбавку, она не узкая, а просто замерла: всё прощаем, см. [WideDrain]. Иначе короткие заминки оставили бы хорошую сеть без
+ * надбавки до конца эфира.
  *
  * Сеть без очереди, которая просто теряет пакеты, запас имеет, но до обычного битрейта почти не доходит: его роняют потери. Там
  * надбавка растёт вместе с битрейтом, с [LOSSY_FROM_KBPS].
@@ -35,6 +37,8 @@ internal class AbrControllerWithQualityExtra(
     private var raiseAfterNanos = 0L
     private var waitNanos = FIRST_WAIT_NANOS
 
+    private val drain = WideDrain()
+
     /** Последние снижения: из-за очереди и из-за потерь без неё. */
     private var queuedNanos = 0L
     private var lossNanos = 0L
@@ -49,10 +53,14 @@ internal class AbrControllerWithQualityExtra(
         val lossOnly = decision.reason.startsWith("down:loss") || decision.reason.startsWith("down:far loss")
         val queued = decision.reason.startsWith("down") && !lossOnly
         if (lossOnly) lossNanos = now
+        if (drain.onSample(sample, needKbps = usualKbps * (1 + QUALITY_EXTRA_MAX) + config.extraKbps)) forgive()
         if (queued) {
             queuedNanos = now
             // выше обычного виновата не надбавка: там свой осторожный подъём, см. AbrControllerWithCarefulTop
-            if (extra > 0 && before <= usualKbps) fail(now)
+            if (before <= usualKbps) {
+                if (extra > 0) fail(now)
+                drain.onCut(now)
+            }
         }
         if (queued || kbps < usualKbps) fullSince = 0L else if (fullSince == 0L) fullSince = now
         if (kbps < usualKbps) {
@@ -74,6 +82,7 @@ internal class AbrControllerWithQualityExtra(
         waitNanos = FIRST_WAIT_NANOS
         queuedNanos = 0L
         lossNanos = 0L
+        drain.reset()
         delegate.reset(startKbps)
     }
 
@@ -103,6 +112,13 @@ internal class AbrControllerWithQualityExtra(
         raiseAfterNanos = now + waitNanos
         // на полступени меньше: доли складываются неточно, и ровно ступень вернула бы то же самое
         provenExtra = max(0.0, extra - STEP * 1.5)
+    }
+
+    private fun forgive() {
+        provenExtra = QUALITY_EXTRA_MAX
+        failedNanos = 0L
+        raiseAfterNanos = 0L
+        waitNanos = FIRST_WAIT_NANOS
     }
 
     private companion object {

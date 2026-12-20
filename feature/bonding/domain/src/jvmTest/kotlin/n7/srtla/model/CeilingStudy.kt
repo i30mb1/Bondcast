@@ -57,6 +57,23 @@ internal object CeilingStudy {
         return LinkSpec("wifi", 4, 8, 0.0005, 3_000, { at[(it * 10).toInt().coerceAtMost(900)] })
     }
 
+    /** Сеть 20 Мбит/с, раз в [every] секунд замирает на 0,8 с. */
+    private fun stalls(every: Int) =
+        VoiceStudy.Net(600, { listOf(LinkSpec("cell", 30, 20, 0.0005, 60_000, { if (it > 10 && it % every < 0.8) 0.0 else 20_000.0 })) })
+
+    /** Две скорости по очереди: секунд и кбит/с. */
+    private fun swing(seconds: Int, first: Pair<Int, Int>, second: Pair<Int, Int>) = VoiceStudy.Net(seconds, {
+        listOf(LinkSpec("cell", 30, 20, 0.0005, 60_000, { (if (it % (first.first + second.first) < first.first) first else second).second.toDouble() }))
+    })
+
+    /** Каждые 3–10 с новая скорость между [from] и [to]. */
+    private fun steps(from: Int, to: Int) = VoiceStudy.Net(300, { seed ->
+        val random = kotlin.random.Random(seed * 911)
+        val at = ArrayList<Double>()
+        while (at.size <= 300) (from + random.nextDouble() * (to - from)).let { kbps -> repeat(3 + random.nextInt(8)) { at += kbps } }
+        listOf(LinkSpec("cell", 30, 20, 0.0005, 60_000, { at[it.toInt()] }))
+    })
+
     val nets: Map<String, VoiceStudy.Net> = linkedMapOf(
         "прогулка слабая" to VoiceStudy.nets.getValue("прогулка слабая"),
         "прогулка быстрая" to VoiceStudy.nets.getValue("прогулка быстрая"),
@@ -86,6 +103,12 @@ internal object CeilingStudy {
         "долго заминки 8000" to VoiceStudy.Net(600, { s -> listOf(hiccups(s, 600, 8_000.0)) }),
         "долго улица 10000" to VoiceStudy.Net(600, { s -> listOf(StreetNet.cell(s, 600, 10_000.0)) }),
         "долго улица 20000" to VoiceStudy.Net(600, { s -> listOf(StreetNet.cell(s, 600, 20_000.0)) }),
+        "6000 потери 3%" to VoiceStudy.Net(90, { listOf(LinkSpec("cell", 40, 20, 0.03, 60_000, { 6_000.0 })) }),
+        "6000 далёкий 250" to VoiceStudy.Net(90, { listOf(LinkSpec("cell", 125, 20, 0.0005, 60_000, { 6_000.0 })) }),
+        "сотовая 6000" to flat(6_000),
+        "замирает раз в 12 с" to stalls(12), "замирает раз в 18 с" to stalls(18), "замирает раз в 45 с" to stalls(45),
+        "2500 и 200" to swing(330, 45 to 2_500, 10 to 200), "600 и 4000" to swing(300, 10 to 600, 10 to 4_000),
+        "ступени 200-2000" to steps(200, 2_000), "ступени 800-5000" to steps(800, 5_000),
         "старт 1000" to flat(1_000, 12), "старт 2000" to flat(2_000, 12), "старт 3000" to flat(3_000, 12),
         "старт 5000" to flat(5_000, 12), "старт 10000" to flat(10_000, 12), "старт WiFi" to VoiceStudy.Net(12, { listOf(wifi()) }),
     )
@@ -126,7 +149,7 @@ internal object CeilingStudy {
             return
         }
         val pool = Executors.newFixedThreadPool(args.getOrElse(4) { "6" }.toInt())
-        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s | %6s %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%", "сниж/м", "очередь", "RTT", "перех"))
+        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s | %6s %6s %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%", "сниж/м", "очередь", "RTT", "перех", "корот"))
         val jobs = chosen.flatMap { (name, net) ->
             kinds.flatMap { (kind, encoder) ->
                 ceilings.map { c ->
@@ -139,9 +162,9 @@ internal object CeilingStudy {
             val all = runs.map { it.get() }
             val seconds = nets.getValue(key.first).seconds
             fun m(of: (VoiceResult) -> Double) = all.map(of).average()
-            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f | %6.1f %6.0f %6.0f %6.1f".format(
+            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f | %6.1f %6.0f %6.0f %6.1f %6.2f".format(
                 key.first, key.second, key.third, m { it.videoPercent }, m { it.audio }, m { it.video }, m { it.target },
-                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }, m { it.cuts }, m { it.queueMs }, m { it.rttMs }, m { it.switches }))
+                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }, m { it.cuts }, m { it.queueMs }, m { it.rttMs }, m { it.switches }, m { it.shortSound }))
         }
         pool.shutdown()
     }

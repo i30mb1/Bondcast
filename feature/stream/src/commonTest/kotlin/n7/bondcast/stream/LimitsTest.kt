@@ -23,6 +23,7 @@ import n7.bondcast.thermal.ThermalMitigations
 import n7.srtla.abr.QUALITY_EXTRA_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Пределы в окне «Связь» и что из них доходит до кодера. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,6 +42,25 @@ class LimitsTest {
     private val bitrates = mutableListOf<Int>()
     private val extras = mutableListOf<Double>()
 
+    /** Что и в каком порядке просили у кодера: битрейт или надбавку. */
+    private val asked = mutableListOf<Number>()
+    private val mitigations = ThermalMitigations()
+
+    /** Сколько везёт сеть, кбит/с; null — статистики нет. */
+    private var netKbps: Int? = null
+    private var queueKbit = 0.0
+    private var delivered = 1_000_000L
+
+    /** Двести миллисекунд эфира: кодер отдал прошенное, сеть увезла сколько смогла. */
+    private fun stats(): StreamStats? = netKbps?.let { net ->
+        queueKbit += ((bitrates.lastOrNull() ?: 0) * (1 + (extras.lastOrNull() ?: 0.0)) + 200) / 5
+        val sent = minOf(queueKbit, net / 5.0)
+        queueKbit -= sent
+        delivered += (sent * 125).toLong()
+        val rtt = 60 + (queueKbit * 1_000 / net).toInt()
+        StreamStats(0, rtt, 0, 0, 0, rtt, 0, delivered, 0)
+    }
+
     /** На iPhone он свой. */
     private val autoTop = StreamSettings().forAir().videoBitrateKbps
 
@@ -52,7 +72,7 @@ class LimitsTest {
             override suspend fun start(target: SrtlaTarget): Int = 1
             override suspend fun stop() = Unit
         },
-        mitigations = ThermalMitigations(),
+        mitigations = mitigations,
         foreground = object : StreamForeground {
             override fun start() = Unit
             override fun stop() = Unit
@@ -65,15 +85,17 @@ class LimitsTest {
                     started += settings
                 }
                 override suspend fun awaitDisconnect() = awaitCancellation()
-                override suspend fun readStats(): StreamStats? = null
+                override suspend fun readStats(): StreamStats? = stats()
                 override suspend fun setVideoBitrate(kbps: Int) {
                     bitrates += kbps
+                    asked += kbps
                 }
                 override suspend fun limitVideoBitrate(kbps: Int?) {
                     limits += kbps
                 }
                 override suspend fun setQualityExtra(share: Double) {
                     extras += share
+                    asked += share
                 }
                 override fun availableCameras(): List<CameraOption> = emptyList()
                 override suspend fun switchCamera(cameraId: String): Result<Unit> = Result.success(Unit)
@@ -82,6 +104,7 @@ class LimitsTest {
             }
         },
         dispatcher = StandardTestDispatcher(testScheduler),
+        nowNanos = { 1_000_000_000_000L + testScheduler.currentTime * 1_000_000 },
     )
 
     @Test
@@ -175,10 +198,37 @@ class LimitsTest {
     }
 
     @Test
-    fun `надбавку решает автобитрейт а без него она полная`() {
-        onAir(StreamSettings()) { assertEquals(setOf(0.0), extras.toSet()) }
-        extras.clear()
-        onAir(StreamSettings(expertMode = true, abrEnabled = false)) { assertEquals(setOf(QUALITY_EXTRA_MAX), extras.toSet()) }
+    fun `надбавка автобитрейта доходит до кодера а снимается раньше битрейта`() {
+        netKbps = 50_000
+        onAir(StreamSettings()) {
+            assertEquals(0.0, extras.first())
+            advanceTimeBy(15_000)
+            assertEquals(QUALITY_EXTRA_MAX, extras.last())
+            asked.clear()
+            netKbps = 1_000
+            advanceTimeBy(5_000)
+            val taken = asked.indexOf(0.0)
+            assertTrue(taken >= 0, "надбавку не сняли")
+            assertTrue(asked.take(taken).none { it is Int }, "битрейт снизили раньше надбавки: $asked")
+            assertTrue((asked.first { it is Int } as Int) < 4_500)
+        }
+    }
+
+    @Test
+    fun `без автобитрейта надбавка полная`() = onAir(StreamSettings(expertMode = true, abrEnabled = false)) {
+        assertEquals(setOf(QUALITY_EXTRA_MAX), extras.toSet())
+    }
+
+    @Test
+    fun `урезали из-за нагрева — сверх разрешённого не просим`() = onAir(StreamSettings(expertMode = true, abrEnabled = false)) {
+        mitigations.setBitrateCapFraction(0.5f)
+        advanceTimeBy(1_000)
+        assertEquals(2_250, bitrates.last())
+        assertEquals(0.0, extras.last())
+        mitigations.setBitrateCapFraction(null)
+        advanceTimeBy(1_000)
+        assertEquals(4_500, bitrates.last())
+        assertEquals(QUALITY_EXTRA_MAX, extras.last())
     }
 
     @Test

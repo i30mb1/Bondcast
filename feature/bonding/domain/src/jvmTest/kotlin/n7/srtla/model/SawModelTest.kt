@@ -17,15 +17,17 @@ class SawModelTest {
         val thinSec = runs.map { it.thin }.average() * seconds / 100
         val cuts = runs.map { it.cuts }.average()
         val queueMs = runs.map { it.queueMs }.average()
-        override fun toString() = "%s: звук %.1f%%, %.0f кбит/с, стоит %.1f с, тонкий %.0f с, снижений %.1f в минуту, очередь %.0f мс"
-            .format(name, audio, kbps, frozenSec, thinSec, cuts, queueMs)
+        val switches = runs.map { it.switches }.average()
+        val shortSound = runs.map { it.shortSound }.average()
+        override fun toString() = "%s: звук %.1f%%, %.0f кбит/с, стоит %.1f с, тонкий %.0f с, снижений %.1f в минуту, очередь %.0f мс, переходов звука %.1f, коротких кусков %.1f"
+            .format(name, audio, kbps, frozenSec, thinSec, cuts, queueMs, switches, shortSound)
     }
 
-    private fun sum(name: String): Sum {
+    private fun sum(name: String, encoder: String = "послушный", maxKbps: Int = 8_000): Sum {
         val net = CeilingStudy.nets.getValue(name)
         val pool = Executors.newFixedThreadPool(4)
         try {
-            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, CeilingStudy.encoders.getValue("послушный"), 8_000, null, seed) }) }
+            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, CeilingStudy.encoders.getValue(encoder), maxKbps, null, seed, CeilingStudy.rigOf(encoder)) }) }
             return Sum(name, net.seconds, runs.map { it.get() }).also(::println)
         } finally {
             pool.shutdown()
@@ -38,6 +40,28 @@ class SawModelTest {
         val now = sum("прогулка с пилой")
         assertTrue(now.thinSec < 320 && now.cuts < 24 && now.queueMs < 200, "$now")
         assertTrue(now.audio > 96.5 && now.kbps > 1_060 && now.frozenSec < 44, "$now")
+        assertTrue(now.switches < 5.5 && now.shortSound < 0.3, "$now")
+    }
+
+    /** Провал на 10 с каждые 45: полный звук возвращался и тут же уходил, 7 переходов за пять с половиной минут. */
+    @Test
+    fun `звук не прыгает туда и сюда из-за редких провалов`() {
+        val now = sum("2500 и 200")
+        assertTrue(now.switches < 6, "$now")
+    }
+
+    /** Было: 5650 кбит/с, а пока каждую заминку ставили в вину надбавке — 4480. */
+    @Test
+    fun `широкая сеть с заминками качества не теряет`() {
+        val now = sum("замирает раз в 12 с")
+        assertTrue(now.kbps > 5_150 && now.frozenSec < 0.5, "$now")
+    }
+
+    /** На iPhone очередь видно раз в секунду, и смелый шаг подъёма забивал сеть: звук 69,7 % вместо 72,4. */
+    @Test
+    fun `на iPhone шаг подъёма прежний`() {
+        val now = sum("600 и 4000", encoder = "iPhone", maxKbps = 6_000)
+        assertTrue(now.audio > 71 && now.frozenSec < 131, "$now")
     }
 
     /** Было: 29, 33 и 25 снижений в минуту при 2488, 4416 и 2016 кбит/с. */

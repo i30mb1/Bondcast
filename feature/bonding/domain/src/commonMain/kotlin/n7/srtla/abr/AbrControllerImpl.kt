@@ -250,7 +250,8 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         if (target < config.maxKbps && sinceCut >= HOLD_AFTER_CUT_NANOS && now - lastRaiseNanos >= RAISE_NANOS) {
             // потери высокие, но ещё терпимые: повторы их закрывают, пробуем подниматься мелко
             // при потерях RTT растёт и без очереди: подтверждения ждут повтора
-            val care = if (now - lossSeenNanos < LOSS_MEMORY_NANOS) 1.0 else raiseCare(excess - usualExcess(now), high)
+            // замеры раз в секунду (iPhone) очередь показывают поздно: растить смелее там нельзя, шаг и так крупнее
+            val care = if (now - lossSeenNanos < LOSS_MEMORY_NANOS || step >= RARE_POLL_NANOS) 1.0 else raiseCare(excess - usualExcess(now), high)
             return raise(now, step, careful = loss > LOSS_HIGH / 2, care)
         }
         return "hold"

@@ -28,6 +28,11 @@ class VoiceFirstTest {
         private var delivered = 1_000_000.0
         val log = ArrayList<AbrDecision>()
 
+        /** Телефон заснул или завис: замеров не было. */
+        fun pause(seconds: Int) {
+            now += seconds * 1_000_000_000L
+        }
+
         fun run(seconds: Int): List<AbrDecision> {
             val from = log.size
             repeat(seconds * 5) {
@@ -117,6 +122,82 @@ class VoiceFirstTest {
         val low = after.drop(15 * 5).map { it.targetKbps < 1_000 }
         assertTrue(low.zipWithNext().count { (a, b) -> !a && b } >= 5, "битрейт не проваливался, проверять нечего")
         assertFalse(after.last().sparing.thinAudio, "звук так и не вернулся")
+    }
+
+    /** Сжатый звук, а дальше по очереди: [good] секунд сеть хорошая, [bad] — нет. Битрейты и решения после первой минуты. */
+    private fun swing(good: Int, bad: Int): List<AbrDecision> {
+        val air = Air()
+        air.run(10)
+        air.capacityKbps = 150
+        air.run(20)
+        val from = air.log.size
+        repeat(240 / (good + bad)) {
+            air.capacityKbps = 3_000
+            air.run(good)
+            air.capacityKbps = 500
+            air.run(bad)
+        }
+        return air.log.drop(from)
+    }
+
+    @Test
+    fun `сеть чаще плохая — звук остаётся сжатым`() {
+        val all = swing(good = 4, bad = 6)
+        assertTrue(all.any { it.targetKbps >= 1_000 }, "хороших мгновений не было, проверять нечего")
+        assertTrue(all.all { it.sparing.thinAudio })
+    }
+
+    /** Вернуть полный звук тут можно только на несколько секунд, до следующего провала. */
+    @Test
+    fun `сеть хорошая лишь чуть чаще — звук остаётся сжатым`() {
+        val all = swing(good = 9, bad = 4)
+        val share = all.count { it.targetKbps >= 1_000 } * 100 / all.size
+        assertTrue(share in 52..70, "хорошего времени $share %")
+        assertTrue(all.all { it.sparing.thinAudio })
+    }
+
+    @Test
+    fun `после долгой плохой полосы полный звук ждать дольше не надо`() {
+        val air = Air()
+        air.run(10)
+        air.capacityKbps = 150
+        air.run(20)
+        air.capacityKbps = 600
+        air.run(180)
+        assertTrue(air.log.last().sparing.thinAudio)
+        air.capacityKbps = 10_000
+        assertFalse(air.run(26).last().sparing.thinAudio)
+    }
+
+    @Test
+    fun `перерыв в замерах хорошим временем не считается`() {
+        val air = Air()
+        air.run(10)
+        air.capacityKbps = 150
+        air.run(20)
+        air.capacityKbps = 10_000
+        assertTrue(air.run(8).last().targetKbps >= 1_000)
+        air.pause(60)
+        assertTrue(air.run(1).last().sparing.thinAudio)
+    }
+
+    @Test
+    fun `понадобился снова — полного звука ждём вдвое дольше`() {
+        val air = Air()
+        fun back(): Int {
+            air.capacityKbps = 150
+            air.run(20)
+            assertTrue(air.log.last().sparing.thinAudio)
+            air.capacityKbps = 10_000
+            return air.run(80).indexOfFirst { !it.sparing.thinAudio }.also { assertTrue(it > 0, "звук так и не вернулся") } / 5
+        }
+        air.run(10)
+        air.capacityKbps = 150
+        air.run(20)
+        air.capacityKbps = 10_000
+        while (air.run(1).last().sparing.thinAudio) Unit
+        val second = back()
+        assertTrue(second in 39..50, "вернулся через $second с")
     }
 
     @Test

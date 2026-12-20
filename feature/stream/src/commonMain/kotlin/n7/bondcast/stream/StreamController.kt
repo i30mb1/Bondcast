@@ -88,6 +88,7 @@ public class StreamController(
     private val onClose: () -> Unit = {},
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val nowNanos: () -> Long = ::monotonicNanos,
 ) {
     private val observer: StreamObserver = StreamObserverGuarded(observer)
 
@@ -389,6 +390,7 @@ public class StreamController(
         val links = LinksSignal()
         var wasLive = false
         var desiredKbps = curMax
+        var qualityExtra = 0.0
         var appliedKbps = 0
         var prevStats: StreamStats? = null
         var prevAtMs = 0L
@@ -430,7 +432,8 @@ public class StreamController(
                     abr?.reset(desiredKbps)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     engine.limitVideoBitrate(curLimit)
-                    engine.setQualityExtra(if (abr != null && canAdapt) 0.0 else QUALITY_EXTRA_MAX)
+                    qualityExtra = if (abr != null && canAdapt) 0.0 else QUALITY_EXTRA_MAX
+                    engine.setQualityExtra(qualityExtra)
                     engine.setVideoBitrate(desiredKbps)
                     _videoBitrateKbps.value = desiredKbps
                     observer.onBitrate(0, desiredKbps, "start")
@@ -455,7 +458,7 @@ public class StreamController(
                     if (stats != null) {
                         val decision = abr.onSample(
                             AbrSample(
-                                nowNanos = monotonicNanos(),
+                                nowNanos = nowNanos(),
                                 rttMs = stats.rttMs,
                                 sndBufferMs = stats.sndBufferMs,
                                 deliveredBytesTotal = stats.confirmedBytesTotal,
@@ -468,18 +471,20 @@ public class StreamController(
                             ),
                         )
                         engine.voiceFirst?.apply(decision.sparing)
-                        // раньше самого битрейта: иначе на снижении кодер успел бы получить новый битрейт с прежней надбавкой
-                        engine.setQualityExtra(decision.qualityExtra)
+                        qualityExtra = decision.qualityExtra
                         desiredKbps = decision.targetKbps
                         if (decision.changed) reason = decision.reason
                     }
                 } else {
                     desiredKbps = curMax
-                    engine.setQualityExtra(QUALITY_EXTRA_MAX)
+                    qualityExtra = QUALITY_EXTRA_MAX
                     engine.voiceFirst?.apply(Sparing.None)
                 }
                 val cap = mitigations.bitrateCapFraction.value?.let { (curMax * it).roundToInt() }
                 val effective = cap?.let { min(desiredKbps, it) } ?: desiredKbps
+                // Раньше самого битрейта: иначе на снижении кодер успел бы получить новый битрейт с прежней надбавкой. Битрейт урезали
+                // из-за нагрева — сверх разрешённого не просим
+                engine.setQualityExtra(if (effective < desiredKbps) 0.0 else qualityExtra)
                 if (effective != appliedKbps) {
                     engine.setVideoBitrate(effective)
                     observer.onBitrate(appliedKbps, effective, if (effective < desiredKbps) "heat" else reason)
