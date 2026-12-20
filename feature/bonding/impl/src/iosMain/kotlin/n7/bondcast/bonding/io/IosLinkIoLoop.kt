@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.bonding.net.HomeLinks
 import n7.bondcast.bonding.net.HomeLinksPort
@@ -86,6 +87,7 @@ internal class IosLinkIoLoop(
     private val scan: () -> List<InterfaceEntry> = ::scanInterfaces,
     /** null — домашний адрес не ищем. */
     homeSearch: HomeSearch? = null,
+    private val traffic: SessionTraffic = SessionTraffic(),
     private val onLinksSnapshot: (List<LinkInfo>) -> Unit = {},
 ) : SchedulerActionSink,
     HomeLinksPort<LinkCandidate> {
@@ -307,7 +309,7 @@ internal class IosLinkIoLoop(
             return null
         }
         val id = nextLinkId++
-        links[id] = UdpLink(id, network, server, socket)
+        links[id] = UdpLink(id, network, server, socket, traffic.counter(network.transport))
         pollDirty = true
         Log.i(TAG, "link #$id up: ${network.transport} ${network.name} (${network.address}) → $server${if (home != null) " (домашний адрес)" else ""}")
         val now = clock()
@@ -430,7 +432,7 @@ internal class IosLinkIoLoop(
             logRegPacket("→", link, data, length)
             val sent = link.socket.send(data, length)
             if (sent > 0) {
-                link.bytesSent += sent
+                link.onSent(sent)
                 true
             } else {
                 false

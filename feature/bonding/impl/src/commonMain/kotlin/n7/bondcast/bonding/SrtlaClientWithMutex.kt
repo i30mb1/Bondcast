@@ -9,6 +9,7 @@ internal class SrtlaClientWithMutex(private val delegate: SrtlaClient) : SrtlaCl
     private val mutex = Mutex()
 
     override val links: StateFlow<List<LinkInfo>> get() = delegate.links
+    override val traffic: SessionTraffic get() = delegate.traffic
 
     override suspend fun start(target: SrtlaTarget): Int = mutex.withLock { delegate.start(target) }
 

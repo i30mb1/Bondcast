@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,11 +29,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -40,10 +43,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -58,33 +67,29 @@ import androidx.compose.ui.window.PopupPositionProvider
 import n7.bondcast.DiscordColors
 import n7.bondcast.core.ui.generated.resources.Res
 import n7.bondcast.core.ui.generated.resources.close
+import n7.bondcast.core.ui.generated.resources.street_close
+import n7.bondcast.core.ui.generated.resources.street_info
 import org.jetbrains.compose.resources.painterResource
-import kotlin.random.Random
+import org.jetbrains.compose.resources.stringResource
 
 public val StreetShape: RoundedCornerShape = RoundedCornerShape(4.dp)
-public val PanelShape: RoundedCornerShape = RoundedCornerShape(8.dp)
+public val ChipShape: RoundedCornerShape = RoundedCornerShape(6.dp)
+public val PanelShape: RoundedCornerShape = RoundedCornerShape(10.dp)
 
+/** Плашка выбора или действия. Выбранная — синяя. */
 @Composable
 public fun StreetChip(
     text: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    role: Role = Role.Button,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Text(
-        text = text.upper(),
-        style = streetLabel,
-        color = when {
-            !enabled -> DiscordColors.textMuted
-            selected -> DiscordColors.onAccent
-            else -> DiscordColors.textSecondary
-        },
-        textAlign = TextAlign.Center,
+    Box(
         modifier = modifier
-            .pressBounce(interaction)
-            .clip(StreetShape)
+            .heightIn(min = 42.dp)
+            .streetClickable(ChipShape, enabled, role, onClick)
             .background(
                 when {
                     selected && enabled -> DiscordColors.accent
@@ -92,14 +97,63 @@ public fun StreetChip(
                     else -> DiscordColors.plate
                 },
             )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            )
-            .padding(vertical = 9.dp, horizontal = 10.dp),
-    )
+            .semantics { this.selected = selected }
+            .padding(vertical = 6.dp, horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text.upper(),
+            style = streetChip,
+            color = when {
+                !enabled -> DiscordColors.disabled
+                selected -> DiscordColors.onAccent
+                else -> DiscordColors.textPrimary
+            },
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Второстепенное действие: рамка без заливки. [strong] — ждёт подтверждения. */
+@Composable
+public fun StreetOutlineButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    strong: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .streetClickable(ChipShape, onClick = onClick)
+            .border(2.dp, if (strong) DiscordColors.yellow else DiscordColors.outline, ChipShape)
+            .padding(vertical = 8.dp, horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text.upper(),
+            style = streetChip,
+            color = if (strong) DiscordColors.yellow else DiscordColors.textPrimary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Значок «i»: что значит эта строка. */
+@Composable
+public fun StreetInfo(info: String, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val description = stringResource(Res.string.street_info)
+    Box(
+        modifier = modifier
+            .size(width = 34.dp, height = 40.dp)
+            .streetClickable(StreetShape) { expanded = !expanded }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        InfoIcon(color = DiscordColors.textSecondary, modifier = Modifier.size(InfoIconSize))
+        if (expanded) StreetTooltip(text = info, onDismissRequest = { expanded = false })
+    }
 }
 
 @Composable
@@ -109,7 +163,7 @@ public fun StreetStatCard(
     modifier: Modifier = Modifier,
     unit: String? = null,
     sub: String? = null,
-    labelColor: Color = DiscordColors.accent,
+    labelColor: Color = DiscordColors.textPrimary,
     info: String? = null,
     // текстовый статус (слово/фраза) на всю ширину карточки визуально давит сильнее,
     // чем короткое число в том же 22sp — здесь можно подать размер поменьше
@@ -185,137 +239,16 @@ public fun StreetStatCard(
     }
 }
 
-/**
- * Блок внутри окна: своя подложка, заголовок с иконкой и содержимое.
- *
- * Так одно окно собирается из независимых блоков — например, окно оверлеев, где у каждого оверлея
- * свой блок с собственными кнопками. Новый оверлей = ещё одна [StreetSection] в том же окне.
- */
-@Composable
-public fun StreetSection(
-    title: String,
-    modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
-    info: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier = modifier
-            .clip(StreetShape)
-            // не plate: на нём же сидят кнопки внутри, и на одинаковом фоне они бы пропали.
-            // Подложка чуть светлее окна, а контур добавляет блоку границу на глаз
-            .background(DiscordColors.inputBackground)
-            .border(1.dp, DiscordColors.divider, StreetShape)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (leading != null) {
-                leading()
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                text = title.upper(),
-                color = DiscordColors.accent,
-                style = streetLabel,
-                modifier = Modifier.weight(1f),
-            )
-            if (info != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(StreetShape)
-                        .clickable(interactionSource = interaction, indication = null) { expanded = !expanded }
-                        .padding(4.dp),
-                ) {
-                    InfoIcon(color = DiscordColors.accent, modifier = Modifier.size(InfoIconSize))
-                    if (expanded) {
-                        StreetTooltip(text = info, onDismissRequest = { expanded = false })
-                    }
-                }
-            }
-        }
-        content()
-    }
-}
-
-/**
- * Кнопка-иконка в стиле [StreetChip]: та же подложка и то же поведение, но вместо подписи — глиф.
- * Цвет глифа приходит в лямбду, чтобы иконка гасла и подсвечивалась заодно с фоном.
- */
-@Composable
-public fun StreetIconChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: @Composable (Color) -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .pressBounce(interaction)
-            .clip(StreetShape)
-            .background(
-                when {
-                    selected && enabled -> DiscordColors.accent
-                    selected -> DiscordColors.accent.copy(alpha = 0.4f)
-                    else -> DiscordColors.plate
-                },
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
-            )
-            .padding(vertical = 7.dp, horizontal = 12.dp),
-    ) {
-        icon(
-            when {
-                !enabled -> DiscordColors.textMuted
-                selected -> DiscordColors.onAccent
-                else -> DiscordColors.textSecondary
-            },
-        )
-    }
-}
-
-/** Заголовок секции панели (акцентный текст) с опциональной подсказкой по тапу. */
+/** Заголовок секции панели с опциональной подсказкой. */
 @Composable
 public fun StreetSectionLabel(
     text: String,
     modifier: Modifier = Modifier,
     info: String? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.then(
-            if (info != null) {
-                Modifier.clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = { expanded = !expanded },
-                )
-            } else {
-                Modifier
-            },
-        ),
-    ) {
-        Text(text = text.upper(), color = DiscordColors.accent, style = streetLabel)
-        if (info != null) {
-            Spacer(Modifier.width(6.dp))
-            Box {
-                InfoIcon(color = DiscordColors.accent, modifier = Modifier.size(InfoIconSize))
-                if (expanded) {
-                    StreetTooltip(text = info, onDismissRequest = { expanded = false })
-                }
-            }
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        StreetRowLabel(text)
+        if (info != null) StreetInfo(info)
     }
 }
 
@@ -465,19 +398,16 @@ public fun StreetTooltip(
             arrowOffsetPx = offset
         }
     }
-    // свежий наклон при каждом открытии — стикер, а не выверенная плашка
-    val tiltDegrees = remember { Random.nextFloat() * 16f - 8f }
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
     ) {
         Text(
             text = text,
-            style = streetUnit,
+            style = streetBody,
             color = Color.White,
             modifier = modifier
-                .widthIn(max = 220.dp)
-                .graphicsLayer { rotationZ = tiltDegrees }
+                .widthIn(max = 280.dp)
                 .background(DiscordColors.background, shape)
                 .border(2.dp, Color.White, shape)
                 // отступы ФИКСИРОВАНЫ независимо от side (не читают его): иначе размер поповера
@@ -493,6 +423,7 @@ public fun StreetTooltip(
     }
 }
 
+/** Окно настроек поверх эфира: по высоте содержимого, длинное прокручивается. */
 @Composable
 public fun StreetPanelScaffold(
     title: String,
@@ -500,23 +431,20 @@ public fun StreetPanelScaffold(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     info: String? = null,
-    // окно во всю высоту — норма для панелей с длинными списками; компактному окну (например,
-    // оверлеям) высота во весь экран ни к чему: пустая подложка под парой кнопок закрывает кадр
-    fillHeight: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val infoInteraction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .width(300.dp)
-            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
-            .shadow(20.dp, PanelShape, clip = false)
+            .widthIn(max = 300.dp)
+            .fillMaxWidth()
+            // касания мимо кнопок остаются в окне, а не уходят в закрывающую его подложку
+            .pointerInput(Unit) { detectTapGestures {} }
             .clip(PanelShape)
             .background(DiscordColors.panel)
             .border(2.dp, DiscordColors.iconBorder, PanelShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+            .semantics { paneTitle = title },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (leading != null) {
@@ -525,24 +453,11 @@ public fun StreetPanelScaffold(
             }
             Text(
                 text = title.upper(),
-                color = DiscordColors.textPrimary,
+                color = Color.White,
                 style = streetTitle,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
-            if (info != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(StreetShape)
-                        .clickable(interactionSource = infoInteraction, indication = null) { expanded = !expanded }
-                        .padding(6.dp),
-                ) {
-                    InfoIcon(color = DiscordColors.accent, modifier = Modifier.size(InfoIconSize))
-                    if (expanded) {
-                        StreetTooltip(text = info, onDismissRequest = { expanded = false })
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-            }
+            if (info != null) StreetInfo(info)
             StreetCloseButton(onClose)
         }
         Column(
@@ -559,21 +474,23 @@ public fun StreetPanelScaffold(
 
 @Composable
 private fun StreetCloseButton(onClose: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
+    val description = stringResource(Res.string.street_close)
     Box(
+        // видимый квадратик маленький, а попасть в него надо на ходу
         modifier = Modifier
-            .pressBounce(interaction)
-            .size(28.dp)
-            .clip(StreetShape)
-            .border(2.dp, DiscordColors.iconBorder, StreetShape)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClose),
+            .offset(x = 10.dp)
+            .size(width = 48.dp, height = 44.dp)
+            .streetClickable(StreetShape, onClick = onClose)
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(Res.drawable.close),
-            contentDescription = null,
-            tint = DiscordColors.textSecondary,
-            modifier = Modifier.size(14.dp),
-        )
+        Box(Modifier.size(28.dp).border(2.dp, DiscordColors.iconBorder, StreetShape), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(Res.drawable.close),
+                contentDescription = null,
+                tint = DiscordColors.textSecondary,
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }

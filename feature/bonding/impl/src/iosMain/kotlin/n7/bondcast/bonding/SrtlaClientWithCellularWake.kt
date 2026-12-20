@@ -9,6 +9,7 @@ internal class SrtlaClientWithCellularWake(
 ) : SrtlaClient {
 
     override val links: StateFlow<List<LinkInfo>> get() = delegate.links
+    override val traffic: SessionTraffic get() = delegate.traffic
 
     override suspend fun start(target: SrtlaTarget): Int {
         // будим до старта: адрес у pdp_ip0 появляется не сразу, а цикл и так пересканирует интерфейсы

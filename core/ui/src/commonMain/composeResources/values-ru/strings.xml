@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="street_close">Закрыть</string>
+    <string name="street_back">Назад</string>
+    <string name="street_info">Что это?</string>
+    <string name="street_less">%1$s: меньше</string>
+    <string name="street_more">%1$s: больше</string>
+</resources>

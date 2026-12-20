@@ -2,8 +2,6 @@
 <resources>
     <!-- Settings screen -->
     <string name="settings_title">Settings</string>
-    <string name="settings_section_server">Server</string>
-    <string name="settings_scan_qr_button">📷 Scan QR</string>
     <string name="settings_qr_unrecognized">Couldn't read that QR</string>
 
     <string name="settings_destination_own_server">Own server</string>
@@ -101,4 +99,27 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_telemetry_no_password">Password needed: scan the QR code in the panel.</string>
     <string name="settings_telemetry_pending">Waiting to be sent: %1$d KB</string>
     <string name="settings_telemetry_sent">All sent</string>
+
+    <string name="settings_scan_qr_button">Scan QR</string>
+    <string name="settings_manual_address">Enter the address by hand</string>
+    <string name="settings_host_short_label">Server address</string>
+    <string name="settings_stream_name_text">The stream is shown under this name in the panel</string>
+    <string name="settings_telemetry_novice_text">Connection, heat and battery. Only to your own server.</string>
+    <string name="settings_novice_auto_hint">The app picks the picture quality itself. Your Expert numbers are kept and come back with it.</string>
+    <string name="server_not_set">No server connected yet</string>
+    <string name="server_not_set_text">Scan the QR code in the server panel, the rest fills in by itself.</string>
+    <string name="server_unchecked">Server address is set</string>
+    <string name="server_unchecked_text">The connection is checked when you go live.</string>
+    <string name="server_checking">Checking the server…</string>
+    <string name="server_connected">Server connected</string>
+    <string name="server_connected_text">Picks the right address at home and outside</string>
+    <string name="server_connected_ready">Ready to go live</string>
+    <string name="server_old_code">Server answers, but the data password is different</string>
+    <string name="server_old_code_text">You can go live. To get the data through, scan the QR code in the panel again.</string>
+    <string name="server_no_answer">Server is not answering</string>
+    <string name="server_no_answer_text">Check that it is running and the phone is online. If you stream away from home, port %1$d TCP and UDP must be open on the router.</string>
+    <string name="server_no_local_access">No access to the home network</string>
+    <string name="server_unexpected">Something else answers at this address</string>
+    <string name="server_unexpected_text">Check the address or update the server.</string>
+    <string name="server_check_again">Check again</string>
 </resources>

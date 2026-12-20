@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,52 +18,57 @@ import androidx.compose.ui.unit.dp
 import n7.bondcast.ui.street.panelEnter
 import n7.bondcast.ui.street.panelExit
 
+internal enum class Panel { CAMERA, LINK, HEAT, OBS, CHAT, OVERLAYS, VIEWERS }
+
 /**
- * Оконный менеджер стрим-экрана: одна панель за раз, эксклюзивно.
+ * Окна экрана эфира: открыто одно за раз. Тап по своей кнопке закрывает, тап мимо и «назад» — тоже.
  *
- * Тап по активной иконке закрывает панель (toggle), тап мимо — [closeAll].
- * Новое окошко в будущем = toggle(id) на кнопке + PanelSlot(isOpen(id)) в рендере.
+ * Читать [isOpen] внутри того, что от него меняется, а не в корне экрана: иначе открытие окна перерисует всё.
  */
-internal class PanelManager {
-    var current by mutableStateOf<String?>(null)
+internal class PanelManager(initial: Panel? = null) {
+    var current by mutableStateOf(initial)
         private set
 
     val anyOpen: Boolean get() = current != null
 
-    fun isOpen(id: String): Boolean = current == id
+    fun isOpen(panel: Panel): Boolean = current == panel
 
-    fun toggle(id: String) {
-        current = if (current == id) null else id
+    fun toggle(panel: Panel) {
+        current = if (current == panel) null else panel
     }
 
-    /** Гарантированно показывает окно (для советов-ссылок). */
-    fun open(id: String) {
-        current = id
+    fun open(panel: Panel) {
+        current = panel
     }
 
-    fun close(id: String) {
-        if (current == id) current = null
-    }
-
-    fun closeAll() {
+    fun close() {
         current = null
     }
 }
 
-/** Панель слева поверх видео: spring-въезд при появлении, spring-выезд при закрытии. */
+/** Открытое окно переживает поворот и складывание. */
+@Composable
+internal fun rememberPanels(): PanelManager = rememberSaveable(
+    saver = Saver(save = { it.current?.name.orEmpty() }, restore = { name -> PanelManager(Panel.entries.find { it.name == name }) }),
+) { PanelManager() }
+
+/** Окно поверх кадра. Чат открывается справа: слева идут сами сообщения, и видно, что меняется. */
 @Composable
 internal fun BoxScope.PanelSlot(
-    visible: Boolean,
+    panels: PanelManager,
+    panel: Panel,
     content: @Composable () -> Unit,
 ) {
+    val fromStart = panel != Panel.CHAT
     AnimatedVisibility(
-        visible = visible,
-        enter = panelEnter,
-        exit = panelExit,
+        visible = panels.isOpen(panel),
+        enter = panelEnter(fromStart),
+        exit = panelExit(fromStart),
         modifier = Modifier
-            .align(Alignment.TopStart)
+            .align(if (fromStart) Alignment.TopStart else Alignment.TopEnd)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(16.dp),
+            // справа — место под ряд кнопок: на узком экране окно не должно его закрыть
+            .padding(start = 16.dp, top = 16.dp, end = if (fromStart) 64.dp else 72.dp, bottom = 16.dp),
     ) {
         content()
     }

@@ -20,6 +20,7 @@ import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.LocalAccess
+import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
@@ -67,6 +68,7 @@ internal class AppGraph(application: Application) {
         homeProbe(application, homeSearch),
         access = { if (application.mayUseLocalNetwork()) LocalAccess.GRANTED else LocalAccess.DENIED },
     )
+    val linkWatch = LinkWatch(streamController)
 }
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph

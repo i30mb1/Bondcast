@@ -33,6 +33,7 @@ internal class SrtlaClientImpl(private val homeSearch: HomeSearch?) : SrtlaClien
 
     private val _links = MutableStateFlow<List<LinkInfo>>(emptyList())
     override val links: StateFlow<List<LinkInfo>> = _links.asStateFlow()
+    override val traffic = SessionTraffic()
 
     // getaddrinfo и ожидание io-потока блокируют — не на главном потоке
     override suspend fun start(target: SrtlaTarget): Int = withContext(Dispatchers.IO) {
@@ -44,6 +45,7 @@ internal class SrtlaClientImpl(private val homeSearch: HomeSearch?) : SrtlaClien
             target = target,
             scheduler = scheduler,
             homeSearch = homeSearch,
+            traffic = traffic,
             onLinksSnapshot = { snapshot -> if (epoch == startEpoch) _links.value = snapshot },
         )
         val port = newLoop.start()

@@ -4,29 +4,19 @@
     <string name="overlays_panel_title">Оверлеи</string>
     <string name="overlays_info_main">Всё, что запекается прямо в кадр. Запечённое видно зрителям на любой платформе и остаётся в записи — браузерный источник на приёме не нужен.</string>
 
-    <!-- StickerBadge / GoLiveButton (StreetRail.kt) -->
+    <!-- StickerBadge / GoLiveButton (Sticker.kt) -->
     <string name="stream_status_offline">Не в эфире</string>
     <string name="stream_status_connecting">Подключение…</string>
     <string name="stream_status_live">В эфире</string>
-    <string name="stream_status_reconnecting">Реконнект #%1$d</string>
+    <string name="stream_status_reconnecting">Переподключение…</string>
     <string name="stream_golive_start">В эфир</string>
     <string name="stream_golive_stop">Завершить</string>
 
-    <!-- ConnectionHealthChip (HealthChip.kt) -->
-    <string name="stream_health_ok">Связь: отлично</string>
-    <string name="stream_health_warn">Связь: шатко</string>
-    <string name="stream_health_bad">Связь: рвётся</string>
-
-    <!-- StatsPanel / HudStats (StreamScreen.kt) -->
-    <string name="stream_stats_title">Статистика</string>
+    <!-- ExpertStats.kt -->
     <string name="stream_max_bitrate_label">Макс битрейт</string>
-    <string name="stream_thermal_cap_text">Термозащита режет до %1$d kbps</string>
-    <string name="stream_latency_label">Задержка</string>
-    <string name="stream_abr_label">Адаптивный битрейт (ABR)</string>
-    <string name="stream_abr_on">Вкл</string>
-    <string name="stream_abr_off">Выкл</string>
-    <string name="stream_abr_min_text">мин %1$d</string>
-    <string name="stream_abr_min_auto">мин: авто</string>
+    <string name="stream_latency_label">Задержка, мс</string>
+    <string name="stream_abr_label">Автобитрейт (ABR)</string>
+    <string name="stream_abr_min_auto">авто</string>
 
     <string name="stream_stat_bitrate_label">Исходящий битрейт</string>
     <string name="stream_stat_bitrate_target">цель %1$d kbps</string>
@@ -49,16 +39,8 @@
     <string name="stream_info_retrans">Сколько раз SRT досылал пакеты повторно из-за потерь (см. Потери рядом). Это защита, а не беда.\nНемного — нормальная работа SRT. Много и постоянно — сети не хватает места под битрейт.\n\nЧто делать, если постоянно:\n• сбавить битрейт или включить ABR\n• сменить сеть, где посвободнее</string>
     <string name="stream_info_bandwidth">Прикидка SRT, сколько ещё способен пропустить канал сверх того, что ты уже шлёшь. Это ориентир, а не здоровье связи — потому и без цвета.\n\nКак читать:\n• держи битрейт процентов на 30 ниже неё\n• на мобильном и в бондинге цифра дрожит — не верь ей буквально</string>
     <string name="stream_info_encoder">Насколько кодирование отстаёт от реального времени — успевает ли телефон сжимать кадры с камеры.\nРастёт → телефон не тянет (греется или битрейт не по зубам), у зрителя рывки. Сеть тут НЕ виновата.\n\nЧто делать:\n• опустить «Макс битрейт»\n• остудить телефон, выключить превью\n• снизить разрешение или fps</string>
-    <string name="stream_info_max_bitrate">Верхняя граница качества: выше этого битрейта не поднимаемся. ABR и термозащита работают ПОД ним.\n\nМеняется прямо в эфире (шаг 500 kbps), без «Стоп»:\n• сеть уверенно держит — подними, картинка чётче\n• стабильно не тянет — опусти</string>
+    <string name="stream_info_max_bitrate">Верхняя граница качества: выше этого битрейта не поднимаемся. ABR работает ПОД ним.\n\nМеняется прямо в эфире (шаг 500 kbps), без «Стоп»:\n• сеть уверенно держит — подними, картинка чётче\n• стабильно не тянет — опусти</string>
     <string name="stream_info_abr">Сам подруливает битрейт под сеть на лету: канал не тянет — снижает, отпустило — поднимает обратно к «Макс битрейт». Мягко приседает качеством вместо стоп-кадра.\n\nКак пользоваться:\n• вкл/выкл и «мин» меняются прямо в эфире\n• «мин: авто» — на еле живой сети опускается, насколько надо, чтобы уцелел звук\n• своё число в «мин» — твёрдая граница, ниже неё не режет\n• выключишь — держит ровно «Макс битрейт»</string>
-
-    <!-- LinksPanel transport labels -->
-    <string name="stream_link_spare">в запасе</string>
-    <string name="stream_transport_wifi">WiFi</string>
-    <string name="stream_transport_cellular">Сотовая</string>
-    <string name="stream_transport_ethernet">Ethernet</string>
-    <string name="stream_transport_relay">Bondlink</string>
-    <string name="stream_transport_unknown">Сеть</string>
 
     <!-- Camera option labels (StreamPackEngine.kt, resolved via Context.getString, not @Composable) -->
     <string name="stream_camera_front">Фронт</string>
@@ -73,9 +55,78 @@
     <string name="stream_trouble_silent_text">Проверь компьютер с сервером: включён ли он, в этой ли сети и запущен ли ярлык «Запустить трансляцию». Если всё так — открой панель, она покажет, что не работает. Телефон продолжает пробовать сам.</string>
     <string name="stream_trouble_silent_access_text">Проверь компьютер с сервером: включён ли он, в этой ли сети и запущен ли ярлык «Запустить трансляцию». И разрешён ли Bondcast доступ: Настройки → Конфиденциальность и безопасность → Локальная сеть. Телефон продолжает пробовать сам.</string>
     <string name="stream_trouble_password_title">Пароль на сервере сменился</string>
-    <string name="stream_trouble_password_text">Отсканируй код из панели заново: настройки → значок камеры у адреса сервера. Потом нажми «Завершить» и снова выйди в эфир.</string>
+    <string name="stream_trouble_password_text">Отсканируй код из панели заново: настройки → «Сканировать QR». Потом нажми «Завершить» и снова выйди в эфир.</string>
     <string name="stream_trouble_refuses_title">Сервер не принимает эфир</string>
     <string name="stream_trouble_refuses_text">Компьютер отвечает, а эфир до него не доходит. Открой панель на компьютере: она покажет, что не работает и что нажать.</string>
     <string name="stream_trouble_access_title">Нет доступа к домашней сети</string>
     <string name="stream_trouble_access_text">Android не пускает приложение к серверу в домашней сети. Разреши «Устройства поблизости»: настройки телефона → Приложения → Bondcast → Разрешения.</string>
+
+    <!-- Сети, записки и ряд кнопок -->
+    <string name="rail_camera">Камера</string>
+    <string name="rail_camera_dark">Темно, есть ночной режим</string>
+    <string name="rail_link">Связь</string>
+    <string name="rail_link_good">Связь отличная</string>
+    <string name="rail_link_warn">Со связью неполадки</string>
+    <string name="rail_link_bad">Связь оборвалась</string>
+    <string name="rail_heat">Нагрев</string>
+    <string name="rail_heat_hot">Телефон греется</string>
+    <string name="rail_obs">Пульт OBS</string>
+    <string name="rail_chat">Чат</string>
+    <string name="rail_overlays">Оверлеи</string>
+    <string name="rail_settings">Настройки</string>
+    <string name="link_title">Связь</string>
+    <string name="link_title_good">Связь отличная</string>
+    <string name="link_title_weak">Связь слабая</string>
+    <string name="link_title_silent">Одна сеть не помогает</string>
+    <string name="link_title_broken">Связь оборвалась</string>
+    <string name="link_title_connecting">Подключаюсь</string>
+    <string name="link_idle">Здесь будет видно, через какие сети идёт эфир и сколько унесла каждая.</string>
+    <string name="link_after">Эфир закончен. Вот сколько унесла каждая сеть.</string>
+    <string name="link_connecting">Телефон подключается к серверу.</string>
+    <string name="link_broken">Телефон подключается заново сам.</string>
+    <string name="link_weak">Сеть не успевает. Картинка станет чётче, когда связь окрепнет.</string>
+    <string name="link_through_one">уходит сейчас через одну сеть</string>
+    <string name="link_through_two">уходит сейчас через две сети</string>
+    <string name="link_through_many">уходит сейчас через несколько сетей</string>
+    <string name="link_through_phone_choice">уходит сейчас через одну сеть — ту, что выбрал телефон</string>
+    <string name="unit_mbps">%1$s Мбит/с</string>
+    <string name="unit_mb_less">меньше 1 МБ</string>
+    <string name="unit_mb">%1$d МБ</string>
+    <string name="unit_gb">%1$s ГБ</string>
+    <string name="network_carried">%1$s за эфир</string>
+    <string name="network_carried_mobile">%1$s мобильного трафика</string>
+    <string name="network_state_spare">на подхвате</string>
+    <string name="network_state_connecting">подключается</string>
+    <string name="network_state_silent">не отвечает</string>
+    <string name="network_state_gone">отключена</string>
+    <string name="network_why_spare">Возьмёт эфир, если другая сеть не справится.</string>
+    <string name="network_why_silent">Сервер через эту сеть не отвечает.</string>
+    <string name="network_why_silent_wifi">Сервер через эту сеть не отвечает. В кафе, может быть, нужно войти на странице Wi-Fi.</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_cellular">Сотовая</string>
+    <string name="network_cellular_list">сотовая</string>
+    <string name="network_cellular_via">сотовую</string>
+    <string name="network_cable">Кабель</string>
+    <string name="network_cable_list">кабель</string>
+    <string name="network_relay">Bondlink</string>
+    <string name="network_other">Другая сеть</string>
+    <string name="network_other_list">другая сеть</string>
+    <string name="network_other_via">другую сеть</string>
+    <string name="network_and">%1$s и %2$s</string>
+    <string name="notice_work_one">Работает %1$s</string>
+    <string name="notice_work_many">Работают %1$s</string>
+    <string name="notice_backup">Пропадёт одна сеть — эфир продолжится через другую.</string>
+    <string name="notice_no_backup">Подключишь вторую сеть — эфир не оборвётся, если эта пропадёт.</string>
+    <string name="notice_lost">%1$s пропал</string>
+    <string name="notice_lost_f">%1$s пропала</string>
+    <string name="notice_back">%1$s вернулся</string>
+    <string name="notice_back_f">%1$s вернулась</string>
+    <string name="notice_goes_via">Эфир идёт через %1$s.</string>
+    <string name="notice_no_use">%1$s не помогает</string>
+    <string name="notice_no_use_wifi">Эфир идёт через %1$s. Возможно, в кафе нужно войти на странице Wi-Fi.</string>
+    <string name="notice_no_use_text">Эфир идёт через %1$s. Сервер через эту сеть не отвечает.</string>
+    <string name="preview_off_title">Картинка на экране выключена</string>
+    <string name="preview_off_text">Зрители видят эфир как обычно.</string>
+    <string name="preview_off_restore">Вернуть картинку</string>
+    <string name="stream_abr_min_label">Не ниже</string>
 </resources>

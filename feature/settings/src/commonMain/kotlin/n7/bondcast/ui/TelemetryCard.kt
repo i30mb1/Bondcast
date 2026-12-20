@@ -85,7 +85,7 @@ internal fun TelemetryCard(
         ) {
             val wrong = stringResource(Res.string.settings_telemetry_wrong_password)
             val (text, color) = when {
-                checking -> stringResource(Res.string.settings_telemetry_checking) to DiscordColors.textMuted
+                checking -> stringResource(Res.string.settings_telemetry_checking) to DiscordColors.textSecondary
                 result == TelemetryCheck.OK -> stringResource(Res.string.settings_telemetry_ok) to DiscordColors.green
                 result == TelemetryCheck.WRONG_PASSWORD -> wrong to MaterialTheme.colorScheme.error
                 result == TelemetryCheck.NO_ANSWER ->
@@ -96,13 +96,13 @@ internal fun TelemetryCard(
                 result == TelemetryCheck.UNEXPECTED ->
                     stringResource(Res.string.settings_telemetry_unexpected) to MaterialTheme.colorScheme.error
                 // не проверяли — говорим, как дела у отправки
-                password.isEmpty() -> stringResource(Res.string.settings_telemetry_no_password) to DiscordColors.textMuted
+                password.isEmpty() -> stringResource(Res.string.settings_telemetry_no_password) to DiscordColors.textSecondary
                 status.wrongPassword && password == savedPassword -> wrong to MaterialTheme.colorScheme.error
                 status.pendingBytes > 0 ->
                     stringResource(Res.string.settings_telemetry_pending, ((status.pendingBytes + 1023) / 1024).toInt()) to
-                        DiscordColors.textMuted
-                status.delivered -> stringResource(Res.string.settings_telemetry_sent) to DiscordColors.textMuted
-                else -> "" to DiscordColors.textMuted
+                        DiscordColors.textSecondary
+                status.delivered -> stringResource(Res.string.settings_telemetry_sent) to DiscordColors.textSecondary
+                else -> "" to DiscordColors.textSecondary
             }
             Text(
                 text = text,
@@ -112,7 +112,7 @@ internal fun TelemetryCard(
             )
             Text(
                 text = stringResource(Res.string.settings_telemetry_check_button),
-                color = if (ready) DiscordColors.blurple else DiscordColors.textMuted,
+                color = if (ready) DiscordColors.link else DiscordColors.textMuted,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
                     .clip(ButtonShape)
@@ -126,6 +126,26 @@ internal fun TelemetryCard(
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+/** Тот же переключатель без пароля и кнопки проверки: пароль новичок приносит QR-кодом, а связь с сервером проверена выше. */
+@Composable
+internal fun NoviceTelemetryCard(control: TelemetryControl, form: SettingsForm, savedPassword: String) {
+    val status by control.status.collectAsState()
+    val password = form.telemetryPassword.trim()
+    SettingsCard {
+        DiscordSwitchRow(
+            label = stringResource(Res.string.settings_telemetry_label),
+            checked = form.telemetryEnabled,
+            onCheckedChange = { form.telemetryEnabled = it },
+            description = stringResource(Res.string.settings_telemetry_novice_text),
+        )
+        if (!form.telemetryEnabled) return@SettingsCard
+        when {
+            password.isEmpty() -> DiscordHint(stringResource(Res.string.settings_telemetry_no_password))
+            status.wrongPassword && password == savedPassword -> DiscordHint(stringResource(Res.string.settings_telemetry_wrong_password))
         }
     }
 }

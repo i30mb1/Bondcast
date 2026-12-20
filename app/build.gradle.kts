@@ -20,6 +20,24 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // экраны с подставными данными в сборке как выпускная: отладочная рисует в разы медленнее, и замер по ней врёт
+        create("demo") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".demo"
+            matchingFallbacks += "release"
+            proguardFiles("proguard-demo.pro")
+        }
+    }
+
+    sourceSets {
+        getByName("debug") {
+            kotlin.directories.add("src/demo/kotlin")
+            manifest.srcFile("src/demo/AndroidManifest.xml")
+        }
+        getByName("demo") {
+            kotlin.directories.add("src/demo/kotlin")
+            kotlin.directories.add("src/release/kotlin")
+        }
     }
 }
 
@@ -43,4 +61,10 @@ dependencies {
 
     implementation(libs.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
+
+    for (demo in listOf("debugImplementation", "demoImplementation")) {
+        add(demo, project(":feature:bonding:domain"))
+        add(demo, project(":feature:chat:domain"))
+        add(demo, libs.datastore.preferences)
+    }
 }

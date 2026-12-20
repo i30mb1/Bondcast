@@ -48,13 +48,13 @@ public fun ViewersPanel(
     StreetPanelScaffold(title = stringResource(Res.string.viewers_panel_title), onClose = onClose) {
         Text(
             text = pluralizeViewers(total),
-            color = DiscordColors.accent,
+            color = DiscordColors.textPrimary,
             style = streetBody,
         )
         if (names.isEmpty()) {
             Text(
                 text = stringResource(Res.string.viewers_panel_empty_label),
-                color = DiscordColors.textMuted,
+                color = DiscordColors.textSecondary,
                 style = streetBody,
             )
         } else {
@@ -73,4 +73,4 @@ public fun ViewersPanel(
 }
 
 @Composable
-private fun pluralizeViewers(count: Int): String = pluralStringResource(Res.plurals.viewers_panel_count, count, count)
+public fun pluralizeViewers(count: Int): String = pluralStringResource(Res.plurals.viewers_panel_count, count, count)

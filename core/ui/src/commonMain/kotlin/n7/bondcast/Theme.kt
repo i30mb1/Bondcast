@@ -21,16 +21,26 @@ private val OnAccent = Color(0xFF04121C)
 private val Green = Color(0xFF2FBF5B)
 private val Red = Color(0xFFFF3C3C)
 private val IconBorder = Color(0xFF4A4A4A)
-private val Yellow = Color(0xFFF0B232)
+
+/** Рамка кнопки без заливки: она одна держит кнопку, поэтому ярче обычной. */
+private val Outline = Color(0xFF5A5A5A)
+private val Yellow = Color(0xFFFFC85C)
 private val Background = Color(0xFF0E0E0E)
 private val CardSurface = Color(0xFF0E0E0E)
 private val Elevated = Color(0xFF232323)
-private val InputBackground = Color(0xFF161616)
+private val InputBackground = Color(0xFF1B1B1B)
 private val TextPrimary = Color(0xFFEEEEEE)
-private val TextSecondary = Color(0xFFAAAAAA)
-private val TextMuted = Color(0xFF666666)
+private val TextSecondary = Color(0xFFC4C4C4)
+
+/** Самый бледный текст, который ещё читают: на плашке #232323 контраст 5.6:1. */
+private val TextMuted = Color(0xFF9A9A9A)
+
+/** Выключенное: его не читают, а узнают. */
+private val Disabled = Color(0xFF666666)
+private val SwitchOff = Color(0xFFD8D8D8)
+private val Live = Color(0xFFE5262B)
 private val Link = Color(0xFF8AB4F8)
-private val Divider = Color(0xFF2A2A2A)
+private val Divider = Color(0xFF333333)
 private val Sticker = Color(0xFFFFFFFF)
 private val Stripe = Color(0xFF161616)
 
@@ -62,6 +72,11 @@ public object DiscordColors {
     val textPrimary = TextPrimary
     val textSecondary = TextSecondary
     val textMuted = TextMuted
+    val disabled = Disabled
+    val switchOff = SwitchOff
+
+    /** Точка «в эфире» на белой наклейке. */
+    val live = Live
     val link = Link
     val divider = Divider
     val blurple = Accent
@@ -71,6 +86,7 @@ public object DiscordColors {
     val accent = Accent
     val onAccent = OnAccent
     val iconBorder = IconBorder
+    val outline = Outline
     val plate = Elevated
     val panel = Background
     val sticker = Sticker

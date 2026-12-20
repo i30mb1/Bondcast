@@ -133,6 +133,7 @@ private fun App(graph: AppContainer) {
         val serverTrouble by graph.serverTroubles.trouble.collectAsState()
         StreamScreen(
             controller = graph.streamController,
+            linkWatch = graph.linkWatch,
             settings = current,
             onOpenSettings = { showSettings = true },
             onUpdateSettings = { new -> scope.launch { graph.settingsRepository.save(new) } },

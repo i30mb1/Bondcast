@@ -2,8 +2,6 @@
 <resources>
     <!-- Settings screen -->
     <string name="settings_title">Настройки</string>
-    <string name="settings_section_server">Сервер</string>
-    <string name="settings_scan_qr_button">📷 Сканировать QR</string>
     <string name="settings_qr_unrecognized">QR не распознан</string>
 
     <string name="settings_destination_own_server">Свой сервер</string>
@@ -101,4 +99,27 @@
     <string name="settings_telemetry_no_password">Нужен пароль: отсканируй QR-код в панели.</string>
     <string name="settings_telemetry_pending">Ждёт отправки: %1$d КБ</string>
     <string name="settings_telemetry_sent">Всё отправлено</string>
+
+    <string name="settings_scan_qr_button">Сканировать QR</string>
+    <string name="settings_manual_address">Ввести адрес вручную</string>
+    <string name="settings_host_short_label">Адрес сервера</string>
+    <string name="settings_stream_name_text">Под этим именем эфир виден в панели</string>
+    <string name="settings_telemetry_novice_text">Связь, нагрев и заряд. Только на твой сервер.</string>
+    <string name="settings_novice_auto_hint">Качество картинки приложение выбирает само. Твои числа из «Эксперта» сохранены и вернутся вместе с ним.</string>
+    <string name="server_not_set">Сервер ещё не подключён</string>
+    <string name="server_not_set_text">Отсканируй QR-код в панели сервера — остальное подставится само.</string>
+    <string name="server_unchecked">Адрес сервера задан</string>
+    <string name="server_unchecked_text">Связь проверится, когда выйдешь в эфир.</string>
+    <string name="server_checking">Проверяю сервер…</string>
+    <string name="server_connected">Сервер подключён</string>
+    <string name="server_connected_text">Дома и на улице адрес выбирается сам</string>
+    <string name="server_connected_ready">Можно выходить в эфир</string>
+    <string name="server_old_code">Сервер отвечает, но пароль данных другой</string>
+    <string name="server_old_code_text">В эфир выйти можно. Чтобы данные доходили, отсканируй QR-код в панели ещё раз.</string>
+    <string name="server_no_answer">Сервер не отвечает</string>
+    <string name="server_no_answer_text">Проверь, что он запущен и телефон в сети. Стримишь не из дома — на роутере должен быть открыт порт %1$d TCP и UDP.</string>
+    <string name="server_no_local_access">Нет доступа к домашней сети</string>
+    <string name="server_unexpected">По этому адресу другая программа</string>
+    <string name="server_unexpected_text">Проверь адрес или обнови сервер.</string>
+    <string name="server_check_again">Проверить ещё раз</string>
 </resources>

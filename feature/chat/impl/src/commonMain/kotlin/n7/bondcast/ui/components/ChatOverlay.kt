@@ -1,37 +1,23 @@
 package n7.bondcast.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
@@ -39,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -49,17 +36,11 @@ import n7.bondcast.chat.ChatRole
 import n7.bondcast.chat.MessageFragment
 
 /**
- * Постоянный полупрозрачный оверлей чата слева. Рисуется поверх превью как обычный
- * child корневого Box (НЕ через PanelManager), поэтому не гасит другие панели и не
- * трогает камеру. Новые сообщения — снизу (reverseLayout + Arrangement.Bottom, чтобы
- * при малом числе сообщений они жались к низу, а не к верху).
+ * Чат поверх кадра: новые сообщения снизу, старые уходят вверх.
  *
- * Прокрутка к новому сообщению — МГНОВЕННАЯ ([LazyListState.scrollToItem], не animate-версия):
- * иначе она бы анимировала ту же позицию, что и [animateItem] у уже видимых сообщений (см. ниже),
- * и оба гонялись бы за одной и той же движущейся целью — отсюда «рваньё» на скролле. Сам плавный
- * эффект даёт [animateItem] (существующие сообщения плавно едут вверх на мгновенно применённый
- * сдвиг) + ручной въезд снизу у [ChatMessageRow] (у только что вставленного сообщения `animateItem`
- * не имеет «предыдущей» позиции, поэтому подсказать ему выезд не может — едет только текст-контент).
+ * Не LazyColumn: список перехватывал касания на всей своей полосе, даже с выключенной прокруткой, и рамку шагов под ним было
+ * не ухватить. А главное — плавный сдвиг на каждое сообщение рисовал экран почти без остановки: при двух сообщениях в
+ * секунду 48 кадров в секунду. Здесь одно сообщение — один кадр: остальные строки не меняются, их только ставят выше.
  */
 @Composable
 public fun ChatOverlay(
@@ -71,46 +52,37 @@ public fun ChatOverlay(
     fadeTopEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val bgAlpha = (opacityPercent.coerceIn(0, 100) / 100f)
-    val listState = rememberLazyListState()
-    LaunchedEffect(messages.lastOrNull()?.id) {
-        if (messages.isNotEmpty()) listState.scrollToItem(0)
-    }
-    var viewportTopPx by remember { mutableFloatStateOf(0f) }
-    var viewportHeightPx by remember { mutableIntStateOf(0) }
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .onGloballyPositioned {
-                viewportTopPx = it.positionInRoot().y
-                viewportHeightPx = it.size.height
-            },
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        // прокрутка пальцем выключена: список всё равно прыгает к новому сообщению сам, а включённая
-        // прокрутка съедала все касания на своей полосе (400dp во всю высоту поверх превью) — даже
-        // пустой чат делал левую часть кадра мёртвой, и оверлеи там было не ухватить
-        userScrollEnabled = false,
-    ) {
-        items(items = messages.asReversed(), key = { it.id }) { message ->
-            ChatMessageRow(
-                message,
-                showNicknames,
-                showBadges,
-                fontSizeSp,
-                bgAlpha,
-                fadeTopEnabled,
-                viewportTopPx,
-                viewportHeightPx,
-                // placementSpec — плавный «отъезд вверх» уже показанных сообщений (безопасно
-                // сочетать с scrollToItem() выше именно потому, что тот мгновенный — см. KDoc файла)
-                modifier = Modifier.animateItem(
-                    fadeInSpec = tween(durationMillis = ENTER_FADE_MS, easing = FastOutSlowInEasing),
-                    placementSpec = tween(durationMillis = PLACEMENT_MS, easing = FastOutSlowInEasing),
-                    fadeOutSpec = tween(durationMillis = EXIT_FADE_MS, easing = FastOutSlowInEasing),
-                ),
-            )
+    Layout(
+        modifier = modifier.clipToBounds(),
+        content = {
+            messages.forEach { message ->
+                key(message.id) { ChatMessageRow(message, showNicknames, showBadges, fontSizeSp, opacityPercent) }
+            }
+        },
+    ) { measurables, constraints ->
+        val gap = GAP.roundToPx()
+        val height = constraints.maxHeight
+        val line = Constraints(maxWidth = constraints.maxWidth)
+        val shown = ArrayList<Pair<Placeable, Int>>()
+        var top = height
+        for (measurable in measurables.asReversed()) {
+            val row = measurable.measure(line)
+            // обрезанная строка сверху не читается; единственное сообщение показываем каким есть
+            if (shown.isNotEmpty() && top - row.height < 0) break
+            top -= row.height
+            shown += row to top
+            top -= gap
+            if (top <= 0) break
+        }
+        layout(constraints.maxWidth, height) {
+            for ((row, y) in shown) {
+                if (!fadeTopEnabled) {
+                    row.placeRelative(0, y)
+                } else {
+                    val center = (y + row.height / 2f) / (height / 2f)
+                    row.placeRelativeWithLayer(0, y) { alpha = center.coerceIn(FADE_MIN_ALPHA, 1f) }
+                }
+            }
         }
     }
 }
@@ -121,38 +93,46 @@ private fun ChatMessageRow(
     showNicknames: Boolean,
     showBadges: Boolean,
     fontSizeSp: Int,
-    bgAlpha: Float,
-    fadeTopEnabled: Boolean,
-    viewportTopPx: Float,
-    viewportHeightPx: Int,
-    modifier: Modifier = Modifier,
+    opacityPercent: Int,
 ) {
-    val nameColor = message.author.color?.let { Color(it) } ?: DiscordColors.accent
-    val inlineContent = HashMap<String, InlineTextContent>()
+    val line = remember(message, showNicknames, showBadges) { chatLine(message, showNicknames, showBadges) }
+    Text(
+        text = line.text,
+        inlineContent = line.images,
+        modifier = Modifier
+            .background(DiscordColors.background.copy(alpha = opacityPercent.coerceIn(0, 100) / 100f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        color = Color.White,
+        style = TextStyle(
+            fontSize = fontSizeSp.sp,
+            lineHeight = 1.3.em,
+            // на плотной подложке буквы и так видны, тень нужна только поверх самой картинки
+            shadow = if (opacityPercent < SHADOW_BELOW_PERCENT) Shadow(Color.Black, Offset(0f, 1f), blurRadius = 3f) else null,
+        ),
+    )
+}
+
+private class ChatLine(val text: AnnotatedString, val images: Map<String, InlineTextContent>)
+
+private fun chatLine(message: ChatEvent.Message, showNicknames: Boolean, showBadges: Boolean): ChatLine {
+    val images = HashMap<String, InlineTextContent>()
+    val bold = SpanStyle(fontWeight = FontWeight.Bold)
     val text = buildAnnotatedString {
         if (showBadges) {
             var anyImage = false
             message.author.badges.forEach { badge ->
-                val url = badge.imageUrl
-                if (url != null) {
-                    val key = "badge_${badge.setId}_${badge.version}"
-                    inlineContent[key] = badgeInline(url, badge.setId)
-                    appendInlineContent(key, badge.setId)
-                    append(" ")
-                    anyImage = true
-                }
+                val url = badge.imageUrl ?: return@forEach
+                val key = "badge_${badge.setId}_${badge.version}"
+                images[key] = badgeInline(url, badge.setId)
+                appendInlineContent(key, badge.setId)
+                append(" ")
+                anyImage = true
             }
-            // текстовый фолбэк, если картинок значков нет (не загрузились/не залогинен)
-            if (!anyImage) {
-                message.author.primaryRole?.let { role ->
-                    withStyle(SpanStyle(color = DiscordColors.accent, fontWeight = FontWeight.Bold)) {
-                        append("[${roleTag(role)}] ")
-                    }
-                }
-            }
+            // картинок нет (не загрузились или не вошли в Twitch) — словом
+            if (!anyImage) message.author.primaryRole?.let { role -> withStyle(bold) { append("[${roleTag(role)}] ") } }
         }
         if (showNicknames) {
-            withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Bold)) {
+            withStyle(bold.copy(color = message.author.color?.let { Color(it) } ?: DiscordColors.link)) {
                 append(message.author.displayName)
             }
             append(": ")
@@ -162,80 +142,25 @@ private fun ChatMessageRow(
                 is MessageFragment.Emote -> {
                     val url = fragment.imageUrl
                     if (url != null) {
-                        inlineContent[fragment.id] = emoteInline(url, fragment.name)
+                        images[fragment.id] = emoteInline(url, fragment.name)
                         appendInlineContent(fragment.id, fragment.name)
                     } else {
                         append(fragment.name)
                     }
                 }
-
-                is MessageFragment.Mention ->
-                    withStyle(SpanStyle(color = DiscordColors.accent, fontWeight = FontWeight.Bold)) {
-                        append("@${fragment.name}")
-                    }
-
+                is MessageFragment.Mention -> withStyle(bold) { append("@${fragment.name}") }
                 is MessageFragment.Text -> append(fragment.rawText)
             }
         }
     }
-    var fadeAlpha by remember(message.id) { mutableFloatStateOf(1f) }
-    // animateItem() умеет плавно сдвигать УЖЕ показанное сообщение (есть «была/стала» позиция),
-    // но у новой строки такой пары нет — она просто рисуется на своём месте. Поэтому въезд снизу
-    // делаем сами: стартуем со смещением вниз на фиксированную высоту и едем к нулю; нижний край
-    // LazyColumn обрежет лишнее — снаружи это выглядит как «выезжает из-под низа».
-    val density = LocalDensity.current
-    val slideOffsetPx = remember(message.id) { Animatable(with(density) { ENTER_SLIDE_DP.dp.toPx() }) }
-    LaunchedEffect(message.id) {
-        slideOffsetPx.animateTo(0f, animationSpec = tween(durationMillis = ENTER_SLIDE_MS, easing = FastOutSlowInEasing))
-    }
-    Text(
-        text = text,
-        inlineContent = inlineContent,
-        modifier = modifier
-            .then(
-                if (fadeTopEnabled) {
-                    Modifier.onGloballyPositioned { coords ->
-                        val centerY = coords.positionInRoot().y - viewportTopPx + coords.size.height / 2f
-                        val halfHeight = viewportHeightPx / 2f
-                        fadeAlpha = if (halfHeight <= 0f || centerY >= halfHeight) {
-                            1f
-                        } else {
-                            (centerY / halfHeight).coerceIn(FADE_MIN_ALPHA, 1f)
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            // альфа целиком на composited-результат — иначе картинки эмоутов/значков не гаснут вместе с фоном
-            .graphicsLayer {
-                alpha = if (fadeTopEnabled) fadeAlpha else 1f
-                translationY = slideOffsetPx.value
-            }
-            .clip(RoundedCornerShape(6.dp))
-            .background(DiscordColors.background.copy(alpha = bgAlpha))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        color = DiscordColors.textPrimary,
-        style = TextStyle(
-            fontSize = fontSizeSp.sp,
-            // тень ради читаемости поверх яркого видео
-            shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 3f),
-        ),
-    )
+    return ChatLine(text, images)
 }
 
-// ниже неё сообщения не гаснут совсем — остаются читаемыми у самого верха оверлея
+private val GAP = 4.dp
+
+// ниже неё сообщения не гаснут совсем — остаются читаемыми у самого верха
 private const val FADE_MIN_ALPHA = 0.15f
-
-private const val ENTER_FADE_MS = 300
-private const val EXIT_FADE_MS = 250
-
-// «отъезд вверх» уже показанных сообщений, когда новое отжимает их с места
-private const val PLACEMENT_MS = 450
-
-// въезд снизу у самого нового сообщения: с какой высоты стартует и сколько это едет
-private const val ENTER_SLIDE_DP = 28
-private const val ENTER_SLIDE_MS = 350
+private const val SHADOW_BELOW_PERCENT = 60
 
 // эмоут как inline-картинка размером ~1.5 строки, тянется Coil'ом с CDN Twitch
 private fun emoteInline(url: String, name: String): InlineTextContent = InlineTextContent(

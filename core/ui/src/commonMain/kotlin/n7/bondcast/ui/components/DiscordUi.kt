@@ -3,52 +3,72 @@ package n7.bondcast.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.ButtonShape
 import n7.bondcast.DiscordColors
+import n7.bondcast.core.ui.generated.resources.Res
+import n7.bondcast.core.ui.generated.resources.street_back
+import n7.bondcast.core.ui.generated.resources.street_info
 import n7.bondcast.ui.street.BackIcon
 import n7.bondcast.ui.street.BackIconSize
 import n7.bondcast.ui.street.InfoIcon
 import n7.bondcast.ui.street.InfoIconSize
+import n7.bondcast.ui.street.StreetSwitch
 import n7.bondcast.ui.street.StreetTooltip
+import n7.bondcast.ui.street.streetBody
+import n7.bondcast.ui.street.streetClickable
 import n7.bondcast.ui.street.streetLabel
+import n7.bondcast.ui.street.streetPress
 import n7.bondcast.ui.street.streetTitle
 import n7.bondcast.ui.street.upper
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun DiscordTopBar(
@@ -64,11 +84,13 @@ public fun DiscordTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
+            val description = stringResource(Res.string.street_back)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onBack)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .size(width = 44.dp, height = 48.dp)
+                    .streetClickable(ButtonShape, onClick = onBack)
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
             ) {
                 BackIcon(color = DiscordColors.textPrimary, modifier = Modifier.size(BackIconSize))
             }
@@ -79,8 +101,8 @@ public fun DiscordTopBar(
         Text(
             text = title.upper(),
             color = DiscordColors.textPrimary,
-            style = streetTitle.copy(fontSize = 22.sp),
-            modifier = Modifier.weight(1f),
+            style = streetTitle.copy(fontSize = 21.sp),
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         if (trailing != null) {
             trailing()
@@ -93,9 +115,9 @@ public fun DiscordTopBar(
 public fun SectionLabel(text: String) {
     Text(
         text = text.upper(),
-        color = DiscordColors.accent,
-        style = streetLabel.copy(fontSize = 12.sp),
-        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp, top = 8.dp),
+        color = DiscordColors.textPrimary,
+        style = streetLabel.copy(fontSize = 13.sp),
+        modifier = Modifier.padding(start = 8.dp, bottom = 8.dp, top = 6.dp).semantics { heading() },
     )
 }
 
@@ -125,15 +147,16 @@ private val InfoButtonTouchSize = 28.dp
 /** Значок ⓘ, по тапу открывающий всплывающую подсказку с треугольником-указателем на себя. */
 @Composable
 public fun InfoButton(info: String, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val description = stringResource(Res.string.street_info)
     Box(
         modifier = modifier
             .size(InfoButtonTouchSize)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = { expanded = !expanded }),
+            .streetClickable(CircleShape) { expanded = !expanded }
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        InfoIcon(color = DiscordColors.textMuted, modifier = Modifier.size(InfoIconSize))
+        InfoIcon(color = DiscordColors.textSecondary, modifier = Modifier.size(InfoIconSize))
         if (expanded) {
             StreetTooltip(text = info, onDismissRequest = { expanded = false })
         }
@@ -152,8 +175,8 @@ private fun FieldLabel(label: String, info: String?) {
     ) {
         Text(
             text = label,
-            color = DiscordColors.textMuted,
-            style = MaterialTheme.typography.labelMedium,
+            color = DiscordColors.textSecondary,
+            style = MaterialTheme.typography.labelLarge,
         )
         if (info != null) {
             Spacer(Modifier.width(6.dp))
@@ -352,9 +375,9 @@ public fun DiscordHint(
 private fun BoundButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(ButtonShape)
+            .heightIn(min = 48.dp)
+            .streetClickable(ButtonShape, onClick = onClick)
             .background(DiscordColors.elevated)
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -384,39 +407,54 @@ public fun DiscordSegmentedRow(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                color = DiscordColors.textMuted,
-                style = MaterialTheme.typography.labelMedium,
+                color = DiscordColors.textSecondary,
+                style = MaterialTheme.typography.labelLarge,
             )
             if (info != null) {
                 Spacer(Modifier.width(6.dp))
                 InfoButton(info)
             }
         }
-        Row(
-            modifier = Modifier
-                .background(DiscordColors.inputBackground, ButtonShape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            options.forEachIndexed { index, option ->
-                val selected = index == selectedIndex
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = if (selected) DiscordColors.blurple else Color.Transparent,
-                            shape = ButtonShape,
-                        )
-                        .clickable { onSelect(index) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option,
-                        color = if (selected) DiscordColors.onAccent else DiscordColors.textSecondary,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    )
-                }
+        DiscordSegment(options, selectedIndex, onSelect, fill = false)
+    }
+}
+
+/** Выбор одного из нескольких. [fill] — поделить всю ширину поровну. */
+@Composable
+public fun DiscordSegment(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    fill: Boolean = true,
+) {
+    Row(
+        modifier = modifier
+            .height(IntrinsicSize.Min)
+            .background(DiscordColors.inputBackground, SegmentShape)
+            .padding(3.dp)
+            .selectableGroup(),
+    ) {
+        options.forEachIndexed { index, option ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .then(if (fill) Modifier.weight(1f) else Modifier)
+                    .fillMaxHeight()
+                    .heightIn(min = 44.dp)
+                    .streetClickable(ButtonShape, role = Role.RadioButton) { onSelect(index) }
+                    .background(if (selected) DiscordColors.accent else Color.Transparent)
+                    .semantics { this.selected = selected }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = option,
+                    color = if (selected) DiscordColors.onAccent else DiscordColors.textSecondary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
@@ -429,38 +467,39 @@ public fun DiscordSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     info: String? = null,
     enabled: Boolean = true,
+    /** Одной строкой, что изменится. */
+    description: String? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) DiscordColors.textPrimary else DiscordColors.textMuted,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        if (info != null) {
-            InfoButton(info)
-            Spacer(Modifier.width(8.dp))
+    val source = remember { MutableInteractionSource() }
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .streetPress(source, ButtonShape)
+                .toggleable(checked, source, indication = null, enabled, Role.Switch, onCheckedChange)
+                .heightIn(min = 48.dp)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = label,
+                    color = if (enabled) DiscordColors.textPrimary else DiscordColors.textMuted,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (description != null) Text(description, color = DiscordColors.textSecondary, style = streetBody)
+            }
+            Spacer(Modifier.width(12.dp))
+            StreetSwitch(checked, enabled = enabled)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = DiscordColors.onAccent,
-                checkedTrackColor = DiscordColors.blurple,
-                checkedBorderColor = DiscordColors.blurple,
-                uncheckedThumbColor = DiscordColors.textSecondary,
-                uncheckedTrackColor = DiscordColors.inputBackground,
-                uncheckedBorderColor = DiscordColors.divider,
-            ),
-        )
+        if (info != null) {
+            Spacer(Modifier.width(4.dp))
+            InfoButton(info)
+        }
     }
 }
+
+private val SegmentShape = RoundedCornerShape(10.dp)
 
 @Composable
 public fun StatusDot(color: Color) {

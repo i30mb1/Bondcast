@@ -25,6 +25,7 @@ internal class SrtlaClientImpl(private val context: Context, private val homeSea
 
     private val _links = MutableStateFlow<List<LinkInfo>>(emptyList())
     override val links: StateFlow<List<LinkInfo>> = _links.asStateFlow()
+    override val traffic = SessionTraffic()
 
     override suspend fun start(target: SrtlaTarget): Int = withContext(Dispatchers.IO) {
         loop?.let { runCatching { it.stop() } }
@@ -36,6 +37,7 @@ internal class SrtlaClientImpl(private val context: Context, private val homeSea
             scheduler = scheduler,
             provider = networkProvider(context),
             homeSearch = homeSearch,
+            traffic = traffic,
             onLinksSnapshot = { snapshot -> if (epoch == startEpoch) _links.value = snapshot },
         )
         val port = newLoop.start()

@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
@@ -83,6 +84,7 @@ class SilentServerTest {
             srtlaClient = object : SrtlaClient {
                 private var moved = 0
                 override val links = MutableStateFlow(emptyList<LinkInfo>())
+                override val traffic = SessionTraffic()
                 override suspend fun start(target: SrtlaTarget): Int = 4_000
                 override suspend fun newEntrance(): SrtlaEntrance? =
                     if (relayMoves) SrtlaEntrance("127.10.1.${++moved}", 5_000 + moved) else null

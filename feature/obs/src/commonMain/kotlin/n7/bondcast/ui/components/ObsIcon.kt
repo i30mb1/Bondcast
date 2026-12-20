@@ -14,16 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import n7.bondcast.DiscordColors
-import n7.bondcast.obs.ObsPhase
-
-/** Цвет статуса пульта OBS: красит точку в панели. */
-public fun obsPhaseColor(phase: ObsPhase): Color = when (phase) {
-    ObsPhase.Connected -> DiscordColors.green
-    ObsPhase.Connecting, is ObsPhase.Retrying -> DiscordColors.yellow
-    ObsPhase.AuthFailed -> DiscordColors.danger
-    ObsPhase.Disconnected -> DiscordColors.textMuted
-}
 
 private const val OBS_TEXT = "OBS"
 

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.bonding.net.HomeLinks
@@ -53,6 +54,7 @@ internal class LinkIoLoop(
     private val clock: () -> Long = { System.nanoTime() },
     /** null — домашний адрес не ищем. */
     homeSearch: HomeSearch? = null,
+    private val traffic: SessionTraffic = SessionTraffic(),
     private val onLinksSnapshot: (List<LinkInfo>) -> Unit = {},
 ) : SchedulerActionSink,
     HomeLinksPort<Network> {
@@ -228,7 +230,7 @@ internal class LinkIoLoop(
             val channel = openChannel(network, dest)
             val key = channel.register(selector, SelectionKey.OP_READ)
             val id = nextLinkId++
-            val link = BondingLink(id, network, uplink.transport, channel, key)
+            val link = BondingLink(id, network, uplink.transport, channel, key, traffic.counter(uplink.transport))
             key.attach(link)
             links[id] = link
             Log.i(TAG, "link #$id up: ${uplink.transport} → ${channel.remoteAddress}${if (home != null) " (домашний адрес)" else ""}")
@@ -323,7 +325,7 @@ internal class LinkIoLoop(
             sendBuf.flip()
             val sent = link.channel.write(sendBuf)
             if (sent > 0) {
-                link.bytesSent += sent
+                link.onSent(sent)
                 true
             } else {
                 false

@@ -1,16 +1,8 @@
 package n7.bondcast.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,18 +13,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,40 +31,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.qr.generated.resources.*
-import androidx.compose.ui.platform.LocalUriHandler
 import n7.bondcast.qr.QrPayload
-import n7.bondcast.ui.BackHandler
 import n7.bondcast.qr.qrPayloadParser
+import n7.bondcast.ui.BackHandler
 import n7.bondcast.ui.street.BackIcon
 import n7.bondcast.ui.street.InfoIcon
-import n7.bondcast.ui.street.SpringAppear
 import n7.bondcast.ui.street.StreetShape
 import n7.bondcast.ui.street.StreetTooltip
-import n7.bondcast.ui.street.pressBounce
 import n7.bondcast.ui.street.streetButton
+import n7.bondcast.ui.street.streetClickable
 import n7.bondcast.ui.street.streetLabel
 import n7.bondcast.ui.street.streetTitle
 import n7.bondcast.ui.street.streetUnit
 import n7.bondcast.ui.street.streetValue
 import n7.bondcast.ui.street.upper
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Состояния экрана. Цвет рамки окна и есть индикатор: акцент — ищем,
@@ -152,7 +139,6 @@ public fun QrScannerScreen(
                 ScanWindow(
                     size = windowSize,
                     color = frameColor,
-                    animated = state is ScanUiState.Scanning,
                     glyph = if (state is ScanUiState.Failed) {
                         { NoCameraIcon(DiscordColors.danger, Modifier.size(34.dp)) }
                     } else {
@@ -202,7 +188,7 @@ public fun QrScannerScreen(
                     ScanningFooter()
                 }
 
-                is ScanUiState.Found -> SpringAppear {
+                is ScanUiState.Found -> {
                     if (state.payload is QrPayload.Unknown) {
                         UnknownCard(onRetry = ::retry)
                     } else {
@@ -229,7 +215,6 @@ public fun QrScannerScreen(
 private fun ScanWindow(
     size: Dp,
     color: Color,
-    animated: Boolean,
     glyph: (@Composable () -> Unit)? = null,
 ) {
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -240,7 +225,6 @@ private fun ScanWindow(
                 .border(1.dp, color.copy(alpha = 0.27f), WindowShape),
         )
         WindowCorners(color, Modifier.fillMaxSize())
-        if (animated) SweepLine(color, size)
         glyph?.invoke()
     }
 }
@@ -298,37 +282,6 @@ private fun WindowCorners(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Бегущая линия: гаснет у краёв, чтобы не выглядела упирающейся в рамку. */
-@Composable
-private fun SweepLine(color: Color, windowSize: Dp) {
-    val transition = rememberInfiniteTransition(label = "scan")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "sweep",
-    )
-    val fade = 0.12f
-    val alpha = when {
-        progress < fade -> progress / fade
-        progress > 1f - fade -> (1f - progress) / fade
-        else -> 1f
-    }
-    Box(modifier = Modifier.fillMaxSize().padding(6.dp).clipToBounds()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .offset(y = (windowSize - 14.dp) * progress)
-                .alpha(alpha)
-                .background(Brush.horizontalGradient(listOf(Color.Transparent, color, Color.Transparent))),
-        )
-    }
-}
-
 /* ───────────────────────── рейл и подвал ───────────────────────── */
 
 @Composable
@@ -381,10 +334,10 @@ private fun ScanningFooter() {
                 .background(DiscordColors.plate)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
-            PulsingDot()
+            Box(Modifier.size(7.dp).background(DiscordColors.accent, CircleShape))
             Text(
                 text = stringResource(Res.string.qr_scanner_aim_label).upper(),
-                color = DiscordColors.accent,
+                color = DiscordColors.textPrimary,
                 style = streetButton,
             )
         }
@@ -410,12 +363,9 @@ private fun ScanningFooter() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
-                .clip(StreetShape)
+                .streetClickable(StreetShape) { runCatching { uriHandler.openUri(landingUrl) } }
                 .background(DiscordColors.inputBackground)
                 .border(1.dp, DiscordColors.divider, StreetShape)
-                .clickable {
-                    runCatching { uriHandler.openUri(landingUrl) }
-                }
                 .padding(horizontal = 14.dp, vertical = 13.dp),
         ) {
             Text(
@@ -426,26 +376,6 @@ private fun ScanningFooter() {
             ArrowIcon(DiscordColors.link, Modifier.size(16.dp))
         }
     }
-}
-
-@Composable
-private fun PulsingDot() {
-    val transition = rememberInfiniteTransition(label = "blip")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "blipAlpha",
-    )
-    Box(
-        modifier = Modifier
-            .size(7.dp)
-            .alpha(alpha)
-            .background(DiscordColors.accent, CircleShape),
-    )
 }
 
 /* ───────────────────────── карточки состояний ───────────────────────── */
@@ -504,7 +434,7 @@ private fun ResultCard(
                 .border(1.dp, DiscordColors.divider, StreetShape)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Text(text = source.upper(), color = DiscordColors.accent, style = streetLabel)
+            Text(text = source.upper(), color = DiscordColors.textPrimary, style = streetLabel)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text = value, color = DiscordColors.textPrimary, style = streetValue)
                 if (port != null) {
@@ -522,8 +452,8 @@ private fun ResultCard(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoIcon(DiscordColors.textMuted, Modifier.size(16.dp))
-            Text(text = note, color = DiscordColors.textMuted, style = MaterialTheme.typography.bodySmall)
+            InfoIcon(DiscordColors.textSecondary, Modifier.size(16.dp))
+            Text(text = note, color = DiscordColors.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -590,7 +520,7 @@ private fun CameraFailurePanel(busy: Boolean, onBack: () -> Unit) {
 private fun StateColumn(content: @Composable () -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 16.dp),
     ) {
         content()
     }
@@ -629,14 +559,11 @@ private fun BigButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .pressBounce(interaction)
-            .clip(BigButtonShape)
+            .streetClickable(BigButtonShape, onClick = onClick)
             .background(background)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Text(text = text.upper(), color = textColor, style = streetButton)
@@ -650,24 +577,16 @@ private fun QrRailButton(
     enabled: Boolean = true,
     glyph: @Composable (Color) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .pressBounce(interaction)
             .size(RailButtonSize)
-            .clip(RailButtonShape)
+            .streetClickable(RailButtonShape, enabled = enabled, onClick = onClick)
             .background(if (active) DiscordColors.accent else DiscordColors.plate)
             .border(
                 width = 2.dp,
                 color = if (active) DiscordColors.accent else DiscordColors.iconBorder,
                 shape = RailButtonShape,
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick,
             ),
     ) {
         glyph(

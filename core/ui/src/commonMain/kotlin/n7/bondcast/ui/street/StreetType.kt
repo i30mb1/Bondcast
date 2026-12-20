@@ -20,6 +20,22 @@ public val streetLabel: TextStyle = TextStyle(
     letterSpacing = 0.8.sp,
 )
 
+/** Подпись строки в окне. */
+public val streetRow: TextStyle = TextStyle(
+    fontWeight = FontWeight.Black,
+    fontStyle = FontStyle.Italic,
+    fontSize = 14.sp,
+    letterSpacing = 0.4.sp,
+)
+
+/** Надпись на плашке выбора. */
+public val streetChip: TextStyle = TextStyle(
+    fontWeight = FontWeight.Black,
+    fontStyle = FontStyle.Italic,
+    fontSize = 13.sp,
+    letterSpacing = 0.6.sp,
+)
+
 public val streetButton: TextStyle = TextStyle(
     fontWeight = FontWeight.Black,
     fontStyle = FontStyle.Italic,
@@ -36,13 +52,13 @@ public val streetValue: TextStyle = TextStyle(
 public val streetUnit: TextStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontWeight = FontWeight.Normal,
-    fontSize = 11.sp,
+    fontSize = 12.sp,
 )
 
 /** Единый размер «обычного» текста в street-панелях: статусы, подписи, инлайн-значения степперов. */
 public val streetBody: TextStyle = TextStyle(
-    fontWeight = FontWeight.Medium,
-    fontSize = 13.sp,
+    fontSize = 14.sp,
+    lineHeight = 19.sp,
 )
 
 public fun String.upper(): String = uppercase()

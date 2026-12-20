@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,12 +32,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.settings.forAir
 import n7.bondcast.thermal.ThermalMitigations
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrController
@@ -153,16 +156,19 @@ public class StreamController(
             }
         }
         scope.launch {
-            val s = settingsRepository.settings.first()
-            _latencyMs.value = s.latencyMs
-            _maxBitrateKbps.value = s.videoBitrateKbps
-            _abrEnabled.value = s.abrEnabled
-            _minBitrateKbps.value = s.minVideoBitrateKbps
+            // у новичка пределы автоматические. Включил «Эксперта» — панель сразу показывает его собственные, иначе первое же
+            // нажатие «+» записало бы поверх них чужое число
+            settingsRepository.settings.distinctUntilChangedBy { it.expertMode }.collect { saved ->
+                if (!isSessionActive) showLimits(saved.forAir())
+            }
         }
     }
 
     /** Живые линки бондинга (пусто, когда бондинг выключен или не запущен). */
     val links: StateFlow<List<LinkInfo>> get() = srtlaClient.links
+
+    /** Сколько унесла каждая сеть за этот эфир, а после него — за прошедший. */
+    val traffic: SessionTraffic get() = srtlaClient.traffic
 
     private var sessionJob: Job? = null
 
@@ -228,12 +234,17 @@ public class StreamController(
         }
     }
 
-    private suspend fun runSession() = coroutineScope {
-        val settings = settingsRepository.settings.first()
+    private fun showLimits(settings: StreamSettings) {
         _latencyMs.value = settings.latencyMs
         _maxBitrateKbps.value = settings.videoBitrateKbps
         _abrEnabled.value = settings.abrEnabled
         _minBitrateKbps.value = settings.minVideoBitrateKbps
+    }
+
+    private suspend fun runSession() = coroutineScope {
+        val settings = settingsRepository.settings.first().forAir()
+        showLimits(settings)
+        srtlaClient.traffic.reset()
         foreground.start()
         observer.onSessionStart(settings)
         val arrivals = MutableStateFlow(0)

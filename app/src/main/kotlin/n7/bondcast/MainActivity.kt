@@ -198,6 +198,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         )
         StreamScreen(
             controller = graph.streamController,
+            linkWatch = graph.linkWatch,
             settings = currentSettings,
             onOpenSettings = { showSettings = true },
             onUpdateSettings = { new -> scope.launch { graph.settingsRepository.save(new) } },

@@ -4,29 +4,19 @@
     <string name="overlays_panel_title">Overlays</string>
     <string name="overlays_info_main">Everything burned into the frame itself. Baked-in overlays reach viewers on any platform and survive recording — no browser source on the receiving side.</string>
 
-    <!-- StickerBadge / GoLiveButton (StreetRail.kt) -->
+    <!-- StickerBadge / GoLiveButton (Sticker.kt) -->
     <string name="stream_status_offline">Offline</string>
     <string name="stream_status_connecting">Connecting…</string>
     <string name="stream_status_live">Live</string>
-    <string name="stream_status_reconnecting">Reconnect #%1$d</string>
+    <string name="stream_status_reconnecting">Reconnecting…</string>
     <string name="stream_golive_start">Go live</string>
     <string name="stream_golive_stop">End stream</string>
 
-    <!-- ConnectionHealthChip (HealthChip.kt) -->
-    <string name="stream_health_ok">Signal: great</string>
-    <string name="stream_health_warn">Signal: shaky</string>
-    <string name="stream_health_bad">Signal: dying</string>
-
-    <!-- StatsPanel / HudStats (StreamScreen.kt) -->
-    <string name="stream_stats_title">Stats</string>
+    <!-- ExpertStats.kt -->
     <string name="stream_max_bitrate_label">Max bitrate</string>
-    <string name="stream_thermal_cap_text">Thermal throttling caps it at %1$d kbps</string>
-    <string name="stream_latency_label">Latency</string>
-    <string name="stream_abr_label">Adaptive bitrate (ABR)</string>
-    <string name="stream_abr_on">On</string>
-    <string name="stream_abr_off">Off</string>
-    <string name="stream_abr_min_text">min %1$d</string>
-    <string name="stream_abr_min_auto">min: auto</string>
+    <string name="stream_latency_label">Latency, ms</string>
+    <string name="stream_abr_label">Auto bitrate (ABR)</string>
+    <string name="stream_abr_min_auto">auto</string>
 
     <string name="stream_stat_bitrate_label">Outgoing bitrate</string>
     <string name="stream_stat_bitrate_target">target %1$d kbps</string>
@@ -49,16 +39,8 @@
     <string name="stream_info_retrans">How many times SRT resent packets due to loss (see Loss next door). This is the safety net doing its job, not a disaster.\nA little is SRT working as intended. A lot, constantly, means the network doesn't have room for this bitrate.\n\nIf it's constant:\n• lower the bitrate or turn on ABR\n• switch to a less crowded network</string>
     <string name="stream_info_bandwidth">SRT's estimate of how much more the pipe could carry on top of what you're already sending. It's a rough guide, not a health indicator — that's why it has no color.\n\nHow to read it:\n• keep your bitrate around 30% below this number\n• on mobile and with bonding this number jitters around — don't take it too literally</string>
     <string name="stream_info_encoder">How far encoding is lagging behind real time — is the phone actually keeping up compressing frames from the camera.\nClimbing = the phone can't keep up (overheating, or the bitrate is too ambitious), and the viewer gets stutters. The network is NOT the culprit here.\n\nWhat to do:\n• lower "Max bitrate"\n• let the phone cool down, turn off the preview\n• drop the resolution or frame rate</string>
-    <string name="stream_info_max_bitrate">The quality ceiling: we never go above this bitrate. ABR and thermal throttling both operate UNDER it.\n\nChangeable live (in 500 kbps steps), no need to hit Stop:\n• network holding up confidently — raise it for a sharper picture\n• consistently struggling — lower it</string>
+    <string name="stream_info_max_bitrate">The quality ceiling: we never go above this bitrate. ABR operates UNDER it.\n\nChangeable live (in 500 kbps steps), no need to hit Stop:\n• network holding up confidently — raise it for a sharper picture\n• consistently struggling — lower it</string>
     <string name="stream_info_abr">Steers the bitrate itself on the fly: pipe can't keep up, it backs off; things ease up, it climbs back toward "Max bitrate." A gentle quality dip instead of a frozen frame.\n\nHow to use it:\n• on/off and "min" are changeable live\n• "min: auto" — on a network that's barely breathing it drops as low as it takes to keep the sound alive\n• your own "min" number is a hard floor — it won't cut below that\n• turn it off and the bitrate just holds steady at "Max bitrate"</string>
-
-    <!-- LinksPanel transport labels -->
-    <string name="stream_link_spare">standby</string>
-    <string name="stream_transport_wifi">WiFi</string>
-    <string name="stream_transport_cellular">Cellular</string>
-    <string name="stream_transport_ethernet">Ethernet</string>
-    <string name="stream_transport_relay">Bondlink</string>
-    <string name="stream_transport_unknown">Network</string>
 
     <!-- Camera option labels (StreamPackEngine.kt, resolved via Context.getString, not @Composable) -->
     <string name="stream_camera_front">Front</string>
@@ -73,9 +55,78 @@
     <string name="stream_trouble_silent_text">Check the server computer: is it on, on this network, and is the server started (start.bat)? If so, open the panel, it shows what's broken. The phone keeps trying on its own.</string>
     <string name="stream_trouble_silent_access_text">Check the server computer: is it on, on this network, and is the server started (start.bat)? Also check that Bondcast has access: Settings → Privacy &amp; Security → Local Network. The phone keeps trying on its own.</string>
     <string name="stream_trouble_password_title">The server password has changed</string>
-    <string name="stream_trouble_password_text">Scan the panel's code again: settings → the camera icon next to the server address. Then tap "End stream" and go live again.</string>
+    <string name="stream_trouble_password_text">Scan the code from the panel again: settings → Scan QR. Then tap End stream and go live again.</string>
     <string name="stream_trouble_refuses_title">The server isn't taking the stream</string>
     <string name="stream_trouble_refuses_text">The computer answers, but the stream doesn't get through. Open the panel on the computer: it shows what's broken and what to click.</string>
     <string name="stream_trouble_access_title">No access to your home network</string>
     <string name="stream_trouble_access_text">Android blocks the app from reaching the server on your home network. Allow "Nearby devices": phone settings → Apps → Bondcast → Permissions.</string>
+
+    <!-- Networks, notices and the button rail -->
+    <string name="rail_camera">Camera</string>
+    <string name="rail_camera_dark">It is dark, night mode is available</string>
+    <string name="rail_link">Connection</string>
+    <string name="rail_link_good">Connection is great</string>
+    <string name="rail_link_warn">Connection has problems</string>
+    <string name="rail_link_bad">Connection is lost</string>
+    <string name="rail_heat">Heat</string>
+    <string name="rail_heat_hot">Phone is getting hot</string>
+    <string name="rail_obs">OBS remote</string>
+    <string name="rail_chat">Chat</string>
+    <string name="rail_overlays">Overlays</string>
+    <string name="rail_settings">Settings</string>
+    <string name="link_title">Connection</string>
+    <string name="link_title_good">Great connection</string>
+    <string name="link_title_weak">Weak connection</string>
+    <string name="link_title_silent">One network is no help</string>
+    <string name="link_title_broken">Connection lost</string>
+    <string name="link_title_connecting">Connecting</string>
+    <string name="link_idle">Once you are live, this shows which networks carry the stream and how much each one has sent.</string>
+    <string name="link_after">The stream is over. Here is how much each network has sent.</string>
+    <string name="link_connecting">The phone is connecting to the server.</string>
+    <string name="link_broken">The phone is reconnecting on its own.</string>
+    <string name="link_weak">The network can't keep up. The picture gets sharper once the connection recovers.</string>
+    <string name="link_through_one">going out now over one network</string>
+    <string name="link_through_two">going out now over two networks</string>
+    <string name="link_through_many">going out now over several networks</string>
+    <string name="link_through_phone_choice">going out now over the one network the phone picked</string>
+    <string name="unit_mbps">%1$s Mbps</string>
+    <string name="unit_mb_less">less than 1 MB</string>
+    <string name="unit_mb">%1$d MB</string>
+    <string name="unit_gb">%1$s GB</string>
+    <string name="network_carried">%1$s this stream</string>
+    <string name="network_carried_mobile">%1$s of mobile data</string>
+    <string name="network_state_spare">standing by</string>
+    <string name="network_state_connecting">connecting</string>
+    <string name="network_state_silent">no answer</string>
+    <string name="network_state_gone">disconnected</string>
+    <string name="network_why_spare">Takes over if the other network can't cope.</string>
+    <string name="network_why_silent">The server does not answer over this network.</string>
+    <string name="network_why_silent_wifi">The server does not answer over this network. In a cafe you may need to sign in on the Wi-Fi page.</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_cellular">Cellular</string>
+    <string name="network_cellular_list">cellular</string>
+    <string name="network_cellular_via">cellular</string>
+    <string name="network_cable">Cable</string>
+    <string name="network_cable_list">cable</string>
+    <string name="network_relay">Bondlink</string>
+    <string name="network_other">Another network</string>
+    <string name="network_other_list">another network</string>
+    <string name="network_other_via">another network</string>
+    <string name="network_and">%1$s and %2$s</string>
+    <string name="notice_work_one">Streaming over %1$s</string>
+    <string name="notice_work_many">%1$s are working</string>
+    <string name="notice_backup">If one network drops, the stream carries on over the other.</string>
+    <string name="notice_no_backup">Connect a second network and the stream survives if this one drops.</string>
+    <string name="notice_lost">%1$s is gone</string>
+    <string name="notice_lost_f">%1$s is gone</string>
+    <string name="notice_back">%1$s is back</string>
+    <string name="notice_back_f">%1$s is back</string>
+    <string name="notice_goes_via">The stream goes over %1$s.</string>
+    <string name="notice_no_use">%1$s is no help</string>
+    <string name="notice_no_use_wifi">The stream goes over %1$s. In a cafe you may need to sign in on the Wi-Fi page.</string>
+    <string name="notice_no_use_text">The stream goes over %1$s. The server does not answer over this network.</string>
+    <string name="preview_off_title">Picture on screen is off</string>
+    <string name="preview_off_text">Viewers see the stream as usual.</string>
+    <string name="preview_off_restore">Show the picture</string>
+    <string name="stream_abr_min_label">No lower than</string>
 </resources>

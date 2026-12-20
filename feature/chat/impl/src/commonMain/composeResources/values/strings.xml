@@ -15,8 +15,7 @@
     <string name="chat_panel_message_limit_label">Limit</string>
     <string name="chat_panel_fade_top_label">Fade toward top</string>
     <string name="chat_panel_auto_erase_label">Auto-erase old (30s)</string>
-    <string name="chat_panel_on_label">On</string>
-    <string name="chat_panel_off_label">Off</string>
+    <string name="chat_panel_channel_clear">Clear</string>
     <string name="chat_panel_channel_dialog_title">CHANNEL</string>
     <string name="chat_panel_channel_dialog_hint">own channel</string>
 

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal class SrtlaClientWithLogging(private val delegate: SrtlaClient) : SrtlaClient {
 
     override val links: StateFlow<List<LinkInfo>> get() = delegate.links
+    override val traffic: SessionTraffic get() = delegate.traffic
 
     override suspend fun start(target: SrtlaTarget): Int {
         Log.i(TAG, "start bonding → ${target.host}:${target.port}${target.home?.let { ", дома ${it.hosts}" }.orEmpty()}")

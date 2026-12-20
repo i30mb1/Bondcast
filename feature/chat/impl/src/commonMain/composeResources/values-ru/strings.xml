@@ -15,8 +15,7 @@
     <string name="chat_panel_message_limit_label">Лимит</string>
     <string name="chat_panel_fade_top_label">Гаснуть к верху</string>
     <string name="chat_panel_auto_erase_label">Стирать старые (30с)</string>
-    <string name="chat_panel_on_label">Вкл</string>
-    <string name="chat_panel_off_label">Выкл</string>
+    <string name="chat_panel_channel_clear">Стереть</string>
     <string name="chat_panel_channel_dialog_title">КАНАЛ</string>
     <string name="chat_panel_channel_dialog_hint">свой канал</string>
 

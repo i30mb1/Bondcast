@@ -22,7 +22,10 @@ import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.LocalAccess
+import n7.bondcast.settings.forAir
+import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.ServerTroubles
+import kotlinx.coroutines.flow.map
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
@@ -88,8 +91,11 @@ internal class AppContainer(bridge: MediaBridge) {
         access = { LocalAccess.UNKNOWN },
     )
 
+    val linkWatch = LinkWatch(streamController)
+
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение
     private val settingsState = settingsRepository.settings
+        .map { it.forAir() }
         .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, null)
     val overlayPump = OverlayPump(bridge, overlayCompositor, settingsState).apply { start() }
 

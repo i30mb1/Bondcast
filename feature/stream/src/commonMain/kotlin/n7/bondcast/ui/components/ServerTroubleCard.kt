@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -29,7 +27,6 @@ import n7.bondcast.feature.stream.generated.resources.stream_trouble_silent_acce
 import n7.bondcast.feature.stream.generated.resources.stream_trouble_silent_text
 import n7.bondcast.feature.stream.generated.resources.stream_trouble_silent_title
 import n7.bondcast.stream.ServerTrouble
-import n7.bondcast.ui.street.SpringAppear
 import n7.bondcast.ui.street.StreetShape
 import org.jetbrains.compose.resources.stringResource
 
@@ -44,20 +41,16 @@ internal fun ServerTroubleCard(trouble: ServerTrouble?, modifier: Modifier = Mod
         ServerTrouble.NO_ANSWER -> Res.string.stream_trouble_silent_title to Res.string.stream_trouble_silent_text
         ServerTrouble.NO_ANSWER_OR_ACCESS -> Res.string.stream_trouble_silent_title to Res.string.stream_trouble_silent_access_text
     }
-    SpringAppear(modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 340.dp)
-                .shadow(10.dp, StreetShape, clip = false)
-                .clip(StreetShape)
-                .background(DiscordColors.sticker)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                // TalkBack прочитает сам: человек смотрит в кадр, а не на угол экрана
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(stringResource(title), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(text), color = Color.Black, fontSize = 13.sp, lineHeight = 17.sp)
-        }
+    Column(
+        modifier = modifier
+            .widthIn(max = 340.dp)
+            .background(DiscordColors.sticker, StreetShape)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            // TalkBack прочитает сам: человек смотрит в кадр, а не на угол экрана
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(title), color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(text), color = Color.Black, fontSize = 14.sp, lineHeight = 19.sp)
     }
 }

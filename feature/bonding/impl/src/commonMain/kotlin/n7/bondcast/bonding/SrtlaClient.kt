@@ -7,6 +7,9 @@ public interface SrtlaClient {
     /** Живой снимок линков бондинга (пустой, когда бондинг не запущен). */
     val links: StateFlow<List<LinkInfo>>
 
+    /** Сколько унесла каждая сеть. Переживает [stop] и новый [start], обнуляет его хозяин эфира. */
+    val traffic: SessionTraffic
+
     suspend fun start(target: SrtlaTarget): Int
 
     /**

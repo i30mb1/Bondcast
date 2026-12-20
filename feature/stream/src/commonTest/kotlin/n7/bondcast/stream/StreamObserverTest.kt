@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.settings.SettingsRepository
@@ -93,6 +94,7 @@ class StreamObserverTest {
             settingsRepository = SettingsRepository(store),
             srtlaClient = object : SrtlaClient {
                 override val links = MutableStateFlow(emptyList<LinkInfo>())
+                override val traffic = SessionTraffic()
                 override suspend fun start(target: SrtlaTarget): Int = 1
                 override suspend fun stop() = Unit
             },

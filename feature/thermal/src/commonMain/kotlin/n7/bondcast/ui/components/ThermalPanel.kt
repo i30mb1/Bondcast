@@ -1,22 +1,13 @@
 package n7.bondcast.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
@@ -29,102 +20,99 @@ import n7.bondcast.thermal.alert
 import n7.bondcast.ui.formatDecimal
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
-import n7.bondcast.ui.street.StreetSectionLabel
-import n7.bondcast.ui.street.StreetShape
+import n7.bondcast.ui.street.StreetRowLabel
 import n7.bondcast.ui.street.StreetStatCard
-import n7.bondcast.ui.street.pressBounce
+import n7.bondcast.ui.street.StreetSwitchRow
 import n7.bondcast.ui.street.streetBody
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
+/** Что сделать, чтобы телефон остыл. Градусы и проценты видит только эксперт. */
 @Composable
 public fun ThermalPanel(
     state: ThermalState,
     brightness: Float?,
     onBrightness: (Float?) -> Unit,
-    onOpenCameras: () -> Unit,
-    onOpenStats: () -> Unit,
+    previewEnabled: Boolean,
+    onPreviewEnabled: (Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    expert: Boolean = false,
+    onOpenLimits: () -> Unit = {},
 ) {
-    val leading: @Composable () -> Unit = {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(temperatureColor(state.heat)),
-        )
-    }
+    val hot = state.alert != HeatAlert.NONE
     StreetPanelScaffold(
-        title = stringResource(Res.string.thermal_panel_title),
+        title = stringResource(
+            when {
+                hot -> Res.string.thermal_hot_title
+                expert -> Res.string.thermal_panel_title
+                else -> Res.string.thermal_cooled_title
+            },
+        ),
         onClose = onClose,
         modifier = modifier,
-        leading = leading,
-        info = stringResource(Res.string.thermal_info_main),
+        info = if (expert) stringResource(Res.string.thermal_info_main) else null,
     ) {
-        StreetStatCard(
-            label = stringResource(Res.string.thermal_status_label),
-            value = thermalStatusText(state.status),
-            modifier = Modifier.fillMaxWidth(),
-            labelColor = temperatureColor(state.heat),
-            info = stringResource(Res.string.thermal_info_status),
-            // фраза на всю ширину карточки в 22sp давит сильнее, чем короткие числа соседних
-            // карточек (нагрузка/батарея) — тот же принцип, что и остальная унификация шрифтов
-            valueFontSize = 16.sp,
-        )
-        val headroom = state.headroom
-        val battery = state.batteryTempC
-        val loadLabel = stringResource(Res.string.thermal_load_label)
-        val percentUnit = stringResource(Res.string.thermal_unit_percent)
-        val infoLoad = stringResource(Res.string.thermal_info_load)
-        val loadCard: (@Composable RowScope.() -> Unit)? = headroom?.let {
-            {
-                StreetStatCard(
-                    label = loadLabel,
-                    value = (it * 100).roundToInt().toString(),
+        if (hot) Note(stringResource(Res.string.thermal_hot_text))
+        StreetRowLabel(stringResource(Res.string.thermal_brightness_label))
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (level in BRIGHTNESS) {
+                StreetChip(
+                    text = level?.let { "${(it * 100).roundToInt()}%" } ?: stringResource(Res.string.thermal_brightness_auto),
+                    selected = brightness == level,
                     modifier = Modifier.weight(1f),
-                    unit = percentUnit,
-                    labelColor = temperatureColor(it.coerceIn(0f, 1f)),
-                    info = infoLoad,
-                )
+                    role = Role.RadioButton,
+                ) { onBrightness(level) }
             }
         }
-        val batteryLabel = stringResource(Res.string.thermal_battery_label)
-        val celsiusUnit = stringResource(Res.string.thermal_unit_celsius)
-        val infoBattery = stringResource(Res.string.thermal_info_battery)
-        val batteryCard: (@Composable RowScope.() -> Unit)? = battery?.let {
-            {
-                StreetStatCard(
-                    label = batteryLabel,
-                    value = formatDecimal(it, 1),
-                    modifier = Modifier.weight(1f),
-                    unit = celsiusUnit,
-                    labelColor = DiscordColors.textSecondary,
-                    info = infoBattery,
-                )
-            }
-        }
-        if (loadCard != null || batteryCard != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                loadCard?.invoke(this)
-                batteryCard?.invoke(this)
-            }
-        }
+        StreetSwitchRow(stringResource(Res.string.thermal_preview_label), previewEnabled, onPreviewEnabled)
+        Note(stringResource(Res.string.thermal_preview_text))
+        if (expert) Readings(state, hot, onOpenLimits)
+    }
+}
 
-        StreetSectionLabel(stringResource(Res.string.thermal_brightness_label))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrightnessChip(stringResource(Res.string.thermal_brightness_auto), null, brightness, onBrightness)
-            BrightnessChip(stringResource(Res.string.thermal_brightness_50), 0.5f, brightness, onBrightness)
-            BrightnessChip(stringResource(Res.string.thermal_brightness_25), 0.25f, brightness, onBrightness)
-            BrightnessChip(stringResource(Res.string.thermal_brightness_10), 0.1f, brightness, onBrightness)
+@Composable
+private fun Readings(state: ThermalState, hot: Boolean, onOpenLimits: () -> Unit) {
+    if (hot) StreetChip(stringResource(Res.string.thermal_advice_bitrate), false, Modifier.fillMaxWidth(), onClick = onOpenLimits)
+    StreetStatCard(
+        label = stringResource(Res.string.thermal_status_label),
+        value = thermalStatusText(state.status),
+        modifier = Modifier.fillMaxWidth(),
+        labelColor = temperatureColor(state.heat),
+        info = stringResource(Res.string.thermal_info_status),
+        // фраза на всю ширину карточки в 22sp давит сильнее, чем короткие числа соседних
+        valueFontSize = 16.sp,
+    )
+    val headroom = state.headroom
+    val battery = state.batteryTempC
+    if (headroom == null && battery == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        if (headroom != null) {
+            StreetStatCard(
+                label = stringResource(Res.string.thermal_load_label),
+                value = (headroom * 100).roundToInt().toString(),
+                modifier = Modifier.weight(1f),
+                unit = "%",
+                labelColor = temperatureColor(headroom.coerceIn(0f, 1f)),
+                info = stringResource(Res.string.thermal_info_load),
+            )
         }
-
-        // то же правило, что красит пламя: до него телефон справляется сам
-        if (state.alert != HeatAlert.NONE) {
-            StreetSectionLabel(stringResource(Res.string.thermal_cooldown_label))
-            AdviceRow(stringResource(Res.string.thermal_advice_preview)) { onOpenCameras() }
-            AdviceRow(stringResource(Res.string.thermal_advice_bitrate)) { onOpenStats() }
+        if (battery != null) {
+            StreetStatCard(
+                label = stringResource(Res.string.thermal_battery_label),
+                value = formatDecimal(battery, 1),
+                modifier = Modifier.weight(1f),
+                unit = stringResource(Res.string.thermal_unit_celsius),
+                labelColor = DiscordColors.textSecondary,
+                info = stringResource(Res.string.thermal_info_battery),
+            )
         }
     }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(text, color = DiscordColors.textSecondary, style = streetBody)
 }
 
 @Composable
@@ -139,30 +127,5 @@ private fun thermalStatusText(status: Int): String = when (status) {
     else -> stringResource(Res.string.thermal_status_unknown)
 }
 
-/** Совет-ссылка: тап открывает окно, где живёт нужная настройка. */
-@Composable
-private fun AdviceRow(text: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Text(
-        text = text,
-        color = DiscordColors.textPrimary,
-        style = streetBody,
-        modifier = Modifier
-            .pressBounce(interaction)
-            .fillMaxWidth()
-            .clip(StreetShape)
-            .background(DiscordColors.plate)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-    )
-}
-
-@Composable
-private fun RowScope.BrightnessChip(
-    label: String,
-    value: Float?,
-    selected: Float?,
-    onSelect: (Float?) -> Unit,
-) {
-    StreetChip(label, selected == value, Modifier.weight(1f)) { onSelect(value) }
-}
+/** null — яркость выбирает телефон. */
+private val BRIGHTNESS = listOf(null, 0.5f, 0.25f, 0.1f)

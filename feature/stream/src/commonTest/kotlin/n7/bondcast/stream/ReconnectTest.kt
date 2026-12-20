@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 import n7.bondcast.bonding.LinkInfo
+import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaTarget
 import n7.bondcast.settings.SettingsRepository
@@ -90,6 +91,7 @@ class ReconnectTest {
             ),
             srtlaClient = object : SrtlaClient {
                 override val links get() = this@Stand.links
+                override val traffic = SessionTraffic()
                 override suspend fun start(target: SrtlaTarget): Int = 1
                 override suspend fun stop() = Unit
             },

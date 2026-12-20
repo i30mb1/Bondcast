@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Экраны с подставными данными, см. DemoActivity. В выпускную сборку не попадает: источник подключён только к
+         debug и demo. -->
+    <application>
+        <activity
+            android:name="n7.bondcast.demo.DemoActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+    </application>
+</manifest>
