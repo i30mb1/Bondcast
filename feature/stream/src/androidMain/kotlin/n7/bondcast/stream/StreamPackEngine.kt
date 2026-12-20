@@ -13,6 +13,7 @@ import io.github.thibaultbee.streampack.core.elements.encoders.AudioCodecConfig
 import io.github.thibaultbee.streampack.core.elements.encoders.VideoCodecConfig
 import io.github.thibaultbee.streampack.core.elements.endpoints.composites.CompositeEndpointFactory
 import io.github.thibaultbee.streampack.core.elements.endpoints.composites.muxers.ts.TsMuxer
+import io.github.thibaultbee.streampack.core.elements.processing.video.DefaultSurfaceProcessorFactory
 import io.github.thibaultbee.streampack.core.elements.sources.video.IVideoSourceInternal
 import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNaturalToPortrait
 import io.github.thibaultbee.streampack.core.streamers.single.SingleStreamer
@@ -22,6 +23,8 @@ import io.github.thibaultbee.streampack.ext.rtmp.configuration.mediadescriptor.R
 import io.github.thibaultbee.streampack.ext.rtmp.elements.endpoints.RtmpEndpointFactory
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,13 +34,17 @@ import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
 import n7.bondcast.uvc.UvcVideoSourceFactory
+import n7.srtla.abr.InputRate
 import n7.srtla.abr.SendPace
+import n7.srtla.abr.Sparing
+import kotlin.concurrent.Volatile
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Интервал I-кадров, секунды. См. комментарий на месте использования. */
 private const val GOP_DURATION_S = 2f
 
-private const val AUDIO_BPS = 128_000L
+private const val AUDIO_BPS = AUDIO_KBPS * 1000L
 
 /**
  * Сколько ждать рукопожатия через бондинг. Штатных 3 с не хватает, когда до сервера и обратно больше секунды:
@@ -46,6 +53,8 @@ private const val AUDIO_BPS = 128_000L
  * 15 с тишины сервер забывает группу, и рукопожатие, начатое в старой, в новой уже не закончить.
  */
 private const val BONDING_HANDSHAKE_MS = 12_000
+
+private const val STILL_KBPS = 150
 
 internal class StreamPackEngine(
     private val context: Context,
@@ -56,13 +65,30 @@ internal class StreamPackEngine(
 
     private var streamer: SingleStreamer? = null
     private var sink: SendTimeSrtSink? = null
+    private var voice: StreamPackVoiceFirst? = null
     private val pace = SendPace()
+    private val input = InputRate()
+    private val encoderRate = EncoderRate()
+
+    /** Битрейт, который просил автобитрейт. */
+    @Volatile
+    private var wantedKbps = 0
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
     // таргет вморожен в endpointFactory на момент создания streamer — смена свой-сервер↔Twitch требует пересоздания
     private var appliedTarget: Boolean? = null
     private val streamerLock = Mutex()
+
+    // пайплайн собирается заново, а у прямого RTMP этого и вовсе нет: спрашиваем каждый раз
+    override val voiceFirst: VoiceFirstTract = VoiceFirstTract { sparing ->
+        voice?.let {
+            // зовут пять раз в секунду, а кодер трогаем, только когда картинка замерла или ожила
+            val was = it.picture.still
+            it.apply(sparing)
+            if (it.picture.still != was) applyBitrate()
+        }
+    }
 
     override val lastError: Throwable?
         get() = streamer?.throwableFlow?.value
@@ -84,11 +110,14 @@ internal class StreamPackEngine(
         // после release() у StreamPack продолжает работать сборщик конфигурации и роняет процесс.
         val applied = runCatching { configure(current, settings, wanted) }
             .recoverCatching { error ->
+                // нажали «Завершить» посреди настройки: кодер тут ни при чём, а приговор ему — до перезапуска приложения
+                currentCoroutineContext().ensureActive()
                 if (wanted == VideoCodec.H264.mime) throw error
                 Log.w("StreamCamera", "кодер $wanted недоступен, откат на H.264: $error")
                 hevcUnavailable = true
                 configure(current, settings, VideoCodec.H264.mime)
             }
+        currentCoroutineContext().ensureActive()
         applied.onFailure { Log.e("StreamCamera", "кодер не настроен", it) }
         if (applied.isSuccess) appliedSettings = settings
     }
@@ -96,18 +125,23 @@ internal class StreamPackEngine(
     @SuppressLint("MissingPermission")
     private suspend fun createStreamer(settings: StreamSettings): SingleStreamer {
         val newSink = if (settings.twitchDirectEnabled) null else SendTimeSrtSink(Dispatchers.IO)
-        val factory = if (settings.twitchDirectEnabled) {
+        val newVoice = if (newSink == null) null else StreamPackVoiceFirst(TsMuxer().apply { addService(createDefaultTsServiceInfo()) })
+        val factory = if (newSink == null || newVoice == null) {
             RtmpEndpointFactory()
         } else {
             // свой sink вместо штатного: без srcTime из MediaCodec PTS (см. SendTimeSrtSink)
-            CompositeEndpointFactory(
-                TsMuxer().apply { addService(createDefaultTsServiceInfo()) },
-                requireNotNull(newSink),
-            )
+            CompositeEndpointFactory(newVoice.muxer, newSink)
         }
-        return cameraSingleStreamer(context, endpointFactory = factory, defaultRotation = landscapeRotation()).also {
+        return cameraSingleStreamer(
+            context,
+            endpointFactory = factory,
+            defaultRotation = landscapeRotation(),
+            surfaceProcessorFactory = newVoice?.picture ?: DefaultSurfaceProcessorFactory(),
+        ).also {
+            newVoice?.attach(it)
             streamer = it
             sink = newSink
+            voice = newVoice
             appliedTarget = settings.twitchDirectEnabled
             val camId = initialCameraId() ?: defaultCameraId()
             val res = runCatching { it.setVideoSource(sourceFactory(camId)) }
@@ -116,11 +150,13 @@ internal class StreamPackEngine(
     }
 
     private suspend fun configure(streamer: SingleStreamer, settings: StreamSettings, mime: String) {
+        // прямой Twitch идёт мимо SRT и без автобитрейта: там кодеру слушаться некого
+        encoderRate.choose(mime, wanted = !settings.twitchDirectEnabled)
         streamer.setConfig(
-            AudioCodecConfig(startBitrate = 128_000),
+            AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000),
             VideoCodecConfig(
                 mimeType = mime,
-                startBitrate = settings.videoBitrateKbps * 1000,
+                startBitrate = encoderRate.askKbps(settings.videoBitrateKbps) * 1000,
                 resolution = Size(settings.width, settings.height),
                 fps = settings.fps,
                 // I-кадр раз в 2 с вместо дефолтной 1 с: I весит в разы больше P, и при GOP=1s
@@ -129,6 +165,7 @@ internal class StreamPackEngine(
                 // Расплата: артефакт после потери живёт дольше до следующего I. Для SRT с ARQ
                 // приемлемо; Twitch RTMP — тоже (их рекомендация как раз 2 с).
                 gopDurationInS = GOP_DURATION_S,
+                customize = { fallback -> encoderRate.customize(this, fallback) },
             ),
         )
     }
@@ -137,6 +174,7 @@ internal class StreamPackEngine(
         runCatching { streamer?.release() }
         streamer = null
         sink = null
+        voice = null
         appliedSettings = null
     }
 
@@ -162,7 +200,11 @@ internal class StreamPackEngine(
             )
         }
         // новый сокет начинает с темпа из конфига кодека
-        streamerLock.withLock { pace.reset() }
+        streamerLock.withLock {
+            pace.reset()
+            input.reset()
+            wantedKbps = settings.videoBitrateKbps
+        }
         current.startStream()
     }
 
@@ -176,7 +218,9 @@ internal class StreamPackEngine(
         if (!current.isOpenFlow.value) return@withLock null
         val stats = runCatching { sink?.metrics }.getOrNull() ?: return@withLock null
         val rttMs = stats.msRTT.roundToInt()
-        if (pace.onStats(stats.msSndBuf, rttMs, System.nanoTime())) applyPace()
+        val now = System.nanoTime()
+        sink?.let { input.onTotal(it.writtenBytes, now) }
+        if (pace.onStats(stats.msSndBuf, rttMs, now, input.kbps)) applyPace()
         StreamStats(
             sendRateKbps = (stats.mbpsSendRate * 1000).roundToInt(),
             rttMs = rttMs,
@@ -188,6 +232,9 @@ internal class StreamPackEngine(
             confirmedBytesTotal = sink?.confirmedBytes(stats) ?: 0L,
             encoderLagMs = sink?.encoderLagMs ?: 0,
             acksTotal = stats.pktRecvACKTotal,
+            audioKbps = voice?.audioKbps,
+            stillPicture = voice?.picture?.still == true,
+            inputKbps = input.kbps,
         )
     }
 
@@ -195,9 +242,19 @@ internal class StreamPackEngine(
         val current = streamer ?: return
         streamerLock.withLock {
             if (!current.isStreamingFlow.value) return@withLock
-            runCatching { current.videoEncoder?.bitrate = kbps * 1000 }
+            wantedKbps = kbps
+            applyBitrate()
             if (pace.onBitrate(kbps, System.nanoTime())) applyPace()
         }
+    }
+
+    /**
+     * Пока картинка стоит, кодер получает один и тот же кадр и лишний битрейт тратит на его дорисовку: на A024 при заданных 300
+     * кадр за шесть секунд вырастал со ста байт до килобайт. При 150 остаётся сотня, и сеть достаётся голосу.
+     */
+    private fun applyBitrate() {
+        val kbps = if (voice?.picture?.still == true) min(STILL_KBPS, wantedKbps) else wantedKbps
+        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps) * 1000 }
     }
 
     private fun applyPace() {
@@ -310,6 +367,7 @@ internal class StreamPackEngine(
     override suspend fun stopStream() {
         val current = streamer ?: return
         streamerLock.withLock {
+            voice?.apply(Sparing.None)
             runCatching { current.stopStream() }
             runCatching { current.close() }
             appliedSettings = null
@@ -320,6 +378,7 @@ internal class StreamPackEngine(
         runCatching { streamer?.release() }
         streamer = null
         sink = null
+        voice = null
         appliedSettings = null
         appliedTarget = null
     }

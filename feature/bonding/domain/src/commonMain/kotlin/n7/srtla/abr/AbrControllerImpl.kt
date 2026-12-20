@@ -79,6 +79,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
 
     override fun updateConfig(config: AbrConfig) {
         this.config = config
+        wire.extraKbps = config.extraKbps
         target = target.coerceIn(config.floorKbps, config.maxKbps)
     }
 

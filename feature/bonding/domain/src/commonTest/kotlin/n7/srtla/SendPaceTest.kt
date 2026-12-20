@@ -67,4 +67,72 @@ class SendPaceTest {
         repeat(20) { pace.onStats(sndBufferMs = 1_400, rttMs = 400 + it * 100, nowNanos = sec + it * sec / 5) }
         assertEquals(800, pace.kbps)
     }
+
+    @Test
+    fun `буфер копится и темп сразу не ниже настоящего потока`() {
+        val pace = SendPace()
+        pace.onBitrate(1_500, 0)
+        pace.onStats(sndBufferMs = 600, rttMs = 40, nowNanos = sec, inputKbps = 2_800)
+        // остальное добавляют приложение и libsrt: звук, 15 % и ещё 25 %
+        assertTrue((pace.kbps + 128) * 1.15 * 1.25 > 2_800 * 1.1, "${pace.kbps}")
+    }
+
+    @Test
+    fun `на дне с полным буфером темп поднимается выше потока непослушного кодера`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        repeat(15) { pace.onStats(sndBufferMs = 1_500, rttMs = 35, nowNanos = sec + it * sec / 5, inputKbps = 2_800) }
+        assertTrue((pace.kbps + 128) * 1.15 * 1.25 > 2_800 * 1.5, "${pace.kbps}")
+    }
+
+    @Test
+    fun `где сеть забилась от разгона второй раз подходим ниже`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        repeat(15) { pace.onStats(sndBufferMs = 1_500, rttMs = 35, nowNanos = sec + it * sec / 5, inputKbps = 2_800) }
+        val jammed = pace.kbps
+        pace.onStats(sndBufferMs = 1_500, rttMs = 400, nowNanos = 5 * sec, inputKbps = 2_800)
+        assertEquals(150, pace.kbps)
+        pace.onStats(sndBufferMs = 1_500, rttMs = 35, nowNanos = 6 * sec, inputKbps = 2_800)
+        assertTrue(pace.kbps in 600..jammed * 3 / 4, "${pace.kbps} после $jammed")
+    }
+
+    @Test
+    fun `в забитой сети настоящий поток темп не поднимает`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        pace.onStats(sndBufferMs = 90, rttMs = 35, nowNanos = sec, inputKbps = 300)
+        pace.onStats(sndBufferMs = 1_500, rttMs = 900, nowNanos = 2 * sec, inputKbps = 2_800)
+        assertEquals(150, pace.kbps)
+    }
+
+    @Test
+    fun `после домашнего Wi-Fi сотовая через десять секунд уже не затор`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        repeat(600) { pace.onStats(sndBufferMs = 20, rttMs = 8, nowNanos = it * sec / 5, inputKbps = 600) }
+        repeat(55) { pace.onStats(sndBufferMs = 1_500, rttMs = 79, nowNanos = 120 * sec + it * sec / 5, inputKbps = 620) }
+        // буфер пустеет, только когда отдаём больше, чем приходит
+        assertTrue((pace.kbps + 128) * 1.15 * 1.25 > 620 * 1.5, "${pace.kbps}")
+    }
+
+    @Test
+    fun `заготовка libsrt не делает далёкий сервер затором`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        repeat(10) { pace.onStats(sndBufferMs = 100, rttMs = 100, nowNanos = it * sec / 5) }
+        repeat(60) { pace.onStats(sndBufferMs = 1_500, rttMs = 700 + it % 3 * 10, nowNanos = 2 * sec + it * sec / 5, inputKbps = 620) }
+        assertTrue((pace.kbps + 128) * 1.15 * 1.25 > 620 * 1.5, "${pace.kbps}")
+    }
+
+    @Test
+    fun `растущая минуту очередь нормой не становится`() {
+        val pace = SendPace()
+        pace.onBitrate(150, 0)
+        pace.onStats(sndBufferMs = 90, rttMs = 60, nowNanos = 0, inputKbps = 600)
+        repeat(300) {
+            pace.onStats(sndBufferMs = 1_500, rttMs = 400 + it * 20, nowNanos = sec + it * sec / 5, inputKbps = 620)
+            assertEquals(150, pace.kbps, "на ${it / 5}-й секунде")
+        }
+    }
 }

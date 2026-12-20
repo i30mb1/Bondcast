@@ -2,6 +2,7 @@ package n7.srtla.stand
 
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrSample
+import n7.srtla.abr.InputRate
 import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.SendPace
 import n7.srtla.abr.abrController
@@ -47,6 +48,11 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
     "switch" to listOf(
         LinkSpec("a", 10, kbps = { 8_000 }, dead = { it >= 12.0 }),
         LinkSpec("b", 110, jitterMs = 40, kbps = { 3_000 }),
+    ),
+    // вышли из дома в том же соединении: после Wi-Fi с rtt 10 мс сотовая не должна казаться забитой, когда её затор прошёл
+    "leave" to listOf(
+        LinkSpec("wifi", 5, jitterMs = 5, kbps = { 20_000 }, dead = { it >= 12.0 }),
+        LinkSpec("cell", 45, jitterMs = 15, queueMs = 60_000, kbps = { if (it in 12.0..20.0) 300 else 3_000 }, dead = { it < 10.0 }),
     ),
     // сота на ходу: скорость плавно гуляет от 1 до 3 Мбит/с на линк
     "walk" to listOf(
@@ -101,6 +107,12 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
 
 private class Sent(val frame: Int)
 
+/** Пакет SRT вместе с заголовками SRT, UDP и IP. */
+private const val PACKET_BYTES = 1_360L
+
+/** Темп сокету задаём как приложение: плюс звук и 15 % на повторы, ещё четверть добавит сама libsrt. */
+private const val AUDIO_KBPS = 128
+
 fun main(args: Array<String>) {
     val opt = args.associate { it.substringBefore('=') to it.substringAfter('=') }
     val scenario = opt.getValue("scenario")
@@ -134,6 +146,10 @@ fun main(args: Array<String>) {
     val abr = if (abrOn) abrController(abrConfig).apply { reset(abrConfig.startKbps) } else null
     val links = LinksSignal()
     val pace = SendPace().apply { onBitrate(abrConfig.startKbps, System.nanoTime()) }
+    val input = InputRate()
+    // least — ниже этого кодер не сжимает, как ни проси; measured=0 — темп верит заданному битрейту, как до 20.12.2026
+    val least = opt["least"]?.toInt() ?: 0
+    val measured = opt["measured"] != "0"
     val sent = ArrayList<Sent>()
     val rates = ArrayList<Double>()
     val rtts = ArrayList<Double>()
@@ -163,11 +179,12 @@ fun main(args: Array<String>) {
                 )
                 if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")
                 val now = System.nanoTime()
-                val paceChanged = pace.onStats(f[5].toInt(), f[1].toDouble().toInt(), now) or
+                input.onTotal(sent.size * PACKET_BYTES, now)
+                val paceChanged = pace.onStats(f[5].toInt(), f[1].toDouble().toInt(), now, if (measured) input.kbps else 0) or
                     (decision.changed && pace.onBitrate(decision.targetKbps, now))
                 runCatching {
-                    if (decision.changed) commands.write("b${(decision.targetKbps * over).toInt()}\n")
-                    if (paceChanged) commands.write("p${pace.kbps}\n")
+                    if (decision.changed) commands.write("b${maxOf(least, (decision.targetKbps * over).toInt())}\n")
+                    if (paceChanged) commands.write("p${(pace.kbps + AUDIO_KBPS) * 115 / 100}\n")
                     commands.flush()
                 }
             }

@@ -22,6 +22,7 @@ internal fun abrConfig(minKbps: Int, maxKbps: Int, latencyMs: Int): AbrConfig {
         latencyMs = latencyMs,
         floorKbps = if (isAutoMinBitrate(minKbps)) min(AUTO_FLOOR_KBPS, low) else low,
         extraKbps = AUDIO_WIRE_KBPS,
+        thinExtraKbps = THIN_AUDIO_WIRE_KBPS,
     )
 }
 
@@ -30,3 +31,6 @@ private const val AUTO_FLOOR_KBPS = 150
 
 /** Звук 128 кбит/с уходит короткими пакетами, с заголовками TS и SRT его в полтора раза больше. */
 private const val AUDIO_WIRE_KBPS = 200
+
+/** Тонкий звук: один пакет TS на кадр и те же заголовки. */
+private const val THIN_AUDIO_WIRE_KBPS = 80

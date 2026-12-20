@@ -56,4 +56,6 @@ public data class StreamSecond(
     /** Битрейт, заданный кодеру; 0 — эфира сейчас нет. */
     val bitrateKbps: Int,
     val links: List<LinkInfo>,
+    /** Сколько процентов секунды картинка стояла, чтобы дошёл голос. */
+    val stillPercent: Int = 0,
 )

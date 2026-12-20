@@ -21,7 +21,7 @@ internal class LinkSpec(
 )
 
 /** Направление сети: очередь с настоящей скоростью обслуживания, задержка, дрожание, потери. Порядок сохраняется. */
-internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolean, private val random: Random) {
+internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolean, private val random: Random, private val overhead: Int = 0) {
     private class Item(val data: ByteArray, var bytes: Double, val arriveAt: Double = 0.0, val offeredAt: Double = 0.0)
 
     /**
@@ -42,8 +42,8 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
         val sec = nowMs / 1000
         if (spec.dead(sec) || luck(data).nextDouble() < spec.loss) return
         if (limited && waitingBytes > spec.queueMs * maxOf(spec.kbps(sec), QUEUE_AT_LEAST_KBPS) / 8) return
-        waiting.add(Item(data.copyOf(length), length.toDouble(), offeredAt = nowMs))
-        waitingBytes += length
+        waiting.add(Item(data.copyOf(length), (length + overhead).toDouble(), offeredAt = nowMs))
+        waitingBytes += length + overhead
     }
 
     private fun luck(data: ByteArray) =
