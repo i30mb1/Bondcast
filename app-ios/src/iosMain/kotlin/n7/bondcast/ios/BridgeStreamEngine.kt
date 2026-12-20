@@ -5,10 +5,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
+import n7.bondcast.stream.AUDIO_KBPS
 import n7.bondcast.stream.CameraOption
 import n7.bondcast.stream.ConfirmedEstimate
 import n7.bondcast.stream.StreamEngine
 import n7.bondcast.stream.StreamStats
+import n7.srtla.abr.Sparing
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.resume
 
@@ -25,6 +27,8 @@ internal class BridgeStreamEngine(
 ) : StreamEngine {
 
     private val confirmed = ConfirmedEstimate()
+
+    override val voiceFirst: BridgeVoiceFirstTract? = (bridge as? BridgeVoiceFirst)?.let(::BridgeVoiceFirstTract)
 
     @Volatile
     private var appliedConfig: BridgeVideoConfig? = null
@@ -107,6 +111,8 @@ internal class BridgeStreamEngine(
             // VideoToolbox не отдаёт отставание кодера наружу — на iOS показатель не считается
             encoderLagMs = 0,
             acksTotal = it.acksTotal,
+            audioKbps = voiceFirst?.audioKbps,
+            stillPicture = voiceFirst?.stillPicture == true,
         )
     }
 
@@ -125,6 +131,7 @@ internal class BridgeStreamEngine(
     }
 
     override suspend fun stopStream() {
+        voiceFirst?.apply(Sparing.None)
         suspendCancellableCoroutine { cont -> bridge.disconnect { if (cont.isActive) cont.resume(Unit) } }
         live = false
         // после остановки кодер настраивается заново, как на Android
@@ -156,7 +163,7 @@ internal class BridgeStreamEngine(
         // Twitch RTMP не понимает HEVC — для прямого таргета H.264, как на Android
         hevc = videoCodec == VideoCodec.H265 && !twitchDirectEnabled,
         keyFrameIntervalSec = KEY_FRAME_INTERVAL_S,
-        audioBitrateKbps = AUDIO_BITRATE_KBPS,
+        audioBitrateKbps = AUDIO_KBPS,
     )
 
     private companion object {
@@ -164,7 +171,6 @@ internal class BridgeStreamEngine(
 
         // те же 2 с, что у Android-движка: I-кадр дорог, а SRT с ARQ переживает потерю
         const val KEY_FRAME_INTERVAL_S = 2
-        const val AUDIO_BITRATE_KBPS = 128
     }
 }
 

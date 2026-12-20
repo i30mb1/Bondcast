@@ -43,6 +43,7 @@ import n7.srtla.abr.AbrController
 import n7.srtla.abr.AbrSample
 import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
+import n7.srtla.abr.Sparing
 import n7.srtla.abr.abrController
 import n7.srtla.time.monotonicNanos
 import kotlin.math.min
@@ -327,7 +328,7 @@ public class StreamController(
     }
 
     private fun buildAbr(enabled: Boolean, config: AbrConfig): AbrController? =
-        if (enabled) abrController(config) { Log.i(TAG, it) } else null
+        if (enabled) abrController(config, voiceFirst = engine.voiceFirst != null) { Log.i(TAG, it) } else null
 
     private suspend fun awaitDisconnectOrLatencyChange(current: Int): Boolean = coroutineScope {
         val disconnect = async { engine.awaitDisconnect() }
@@ -426,13 +427,16 @@ public class StreamController(
                                 linkQueueMs = links.queueMs,
                                 lostShare = links.lostShare,
                                 freeLink = links.freeLink,
+                                thinAudio = (stats.audioKbps ?: AUDIO_KBPS) < AUDIO_KBPS,
                             ),
                         )
+                        engine.voiceFirst?.apply(decision.sparing)
                         desiredKbps = decision.targetKbps
                         if (decision.changed) reason = decision.reason
                     }
                 } else {
                     desiredKbps = curMax
+                    engine.voiceFirst?.apply(Sparing.None)
                 }
                 val cap = mitigations.bitrateCapFraction.value?.let { (curMax * it).roundToInt() }
                 val effective = cap?.let { min(desiredKbps, it) } ?: desiredKbps

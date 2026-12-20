@@ -13,6 +13,7 @@ internal class SecondMeter {
     private var bufferMax = 0
     private var queue = 0
     private var queueMax = 0
+    private var stillCount = 0
 
     fun add(stats: StreamStats, linkQueueMs: Int) {
         // libsrt изредка отдаёт отрицательный буфер
@@ -24,6 +25,7 @@ internal class SecondMeter {
         bufferMax = max(bufferMax, buffer)
         queue = linkQueueMs
         queueMax = max(queueMax, linkQueueMs)
+        if (stats.stillPicture) stillCount++
     }
 
     fun take(bitrateKbps: Int, links: List<LinkInfo>): StreamSecond {
@@ -35,6 +37,7 @@ internal class SecondMeter {
             linkQueueMaxMs = queueMax,
             bitrateKbps = bitrateKbps,
             links = links,
+            stillPercent = if (count == 0) 0 else stillCount * 100 / count,
         )
         last = null
         count = 0
@@ -43,6 +46,7 @@ internal class SecondMeter {
         bufferMax = 0
         queue = 0
         queueMax = 0
+        stillCount = 0
         return second
     }
 }

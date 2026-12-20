@@ -7,7 +7,13 @@ import kotlin.random.Random
  * Кодер телефона, как он вёл себя на прогулке 19.12.2026: в движении даёт в 0,9–1,5 раза больше заданного
  * (при 800 в сеть уходило 1300, при 4500 — до 7000), а в темноте — сотню килобит, сколько ни задай.
  */
-internal class Camera(seed: Int, seconds: Int, private val dark: (Double) -> Boolean = { false }) {
+internal class Camera(
+    seed: Int,
+    seconds: Int,
+    /** Как кодер слушается; null — просто перебирает, как выше. */
+    private val encoder: PhoneEncoder? = null,
+    private val dark: (Double) -> Boolean = { false },
+) {
     private val gain = DoubleArray(seconds + 1)
 
     init {
@@ -21,7 +27,8 @@ internal class Camera(seed: Int, seconds: Int, private val dark: (Double) -> Boo
 
     fun videoKbps(second: Double, targetKbps: Int): Double {
         if (dark(second)) return min(DARK_KBPS, targetKbps.toDouble())
-        return targetKbps * gain[min(second.toInt(), gain.size - 1)]
+        val gain = gain[min(second.toInt(), gain.size - 1)]
+        return encoder?.kbps(second, targetKbps, gain) ?: (targetKbps * gain)
     }
 
     private companion object {

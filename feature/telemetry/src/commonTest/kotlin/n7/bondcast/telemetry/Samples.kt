@@ -29,6 +29,7 @@ internal fun testStats(rtt: Int = 48, buffer: Int = 110) = StreamStats(
     bandwidthKbps = 9000,
     confirmedBytesTotal = 123456,
     encoderLagMs = 35,
+    inputKbps = 3820,
 )
 
 internal fun testSecond(rtt: Int = 48, buffer: Int = 110, links: List<LinkInfo> = emptyList()) = StreamSecond(

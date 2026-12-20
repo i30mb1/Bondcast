@@ -24,6 +24,9 @@ public interface StreamEngine {
 
     suspend fun setVideoBitrate(kbps: Int)
 
+    /** null — платформа или адрес (прямой RTMP) этого не умеет: тогда на слабой сети помогает только битрейт видео. */
+    val voiceFirst: VoiceFirstTract? get() = null
+
     fun availableCameras(): List<CameraOption>
 
     /** Меняет источник видео. Result.failure — источник не открылся (UVC/CameraX), камеру не сменили. */

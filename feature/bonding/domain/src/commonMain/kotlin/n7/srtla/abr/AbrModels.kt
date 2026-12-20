@@ -14,6 +14,8 @@ public data class AbrSample(
     val lostShare: Double = 0.0,
     /** Рядом есть сеть без очереди: поток сейчас перейдёт туда сам, см. [LinksSignal.freeLink]. */
     val freeLink: Boolean = false,
+    /** Звук сейчас и правда идёт тонкий, см. [Sparing.thinAudio]. */
+    val thinAudio: Boolean = false,
 )
 
 /** Столько с заголовками весит полный пакет SRT с TS. */
@@ -23,6 +25,7 @@ public data class AbrDecision(
     val targetKbps: Int,
     val changed: Boolean,
     val reason: String,
+    val sparing: Sparing = Sparing.None,
 )
 
 public data class AbrConfig(
@@ -37,6 +40,8 @@ public data class AbrConfig(
     val floorKbps: Int = minKbps,
     /** Сколько уходит в сеть сверх видео: звук, обвязка TS и заголовки. */
     val extraKbps: Int = 0,
+    /** То же при тонком звуке. */
+    val thinExtraKbps: Int = extraKbps,
 ) {
     /** С чего начинать эфир: не с потолка, чтобы не залить слабую сеть, — до него разгон в пару секунд. */
     val startKbps: Int get() = maxOf(START_KBPS, maxKbps / 3).coerceIn(minKbps, maxKbps)
