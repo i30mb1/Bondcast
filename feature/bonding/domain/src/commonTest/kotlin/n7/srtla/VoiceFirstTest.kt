@@ -100,6 +100,25 @@ class VoiceFirstTest {
         assertTrue(flips <= 1, "звук менялся $flips раз за две минуты")
     }
 
+    /** Прогулка 20.12.2026: раз в несколько секунд битрейт на мгновение проваливался, и отсчёт двадцати хороших секунд шёл заново. */
+    @Test
+    fun `короткие провалы не мешают вернуть полный звук`() {
+        val air = Air()
+        air.run(10)
+        air.capacityKbps = 150
+        air.run(20)
+        repeat(10) {
+            air.capacityKbps = 3_000
+            air.run(7)
+            air.capacityKbps = 500
+            air.run(1)
+        }
+        val after = air.log.takeLast(80 * 5)
+        val low = after.drop(15 * 5).map { it.targetKbps < 1_000 }
+        assertTrue(low.zipWithNext().count { (a, b) -> !a && b } >= 5, "битрейт не проваливался, проверять нечего")
+        assertFalse(after.last().sparing.thinAudio, "звук так и не вернулся")
+    }
+
     @Test
     fun `новое соединение начинается с полного звука`() {
         val abr = abrController(config, voiceFirst = true)

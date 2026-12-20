@@ -77,6 +77,10 @@ internal class StreamPackEngine(
     /** Предел, заданный человеком, см. [limitVideoBitrate]. */
     @Volatile
     private var limitKbps = Int.MAX_VALUE
+
+    /** Надбавка на качество, см. [setQualityExtra]. */
+    @Volatile
+    private var qualityExtra = 0.0
     private var appliedSettings: StreamSettings? = null
     private var hevcUnavailable = false
 
@@ -260,13 +264,22 @@ internal class StreamPackEngine(
         if (streamer?.isStreamingFlow?.value == true) applyBitrate()
     }
 
+    override suspend fun setQualityExtra(share: Double) {
+        // зовут пять раз в секунду, а меняется она редко
+        if (share == qualityExtra) return
+        streamerLock.withLock {
+            qualityExtra = share
+            if (streamer?.isStreamingFlow?.value == true) applyBitrate()
+        }
+    }
+
     /**
      * Пока картинка стоит, кодер получает один и тот же кадр и лишний битрейт тратит на его дорисовку: на A024 при заданных 300
      * кадр за шесть секунд вырастал со ста байт до килобайт. При 150 остаётся сотня, и сеть достаётся голосу.
      */
     private fun applyBitrate() {
         val kbps = if (voice?.picture?.still == true) min(STILL_KBPS, wantedKbps) else wantedKbps
-        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps, limitKbps) * 1000 }
+        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps, qualityExtra, limitKbps) * 1000 }
     }
 
     private fun applyPace() {

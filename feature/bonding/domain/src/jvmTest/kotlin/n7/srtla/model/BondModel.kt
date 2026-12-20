@@ -158,6 +158,7 @@ internal class BondModel(
         val pace = SendPace().apply { onBitrate(config.startKbps, nanos) }
         val input = InputRate()
         var target = config.startKbps
+        var extra = 0.0
         var credit = 0.0
         var encoderCredit = 0.0
         var frame = 0
@@ -189,7 +190,7 @@ internal class BondModel(
                 if (ms >= startMs + frame * 1000.0 / FPS) {
                     // ключевой кадр впятеро больше обычного, средний поток равен заданному
                     val key = frame % GOP == 0
-                    encoderCredit += (camera?.videoKbps(nowMs / 1000, target) ?: target.toDouble()) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
+                    encoderCredit += (camera?.videoKbps(nowMs / 1000, target, extra) ?: target.toDouble()) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
                     while (encoderCredit > 0 && encoded < maxPackets) {
                         encoderCredit -= PAYLOAD
                         encode(PAYLOAD, isSound = false, gop = frame / GOP)
@@ -246,6 +247,7 @@ internal class BondModel(
                     )
                     if (decision.targetKbps < target) cuts++
                     target = decision.targetKbps
+                    extra = decision.qualityExtra
                     input.onTotal(encodedBytes, nanos)
                     pace.onStats(buffer, rttMs.toInt(), nanos, if (camera == null || !measuredInput) 0 else input.kbps)
                     if (decision.changed) pace.onBitrate(target, nanos)

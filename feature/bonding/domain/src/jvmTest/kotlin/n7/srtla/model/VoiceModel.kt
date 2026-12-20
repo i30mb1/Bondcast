@@ -173,6 +173,7 @@ internal class VoiceModel(
         val input = InputRate()
         val pace = SendPace().apply { onBitrate(startKbps, nanos) }
         var target = startKbps
+        var extra = 0.0
         var credit = 0.0
         var encoderCredit = 0.0
         var frame = 0
@@ -220,7 +221,7 @@ internal class VoiceModel(
                     if (!idle) sinceKey = if (key) 1 else sinceKey + 1
                     frameStill.add(still)
                     frameKey.add(key)
-                    encoderCredit = camera.videoKbps(nowMs / 1000, target) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
+                    encoderCredit = camera.videoKbps(nowMs / 1000, target, extra) * 125.0 / FPS * GOP / (GOP + KEY_WEIGHT - 1) * (if (key) KEY_WEIGHT else 1)
                     if (still && !key) encoderCredit = rig.stillBytes
                     frameSkipped.add(idle)
                     frameFirst.add(encoded)
@@ -285,6 +286,7 @@ internal class VoiceModel(
                         ),
                     )
                     target = decision.targetKbps
+                    extra = decision.qualityExtra
                     input.onTotal(inputBytes, nanos)
                     pace.onStats(buffer, stats.rttMs, nanos, input.kbps)
                     if (decision.changed) pace.onBitrate(target, nanos)

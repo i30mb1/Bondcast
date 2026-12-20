@@ -20,6 +20,7 @@ import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.forAir
 import n7.bondcast.thermal.ThermalMitigations
+import n7.srtla.abr.QUALITY_EXTRA_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -38,6 +39,7 @@ class LimitsTest {
     private val started = mutableListOf<StreamSettings>()
     private val limits = mutableListOf<Int?>()
     private val bitrates = mutableListOf<Int>()
+    private val extras = mutableListOf<Double>()
 
     /** На iPhone он свой. */
     private val autoTop = StreamSettings().forAir().videoBitrateKbps
@@ -69,6 +71,9 @@ class LimitsTest {
                 }
                 override suspend fun limitVideoBitrate(kbps: Int?) {
                     limits += kbps
+                }
+                override suspend fun setQualityExtra(share: Double) {
+                    extras += share
                 }
                 override fun availableCameras(): List<CameraOption> = emptyList()
                 override suspend fun switchCamera(cameraId: String): Result<Unit> = Result.success(Unit)
@@ -167,6 +172,13 @@ class LimitsTest {
         it.setMaxBitrate(autoTop - 500)
         advanceTimeBy(1_000)
         assertEquals(listOf<Int?>(null, autoTop - 500), limits)
+    }
+
+    @Test
+    fun `надбавку решает автобитрейт а без него она полная`() {
+        onAir(StreamSettings()) { assertEquals(setOf(0.0), extras.toSet()) }
+        extras.clear()
+        onAir(StreamSettings(expertMode = true, abrEnabled = false)) { assertEquals(setOf(QUALITY_EXTRA_MAX), extras.toSet()) }
     }
 
     @Test

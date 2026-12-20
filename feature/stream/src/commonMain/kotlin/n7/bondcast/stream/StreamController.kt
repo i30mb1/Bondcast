@@ -47,6 +47,7 @@ import n7.srtla.abr.AbrController
 import n7.srtla.abr.AbrSample
 import n7.srtla.abr.LinkLoad
 import n7.srtla.abr.LinksSignal
+import n7.srtla.abr.QUALITY_EXTRA_MAX
 import n7.srtla.abr.Sparing
 import n7.srtla.abr.abrController
 import n7.srtla.time.monotonicNanos
@@ -429,6 +430,7 @@ public class StreamController(
                     abr?.reset(desiredKbps)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     engine.limitVideoBitrate(curLimit)
+                    engine.setQualityExtra(if (abr != null && canAdapt) 0.0 else QUALITY_EXTRA_MAX)
                     engine.setVideoBitrate(desiredKbps)
                     _videoBitrateKbps.value = desiredKbps
                     observer.onBitrate(0, desiredKbps, "start")
@@ -466,11 +468,14 @@ public class StreamController(
                             ),
                         )
                         engine.voiceFirst?.apply(decision.sparing)
+                        // раньше самого битрейта: иначе на снижении кодер успел бы получить новый битрейт с прежней надбавкой
+                        engine.setQualityExtra(decision.qualityExtra)
                         desiredKbps = decision.targetKbps
                         if (decision.changed) reason = decision.reason
                     }
                 } else {
                     desiredKbps = curMax
+                    engine.setQualityExtra(QUALITY_EXTRA_MAX)
                     engine.voiceFirst?.apply(Sparing.None)
                 }
                 val cap = mitigations.bitrateCapFraction.value?.let { (curMax * it).roundToInt() }

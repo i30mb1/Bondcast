@@ -28,8 +28,12 @@ internal class EncoderRate(private val supportsCbr: (mime: String) -> Boolean = 
     @Volatile
     private var obedient = false
 
-    /** Сколько просить у кодера, чтобы вышел битрейт [targetKbps]; [limitKbps] — предел, заданный человеком. */
-    fun askKbps(targetKbps: Int, limitKbps: Int): Int = if (obedient) encoderAskKbps(targetKbps, limitKbps) else targetKbps
+    /**
+     * Сколько просить у кодера, чтобы вышел битрейт [targetKbps]; [qualityExtra] — надбавка от автобитрейта, [limitKbps] — предел,
+     * заданный человеком.
+     */
+    fun askKbps(targetKbps: Int, qualityExtra: Double, limitKbps: Int): Int =
+        if (obedient) encoderAskKbps(targetKbps, qualityExtra, limitKbps) else targetKbps
 
     /** Можно ли включить CBR на кодере, который система выберет для [mime]. Зовётся до настройки кодера. */
     fun choose(mime: String, wanted: Boolean) {

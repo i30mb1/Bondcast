@@ -26,6 +26,9 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
 
         /** Скорость доставки за [FLOW_WINDOW_NANOS] до этого замера, кбит/с. */
         var flowKbps = 0.0
+
+        /** Задержка сверх обычной, мс. */
+        var excess = 0.0
     }
 
     private val history = ArrayDeque<Point>()
@@ -130,6 +133,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         val previous = target
         val reason = decide(sample, prev)
         point.targetKbps = target
+        point.excess = prevExcess
         return AbrDecision(target, changed = target != previous, reason = reason)
     }
 
@@ -245,7 +249,9 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         }
         if (target < config.maxKbps && sinceCut >= HOLD_AFTER_CUT_NANOS && now - lastRaiseNanos >= RAISE_NANOS) {
             // потери высокие, но ещё терпимые: повторы их закрывают, пробуем подниматься мелко
-            return raise(now, step, careful = loss > LOSS_HIGH / 2)
+            // при потерях RTT растёт и без очереди: подтверждения ждут повтора
+            val care = if (now - lossSeenNanos < LOSS_MEMORY_NANOS) 1.0 else raiseCare(excess - usualExcess(now), high)
+            return raise(now, step, careful = loss > LOSS_HIGH / 2, care)
         }
         return "hold"
     }
@@ -313,7 +319,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         return "down:$why"
     }
 
-    private fun raise(now: Long, sampleStep: Long, careful: Boolean): String {
+    private fun raise(now: Long, sampleStep: Long, careful: Boolean, care: Double): String {
         val nearLimit = limitKbps > 0 && target > limitKbps * 0.85 && target < limitKbps * 1.1
         val share = when {
             // ниже минимума картинка плохая: не задерживаемся
@@ -329,7 +335,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         }
         // опрашивают реже — шаг крупнее, чтобы скорость подъёма была той же
         val times = (sampleStep.toDouble() / RAISE_NANOS).coerceIn(1.0, 3.0)
-        target = min(config.maxKbps, target + max(minOf(MIN_STEP_KBPS.toDouble(), target * 0.1), target * share * times).roundToInt())
+        target = min(config.maxKbps, target + (max(minOf(MIN_STEP_KBPS.toDouble(), target * 0.1), target * share * times) * care).roundToInt())
         lastRaiseNanos = now
         return if (rampUp) "ramp" else "up"
     }
@@ -360,6 +366,10 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         return max(0L, last.arrivedBytes - from.arrivedBytes) * 8_000_000.0 / nanos
     }
 
+    /** Дрожащая сеть задержку сверх обычной показывает всегда, а своя очередь после каждого снижения тает. */
+    private fun usualExcess(now: Long): Double =
+        history.minOf { if (it === history.last() || now - it.nanos > USUAL_WINDOW_NANOS) Double.MAX_VALUE else it.excess }
+
     private fun lossShare(): Double {
         val from = pointBefore(LOSS_WINDOW_NANOS)
         val last = history.last()
@@ -377,6 +387,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         const val FLOW_WINDOW_NANOS = 1_950 * MS
         const val FLOW_MEMORY_NANOS = 4_000 * MS
         const val LOSS_WINDOW_NANOS = 950 * MS
+        const val USUAL_WINDOW_NANOS = 5_000 * MS
         const val LOSS_MEMORY_NANOS = 5_000 * MS
         const val RARE_POLL_NANOS = 500 * MS
         const val BUFFER_HIGH_NANOS = 350 * MS

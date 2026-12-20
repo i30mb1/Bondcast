@@ -30,6 +30,12 @@ public interface StreamEngine {
      */
     suspend fun limitVideoBitrate(kbps: Int?): Unit = Unit
 
+    /**
+     * На какую долю сверх [setVideoBitrate] просить у кодера ради качества: сеть с запасом. Решает автобитрейт, см.
+     * `AbrDecision.qualityExtra`. Платформе, которая просит ровно заданное, делать тут нечего.
+     */
+    suspend fun setQualityExtra(share: Double): Unit = Unit
+
     /** null — платформа или адрес (прямой RTMP) этого не умеет: тогда на слабой сети помогает только битрейт видео. */
     val voiceFirst: VoiceFirstTract? get() = null
 

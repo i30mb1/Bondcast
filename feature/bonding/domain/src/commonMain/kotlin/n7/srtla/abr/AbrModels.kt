@@ -26,6 +26,11 @@ public data class AbrDecision(
     val changed: Boolean,
     val reason: String,
     val sparing: Sparing = Sparing.None,
+    /**
+     * На какую долю сверх [targetKbps] просить у кодера ради качества, 0–[QUALITY_EXTRA_MAX]: сеть с запасом. Учитывает её тот, кто
+     * настраивает кодер, см. [encoderAskKbps].
+     */
+    val qualityExtra: Double = 0.0,
 )
 
 public data class AbrConfig(

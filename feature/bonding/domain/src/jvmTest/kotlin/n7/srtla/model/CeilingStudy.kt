@@ -62,7 +62,8 @@ internal object CeilingStudy {
         "прогулка быстрая" to VoiceStudy.nets.getValue("прогулка быстрая"),
         "прогулка камера" to VoiceStudy.nets.getValue("прогулка камера"),
         "прогулка с пилой" to walk(WalkTrace.saw), "прогулка застрявшая" to walk(WalkTrace.stuck),
-        "сотовая 300" to flat(300), "сотовая 1000" to flat(1_000), "сотовая 2500" to flat(2_500),
+        "сотовая 300" to flat(300), "сотовая 400" to flat(400), "сотовая 800" to flat(800), "скачет 120-480" to VoiceStudy.nets.getValue("скачет 120-480"),
+        "окно WiFi умер" to VoiceStudy.nets.getValue("окно WiFi умер"), "улица 800" to street(800), "сотовая 1000" to flat(1_000), "сотовая 2500" to flat(2_500),
         "сотовая 600" to flat(600), "сотовая 1500" to flat(1_500),
         "сотовая 3000" to flat(3_000), "сотовая 5000" to flat(5_000), "сотовая 7000" to flat(7_000),
         "сотовая 10000" to flat(10_000), "сотовая 15000" to flat(15_000),
@@ -125,7 +126,7 @@ internal object CeilingStudy {
             return
         }
         val pool = Executors.newFixedThreadPool(args.getOrElse(4) { "6" }.toInt())
-        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s | %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%", "сниж/м", "очередь", "RTT"))
+        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s | %6s %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%", "сниж/м", "очередь", "RTT", "перех"))
         val jobs = chosen.flatMap { (name, net) ->
             kinds.flatMap { (kind, encoder) ->
                 ceilings.map { c ->
@@ -138,9 +139,9 @@ internal object CeilingStudy {
             val all = runs.map { it.get() }
             val seconds = nets.getValue(key.first).seconds
             fun m(of: (VoiceResult) -> Double) = all.map(of).average()
-            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f | %6.1f %6.0f %6.0f".format(
+            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f | %6.1f %6.0f %6.0f %6.1f".format(
                 key.first, key.second, key.third, m { it.videoPercent }, m { it.audio }, m { it.video }, m { it.target },
-                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }, m { it.cuts }, m { it.queueMs }, m { it.rttMs }))
+                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }, m { it.cuts }, m { it.queueMs }, m { it.rttMs }, m { it.switches }))
         }
         pool.shutdown()
     }

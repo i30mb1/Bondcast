@@ -25,10 +25,10 @@ internal class Camera(
         }
     }
 
-    fun videoKbps(second: Double, targetKbps: Int): Double {
+    fun videoKbps(second: Double, targetKbps: Int, extra: Double = 0.0): Double {
         if (dark(second)) return min(DARK_KBPS, targetKbps.toDouble())
         val gain = gain[min(second.toInt(), gain.size - 1)]
-        return encoder?.kbps(second, targetKbps, gain) ?: (targetKbps * gain)
+        return encoder?.kbps(second, targetKbps, gain, extra) ?: (targetKbps * gain)
     }
 
     private companion object {

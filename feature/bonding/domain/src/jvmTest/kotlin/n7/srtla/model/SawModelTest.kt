@@ -1,0 +1,71 @@
+package n7.srtla.model
+
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * Прогулка 20.12.2026 (вечер): битрейт ходил пилой, 26 снижений в минуту, и сжатый звук не вернулся за восемь минут. Прежний код в
+ * этой модели повторял прогулку: 27 снижений в минуту против 26, сжатый звук 392 с против 414, средний битрейт 1037 против 1076.
+ */
+class SawModelTest {
+    private class Sum(val name: String, seconds: Int, runs: List<VoiceResult>) {
+        val audio = runs.map { it.audio }.average()
+        val kbps = runs.map { it.video }.average()
+        val frozenSec = runs.map { it.frozen }.average() * seconds / 100
+        val thinSec = runs.map { it.thin }.average() * seconds / 100
+        val cuts = runs.map { it.cuts }.average()
+        val queueMs = runs.map { it.queueMs }.average()
+        override fun toString() = "%s: звук %.1f%%, %.0f кбит/с, стоит %.1f с, тонкий %.0f с, снижений %.1f в минуту, очередь %.0f мс"
+            .format(name, audio, kbps, frozenSec, thinSec, cuts, queueMs)
+    }
+
+    private fun sum(name: String): Sum {
+        val net = CeilingStudy.nets.getValue(name)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, CeilingStudy.encoders.getValue("послушный"), 8_000, null, seed) }) }
+            return Sum(name, net.seconds, runs.map { it.get() }).also(::println)
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    /** Было: сжатый 392 с из 478, 26,6 снижений в минуту, очередь 209 мс, 1143 кбит/с при звуке, сжатом почти всё время. */
+    @Test
+    fun `на прогулке полный звук возвращается и пила реже`() {
+        val now = sum("прогулка с пилой")
+        assertTrue(now.thinSec < 320 && now.cuts < 24 && now.queueMs < 200, "$now")
+        assertTrue(now.audio > 96.5 && now.kbps > 1_060 && now.frozenSec < 44, "$now")
+    }
+
+    /** Было: 29, 33 и 25 снижений в минуту при 2488, 4416 и 2016 кбит/с. */
+    @Test
+    fun `ровную сеть сами не забиваем`() {
+        for ((net, kbps) in listOf("сотовая 3000" to 2_450, "сотовая 5000" to 4_250, "сотовая 2500" to 2_000)) {
+            val now = sum(net)
+            assertTrue(now.cuts < 18 && now.kbps > kbps && now.frozenSec < 0.1, "$now")
+        }
+    }
+
+    /** Сеть, которой полный звук не по силам, его так и не получает. */
+    @Test
+    fun `на слабой сети звук остаётся сжатым`() {
+        for ((net, audio) in listOf("сотовая 300" to 87.0, "сотовая 400" to 91.0, "скачет 120-480" to 79.0)) {
+            val now = sum(net)
+            assertTrue(now.thinSec > CeilingStudy.nets.getValue(net).seconds * 0.95 && now.audio > audio, "$now")
+        }
+    }
+
+    /** Было: 4622 кбит/с. Очереди там нет, и надбавка качества остаётся. */
+    @Test
+    fun `потери без очереди не роняют битрейт`() {
+        val now = sum("потери 7%")
+        assertTrue(now.kbps > 4_300 && now.audio > 99.9, "$now")
+    }
+
+    private companion object {
+        const val SEEDS = 8
+    }
+}

@@ -42,7 +42,14 @@ internal class VoiceFirst {
     private var probeAfter = PROBE_NANOS
 
     private var thin = false
-    private var goodSince = 0L
+
+    /**
+     * Насколько сеть заслужила полный звук: хорошее время прибавляет, плохое столько же отнимает. Раньше двадцать хороших секунд
+     * нужны были подряд, а битрейт на ходу каждые 5–8 с на полсекунды проваливается, и 20.12.2026 сжатый звук не вернулся за восемь
+     * минут, хотя картинка шла по 2 Мбит/с. Сеть, которой полный звук не по силам, нужного так и не накопит.
+     */
+    private var goodNanos = 0L
+    private var lastNanos = 0L
     private var thickNanos = 0L
     private var thickAfter = THICK_NANOS
 
@@ -60,7 +67,8 @@ internal class VoiceFirst {
         probedNanos = 0L
         probeAfter = PROBE_NANOS
         thin = false
-        goodSince = 0L
+        goodNanos = 0L
+        lastNanos = 0L
         thickNanos = 0L
         thickAfter = THICK_NANOS
     }
@@ -90,12 +98,14 @@ internal class VoiceFirst {
         // пропал линк — ещё не повод: оставшийся может тянуть эфир и с полным звуком. Не тянет — картинка замрёт сама
         if (!thin && still && now - stillSince >= THIN_AFTER_NANOS) makeThin(now)
         if (thin) {
-            if (still || targetKbps < goodKbps) goodSince = 0L else if (goodSince == 0L) goodSince = now
-            if (goodSince != 0L && now - goodSince >= thickAfter) {
+            val step = min(now - lastNanos, SECOND)
+            goodNanos = max(0L, goodNanos + if (still || targetKbps < goodKbps) -step else step)
+            if (goodNanos >= thickAfter) {
                 thin = false
                 thickNanos = now
             }
         }
+        lastNanos = now
         return Sparing(thin, still)
     }
 
@@ -123,7 +133,7 @@ internal class VoiceFirst {
 
     private fun makeThin(now: Long) {
         thin = true
-        goodSince = 0L
+        goodNanos = 0L
         // снова понадобился вскоре после возврата — в следующий раз ждём дольше, чтобы звук не прыгал туда-сюда
         thickAfter = if (thickNanos != 0L && now - thickNanos < THICK_AGAIN_NANOS) min(thickAfter * 2, THICK_MAX_NANOS) else THICK_NANOS
     }

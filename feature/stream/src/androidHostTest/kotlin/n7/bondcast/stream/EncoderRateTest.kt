@@ -1,5 +1,6 @@
 package n7.bondcast.stream
 
+import n7.srtla.abr.QUALITY_EXTRA_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -8,7 +9,7 @@ import kotlin.test.assertTrue
 class EncoderRateTest {
     private val rate = EncoderRate(supportsCbr = { it == "video/hevc" })
 
-    private fun ask(kbps: Int) = rate.askKbps(kbps, limitKbps = Int.MAX_VALUE)
+    private fun ask(kbps: Int) = rate.askKbps(kbps, QUALITY_EXTRA_MAX, limitKbps = Int.MAX_VALUE)
 
     @Test
     fun `запас просим только у кодера с постоянным битрейтом`() {

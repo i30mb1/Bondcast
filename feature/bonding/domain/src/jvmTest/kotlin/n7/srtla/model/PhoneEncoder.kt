@@ -9,7 +9,7 @@ import kotlin.random.Random
  * Кодеры, измеренные 20.12.2026 на телефоне владельца (Nothing A024, 1080p24 HEVC) на видео с прогулки и на «улице на ходу».
  */
 internal fun interface PhoneEncoder {
-    fun kbps(second: Double, targetKbps: Int, gain: Double): Double
+    fun kbps(second: Double, targetKbps: Int, gain: Double, extra: Double): Double
 
     companion object {
         /**
@@ -24,13 +24,13 @@ internal fun interface PhoneEncoder {
                 if (random.nextDouble() < SCENE_CHANGE) floor = random.nextDouble(from.toDouble(), to.toDouble())
                 floor
             }
-            return PhoneEncoder { second, target, gain -> max(target * gain, floors[minOf(second.toInt(), seconds)]) }
+            return PhoneEncoder { second, target, gain, _ -> max(target * gain, floors[minOf(second.toInt(), seconds)]) }
         }
 
         /** CBR: слушается за доли секунды, но сцену на ходу ниже [LEAST_KBPS] не сжимает и он — хуже квантователя нет. */
-        val obedient = PhoneEncoder { _, target, gain ->
+        val obedient = PhoneEncoder { _, target, gain, extra ->
             // разброс у него 0,93–1,05 от заданного, вчетверо меньше, чем у VBR
-            max(encoderAskKbps(target) * (1 + (gain - 1.2) * 0.2), LEAST_KBPS)
+            max(encoderAskKbps(target, extra) * (1 + (gain - 1.2) * 0.2), LEAST_KBPS)
         }
 
         /**
@@ -47,19 +47,19 @@ internal fun interface PhoneEncoder {
                 repeat(8 + random.nextInt(14)) { if (at <= seconds) most[at++] = value }
                 simple = !simple
             }
-            return PhoneEncoder { second, target, gain -> (encoderAskKbps(target) * measured(gain)).coerceIn(LEAST_KBPS, max(LEAST_KBPS, most[minOf(second.toInt(), seconds)])) }
+            return PhoneEncoder { second, target, gain, extra -> (encoderAskKbps(target, extra) * measured(gain)).coerceIn(LEAST_KBPS, max(LEAST_KBPS, most[minOf(second.toInt(), seconds)])) }
         }
 
         /** То же без простых сцен. */
-        val complex = PhoneEncoder { _, target, gain -> max(encoderAskKbps(target) * measured(gain), LEAST_KBPS) }
+        val complex = PhoneEncoder { _, target, gain, extra -> max(encoderAskKbps(target, extra) * measured(gain), LEAST_KBPS) }
 
         /** Сложная сцена, а с [from] по [to] секунду простая: 1500 кбит/с, сколько ни задай. */
-        fun easyBetween(from: Double, to: Double) = PhoneEncoder { second, target, gain ->
-            if (second in from..to) min(1_500.0, encoderAskKbps(target).toDouble()) else complex.kbps(second, target, gain)
+        fun easyBetween(from: Double, to: Double) = PhoneEncoder { second, target, gain, extra ->
+            if (second in from..to) min(1_500.0, encoderAskKbps(target, extra).toDouble()) else complex.kbps(second, target, gain, extra)
         }
 
         /** iPhone: просим ровно столько, сколько решил автобитрейт, без запаса на качество. */
-        val exact = PhoneEncoder { _, target, gain -> max(target * measured(gain), LEAST_KBPS) }
+        val exact = PhoneEncoder { _, target, gain, _ -> max(target * measured(gain), LEAST_KBPS) }
 
         private fun measured(gain: Double) = 0.84 + (gain - 0.9) / 0.6 * 0.13
 
