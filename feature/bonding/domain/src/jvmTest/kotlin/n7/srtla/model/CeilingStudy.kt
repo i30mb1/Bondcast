@@ -1,0 +1,121 @@
+package n7.srtla.model
+
+import n7.srtla.abr.AbrConfig
+import n7.srtla.scheduler.WindowParams
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+/** Опыт: что даёт и чего стоит высокий потолок автоматики. Не тест: запускать main. */
+internal object CeilingStudy {
+    private fun flat(kbps: Int, seconds: Int = 90, queueMs: Int = 60_000) =
+        VoiceStudy.Net(seconds, { listOf(LinkSpec("cell", 30, 20, 0.0005, queueMs, kbps = { kbps.toDouble() })) })
+
+    private fun street(kbps: Int) = VoiceStudy.Net(120, { s -> listOf(StreetNet.cell(s, 120, kbps.toDouble())) })
+
+    private fun wifiDied(cellKbps: Int) =
+        VoiceStudy.Net(120, { listOf(wifi(dead = { it > 70.0 }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() })) })
+
+    private fun wifiLeft(cellKbps: Int) = VoiceStudy.Net(120, {
+        listOf(wifi({ if (it < 70) 20_000.0 else maxOf(50.0, 20_000 * Math.pow(0.4, it - 70)) }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() }))
+    })
+
+    /** Раз в 6–20 секунд сеть замирает на 0,3–1,5 с. */
+    private fun hiccups(seed: Int, seconds: Int, kbps: Double): LinkSpec {
+        val random = kotlin.random.Random(seed * 53 + 1)
+        val open = BooleanArray(seconds * 10 + 1) { true }
+        var i = 100
+        while (i < open.size) {
+            repeat(3 + random.nextInt(13)) { if (i < open.size) open[i++] = false }
+            i += 60 + random.nextInt(140)
+        }
+        return LinkSpec("cell", 25, 15, 0.001, 60_000, { if (open[(it * 10).toInt()]) kbps else 0.0 })
+    }
+
+    /** Домашний Wi-Fi не ровный: скорость гуляет, раз в 10–20 секунд короткий провал. */
+    private fun home(seed: Int, kbps: Int): LinkSpec {
+        val random = kotlin.random.Random(seed * 211)
+        val at = DoubleArray(901) { kbps * (0.7 + random.nextDouble() * 0.6) }
+        var i = 100
+        while (i < at.size) {
+            repeat(1 + random.nextInt(4)) { if (i < at.size) at[i++] = kbps * 0.1 }
+            i += 100 + random.nextInt(100)
+        }
+        return LinkSpec("wifi", 4, 8, 0.0005, 3_000, { at[(it * 10).toInt().coerceAtMost(900)] })
+    }
+
+    val nets: Map<String, VoiceStudy.Net> = linkedMapOf(
+        "прогулка слабая" to VoiceStudy.nets.getValue("прогулка слабая"),
+        "прогулка быстрая" to VoiceStudy.nets.getValue("прогулка быстрая"),
+        "прогулка камера" to VoiceStudy.nets.getValue("прогулка камера"),
+        "сотовая 600" to flat(600), "сотовая 1500" to flat(1_500),
+        "сотовая 3000" to flat(3_000), "сотовая 5000" to flat(5_000), "сотовая 7000" to flat(7_000),
+        "сотовая 10000" to flat(10_000), "сотовая 15000" to flat(15_000),
+        "мелкая очередь 3000" to flat(3_000, queueMs = 120), "мелкая очередь 7000" to flat(7_000, queueMs = 120),
+        "улица 1500" to street(1_500), "улица 3000" to street(3_000), "улица 6000" to street(6_000), "улица 10000" to street(10_000), "улица 20000" to street(20_000),
+        "WiFi умер, 600" to wifiDied(600), "WiFi умер, 1000" to wifiDied(1_000), "WiFi умер, 3000" to wifiDied(3_000), "WiFi умер, 5000" to wifiDied(5_000), "WiFi умер, 7000" to wifiDied(7_000),
+        "WiFi ушёл плавно, 1000" to wifiLeft(1_000), "WiFi ушёл плавно, 3000" to wifiLeft(3_000),
+        "WiFi дома 50000" to VoiceStudy.Net(90, { s -> listOf(home(s, 50_000)) }),
+        "WiFi дома 12000" to VoiceStudy.Net(90, { s -> listOf(home(s, 12_000)) }),
+        "WiFi и сотовая 50" to VoiceStudy.nets.getValue("WiFi и сотовая 50"),
+        "две по 5000" to VoiceStudy.Net(90, { listOf(LinkSpec("a", 30, 20, 0.0005, 60_000, { 5_000.0 }), LinkSpec("b", 45, 20, 0.0005, 60_000, { 5_000.0 })) }),
+        "сотовая с заминками" to VoiceStudy.nets.getValue("сотовая с заминками"),
+        "потери 7%" to VoiceStudy.Net(90, { listOf(LinkSpec("cell", 40, 20, 0.07, 30_000, { 12_000.0 })) }),
+        "далёкий 600, потери 2%" to VoiceStudy.nets.getValue("далёкий 600, потери 2%"),
+        "заминки 20000" to VoiceStudy.Net(120, { s -> listOf(hiccups(s, 120, 20_000.0)) }),
+        "долго 7000" to flat(7_000, 600), "долго мелкая 7000" to flat(7_000, 600, 120),
+        "долго заминки 8000" to VoiceStudy.Net(600, { s -> listOf(hiccups(s, 600, 8_000.0)) }),
+        "долго улица 10000" to VoiceStudy.Net(600, { s -> listOf(StreetNet.cell(s, 600, 10_000.0)) }),
+        "долго улица 20000" to VoiceStudy.Net(600, { s -> listOf(StreetNet.cell(s, 600, 20_000.0)) }),
+        "старт 1000" to flat(1_000, 12), "старт 2000" to flat(2_000, 12), "старт 3000" to flat(3_000, 12),
+        "старт 5000" to flat(5_000, 12), "старт 10000" to flat(10_000, 12), "старт WiFi" to VoiceStudy.Net(12, { listOf(wifi()) }),
+    )
+
+    val encoders: Map<String, (Int, Int) -> PhoneEncoder> = linkedMapOf(
+        "сложная" to { _, _ -> PhoneEncoder.complex },
+        "смена сцен" to { s, t -> PhoneEncoder.mixed(s, t) },
+        "послушный" to { _, _ -> PhoneEncoder.obedient },
+        "упрямый" to { s, t -> PhoneEncoder.stubborn(s, t) },
+    )
+
+    fun run(net: VoiceStudy.Net, encoder: (Int, Int) -> PhoneEncoder, maxKbps: Int, startKbps: Int?, seed: Int, trace: ((String) -> Unit)? = null): VoiceResult {
+        val config = AbrConfig(minKbps = 800, maxKbps = maxKbps, latencyMs = 1_000, floorKbps = 150, extraKbps = 200, thinExtraKbps = 80)
+        val camera = Camera(seed, net.seconds, encoder(seed, net.seconds), net.dark)
+        return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, camera, config, true, trace = trace, startKbps = startKbps ?: config.startKbps).run()
+    }
+
+    /** сети;через;точку с запятой  кодеры  потолки или потолок@старт  прогонов  потоков */
+    @JvmStatic
+    fun main(args: Array<String>) {
+        System.setOut(java.io.PrintStream(System.out, true, "UTF-8"))
+        fun pick(i: Int) = args.getOrElse(i) { "" }.split(";").filter { it.isNotEmpty() }
+        val chosen = nets.filterKeys { name -> pick(0).isEmpty() || pick(0).any(name::startsWith) }
+        val kinds = encoders.filterKeys { name -> pick(1).isEmpty() || pick(1).any(name::startsWith) }
+        val ceilings = pick(2).ifEmpty { listOf("4500", "8000") }
+        val seeds = args.getOrElse(3) { "8" }.toInt()
+        fun of(ceiling: String) = ceiling.substringBefore('@').toInt() to ceiling.substringAfter('@', "").toIntOrNull()
+        if (seeds < 0) {
+            val (max, start) = of(ceilings.first())
+            run(chosen.values.first(), kinds.values.first(), max, start, -seeds, ::println)
+            return
+        }
+        val pool = Executors.newFixedThreadPool(args.getOrElse(4) { "6" }.toInt())
+        println("%-24s %-11s %-10s | %6s %6s | %6s %6s | %6s %6s %6s %6s".format("сеть", "кодер", "потолок", "видео%", "звук%", "видео", "задано", "стоит", "макс", "тонкий", "битых%"))
+        val jobs = chosen.flatMap { (name, net) ->
+            kinds.flatMap { (kind, encoder) ->
+                ceilings.map { c ->
+                    val (max, start) = of(c)
+                    Triple(name, kind, c) to (1..seeds).map { pool.submit(Callable { run(net, encoder, max, start, it) }) }
+                }
+            }
+        }
+        for ((key, runs) in jobs) {
+            val all = runs.map { it.get() }
+            val seconds = nets.getValue(key.first).seconds
+            fun m(of: (VoiceResult) -> Double) = all.map(of).average()
+            println("%-24s %-11s %-10s | %6.1f %6.1f | %6.0f %6.0f | %6.1f %6.1f %6.1f %6.1f".format(
+                key.first, key.second, key.third, m { it.videoPercent }, m { it.audio }, m { it.video }, m { it.target },
+                m { it.frozen } * seconds / 100, m { it.freezeMax }, m { it.thin } * seconds / 100, m { it.broken }))
+        }
+        pool.shutdown()
+    }
+}

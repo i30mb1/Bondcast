@@ -12,6 +12,6 @@ public interface AbrController {
 
 /** @param voiceFirst движок умеет тонкий звук и замершую картинку, см. [Sparing]. */
 public fun abrController(config: AbrConfig, voiceFirst: Boolean = false, log: (String) -> Unit = {}): AbrController {
-    val bitrate = AbrControllerWithProvenCeiling(AbrControllerImpl(config), config)
+    val bitrate = AbrControllerWithCarefulTop(AbrControllerWithProvenCeiling(AbrControllerImpl(config), config), config)
     return AbrControllerWithLogging(if (voiceFirst) AbrControllerWithVoiceFirst(bitrate, config) else bitrate, log)
 }

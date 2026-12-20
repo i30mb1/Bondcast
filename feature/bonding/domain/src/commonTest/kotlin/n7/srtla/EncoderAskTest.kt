@@ -19,6 +19,14 @@ class EncoderAskTest {
 
     @Test
     fun `просьба растёт вместе с битрейтом без скачков`() {
-        for (kbps in 150..6_000 step 10) assertTrue(encoderAskKbps(kbps + 10) - encoderAskKbps(kbps) in 10..25, "$kbps")
+        for (kbps in 150..9_000 step 10) assertTrue(encoderAskKbps(kbps + 10) - encoderAskKbps(kbps) in 10..25, "$kbps")
+    }
+
+    @Test
+    fun `больше предела заданного человеком не просим`() {
+        assertEquals(6_000, encoderAskKbps(6_000, limitKbps = 6_000))
+        assertEquals(6_000, encoderAskKbps(5_000, limitKbps = 6_000))
+        assertEquals(5_200, encoderAskKbps(4_000, limitKbps = 6_000))
+        assertEquals(800, encoderAskKbps(800, limitKbps = 6_000))
     }
 }

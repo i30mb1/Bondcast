@@ -32,6 +32,28 @@ internal fun interface PhoneEncoder {
             max(encoderAskKbps(target) * (1 + (gain - 1.2) * 0.2), LEAST_KBPS)
         }
 
+        /**
+         * CBR на A024, HEVC 1080p24: на сложной сцене выходит 84–97 % прошенного. Простой больше [easy] и не нужно, а сцена меняется
+         * сразу: шли мимо стены, вышли на улицу.
+         */
+        fun mixed(seed: Int, seconds: Int, easy: IntRange = 1_000..3_000): PhoneEncoder {
+            val random = Random(seed * 7_877 + 3)
+            val most = DoubleArray(seconds + 1)
+            var at = 0
+            var simple = true
+            while (at <= seconds) {
+                val value = if (simple) random.nextInt(easy.first, easy.last + 1).toDouble() else Double.MAX_VALUE
+                repeat(8 + random.nextInt(14)) { if (at <= seconds) most[at++] = value }
+                simple = !simple
+            }
+            return PhoneEncoder { second, target, gain -> (encoderAskKbps(target) * measured(gain)).coerceIn(LEAST_KBPS, max(LEAST_KBPS, most[minOf(second.toInt(), seconds)])) }
+        }
+
+        /** То же без простых сцен. */
+        val complex = PhoneEncoder { _, target, gain -> max(encoderAskKbps(target) * measured(gain), LEAST_KBPS) }
+
+        private fun measured(gain: Double) = 0.84 + (gain - 0.9) / 0.6 * 0.13
+
         private const val SCENE_CHANGE = 0.08
         private const val LEAST_KBPS = 350.0
     }

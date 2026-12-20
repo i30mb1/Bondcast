@@ -43,8 +43,11 @@ public data class AbrConfig(
     /** То же при тонком звуке. */
     val thinExtraKbps: Int = extraKbps,
 ) {
-    /** С чего начинать эфир: не с потолка, чтобы не залить слабую сеть, — до него разгон в пару секунд. */
-    val startKbps: Int get() = maxOf(START_KBPS, maxKbps / 3).coerceIn(minKbps, maxKbps)
+    /**
+     * С чего начинать эфир: не с потолка, чтобы не залить слабую сеть, — до обычного битрейта разгон в пару секунд. От потолка не
+     * зависит: начинай мы с его трети, при 8000 сотовая на 1000 кбит/с захлёбывалась бы на первых же секундах.
+     */
+    val startKbps: Int get() = START_KBPS.coerceIn(minKbps, maxKbps)
 
     private companion object {
         const val START_KBPS = 1_500

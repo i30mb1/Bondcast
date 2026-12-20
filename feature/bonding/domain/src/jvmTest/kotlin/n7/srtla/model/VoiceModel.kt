@@ -45,6 +45,8 @@ internal class VoiceResult(
     val audio: Double, val gaps: Double, val longGaps: Double, val gapMean: Double, val gapMax: Double, val broken: Double, val cleanFps: Double,
     val frozen: Double, val freezeMax: Double, val video: Double, val target: Double, val thin: Double, val switches: Double, val queue: Double,
     val late: Double,
+    /** Доля снятого видео, дошедшего вовремя, %. */
+    val videoPercent: Double = 100.0,
 )
 
 /**
@@ -62,6 +64,7 @@ internal class VoiceModel(
     private val rig: VoiceRig = VoiceRig(),
     /** Ход прогона, строка на замер автобитрейта: разобраться, почему вышло так. */
     private val trace: ((String) -> Unit)? = null,
+    private val startKbps: Int = config.startKbps,
 ) : SchedulerActionSink {
     private val random = Random(seed)
     private val up = specs.map { ModelPipe(it, limited = true, random, UDP_IP) }
@@ -76,7 +79,7 @@ internal class VoiceModel(
     private val serverMs = maxOf(SERVER_LATENCY_MS, config.latencyMs)
     private val nanos get() = (nowMs * 1e6).toLong() + 1_000_000_000L
 
-    private val maxPackets = seconds * (MAX_KBPS / 8 * 1000 / PAYLOAD * 3 + 200)
+    private val maxPackets = seconds * (maxOf(MAX_KBPS, config.maxKbps) / 8 * 1000 / PAYLOAD * 3 + 200)
     private val bytesOf = IntArray(maxPackets)
     private val isSoundOf = BooleanArray(maxPackets)
     private val bornAt = DoubleArray(maxPackets)
@@ -150,13 +153,13 @@ internal class VoiceModel(
     fun run(): VoiceResult {
         specs.indices.forEach { scheduler.onEvent(SchedulerEvent.LinkUp(it, Transport.CELLULAR), nanos, this) }
         val abr = abrController(config, voiceFirst)
-        abr.reset(config.startKbps)
+        abr.reset(startKbps)
         var sparing = Sparing.None
         var sound = Sound.NORMAL
         val signal = LinksSignal()
         val input = InputRate()
-        val pace = SendPace().apply { onBitrate(config.startKbps, nanos) }
-        var target = config.startKbps
+        val pace = SendPace().apply { onBitrate(startKbps, nanos) }
+        var target = startKbps
         var credit = 0.0
         var encoderCredit = 0.0
         var frame = 0
@@ -307,6 +310,8 @@ internal class VoiceModel(
         var lastSeen = startMs.toDouble()
         var silent = 0.0
         var videoBits = 0.0
+        var shotBytes = 0.0
+        var arrivedBytes = 0.0
         for (f in 0 until frameFirst.size) {
             val at = startMs + f * 1000.0 / FPS
             if (at > until) break
@@ -315,6 +320,8 @@ internal class VoiceModel(
             if (frameSkipped[f]) continue
             val range = (frameFirst[f] until (if (f + 1 < frameFirst.size) frameFirst[f + 1] else encoded)).filter { !isSoundOf[it] && frameOf[it] == f }
             val good = range.count(::ok)
+            shotBytes += range.sumOf { bytesOf[it] }
+            arrivedBytes += range.sumOf { if (ok(it)) bytesOf[it] else 0 }
             if (good == range.size) {
                 if (at - lastSeen > 400) silent += at - lastSeen
                 lastSeen = at
@@ -353,7 +360,8 @@ internal class VoiceModel(
             thin = thinTicks * 100.0 / samples,
             switches = switches.toDouble(),
             queue = silent * 100 / total,
-            late = soundBySecond.copyOfRange(seconds - 32, seconds - 2).sum() / 300,
+            late = soundBySecond.copyOfRange(maxOf(0, seconds - 32), seconds - 2).sum() / 300,
+            videoPercent = if (shotBytes == 0.0) 100.0 else arrivedBytes * 100 / shotBytes,
         )
     }
 

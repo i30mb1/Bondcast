@@ -75,9 +75,10 @@ class AbrControllerTest {
     @Test
     fun startsLowAndRampsUpFast() {
         val net = Net(config, config.startKbps)
-        assertEquals(2_000, config.startKbps)
+        assertEquals(1_500, config.startKbps)
         net.run(4.0)
-        assertEquals(6_000, net.target)
+        // выше обычного битрейта — не сразу, см. CarefulTopTest
+        assertEquals(4_500, net.target)
     }
 
     @Test
@@ -114,7 +115,7 @@ class AbrControllerTest {
         net.run(10.0)
         net.capacityKbps = 10_000
         net.run(12.0)
-        assertEquals(6_000, net.target)
+        assertEquals(4_500, net.target)
     }
 
     @Test
@@ -142,9 +143,9 @@ class AbrControllerTest {
         net.run(5.0)
         net.baseRttMs = 250
         net.run(5.0)
-        assertTrue(net.targets.min() > 3_000, "просело до ${net.targets.min()}")
+        assertTrue(net.targets.min() > 2_500, "просело до ${net.targets.min()}")
         net.run(10.0)
-        assertEquals(6_000, net.target)
+        assertTrue(net.target >= 4_500, "${net.target}")
     }
 
     @Test
@@ -152,7 +153,8 @@ class AbrControllerTest {
         val net = Net(config)
         net.run(5.0)
         net.run(0.2, lostShare = 0.5)
-        assertEquals(3_000, net.target)
+        // половина обычного битрейта, а не того, на котором споткнулись
+        assertEquals(2_250, net.target)
     }
 
     @Test

@@ -15,6 +15,9 @@ import kotlin.math.min
  *
  * Растёт он от настоящего потока, а не от заданного битрейта. 20.12.2026 кодер при заданных 150 кбит/с выдавал мегабиты, и
  * даже вчетверо поднятый темп был меньше: буфер не пустел, из-за полного буфера битрейт стоял на дне, и так пять минут.
+ *
+ * Битрейт рухнул с высокого — первую секунду темп не поднимаем и снижаем вместе с битрейтом: сеть уже другая, в буфере мегабиты
+ * прежнего качества, и, разогнав темп, мы забили бы ими то, что осталось.
  */
 public class SendPace {
     private var pendingKbps = 0
@@ -27,6 +30,7 @@ public class SendPace {
     /** Темп чуть ниже того, на котором сеть забилась в этот же затор; 0 — ещё не забивалась. */
     private var limitKbps = 0
     private var boostedAtNanos = 0L
+    private var crashUntilNanos = 0L
 
     private val rttNorm = RttNorm()
 
@@ -40,6 +44,7 @@ public class SendPace {
             plainKbps = bitrateKbps
             return change()
         }
+        if (plainKbps > USUAL_KBPS && bitrateKbps < plainKbps / 2) crashUntilNanos = nowNanos + CRASH_NANOS
         if (pendingKbps == 0) pendingSinceNanos = nowNanos
         pendingKbps = bitrateKbps
         return false
@@ -55,7 +60,8 @@ public class SendPace {
         // неподтверждённое лежит в буфере не меньше RTT, даже когда всё хорошо
         val drained = sndBufferMs in 0..max(DRAINED_MS, rttMs * 3 / 2)
         val networkFree = rttMs - rttNorm.ms <= min(rttNorm.ms, JAM_MS) + FREE_MS
-        if (pendingKbps != 0 && (drained || nowNanos - pendingSinceNanos >= MAX_WAIT_NANOS)) {
+        val crashed = nowNanos < crashUntilNanos
+        if (pendingKbps != 0 && (drained || crashed || nowNanos - pendingSinceNanos >= MAX_WAIT_NANOS)) {
             plainKbps = pendingKbps
             pendingKbps = 0
         }
@@ -66,7 +72,7 @@ public class SendPace {
         } else if (drained) {
             boostedKbps = 0
             limitKbps = 0
-        } else if (sndBufferMs > rttMs + BACKLOG_MS && nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
+        } else if (!crashed && sndBufferMs > rttMs + BACKLOG_MS && nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
             boostedAtNanos = nowNanos
             // меньше этого отдавать бесполезно: буфер так и будет полон, а его содержимое — опаздывать
             val needKbps = inputKbps * INPUT_SHARE - AUDIO_KBPS
@@ -87,6 +93,7 @@ public class SendPace {
         pendingKbps = 0
         boostedKbps = 0
         limitKbps = 0
+        crashUntilNanos = 0L
         rttNorm.reset()
     }
 
@@ -106,6 +113,7 @@ public class SendPace {
          */
         const val BACKLOG_MS = 500
         const val MAX_WAIT_NANOS = 5_000_000_000L
+        const val CRASH_NANOS = 1_000_000_000L
         const val FREE_MS = 40
 
         /**
