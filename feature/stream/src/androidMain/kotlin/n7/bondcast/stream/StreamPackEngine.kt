@@ -23,6 +23,8 @@ import io.github.thibaultbee.streampack.ext.rtmp.configuration.mediadescriptor.R
 import io.github.thibaultbee.streampack.ext.rtmp.elements.endpoints.RtmpEndpointFactory
 import io.github.thibaultbee.streampack.ext.srt.configuration.mediadescriptor.SrtMediaDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,11 +110,14 @@ internal class StreamPackEngine(
         // после release() у StreamPack продолжает работать сборщик конфигурации и роняет процесс.
         val applied = runCatching { configure(current, settings, wanted) }
             .recoverCatching { error ->
+                // нажали «Завершить» посреди настройки: кодер тут ни при чём, а приговор ему — до перезапуска приложения
+                currentCoroutineContext().ensureActive()
                 if (wanted == VideoCodec.H264.mime) throw error
                 Log.w("StreamCamera", "кодер $wanted недоступен, откат на H.264: $error")
                 hevcUnavailable = true
                 configure(current, settings, VideoCodec.H264.mime)
             }
+        currentCoroutineContext().ensureActive()
         applied.onFailure { Log.e("StreamCamera", "кодер не настроен", it) }
         if (applied.isSuccess) appliedSettings = settings
     }
