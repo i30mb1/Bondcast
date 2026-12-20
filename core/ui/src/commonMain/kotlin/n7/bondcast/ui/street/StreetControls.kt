@@ -110,6 +110,9 @@ public fun StreetChip(
                 else -> DiscordColors.textPrimary
             },
             textAlign = TextAlign.Center,
+            // переносить можно только между словами
+            maxLines = if (' ' in text) 2 else 1,
+            autoSize = streetChip.shrinkToFit(),
         )
     }
 }

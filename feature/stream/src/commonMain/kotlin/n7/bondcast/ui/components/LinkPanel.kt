@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -41,6 +40,7 @@ import n7.bondcast.ui.NetworkIcon
 import n7.bondcast.ui.formatDecimal
 import n7.bondcast.ui.street.ChipShape
 import n7.bondcast.ui.street.StreetPanelScaffold
+import n7.bondcast.ui.street.shrinkToFit
 import n7.bondcast.ui.street.streetBody
 import n7.bondcast.ui.street.streetRow
 import n7.bondcast.ui.street.streetValue
@@ -156,7 +156,7 @@ private fun NetworkCard(row: NetworkRow, onAir: Boolean) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             NetworkIcon(row.network, if (row.state == NetworkState.SILENT) DiscordColors.yellow else Color.White, Modifier.size(22.dp))
-            Text(name.upper(), color = Color.White, style = streetRow.copy(fontSize = 15.sp), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name.upper(), color = Color.White, style = NameStyle, modifier = Modifier.weight(1f), maxLines = 1, autoSize = NameStyle.shrinkToFit())
             if (status != null) {
                 if (row.state == NetworkState.WORKS) {
                     Text(status, color = Color.White, style = streetValue.copy(fontSize = 15.sp))
@@ -197,4 +197,5 @@ private fun bytes(count: Long): String = when {
 private const val MB = 1_000_000L
 private const val GB = 1_000_000_000L
 private const val REFRESH_MS = 1_000L
+private val NameStyle = streetRow.copy(fontSize = 15.sp)
 private val BarShape = RoundedCornerShape(2.dp)

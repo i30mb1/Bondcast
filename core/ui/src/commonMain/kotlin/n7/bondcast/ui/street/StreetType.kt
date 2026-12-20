@@ -1,5 +1,6 @@
 package n7.bondcast.ui.street
 
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -60,5 +61,9 @@ public val streetBody: TextStyle = TextStyle(
     fontSize = 14.sp,
     lineHeight = 19.sp,
 )
+
+/** Слово, которое при крупном шрифте телефона не влезло, чуть мельчает, а не рвётся посередине: «НАСТР-ОЙКИ» не прочесть. */
+public fun TextStyle.shrinkToFit(smallest: Float = 0.6f): TextAutoSize =
+    TextAutoSize.StepBased(minFontSize = fontSize * smallest, maxFontSize = fontSize, stepSize = 0.5.sp)
 
 public fun String.upper(): String = uppercase()

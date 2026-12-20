@@ -63,12 +63,15 @@ import n7.bondcast.ui.street.InfoIconSize
 import n7.bondcast.ui.street.StreetSwitch
 import n7.bondcast.ui.street.StreetTooltip
 import n7.bondcast.ui.street.streetBody
+import n7.bondcast.ui.street.shrinkToFit
 import n7.bondcast.ui.street.streetClickable
 import n7.bondcast.ui.street.streetLabel
 import n7.bondcast.ui.street.streetPress
 import n7.bondcast.ui.street.streetTitle
 import n7.bondcast.ui.street.upper
 import org.jetbrains.compose.resources.stringResource
+
+private val TopBarTitle = streetTitle.copy(fontSize = 21.sp)
 
 @Composable
 public fun DiscordTopBar(
@@ -101,8 +104,10 @@ public fun DiscordTopBar(
         Text(
             text = title.upper(),
             color = DiscordColors.textPrimary,
-            style = streetTitle.copy(fontSize = 21.sp),
-            modifier = Modifier.weight(1f).semantics { heading() },
+            style = TopBarTitle,
+            modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() },
+            maxLines = 1,
+            autoSize = TopBarTitle.shrinkToFit(0.45f),
         )
         if (trailing != null) {
             trailing()
