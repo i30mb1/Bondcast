@@ -14,4 +14,6 @@ public data class StreamStats(
     val encoderLagMs: Int,
     /** Сколько подтверждений пришло от сервера с начала соединения; null — платформа их не считает. */
     val acksTotal: Int? = null,
+    /** Сколько кодеры отдают на самом деле — видео, звук и обвязка, кбит/с; null — платформа не измеряет. */
+    val inputKbps: Int? = null,
 )

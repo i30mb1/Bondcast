@@ -12,14 +12,20 @@ import kotlin.math.min
  * Пробкой темп быть не должен. Кодер перебирает в полтора раза, темп «по битрейту» оказывается ниже потока, и
  * буфер стоит полным при пустой сети: на прогулке 19.12.2026 так выбросили 12 секунд видео при RTT 70 мс.
  * Поэтому, пока буфер полон, а сеть свободна, темп растёт.
+ *
+ * Растёт он от настоящего потока, а не от заданного битрейта. 20.12.2026 кодер при заданных 150 кбит/с выдавал мегабиты, и
+ * даже вчетверо поднятый темп был меньше: буфер не пустел, из-за полного буфера битрейт стоял на дне, и так пять минут.
  */
 public class SendPace {
     private var pendingKbps = 0
     private var pendingSinceNanos = 0L
 
-    /** Темп по битрейту и во сколько раз его подняли, чтобы опустошить буфер. */
+    /** Темп по заданному битрейту и поднятый по настоящему потоку кодера, чтобы опустошить буфер; 0 — не поднят. */
     private var plainKbps = 0
-    private var boost = 1.0
+    private var boostedKbps = 0
+
+    /** Темп чуть ниже того, на котором сеть забилась в этот же затор; 0 — ещё не забивалась. */
+    private var limitKbps = 0
     private var boostedAtNanos = 0L
 
     /** Обычный RTT: минимум, который медленно забывается. */
@@ -40,22 +46,38 @@ public class SendPace {
         return false
     }
 
-    /** Свежая статистика сокета. true — темп сменился, его надо передать сокету. */
-    public fun onStats(sndBufferMs: Int, rttMs: Int, nowNanos: Long): Boolean {
+    /**
+     * Свежая статистика сокета. true — темп сменился, его надо передать сокету.
+     *
+     * @param inputKbps сколько кодеры отдают на самом деле, см. [InputRate]; 0 — не известно.
+     */
+    public fun onStats(sndBufferMs: Int, rttMs: Int, nowNanos: Long, inputKbps: Int = 0): Boolean {
         if (rttMs > 0) rttNorm = if (rttNorm == 0.0) rttMs.toDouble() else min(rttNorm * RTT_FADE, rttMs.toDouble())
         // неподтверждённое лежит в буфере не меньше RTT, даже когда всё хорошо
         val drained = sndBufferMs in 0..max(DRAINED_MS, rttMs * 3 / 2)
         val networkFree = rttMs <= rttNorm * 2 + FREE_MS
-        if (drained || !networkFree) {
-            // в забитую сеть быстрее не зальёшь, только очередь станет длиннее
-            boost = 1.0
-        } else if (sndBufferMs > rttMs + BACKLOG_MS && nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
-            boostedAtNanos = nowNanos
-            boost = min(boost * BOOST_STEP, BOOST_MAX)
-        }
         if (pendingKbps != 0 && (drained || nowNanos - pendingSinceNanos >= MAX_WAIT_NANOS)) {
             plainKbps = pendingKbps
             pendingKbps = 0
+        }
+        if (!networkFree) {
+            // в забитую сеть быстрее не зальёшь, только очередь станет длиннее: отпускаем её, а потом берём чуть меньше
+            if (boostedKbps > plainKbps) limitKbps = (boostedKbps * LIMIT_SHARE).toInt()
+            boostedKbps = 0
+        } else if (drained) {
+            boostedKbps = 0
+            limitKbps = 0
+        } else if (sndBufferMs > rttMs + BACKLOG_MS && nowNanos - boostedAtNanos >= BOOST_EVERY_NANOS) {
+            boostedAtNanos = nowNanos
+            // меньше этого отдавать бесполезно: буфер так и будет полон, а его содержимое — опаздывать
+            val needKbps = inputKbps * INPUT_SHARE - AUDIO_KBPS
+            val now = max(boostedKbps, plainKbps)
+            val next = when {
+                limitKbps == 0 -> max(now * BOOST_STEP, needKbps)
+                now < limitKbps -> limitKbps.toDouble()
+                else -> now * NEAR_STEP
+            }
+            boostedKbps = min(next, max(plainKbps * BOOST_MAX, needKbps * DRAIN_MAX)).toInt()
         }
         return change()
     }
@@ -64,12 +86,13 @@ public class SendPace {
         kbps = 0
         plainKbps = 0
         pendingKbps = 0
-        boost = 1.0
+        boostedKbps = 0
+        limitKbps = 0
         rttNorm = 0.0
     }
 
     private fun change(): Boolean {
-        val next = (plainKbps * boost).toInt()
+        val next = max(plainKbps, boostedKbps)
         if (next == kbps) return false
         kbps = next
         return true
@@ -86,7 +109,16 @@ public class SendPace {
         const val MAX_WAIT_NANOS = 5_000_000_000L
         const val FREE_MS = 40
         const val BOOST_STEP = 1.3
+        const val NEAR_STEP = 1.05
+        const val LIMIT_SHARE = 0.7
         const val BOOST_MAX = 4.0
+
+        /** Буфер опорожняем вдвое быстрее, чем он наполняется: полный уходит за полторы секунды. */
+        const val DRAIN_MAX = 2.0
+
+        /** Настоящий поток плюс 15 %: остальной запас приложение и libsrt добавят сами. */
+        const val INPUT_SHARE = 0.8
+        const val AUDIO_KBPS = 128
         const val BOOST_EVERY_NANOS = 180_000_000L
 
         /** За минуту норма подрастает на 6 %: сменился путь — догонит. */

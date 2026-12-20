@@ -13,6 +13,9 @@ internal class ConfirmedBytes {
     // пишет поток кодера, читает опрос статистики
     @Volatile
     private var sent = 0L
+
+    /** Отдано libsrt всего, вместе с заголовками. */
+    val sentBytes: Long get() = sent
     private var confirmed = 0L
 
     fun onSent(payloadBytes: Int) {
