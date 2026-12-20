@@ -4,6 +4,7 @@ import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrSample
 import n7.srtla.abr.abrController
 import kotlin.math.min
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -76,7 +77,7 @@ class CarefulTopTest {
     }
 
     @Test
-    fun `рухнувшую сеть снижаем так же как с обычного битрейта`() {
+    fun `рухнувшую сеть снижаем вдвое глубже чем с обычного битрейта`() {
         fun afterCrash(maxKbps: Int): List<Int> {
             val net = Net(auto.copy(maxKbps = maxKbps))
             net.run(60)
@@ -87,7 +88,7 @@ class CarefulTopTest {
         val usual = afterCrash(4_500)
         val high = afterCrash(8_000)
         val first = high.first { it < 8_000 }
-        assertTrue(first <= usual.first { it < 4_500 } * 1.15, "$high против $usual")
+        assertTrue(first <= usual.first { it < 4_500 } * 0.6, "$high против $usual")
     }
 
     @Test
@@ -120,5 +121,53 @@ class CarefulTopTest {
         assertTrue(net.run(5).drop(1).max() <= 5_000)
         net.abr.updateConfig(auto.copy(maxKbps = 2_000))
         assertTrue(net.run(5).drop(1).max() <= 2_000)
+    }
+
+    @Test
+    fun `после плохой улицы на хорошей сети ждём не дольше чем в начале эфира`() {
+        for (walkSeconds in listOf(60, 180, 600)) for (seed in 1..5) {
+            val net = Net(auto)
+            val random = Random(seed)
+            var passed = 0
+            while (passed < walkSeconds) {
+                net.capacityKbps = random.nextDouble(600.0, 8_000.0)
+                val step = random.nextInt(2, 8)
+                net.run(step)
+                passed += step
+            }
+            net.capacityKbps = 50_000.0
+            val after = net.run(60)
+            val raised = after.indexOfFirst { it > 4_500 } / 5
+            assertTrue(raised in 0..45, "улица $walkSeconds с, seed $seed: выше обычного через $raised с")
+            assertEquals(8_000, after.last(), "улица $walkSeconds с, seed $seed")
+        }
+    }
+
+    @Test
+    fun `на простой сцене добавка снимается и сеть не получает прыжок`() {
+        val net = Net(auto)
+        net.run(60)
+        assertEquals(8_000, net.target)
+        val complex = net.encoder
+        net.encoder = { min(1_500.0, it * 1.2) }
+        net.run(3)
+        net.capacityKbps = 3_000.0
+        net.run(5)
+        assertEquals(4_500, net.target)
+        net.encoder = complex
+        assertTrue(net.run(20).max() <= 4_500)
+    }
+
+    @Test
+    fun `сцена снова сложная и битрейт возвращается за десяток секунд`() {
+        val net = Net(auto)
+        net.run(60)
+        val complex = net.encoder
+        net.encoder = { min(1_500.0, it * 1.2) }
+        assertEquals(4_500, net.run(15).last())
+        net.encoder = complex
+        val back = net.run(15)
+        assertEquals(8_000, back.last())
+        assertTrue(back.zipWithNext { a, b -> b - a }.max() <= 800, "$back")
     }
 }

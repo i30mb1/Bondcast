@@ -13,6 +13,9 @@ internal const val USUAL_KBPS = 4_500
  * До обычного битрейта ничего не меняет. Двадцать секунд спокойствия — и дальше поднимаемся мелкими шагами. Сеть не справилась —
  * возвращаемся ниже того места, где споткнулись, и следующую попытку делаем нескоро, с каждым разом всё позже. Сеть, которая
  * обычного битрейта не тянет или то и дело замирает, до добавки не доходит, и эфир там идёт, как шёл.
+ *
+ * Добавка, которой не пользуются, снимается: на простой сцене кодер даёт полтора мегабита, и просевшей за это время сети не
+ * видно. Оставь потолок наверху — со сложной сценой кодер разом прыгнул бы на десять.
  */
 internal class AbrControllerWithCarefulTop(
     private val delegate: AbrController,
@@ -23,6 +26,10 @@ internal class AbrControllerWithCarefulTop(
     /** Выше этого сейчас не поднимаемся. */
     private var topKbps = usualKbps
     private var lastKbps = usualKbps
+
+    /** До какого верха сеть уже дотягивалась, пока сцена не стала простой; 0 — не известно. */
+    private var knownTopKbps = 0
+    private val flow = RecentFlow(UNUSED_NANOS)
 
     /** С какого момента битрейт стоит на [topKbps]; 0 — ещё не дошёл. */
     private var fullSince = 0L
@@ -41,15 +48,31 @@ internal class AbrControllerWithCarefulTop(
         if (raiseAfterNanos == 0L) raiseAfterNanos = now + FIRST_WAIT_NANOS
         val before = lastKbps
         lastKbps = decision.targetKbps
-        when {
-            decision.reason.startsWith("down") -> {
+        if (decision.reason.startsWith("down")) {
+            fullSince = 0L
+            knownTopKbps = 0
+            // мало дошло из-за затора, а не из-за сцены
+            flow.reset()
+            if (before > usualKbps) {
                 fail(before, now)
-                if (before > usualKbps) return stepBack(decision, before)
+                return stepBack(decision, before)
+            }
+            // споткнулись не на добавке: сеть слабая сейчас, но о том, потянет ли она добавку потом, это ничего не говорит
+            raiseAfterNanos = max(raiseAfterNanos, now + FIRST_WAIT_NANOS)
+            return decision
+        }
+        val unused = flow.onSample(sample)?.let { it < usualKbps * UNUSED_SHARE } == true
+        when {
+            unused && topKbps > usualKbps -> {
+                knownTopKbps = topKbps
+                move(usualKbps)
+                lastKbps = min(decision.targetKbps, topKbps)
+                return AbrDecision(lastKbps, changed = lastKbps != before, reason = "easy")
             }
             decision.targetKbps < topKbps -> fullSince = 0L
             fullSince == 0L -> fullSince = now
-            topKbps < config.maxKbps && now - fullSince >= CALM_NANOS && now >= raiseAfterNanos ->
-                move(min(config.maxKbps, (topKbps * STEP_UP).toInt()))
+            !unused && topKbps < config.maxKbps && now - fullSince >= CALM_NANOS && now >= raiseAfterNanos ->
+                move(min(config.maxKbps, (topKbps * if (topKbps < knownTopKbps) STEP_AGAIN else STEP_UP).toInt()))
         }
         return decision
     }
@@ -59,6 +82,8 @@ internal class AbrControllerWithCarefulTop(
         failedNanos = 0L
         raiseAfterNanos = 0L
         waitNanos = FIRST_WAIT_NANOS
+        knownTopKbps = 0
+        flow.reset()
         // автобитрейт включили посреди эфира: на этом битрейте эфир уже шёл
         move(max(usualKbps, lastKbps))
         delegate.reset(lastKbps)
@@ -70,7 +95,6 @@ internal class AbrControllerWithCarefulTop(
     }
 
     private fun fail(kbps: Int, now: Long) {
-        fullSince = 0L
         val sinceFailed = now - failedNanos
         val first = failedNanos == 0L
         failedNanos = now
@@ -83,11 +107,14 @@ internal class AbrControllerWithCarefulTop(
     }
 
     /**
-     * Споткнулись на добавке — снижаемся так, как снизились бы с обычного битрейта: иначе после первого снижения в упавшую сеть
-     * шло бы почти вдвое больше. Пропал домашний Wi-Fi — сотовая забивалась бы старым видео.
+     * Споткнулись на добавке — снижаемся так, как снизились бы с обычного битрейта, а если растёт очередь — ещё вдвое глубже: пока
+     * её замечали, в сеть ушло почти вдвое больше. Рухнула сотовая — она забивалась бы старым видео. Сеть только дрогнула — за
+     * пару секунд битрейт вернётся. Линк пропал с известной долей или просто теряются пакеты — очереди нет, глубже незачем.
      */
     private fun stepBack(decision: AbrDecision, beforeKbps: Int): AbrDecision {
-        val kbps = min(decision.targetKbps, max(config.minKbps, (usualKbps.toLong() * decision.targetKbps / beforeKbps).toInt()))
+        val queued = !decision.reason.startsWith("down:link") && !decision.reason.startsWith("down:loss")
+        val share = if (queued) decision.targetKbps / 2 else decision.targetKbps
+        val kbps = min(decision.targetKbps, max(config.minKbps, (usualKbps.toLong() * share / beforeKbps).toInt()))
         delegate.updateConfig(config.copy(maxKbps = max(kbps, config.minKbps)))
         delegate.updateConfig(config.copy(maxKbps = topKbps))
         lastKbps = kbps
@@ -102,11 +129,33 @@ internal class AbrControllerWithCarefulTop(
 
     private companion object {
         const val STEP_UP = 1.05
+
+        /** Сюда недавно уже поднимались без заминок, мешала только простая сцена. */
+        const val STEP_AGAIN = 1.1
         const val STEP_DOWN = 0.8
+        const val UNUSED_SHARE = 0.8
+        const val UNUSED_NANOS = 4_000_000_000L
         const val CALM_NANOS = 1_000_000_000L
         const val ONE_FAILURE_NANOS = 3_000_000_000L
         const val FIRST_WAIT_NANOS = 20_000_000_000L
         const val MAX_WAIT_NANOS = 300_000_000_000L
         const val FORGET_NANOS = 60_000_000_000L
     }
+}
+
+/** Сколько сеть принимала в среднем за последние [windowNanos], кбит/с вместе со звуком. */
+private class RecentFlow(private val windowNanos: Long) {
+    private val history = ArrayDeque<AbrSample>()
+
+    /** null — замеров ещё мало. */
+    fun onSample(sample: AbrSample): Double? {
+        if (history.isNotEmpty() && sample.deliveredBytesTotal < history.last().deliveredBytesTotal) history.clear()
+        history.addLast(sample)
+        while (history.size > 2 && sample.nowNanos - history[1].nowNanos >= windowNanos) history.removeFirst()
+        val first = history.first()
+        val nanos = sample.nowNanos - first.nowNanos
+        return if (nanos < windowNanos) null else (sample.deliveredBytesTotal - first.deliveredBytesTotal) * 8_000_000.0 / nanos
+    }
+
+    fun reset() = history.clear()
 }

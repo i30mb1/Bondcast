@@ -2,6 +2,7 @@ package n7.srtla.model
 
 import n7.srtla.abr.encoderAskKbps
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -51,6 +52,14 @@ internal fun interface PhoneEncoder {
 
         /** То же без простых сцен. */
         val complex = PhoneEncoder { _, target, gain -> max(encoderAskKbps(target) * measured(gain), LEAST_KBPS) }
+
+        /** Сложная сцена, а с [from] по [to] секунду простая: 1500 кбит/с, сколько ни задай. */
+        fun easyBetween(from: Double, to: Double) = PhoneEncoder { second, target, gain ->
+            if (second in from..to) min(1_500.0, encoderAskKbps(target).toDouble()) else complex.kbps(second, target, gain)
+        }
+
+        /** iPhone: просим ровно столько, сколько решил автобитрейт, без запаса на качество. */
+        val exact = PhoneEncoder { _, target, gain -> max(target * measured(gain), LEAST_KBPS) }
 
         private fun measured(gain: Double) = 0.84 + (gain - 0.9) / 0.6 * 0.13
 

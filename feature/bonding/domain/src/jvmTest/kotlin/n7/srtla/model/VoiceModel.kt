@@ -38,6 +38,10 @@ internal data class VoiceRig(
     val encoder: PhoneEncoder? = PhoneEncoder.obedient,
     /** Кадр замершей картинки: почти все блоки пропущены. */
     val stillBytes: Double = 120.0,
+    /** Как часто libsrt обновляет счётчики. На iPhone — раз в секунду, а очереди линков приложение и там видит каждые 200 мс. */
+    val statsEveryMs: Int = 200,
+    /** Темп отправки ограничиваем мы (INPUTBW). На iPhone до него не дотянуться: всё, что дал кодер, сразу уходит. */
+    val paced: Boolean = true,
 )
 
 internal class VoiceResult(
@@ -102,6 +106,9 @@ internal class VoiceModel(
     private var senderDrops = 0
     private var rttMs = 100.0
     private val packet = ByteArray(PAYLOAD + 16)
+    private var stats = Stats(0, 0, 0, 0, 0)
+
+    private class Stats(val rttMs: Int, val bufferMs: Int, val bytes: Long, val losses: Int, val drops: Int)
 
     /** Что сервер подтвердил вовремя; выброшенное сюда не входит — как в ConfirmedBytes приложения. */
     private var confirmedBytes = 0L
@@ -221,7 +228,7 @@ internal class VoiceModel(
                     }
                     frame++
                 }
-                credit = minOf(credit + (pace.kbps + AUDIO_KBPS) * APP_PACE_HEADROOM / 8, 3.0 * PAYLOAD)
+                credit = if (rig.paced) minOf(credit + (pace.kbps + AUDIO_KBPS) * APP_PACE_HEADROOM / 8, 3.0 * PAYLOAD) else 1e9
                 while (credit > 0) {
                     val seq = repeatQueue.removeFirstOrNull()
                     if (seq != null) {
@@ -250,9 +257,10 @@ internal class VoiceModel(
                 }
                 if (startMs != Int.MAX_VALUE && ms > startMs + 400) {
                     signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
-                    val buffer = if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0
+                    if (ms % rig.statsEveryMs == 0) stats = Stats(rttMs.toInt().coerceAtLeast(1), if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0, confirmedBytes, losses, senderDrops)
+                    val buffer = stats.bufferMs
                     val sample = AbrSample(
-                        nanos, rttMs.toInt().coerceAtLeast(1), buffer, confirmedBytes, losses, senderDrops,
+                        nanos, stats.rttMs, buffer, stats.bytes, stats.losses, stats.drops,
                         linkQueueMs = signal.queueMs, lostShare = signal.lostShare, freeLink = signal.freeLink,
                         thinAudio = sound !== Sound.NORMAL,
                     )
@@ -269,7 +277,7 @@ internal class VoiceModel(
                     )
                     target = decision.targetKbps
                     input.onTotal(inputBytes, nanos)
-                    pace.onStats(buffer, rttMs.toInt(), nanos, input.kbps)
+                    pace.onStats(buffer, stats.rttMs, nanos, input.kbps)
                     if (decision.changed) pace.onBitrate(target, nanos)
                     targetSum += target
                     samples++

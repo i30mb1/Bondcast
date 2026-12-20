@@ -17,11 +17,11 @@ class CeilingModelTest {
     }
 
     /** В четыре потока: больше прогонов разом не помещается в память тестов. */
-    private fun sum(net: String, maxKbps: Int): Sum {
+    private fun sum(net: String, maxKbps: Int, kind: String = "сложная"): Sum {
         val pool = Executors.newFixedThreadPool(4)
         try {
             val runs = (1..SEEDS).map { seed ->
-                pool.submit(Callable { CeilingStudy.run(CeilingStudy.nets.getValue(net), CeilingStudy.encoders.getValue("сложная"), maxKbps, null, seed) })
+                pool.submit(Callable { CeilingStudy.run(CeilingStudy.nets.getValue(net), CeilingStudy.encoders.getValue(kind), maxKbps, null, seed, CeilingStudy.rigOf(kind)) })
             }
             return Sum(runs.map { it.get() })
         } finally {
@@ -51,6 +51,29 @@ class CeilingModelTest {
     fun `WiFi пропал на полном битрейте и сотовая подхватила`() {
         val new = sum("WiFi умер, 3000", 8_000)
         assertTrue(new.audio > 99.5 && new.frozen * 120 / 100 < 2, "$new")
+    }
+
+    /** Цена высокого битрейта: пока пропажу замечаем, уходит вдвое больше. Здесь — чтобы она не выросла незаметно. */
+    @Test
+    fun `WiFi пропал на полном битрейте а сотовая слабая`() {
+        for ((net, audio, frozenSec) in listOf(Triple("WiFi умер, 600", 93.0, 18.0), Triple("WiFi умер, 1000", 95.0, 9.0), Triple("провал 1500", 97.0, 7.0))) {
+            val new = sum(net, 8_000)
+            assertTrue(new.audio > audio && new.frozen * 120 / 100 < frozenSec, "$net: $new")
+        }
+    }
+
+    @Test
+    fun `простая сцена скрыла просевшую сеть и сложная её не забивает`() {
+        for (net in listOf("сцена 2500", "сцена 3000")) {
+            val new = sum(net, 8_000, "простая середина")
+            assertTrue(new.audio > 99.8 && new.frozen * 120 / 100 < 0.5, "$net: $new")
+        }
+    }
+
+    @Test
+    fun `на iPhone потолок 6000 держит провал сотовой`() {
+        val new = sum("провал 3000", 6_000, "iPhone")
+        assertTrue(new.audio > 99.5 && new.frozen * 120 / 100 < 1.5, "$new")
     }
 
     private companion object {

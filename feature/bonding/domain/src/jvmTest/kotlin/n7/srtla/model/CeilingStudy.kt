@@ -12,8 +12,20 @@ internal object CeilingStudy {
 
     private fun street(kbps: Int) = VoiceStudy.Net(120, { s -> listOf(StreetNet.cell(s, 120, kbps.toDouble())) })
 
+    /** Момент аварии гуляет относительно ключевого кадра: от этого зависит, сколько лишнего успело уйти. */
+    private fun moment(seed: Int) = 70 + kotlin.random.Random(seed * 101 + 5).nextDouble() * 2
+
+    /** Сотовая одна: 10 Мбит/с, на двадцать секунд [kbps], потом снова 10. */
+    private fun crash(kbps: Int) = VoiceStudy.Net(120, { s ->
+        val at = moment(s)
+        listOf(LinkSpec("cell", 30, 20, 0.0005, 60_000, { if (it in at..at + 20) kbps.toDouble() else 10_000.0 }))
+    })
+
+    /** Простая сцена посреди сложной, и пока она шла, сеть просела с 15 Мбит/с до [kbps]. Кодер — «простая середина». */
+    private fun easyCrash(kbps: Int) = VoiceStudy.Net(120, { listOf(LinkSpec("cell", 30, 20, 0.0005, 60_000, { if (it > 62) kbps.toDouble() else 15_000.0 })) })
+
     private fun wifiDied(cellKbps: Int) =
-        VoiceStudy.Net(120, { listOf(wifi(dead = { it > 70.0 }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() })) })
+        VoiceStudy.Net(120, { s -> moment(s).let { at -> listOf(wifi(dead = { it > at }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() })) } })
 
     private fun wifiLeft(cellKbps: Int) = VoiceStudy.Net(120, {
         listOf(wifi({ if (it < 70) 20_000.0 else maxOf(50.0, 20_000 * Math.pow(0.4, it - 70)) }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() }))
@@ -52,7 +64,10 @@ internal object CeilingStudy {
         "сотовая 10000" to flat(10_000), "сотовая 15000" to flat(15_000),
         "мелкая очередь 3000" to flat(3_000, queueMs = 120), "мелкая очередь 7000" to flat(7_000, queueMs = 120),
         "улица 1500" to street(1_500), "улица 3000" to street(3_000), "улица 6000" to street(6_000), "улица 10000" to street(10_000), "улица 20000" to street(20_000),
-        "WiFi умер, 600" to wifiDied(600), "WiFi умер, 1000" to wifiDied(1_000), "WiFi умер, 3000" to wifiDied(3_000), "WiFi умер, 5000" to wifiDied(5_000), "WiFi умер, 7000" to wifiDied(7_000),
+        "провал 600" to crash(600), "провал 1000" to crash(1_000), "провал 1500" to crash(1_500), "провал 2000" to crash(2_000),
+        "провал 3000" to crash(3_000), "провал 5000" to crash(5_000),
+        "сцена 1500" to easyCrash(1_500), "сцена 2500" to easyCrash(2_500), "сцена 3000" to easyCrash(3_000), "сцена 4000" to easyCrash(4_000),
+        "WiFi умер, 600" to wifiDied(600), "WiFi умер, 1000" to wifiDied(1_000), "WiFi умер, 1500" to wifiDied(1_500), "WiFi умер, 2000" to wifiDied(2_000), "WiFi умер, 3000" to wifiDied(3_000), "WiFi умер, 5000" to wifiDied(5_000), "WiFi умер, 7000" to wifiDied(7_000),
         "WiFi ушёл плавно, 1000" to wifiLeft(1_000), "WiFi ушёл плавно, 3000" to wifiLeft(3_000),
         "WiFi дома 50000" to VoiceStudy.Net(90, { s -> listOf(home(s, 50_000)) }),
         "WiFi дома 12000" to VoiceStudy.Net(90, { s -> listOf(home(s, 12_000)) }),
@@ -75,13 +90,20 @@ internal object CeilingStudy {
         "смена сцен" to { s, t -> PhoneEncoder.mixed(s, t) },
         "послушный" to { _, _ -> PhoneEncoder.obedient },
         "упрямый" to { s, t -> PhoneEncoder.stubborn(s, t) },
+        "простая середина" to { s, _ -> PhoneEncoder.easyBetween(60.0, 70.0 + s % 3) },
+        "iPhone" to { _, _ -> PhoneEncoder.exact },
     )
 
-    fun run(net: VoiceStudy.Net, encoder: (Int, Int) -> PhoneEncoder, maxKbps: Int, startKbps: Int?, seed: Int, trace: ((String) -> Unit)? = null): VoiceResult {
+    /** iPhone по коду моста: счётчики libsrt раз в секунду, темп отправки не ограничен. С настоящим телефоном не сверено. */
+    val iPhone = VoiceRig(statsEveryMs = 1_000, paced = false)
+
+    fun run(net: VoiceStudy.Net, encoder: (Int, Int) -> PhoneEncoder, maxKbps: Int, startKbps: Int?, seed: Int, rig: VoiceRig = VoiceRig(), trace: ((String) -> Unit)? = null): VoiceResult {
         val config = AbrConfig(minKbps = 800, maxKbps = maxKbps, latencyMs = 1_000, floorKbps = 150, extraKbps = 200, thinExtraKbps = 80)
         val camera = Camera(seed, net.seconds, encoder(seed, net.seconds), net.dark)
-        return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, camera, config, true, trace = trace, startKbps = startKbps ?: config.startKbps).run()
+        return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, camera, config, true, rig, trace, startKbps = startKbps ?: config.startKbps).run()
     }
+
+    fun rigOf(kind: String) = if (kind == "iPhone") iPhone else VoiceRig()
 
     /** сети;через;точку с запятой  кодеры  потолки или потолок@старт  прогонов  потоков */
     @JvmStatic
@@ -95,7 +117,7 @@ internal object CeilingStudy {
         fun of(ceiling: String) = ceiling.substringBefore('@').toInt() to ceiling.substringAfter('@', "").toIntOrNull()
         if (seeds < 0) {
             val (max, start) = of(ceilings.first())
-            run(chosen.values.first(), kinds.values.first(), max, start, -seeds, ::println)
+            run(chosen.values.first(), kinds.values.first(), max, start, -seeds, rigOf(kinds.keys.first()), ::println)
             return
         }
         val pool = Executors.newFixedThreadPool(args.getOrElse(4) { "6" }.toInt())
@@ -104,7 +126,7 @@ internal object CeilingStudy {
             kinds.flatMap { (kind, encoder) ->
                 ceilings.map { c ->
                     val (max, start) = of(c)
-                    Triple(name, kind, c) to (1..seeds).map { pool.submit(Callable { run(net, encoder, max, start, it) }) }
+                    Triple(name, kind, c) to (1..seeds).map { pool.submit(Callable { run(net, encoder, max, start, it, rigOf(kind)) }) }
                 }
             }
         }

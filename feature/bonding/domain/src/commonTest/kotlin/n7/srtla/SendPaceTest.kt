@@ -135,4 +135,28 @@ class SendPaceTest {
             assertEquals(150, pace.kbps, "на ${it / 5}-й секунде")
         }
     }
+
+    /** Сеть упала: битрейт обвалили до двух мегабит, в буфере секунда с лишним старого видео, а RTT ещё не вырос. */
+    private fun SendPace.crash(fromKbps: Int): List<Int> {
+        onBitrate(fromKbps, 0)
+        onStats(sndBufferMs = 90, rttMs = 60, nowNanos = sec / 2, inputKbps = fromKbps)
+        onBitrate(2_000, sec)
+        return List(8) {
+            onStats(sndBufferMs = 1_400, rttMs = 60, nowNanos = sec + it * sec / 5, inputKbps = fromKbps)
+            kbps
+        }
+    }
+
+    @Test
+    fun `обвал с высокого битрейта секунду не разгоняет темп а сразу снижает`() {
+        val paces = SendPace().crash(8_000)
+        assertTrue(paces.take(5).all { it == 2_000 }, "$paces")
+        assertTrue(paces.last() > 2_000, "через секунду буфер снова опустошаем: $paces")
+    }
+
+    @Test
+    fun `обвал с обычного битрейта темп держит`() {
+        val paces = SendPace().crash(4_500)
+        assertTrue(paces.all { it >= 4_500 }, "$paces")
+    }
 }
