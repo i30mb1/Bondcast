@@ -83,7 +83,7 @@
     <string name="link_title_no_network">Нет сети</string>
     <string name="link_no_connection">Телефон пробует снова сам. Проверь, есть ли интернет и включён ли компьютер с сервером.</string>
     <string name="link_no_network">Эфир продолжится сам, когда телефон поймает Wi-Fi или сотовую.</string>
-    <string name="link_server_silent">Сети работают, а сервер молчит. Проверь, включён ли компьютер с ним. Телефон продолжает пробовать сам.</string>
+    <string name="link_server_silent">Проверь, включён ли компьютер с сервером. Телефон продолжает пробовать сам.</string>
     <string name="link_one_network">Эфир идёт через одну сеть — ту, что выбрал телефон.</string>
     <string name="link_after_one">Эфир закончен. Он шёл через одну сеть и унёс %1$s.</string>
     <string name="link_after_unknown">Эфир закончен. Он шёл через одну сеть — ту, что выбрал телефон.</string>

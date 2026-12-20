@@ -153,7 +153,7 @@ private fun OneNetwork(view: LinkView) {
         Note(stringResource(Res.string.link_one_network))
         return
     }
-    Column(Modifier.semantics(mergeDescendants = true) {}) {
+    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SpeedText(view.singleTenths)
         Note(stringResource(Res.string.link_through_phone_choice))
         if (view.singleBytes > 0) Note(stringResource(Res.string.network_carried, bytes(view.singleBytes)))

@@ -458,6 +458,7 @@ public fun StreetPanelScaffold(
                 text = title.upper(),
                 color = Color.White,
                 style = streetTitle,
+                autoSize = streetTitle.shrinkToFit(),
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
             if (info != null) StreetInfo(info)

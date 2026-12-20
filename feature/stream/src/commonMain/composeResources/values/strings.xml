@@ -83,7 +83,7 @@
     <string name="link_title_no_network">No network</string>
     <string name="link_no_connection">The phone keeps trying on its own. Check the internet and whether the computer with the server is on.</string>
     <string name="link_no_network">The stream carries on by itself once the phone finds Wi-Fi or cellular.</string>
-    <string name="link_server_silent">The networks work, but the server is silent. Check that its computer is on. The phone keeps trying on its own.</string>
+    <string name="link_server_silent">Check that the computer with the server is on. The phone keeps trying on its own.</string>
     <string name="link_one_network">The stream goes over one network, the one the phone picked.</string>
     <string name="link_after_one">The stream is over. It went over one network and used %1$s.</string>
     <string name="link_after_unknown">The stream is over. It went over one network, the one the phone picked.</string>
