@@ -1041,6 +1041,7 @@ let currentPreviewName = null;
 let previewLiveTimer = null;
 let previewRetryTimer = null;
 let previewWatchdogTimer = null;
+let previewTracks = null; // см. preview-tracks.js
 
 // Снос всего, что живёт вокруг <video>: сам плеер и три таймера. Вызывается и при
 // закрытии окна, и перед каждым перезапуском — иначе старые тикеры продолжали бы
@@ -1095,6 +1096,7 @@ function updatePreviewStats() {
 async function openPreview(name) {
   teardownPreviewPlayer();
   currentPreviewName = name;
+  previewTracks = createPreviewTracks();
   previewPanelEl.innerHTML = `
     <div class="page-preview-head">
       <b>${escapeHtml(name)}</b>
@@ -1144,6 +1146,7 @@ const RETRY_MS = 2000;       // пауза между попытками пер�
 async function startPreviewPlayer(name) {
   const statusEl = document.getElementById('previewStatus');
   const video = document.getElementById('previewVideo');
+  const tracks = previewTracks;
   const liveChip = document.getElementById('previewLive');
   if (!statusEl || !video) return; // окно закрыли
   statusEl.hidden = false;
@@ -1197,6 +1200,7 @@ async function startPreviewPlayer(name) {
       lastCt = video.currentTime;
       stillSince = Date.now();
       nudged = false;
+      if (tracks.lost(latestStreams.find((s) => s.name === name), video)) scheduleRetry(video.videoWidth ? 'Нет звука.' : 'Нет картинки.');
       return;
     }
     const still = Date.now() - stillSince;
@@ -1240,6 +1244,7 @@ async function startPreviewPlayer(name) {
     });
     activePreviewPlayer.attachMediaElement(video);
     activePreviewPlayer.load();
+    tracks.started();
     activePreviewPlayer.play();
   } catch (e) {
     scheduleRetry('Не удалось показать картинку.');
