@@ -23,12 +23,15 @@ private class ThermalMonitorImpl : ThermalMonitor {
         fun push() {
             trySend(ThermalState(status(NSProcessInfo.processInfo.thermalState), headroom = null, batteryTempC = null))
         }
+        // Читаем уровень до подписки — таково требование системы: «you must access the
+        // thermalState property prior to registering for the notification» (NSProcessInfo.h).
+        // Иначе уведомления о нагреве могут не приходить, и автоматика охлаждения не сработает.
+        push()
         val observer = NSNotificationCenter.defaultCenter.addObserverForName(
             NSProcessInfoThermalStateDidChangeNotification,
             null,
             NSOperationQueue.mainQueue,
         ) { _ -> push() }
-        push()
         awaitClose { NSNotificationCenter.defaultCenter.removeObserver(observer) }
     }
 
