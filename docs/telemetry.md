@@ -109,7 +109,7 @@ JSON Lines, одна строка — одно событие. `k` — вид, `
 Первая строка — `meta`:
 
 ```json
-{"k":"meta","v":1,"t":0,"app":"1.0.6","code":12,"debug":true,"os":"android","osv":"16","model":"A024","stream":"9f86d081","bonding":true,"direct":false,"abr":true,"max":4500,"min":800,"latency":1000,"w":1920,"h":1080,"fps":24,"codec":"H265"}
+{"k":"meta","v":1,"t":0,"app":"1.0.6","code":12,"debug":true,"os":"android","osv":"16","model":"A024","stream":"9f86d081","bonding":true,"direct":false,"abr":true,"max":8000,"min":800,"latency":1000,"w":1920,"h":1080,"fps":24,"codec":"H265"}
 ```
 
 `stream` — первые 8 знаков hex SHA-256 от имени потока: сервер по нему находит свой поток, самого имени в файле нет.
