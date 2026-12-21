@@ -44,10 +44,13 @@ function fakeObs(t, over = {}) {
     kinds: {}, // вид источника, если это не медиаисточник
     uuids: {}, // переименованный источник остаётся собой
     below: new Set(), // что лежит под камерой
+    transforms: {}, // где лежит остальное, если не там же, где камера
     hidden: new Set(), // что убрано «глазиком»
     sceneName: 'Эфир',
     extraScenes: [],
     layers: [], // что панель положила под камеру
+    ghostCalls: 0, // сколько ещё раз OBS покажет удалённую сцену в списке
+    ghosts: [],
     other: {}, // источники, которых нет в сцене с камерой (заставка)
     program: 'Эфир',
     collection: 'Сцены',
@@ -143,18 +146,23 @@ function fakeObs(t, over = {}) {
     GetStreamStatus: () => ({ outputActive: obs.streaming, outputTotalFrames: 0 }),
     GetRecordStatus: () => ({ outputActive: false }),
     GetOutputList: () => ({ outputs: [{ outputActive: obs.streaming }] }),
-    GetSceneList: () => ({ scenes: [{ sceneName: obs.sceneName, sceneUuid: 'uuid-scene' }, ...obs.extraScenes] }),
+    // Настоящий OBS ещё миг после RemoveScene отдаёт удалённую сцену в списке (ghosts — сколько раз).
+    GetSceneList: () => {
+      const ghosts = obs.ghosts.filter((g) => g.left > 0);
+      ghosts.forEach((g) => { g.left -= 1; });
+      return { scenes: [{ sceneName: obs.sceneName, sceneUuid: 'uuid-scene' }, ...obs.extraScenes, ...ghosts.map((g) => g.scene)] };
+    },
     GetCurrentProgramScene: () => ({ currentProgramSceneName: obs.program }),
     GetSceneItemList: ({ sceneName }) => {
       if (sceneName !== obs.sceneName) {
         const scene = obs.extraScenes.find((x) => x.sceneName === sceneName);
-        if (!scene) throw new Error('нет такой сцены');
+        if (!scene) throw Object.assign(new Error(`No source was found by the name of \`${sceneName}\``), { code: 600 });
         return { sceneItems: scene.sceneItems.map((i) => ({ ...i })) };
       }
       return {
         sceneItems: [
-          ...Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemIndex: obs.below.has(sourceName) ? -1 : i, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? TRANSFORM : sized(obs.transform) })),
-          ...obs.layers.map((l) => ({ ...l, inputKind: null, isGroup: false, sceneItemTransform: TRANSFORM })),
+          ...Object.keys(obs.inputs).map((sourceName, i) => ({ sourceName, inputKind: kindOf(sourceName), sceneItemId: i + 1, sceneItemIndex: obs.below.has(sourceName) ? -1 : i, sceneItemEnabled: !obs.hidden.has(sourceName), sceneItemTransform: i ? { ...TRANSFORM, ...obs.transforms[sourceName] } : sized(obs.transform) })),
+          ...obs.layers.map(({ transform, ...l }) => ({ ...l, inputKind: null, isGroup: false, sceneItemTransform: { ...TRANSFORM, ...transform } })),
         ],
       };
     },
@@ -165,6 +173,7 @@ function fakeObs(t, over = {}) {
       return { sceneUuid: `uuid-${sceneName}` };
     },
     RemoveScene: ({ sceneName }) => {
+      if (obs.ghostCalls) obs.ghosts.push({ scene: { sceneName, sceneUuid: `uuid-${sceneName}` }, left: obs.ghostCalls });
       obs.extraScenes = obs.extraScenes.filter((x) => x.sceneName !== sceneName);
       obs.layers = obs.layers.filter((l) => l.sourceName !== sceneName); // OBS убирает и вложенные копии
     },
@@ -181,14 +190,24 @@ function fakeObs(t, over = {}) {
       for (const scene of obs.extraScenes) scene.sceneItems = scene.sceneItems.filter((i) => i.sourceName !== inputName);
     },
     CreateSceneItem: ({ sceneName, sourceName, sceneItemEnabled = true }) => {
+      const into = obs.extraScenes.find((x) => x.sceneName === sceneName);
+      if (into) { // чужой источник с тем же именем — в свою заставку
+        const sceneItemId = into.sceneItems.length + 1;
+        into.sceneItems.push({ sourceName, inputKind: obs.other[sourceName].kind, sceneItemId, sceneItemIndex: sceneItemId - 1, sceneItemEnabled: true, sceneItemTransform: TRANSFORM });
+        return { sceneItemId };
+      }
       assert.equal(sceneName, obs.sceneName, 'кладём только под камеру');
       assert.ok(obs.extraScenes.some((x) => x.sceneName === sourceName), 'кладём сцену, а не что попало');
       const sceneItemId = 100 + obs.layers.length;
       obs.layers.push({ sourceName, sourceUuid: `uuid-${sourceName}`, sceneItemId, sceneItemIndex: 99, sceneItemEnabled });
       return { sceneItemId };
     },
-    // Индекс камеры — 0: всё, что поставили на её место, оказывается под ней.
-    SetSceneItemIndex: ({ sceneItemId, sceneItemIndex }) => { obs.layers.find((l) => l.sceneItemId === sceneItemId).sceneItemIndex = sceneItemIndex - 0.5; },
+    // Индекс камеры — 0. Как в OBS: слой сверху, поставленный на её место, оказывается под ней,
+    // а тот, что уже был под ней, — над ней.
+    SetSceneItemIndex: ({ sceneItemId, sceneItemIndex }) => {
+      const layer = obs.layers.find((l) => l.sceneItemId === sceneItemId);
+      layer.sceneItemIndex = sceneItemIndex + (layer.sceneItemIndex < sceneItemIndex ? 0.5 : -0.5);
+    },
     SetSceneItemEnabled: ({ sceneItemId, sceneItemEnabled }) => {
       const layer = obs.layers.find((l) => l.sceneItemId === sceneItemId);
       assert.ok(layer.sceneItemIndex < 0, 'слой включается, только когда уже лежит под камерой');
@@ -977,26 +996,59 @@ test('заглушка под камерой: своя сцена, слой по
   const obs = fakeObs(t);
   const before = obs.look();
   const picture = obs.open();
-  const view = await picture.fix(['layer:Камера']);
+  let view = await picture.fix(['layer:Камера']);
   assert.deepEqual(view.result.failed, []);
   assert.deepEqual(obs.extraScenes.map((x) => [x.sceneName, x.sceneItems.map((i) => i.inputKind)]), [['Bondcast - нет связи', ['color_source_v3', 'text_gdiplus_v3']]]);
-  assert.equal(obs.other['Bondcast - нет связи: надпись'].settings.text, 'Связь пропала, скоро вернусь');
+  assert.equal(obs.other['Bondcast - нет связи: надпись'].settings.text, 'Скоро вернусь');
+  assert.equal(obs.other['Bondcast - нет связи: фон'].settings.color, 0xFF000000); // как пустой холст
   const [layer] = obs.layers;
   assert.deepEqual([layer.sourceName, layer.sceneItemEnabled, layer.sceneItemIndex < 0], ['Bondcast - нет связи', true, true]);
-  assert.deepEqual([layer.transform.boundsWidth, layer.transform.boundsHeight], [1920, 1080]);
+  // Камера 1280×720 в углу — и заглушка там же, а не на весь экран: растянуть не просили.
+  assert.deepEqual([layer.transform.positionX, layer.transform.boundsWidth, layer.transform.boundsHeight], [0, 1280, 720]);
   assert.ok(!ids(view).includes('layer:Камера'));
   assert.ok(ids(view).includes('full:Камера')); // своя заглушка не мешает растянуть камеру
   assert.deepEqual(view.saved.map((s) => [s.label, s.from, s.to]), [['Сцена «Bondcast - нет связи»', 'нет', 'есть'], ['Заглушка под камерой в сцене «Эфир»', 'нет', 'есть']]);
   await picture.fix(['layer:Камера']); // второе нажатие не кладёт вторую
   assert.equal(obs.layers.length, 1);
+  view = await picture.fix(['full:Камера']); // камеру растянули — заглушка следом
+  assert.deepEqual([layer.transform.boundsWidth, layer.transform.boundsHeight, obs.transform.boundsWidth], [1920, 1080, 1920]);
+  assert.ok(!ids(view).includes('layer:Камера'));
   const back = await obs.open().restore();
-  assert.deepEqual([back.result.done, back.result.failed], [2, []]);
+  assert.deepEqual([back.result.done, back.result.failed], [3, []]);
   assert.deepEqual(obs.look(), before);
 });
 
+test('в эфире: «растянуть» ждёт, а заглушка ложится ровно под камеру, какой она есть', async (t) => {
+  const obs = measured(fakeObs(t));
+  obs.streaming = true;
+  const before = obs.look();
+  const picture = obs.open();
+  let view = await picture.fix('all');
+  assert.deepEqual([view.result.done, view.result.failed, ids(view).includes('full:Камера')], [1, [], true]);
+  const [layer] = obs.layers;
+  assert.deepEqual([obs.transform.boundsType, layer.transform.boundsWidth, layer.transform.boundsHeight], ['OBS_BOUNDS_NONE', 1280, 720]);
+  obs.streaming = false;
+  view = await picture.fix('all');
+  assert.deepEqual([layer.transform.boundsWidth, layer.transform.boundsHeight], [1920, 1080]);
+  await picture.restore();
+  assert.deepEqual(obs.look(), before);
+});
+
+test('«Вернуть»: OBS ещё миг показывает удалённую сцену — ответ без ошибки', async (t) => {
+  const obs = fakeObs(t);
+  const before = obs.look();
+  await obs.open().fix(['layer:Камера']);
+  obs.ghostCalls = 3;
+  const back = await obs.open().restore();
+  assert.deepEqual([back.result.done, back.result.failed, back.saved], [2, [], []]);
+  assert.deepEqual(obs.look(), { ...before, layers: [], scenes: [] });
+});
+
 test('заглушка из «Заглушки при обрыве»: берём, если в ней только картинки', async (t) => {
-  for (const [kind, used] of [['image_source', 'Отошёл'], ['ffmpeg_source', 'Bondcast - нет связи'], ['wasapi_input_capture', 'Bondcast - нет связи']]) {
+  const pinned = { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 };
+  for (const [kind, used, transform] of [['image_source', 'Отошёл', pinned], ['ffmpeg_source', 'Bondcast - нет связи', pinned], ['wasapi_input_capture', 'Bondcast - нет связи', pinned], ['image_source', 'Bondcast - нет связи', {}]]) {
     const obs = fakeObs(t);
+    Object.assign(obs.transform, transform); // размер камеры не закреплён — своя картинка выглянула бы из-под неё
     obs.extraScenes = [{ sceneName: 'Отошёл', sceneUuid: 'uuid-Отошёл', sceneItems: [{ sourceName: 'Картинка', inputKind: kind, sceneItemId: 1, sceneItemIndex: 0, sceneItemEnabled: true, sceneItemTransform: TRANSFORM }] }];
     const picture = obs.open({ getFallbackScene: () => 'Отошёл' });
     const item = (await picture.view()).items.find((i) => i.id === 'layer:Камера');
@@ -1006,6 +1058,26 @@ test('заглушка из «Заглушки при обрыве»: берём
     await picture.restore();
     assert.deepEqual([obs.layers, obs.extraScenes.map((x) => x.sceneName)], [[], ['Отошёл']], kind); // чужую сцену не удаляем
   }
+});
+
+test('заглушку убрали из OBS между проверкой и правкой — кладём свою', async (t) => {
+  const obs = fakeObs(t);
+  Object.assign(obs.transform, { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 });
+  obs.extraScenes = [{ sceneName: 'Отошёл', sceneUuid: 'uuid-Отошёл', sceneItems: [{ sourceName: 'Картинка', inputKind: 'image_source', sceneItemId: 1, sceneItemIndex: 0, sceneItemEnabled: true, sceneItemTransform: TRANSFORM }] }];
+  let gone = false;
+  const picture = obs.open({
+    getFallbackScene: () => 'Отошёл',
+    obsCall: (type, data) => {
+      if (type === 'GetVideoSettings' && !gone) { // снимок уже прочитал сцены
+        gone = true;
+        obs.extraScenes = [];
+      }
+      return obs.call(type, data);
+    },
+  });
+  const view = await picture.fix(['layer:Камера']);
+  assert.deepEqual(view.result.failed, []);
+  assert.deepEqual(obs.layers.map((l) => l.sourceName), ['Bondcast - нет связи']);
 });
 
 test('свою заставку не удаляем, пока она нужна переключателю или лежит в чужой сцене', async (t) => {
@@ -1023,15 +1095,123 @@ test('свою заставку не удаляем, пока она нужна 
   assert.deepEqual([back.result.failed, obs.extraScenes], [[], []]);
 });
 
-test('сорвалось посередине — слой не ложится поверх камеры, «Вернуть» его убирает', async (t) => {
+test('сорвалось посередине — слой не ложится поверх камеры; повтор доделывает тот же слой', async (t) => {
+  const obs = fakeObs(t);
+  const before = obs.look();
+  let refuse = 1;
+  const picture = obs.open({ obsCall: (type, data) => (type === 'SetSceneItemIndex' && refuse-- > 0 ? Promise.reject(new Error('OBS отказал')) : obs.call(type, data)) });
+  let view = await picture.fix(['layer:Камера']);
+  assert.equal(view.result.failed.length, 1);
+  assert.deepEqual(obs.layers.map((l) => l.sceneItemEnabled), [false]); // скрыт: зритель видит камеру
+  assert.ok(ids(view).includes('layer:Камера')); // скрытая заглушка не в счёт — предлагаем снова
+  view = await picture.fix(['layer:Камера']);
+  assert.deepEqual([view.result.failed, obs.layers.map((l) => [l.sceneItemId, l.sceneItemEnabled, l.sceneItemIndex < 0])], [[], [[100, true, true]]]);
+  const back = await obs.open().restore();
+  assert.deepEqual(back.result.failed, []);
+  assert.deepEqual(obs.look(), before);
+});
+
+test('сорвалось, когда слой уже под камерой, — повтор не поднимает его над ней', async (t) => {
+  const obs = fakeObs(t);
+  let refuse = 1;
+  const picture = obs.open({
+    obsCall: (type, data) => (type === 'SetSceneItemTransform' && data.sceneItemId === 100 && refuse-- > 0 ? Promise.reject(new Error('OBS отказал')) : obs.call(type, data)),
+  });
+  await picture.fix(['layer:Камера']);
+  const view = await picture.fix(['layer:Камера']);
+  assert.deepEqual([view.result.failed, obs.layers.map((l) => [l.sceneItemEnabled, l.sceneItemIndex < 0])], [[], [[true, true]]]);
+});
+
+test('«Вернуть»: слой не убрался — он идёт за камерой обратно в угол', async (t) => {
+  const obs = fakeObs(t);
+  await obs.open().fix(['layer:Камера', 'full:Камера']);
+  assert.equal(obs.layers[0].transform.boundsWidth, 1920);
+  let refuse = 1;
+  const back = await obs.open({ obsCall: (type, data) => (type === 'RemoveSceneItem' && refuse-- > 0 ? Promise.reject(new Error('OBS отказал')) : obs.call(type, data)) }).restore();
+  assert.equal(back.result.failed.length, 2); // слой, а с ним и сцена под ним
+  assert.deepEqual([obs.transform.boundsType, obs.layers[0].transform.boundsWidth], ['OBS_BOUNDS_NONE', 1280]);
+});
+
+test('сорвалось посередине — «Вернуть» убирает скрытый слой', async (t) => {
   const obs = fakeObs(t);
   const before = obs.look();
   const picture = obs.open({ obsCall: (type, data) => (type === 'SetSceneItemIndex' ? Promise.reject(new Error('OBS отказал')) : obs.call(type, data)) });
-  const view = await picture.fix(['layer:Камера']);
-  assert.equal(view.result.failed.length, 1);
-  assert.deepEqual(obs.layers.map((l) => l.sceneItemEnabled), [false]); // скрыт: зритель видит камеру
+  await picture.fix(['layer:Камера']);
   await obs.open().restore();
   assert.deepEqual(obs.look(), before);
+});
+
+test('свою заставку не удаляем, пока она в эфире или лежит в другой сцене', async (t) => {
+  const obs = fakeObs(t);
+  const before = obs.look();
+  await obs.open().fix(['layer:Камера']);
+  obs.program = 'Bondcast - нет связи';
+  let back = await obs.open().restore();
+  assert.match(back.result.failed.map((f) => f.error).join(), /в эфире/);
+  assert.deepEqual(obs.extraScenes.map((x) => x.sceneName), ['Bondcast - нет связи']);
+  obs.program = 'Эфир';
+  obs.extraScenes.push({ sceneName: 'Другая', sceneUuid: 'uuid-Другая', sceneItems: [{ sourceName: 'Bondcast - нет связи', inputKind: null, sceneItemId: 1, sceneItemIndex: 0, sceneItemEnabled: true, sceneItemTransform: TRANSFORM }] });
+  back = await obs.open().restore();
+  assert.match(back.result.failed.map((f) => f.error).join(), /лежит в сцене «Другая»/);
+  obs.extraScenes = obs.extraScenes.filter((x) => x.sceneName !== 'Другая');
+  back = await obs.open().restore();
+  assert.deepEqual(back.result.failed, []);
+  assert.deepEqual(obs.look(), before);
+});
+
+test('чужой источник с именем заставки остаётся, одна заставка на все нажатия', async (t) => {
+  const obs = fakeObs(t);
+  obs.other['Bondcast - нет связи: фон'] = { kind: 'image_source', settings: { file: 'мой.png' } };
+  const before = obs.look();
+  const picture = obs.open();
+  await picture.fix(['layer:Камера']);
+  assert.deepEqual(obs.extraScenes[0].sceneItems.map((i) => i.sourceName), ['Bondcast - нет связи: фон', 'Bondcast - нет связи: надпись']);
+  obs.layers = []; // слой убрали руками, сцена осталась
+  const view = await picture.fix(['layer:Камера']);
+  assert.deepEqual([view.result.failed, obs.extraScenes.length, obs.layers.length], [[], 1, 1]); // вторую сцену не заводим
+  await obs.open().restore();
+  assert.deepEqual(obs.look(), before); // чужой «фон» на месте
+});
+
+test('в эфире «Вернуть» убирает заглушку со сцены, которой сейчас нет на экране', async (t) => {
+  const obs = fakeObs(t);
+  const before = obs.look();
+  await obs.open().fix(['layer:Камера']);
+  obs.streaming = true;
+  obs.program = 'Другая';
+  obs.visible = false;
+  const back = await obs.open().restore();
+  assert.deepEqual([back.result.done, back.result.failed], [2, []]);
+  assert.deepEqual(obs.look(), before);
+});
+
+test('под камерой: закрывает только картинка во всё её место и не убранная «глазиком»', async (t) => {
+  for (const [what, transform, hidden, offered] of [
+    ['фон на весь экран', { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 }, false, false],
+    ['тот же фон, убран', { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 }, true, true],
+    ['логотип в углу', { positionX: 1700, positionY: 900, scaleX: 0.1, scaleY: 0.1 }, false, true],
+    ['размер неизвестен', { rotation: 30 }, false, false],
+  ]) {
+    const obs = fakeObs(t);
+    obs.inputs['Фон'] = {};
+    obs.kinds['Фон'] = 'image_source';
+    obs.below.add('Фон');
+    obs.transforms['Фон'] = transform;
+    if (hidden) obs.hidden.add('Фон');
+    assert.equal(ids(await obs.open().view()).includes('layer:Камера'), offered, what);
+  }
+});
+
+test('сцена с камерой вложена в другую, а там под ней фон — заглушка не нужна', async (t) => {
+  const obs = fakeObs(t);
+  const nest = (under) => [{ sceneName: 'Общая', sceneUuid: 'uuid-Общая', sceneItems: [
+    ...(under ? [{ sourceName: 'Фон', inputKind: 'image_source', sceneItemId: 1, sceneItemIndex: 0, sceneItemEnabled: true, sceneItemTransform: TRANSFORM }] : []),
+    { sourceName: 'Эфир', inputKind: null, sceneItemId: 2, sceneItemIndex: 1, sceneItemEnabled: true, sceneItemTransform: TRANSFORM },
+  ] }];
+  obs.extraScenes = nest(true);
+  assert.ok(!ids(await obs.open().view()).includes('layer:Камера'));
+  obs.extraScenes = nest(false);
+  assert.ok(ids(await obs.open().view()).includes('layer:Камера'));
 });
 
 test('заглушку убрали руками — возвращать нечего', async (t) => {

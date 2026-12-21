@@ -22,8 +22,11 @@ const AUDIO_MIN_KBPS = 128;
 // С этой версии OBS собран с FFmpeg 8 — старше HEVC по ссылке .flv не открывает (звук без картинки).
 const HEVC_FLV_SINCE = [32, 2];
 // Своя заставка, когда заглушку в «Заглушке при обрыве» не выбрали или в ней есть звук.
+// Фон чёрный, как пустой холст: если камера потом станет меньше (телефон стоймя, другое
+// качество), выглядывающий край заставки не отличить от прежних полей. Надпись короткая — уже
+// камеры стоймя — и без «связь пропала»: её же видно на миг при смене ссылки «Улучшения».
 const PLACEHOLDER_SCENE = 'Bondcast - нет связи';
-const PLACEHOLDER_TEXT = 'Связь пропала, скоро вернусь';
+const PLACEHOLDER_TEXT = 'Скоро вернусь';
 
 // Виды источников OBS. Перечислены те, что точно не помешают; незнакомый считаем живым
 // видео — лучше лишний раз промолчать, чем испортить чужую картинку.
@@ -173,24 +176,35 @@ function placeFix(t, canvas, alone) {
   };
 }
 
-// Где на экране камера: туда же кладём заставку, чтобы её не было видно по краям, когда
-// камера уже, чем экран (телефон стоймя). Размер неизвестен — рамка камеры или весь экран.
-function coverRect(t, canvas) {
-  const whole = { x: 0, y: 0, width: canvas.width, height: canvas.height };
-  if (!t || Math.abs(t.rotation || 0) > 0.01 || t.alignment !== 5) return whole;
+// Где на экране картинка элемента сцены. null — не знаем (повёрнут, отражён, размер ещё
+// неизвестен): гадать нельзя. Камера уже экрана (телефон стоймя) — только её картинка, без полей;
+// box — вся рамка вместе с полями.
+function coverRect(t, { box: whole = false } = {}) {
+  if (!t || Math.abs(t.rotation || 0) > 0.01 || !(t.scaleX > 0) || !(t.scaleY > 0)) return null;
   const sw = (t.sourceWidth || 0) - (t.cropLeft || 0) - (t.cropRight || 0);
   const sh = (t.sourceHeight || 0) - (t.cropTop || 0) - (t.cropBottom || 0);
-  if (t.boundsType === 'OBS_BOUNDS_NONE') {
-    if (sw < 1 || sh < 1) return whole;
-    return { x: t.positionX, y: t.positionY, width: sw * t.scaleX, height: sh * t.scaleY };
+  let width;
+  let height;
+  if (!t.boundsType || t.boundsType === 'OBS_BOUNDS_NONE') {
+    if (sw < 1 || sh < 1) return null;
+    width = sw * t.scaleX;
+    height = sh * t.scaleY;
+  } else {
+    width = t.boundsWidth;
+    height = t.boundsHeight;
+    if (!(width >= 1) || !(height >= 1)) return null;
   }
-  const box = { x: t.positionX, y: t.positionY, width: t.boundsWidth, height: t.boundsHeight };
-  if (t.boundsType !== 'OBS_BOUNDS_SCALE_INNER' || t.boundsAlignment !== 0 || sw < 1 || sh < 1) return box;
-  const k = Math.min(box.width / sw, box.height / sh);
-  const width = sw * k;
-  const height = sh * k;
-  return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
+  // Точка положения — угол или середина, смотря по выравниванию (OBS: 1 лево, 2 право, 4 верх, 8 низ).
+  const a = t.alignment ?? 5;
+  const x = a & 1 ? t.positionX : a & 2 ? t.positionX - width : t.positionX - width / 2;
+  const y = a & 4 ? t.positionY : a & 8 ? t.positionY - height : t.positionY - height / 2;
+  const box = { x, y, width, height };
+  if (whole || t.boundsType !== 'OBS_BOUNDS_SCALE_INNER' || t.boundsAlignment || sw < 1 || sh < 1) return box;
+  const k = Math.min(width / sw, height / sh);
+  return { x: x + (width - sw * k) / 2, y: y + (height - sh * k) / 2, width: sw * k, height: sh * k };
 }
+const contains = (outer, inner) => inner.x >= outer.x - 1 && inner.y >= outer.y - 1
+  && inner.x + inner.width <= outer.x + outer.width + 1 && inner.y + inner.height <= outer.y + outer.height + 1;
 
 // Телефон в эфире, а картинки в OBS ещё нет: какой камера величины, пока не сказать.
 function cameraOpening(src) {
@@ -461,9 +475,12 @@ function assess(s) {
     // Под камерой пусто: эфир с телефона закончился (сам или через 5 с тишины) — источник
     // очищается, и зритель видит чёрный холст. Заставка снизу видна ровно тогда, а с первым кадром её снова
     // закрывает камера: ни сцену, ни источник не трогаем, ждать нечего (замер — п. 8 плана).
-    const bare = src.places.filter((p) => p.visible && p.covered === false);
+    // Где камера на экране, неизвестно (не в эфире, повёрнута) — молчим: заставка легла бы мимо.
+    const bare = src.places.filter((p) => p.visible && p.covered === false && coverRect(p.transform));
     if (bare.length) {
-      const holder = s.placeholder;
+      // Свою картинку человека кладём, только когда размер камеры закреплён: иначе камера
+      // сменит размер с качеством телефона, и картинка выглянет из-под неё при живом эфире.
+      const holder = bare.every((p) => p.transform.boundsType !== 'OBS_BOUNDS_NONE') ? s.placeholder : null;
       items.push({
         id: `layer:${src.name}`,
         title: 'Пропала связь — у зрителя чёрный экран',
@@ -472,15 +489,11 @@ function assess(s) {
           ? `Под камерой ляжет твоя заглушка «${holder.name}»: видна, только пока нет камеры.`
           : `Под камерой ляжет заставка «${PLACEHOLDER_TEXT}»: видна, только пока нет камеры.`,
         // Камеру не перезапускаем и не двигаем: при живой картинке зритель ничего не заметит.
+        // Прямоугольник камеры читаем прямо перед правкой: «растянуть» могли сделать в то же нажатие.
         live: true,
-        ops: bare.map((p) => {
-          const fixed = places.find((x) => x.scene === p.scene && x.itemId === p.itemId);
-          const t = fixed && fixed.fix.values ? { ...p.transform, ...fixed.fix.values } : p.transform;
-          return {
-            type: 'layer', scene: p.scene, sceneUuid: p.sceneUuid, itemId: p.itemId, input: src.name, inputUuid: src.uuid,
-            rect: coverRect(t, { width: s.video.baseWidth, height: s.video.baseHeight }), placeholder: holder || null,
-          };
-        }),
+        ops: bare.map((p) => ({
+          type: 'layer', scene: p.scene, sceneUuid: p.sceneUuid, itemId: p.itemId, input: src.name, inputUuid: src.uuid, placeholder: holder || null,
+        })),
       });
     }
 
@@ -510,4 +523,4 @@ function assess(s) {
   };
 }
 
-module.exports = { assess, placeFix, coverRect, cameraOpening, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
+module.exports = { assess, placeFix, coverRect, contains, cameraOpening, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };

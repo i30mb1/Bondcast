@@ -212,32 +212,44 @@ test('камера в сцене: что растянуть, что закреп
 
 test('заглушка под камерой: только где под камерой пусто', () => {
   const bare = place({ visible: true, covered: false });
-  const layer = (over) => pick(good({ sources: [goodSource({ places: [bare], ...over })] }), 'layer:Камера');
+  const layer = (over, s = {}) => pick(good({ ...s, sources: [goodSource({ places: [bare], ...over })] }), 'layer:Камера');
   assert.ok(layer());
   assert.equal(layer().live, true); // камеру не трогает — можно и в эфире
-  assert.deepEqual(layer().ops[0], {
-    type: 'layer', scene: 'A', sceneUuid: undefined, itemId: 1, input: 'Камера', inputUuid: undefined,
-    // камера в углу растянется на весь экран — заглушка ляжет туда же, куда камера
-    rect: { x: 0, y: 0, width: 1920, height: 1080 }, placeholder: null,
-  });
+  // Прямоугольника в пункте нет: его берут у камеры прямо перед правкой — «растянуть» могли
+  // сделать в то же нажатие, а могли и отложить до конца эфира.
+  assert.deepEqual(layer().ops[0], { type: 'layer', scene: 'A', sceneUuid: undefined, itemId: 1, input: 'Камера', inputUuid: undefined, placeholder: null });
   assert.equal(layer({ places: [{ ...bare, covered: true }] }), undefined); // под камерой игра или своя заглушка
   assert.equal(layer({ places: [{ ...bare, visible: false }] }), undefined); // камера убрана «глазиком»
   assert.equal(layer({ places: [place()] }), undefined); // старый снимок без сведений — молчим
-  const own = pick(good({ placeholder: { name: 'Отошёл', uuid: 'u1' }, sources: [goodSource({ places: [bare] })] }), 'layer:Камера');
+  // Где камера на экране, неизвестно — заставка легла бы мимо камеры.
+  assert.equal(layer({ places: [{ ...bare, transform: item({ sourceWidth: 0, sourceHeight: 0 }) }] }), undefined);
+  assert.equal(layer({ places: [{ ...bare, transform: item({ rotation: 90 }) }] }), undefined);
+  // Своя картинка человека — только под камеру с закреплённым размером: иначе выглянет из-под неё.
+  const holder = { placeholder: { name: 'Отошёл', uuid: 'u1' } };
+  assert.equal(layer({}, holder).ops[0].placeholder, null);
+  assert.doesNotMatch(layer({}, holder).then, /Отошёл/);
+  const pinned = { ...bare, transform: item({ boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 }) };
+  const own = layer({ places: [pinned] }, holder);
   assert.deepEqual(own.ops[0].placeholder, { name: 'Отошёл', uuid: 'u1' });
   assert.match(own.then, /«Отошёл»/);
 });
 
 test('заглушка ложится ровно под картинку камеры', () => {
   const bounds = { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 };
-  assert.deepEqual(coverRect(item(bounds), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
-  // Телефон стоймя: по краям чёрные поля, и заглушки там быть не должно.
-  assert.deepEqual(coverRect(item({ ...bounds, sourceWidth: 720, sourceHeight: 1280 }), CANVAS), { x: 656.25, y: 0, width: 607.5, height: 1080 });
-  assert.deepEqual(coverRect(item({ positionX: 30, positionY: 40, scaleX: 0.5, scaleY: 0.5 }), CANVAS), { x: 30, y: 40, width: 640, height: 360 });
-  // Размер ещё неизвестен — рамка камеры, а без неё весь экран.
-  assert.deepEqual(coverRect(item({ ...bounds, boundsWidth: 800, boundsHeight: 450, sourceWidth: 0, sourceHeight: 0 }), CANVAS), { x: 0, y: 0, width: 800, height: 450 });
-  assert.deepEqual(coverRect(item({ sourceWidth: 0, sourceHeight: 0 }), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
-  assert.deepEqual(coverRect(item({ rotation: 90 }), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
+  assert.deepEqual(coverRect(item(bounds)), { x: 0, y: 0, width: 1920, height: 1080 });
+  // Телефон стоймя: по краям чёрные поля, и заглушки там быть не должно — а своей чёрной можно во всю рамку.
+  assert.deepEqual(coverRect(item({ ...bounds, sourceWidth: 720, sourceHeight: 1280 })), { x: 656.25, y: 0, width: 607.5, height: 1080 });
+  assert.deepEqual(coverRect(item({ ...bounds, sourceWidth: 720, sourceHeight: 1280 }), { box: true }), { x: 0, y: 0, width: 1920, height: 1080 });
+  assert.deepEqual(coverRect(item({ positionX: 30, positionY: 40, scaleX: 0.5, scaleY: 0.5 })), { x: 30, y: 40, width: 640, height: 360 });
+  // Точка положения — середина (выравнивание 0) или правый нижний угол (10).
+  assert.deepEqual(coverRect(item({ alignment: 0, positionX: 960, positionY: 540 })), { x: 320, y: 180, width: 1280, height: 720 });
+  assert.deepEqual(coverRect(item({ alignment: 10, positionX: 1920, positionY: 1080 })), { x: 640, y: 360, width: 1280, height: 720 });
+  // Рамка есть, а размера картинки ещё нет — вся рамка.
+  assert.deepEqual(coverRect(item({ ...bounds, boundsWidth: 800, boundsHeight: 450, sourceWidth: 0, sourceHeight: 0 })), { x: 0, y: 0, width: 800, height: 450 });
+  // Не знаем — так и говорим, а не весь экран.
+  assert.equal(coverRect(item({ sourceWidth: 0, sourceHeight: 0 })), null);
+  assert.equal(coverRect(item({ rotation: 90 })), null);
+  assert.equal(coverRect(item({ scaleX: -1 })), null);
 });
 
 test('ссылки: свой эфир узнаём в любом виде, чужое — нет', () => {
