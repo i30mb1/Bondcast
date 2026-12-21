@@ -68,6 +68,7 @@ internal class StreamPackEngine(
     private var voice: StreamPackVoiceFirst? = null
     private val pace = SendPace()
     private val input = InputRate()
+    private val frameRate = FrameRate()
     private val encoderRate = EncoderRate()
 
     /** Битрейт, который просил автобитрейт. */
@@ -212,6 +213,7 @@ internal class StreamPackEngine(
         streamerLock.withLock {
             pace.reset()
             input.reset()
+            frameRate.reset()
             wantedKbps = settings.startBitrateKbps
         }
         current.startStream()
@@ -229,6 +231,7 @@ internal class StreamPackEngine(
         val rttMs = stats.msRTT.roundToInt()
         val now = System.nanoTime()
         sink?.let { input.onTotal(it.writtenBytes, now) }
+        voice?.let { frameRate.onTotal(it.videoFrames, now) }
         if (pace.onStats(stats.msSndBuf, rttMs, now, input.kbps)) applyPace()
         StreamStats(
             sendRateKbps = (stats.mbpsSendRate * 1000).roundToInt(),
@@ -244,6 +247,7 @@ internal class StreamPackEngine(
             audioKbps = voice?.audioKbps,
             stillPicture = voice?.picture?.still == true,
             inputKbps = input.kbps,
+            videoFps = frameRate.fps,
         )
     }
 
