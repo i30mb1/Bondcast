@@ -4,6 +4,8 @@ import n7.bondcast.overlay.OverlayCanvas
 import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlayLayout
 import n7.bondcast.overlay.OverlayPoint
+import n7.bondcast.overlay.OverlayRect
+import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.StreamOverlay
 import n7.bondcast.overlay.WHITE
 import n7.bondcast.overlay.argb
@@ -26,14 +28,12 @@ public class StepsOverlay : StreamOverlay {
     override fun draw(frame: OverlayFrame) {
         val scale = OverlayLayout.scale(frame.uprightSize.height)
         if (scale <= 0f) return
-        val frameWidth = frame.uprightSize.width.toFloat()
-        val frameHeight = frame.uprightSize.height.toFloat()
-        val safe = StepsBadge.coerce(position, frameWidth, frameHeight)
+        val box = box(frame.uprightSize, scale)
 
-        val left = frame.uprightLeft + safe.x * frameWidth
-        val top = frame.uprightTop + safe.y * frameHeight
-        val right = left + StepsBadge.WIDTH * scale
-        val bottom = top + StepsBadge.HEIGHT * scale
+        val left = frame.uprightLeft + box.left
+        val top = frame.uprightTop + box.top
+        val right = frame.uprightLeft + box.right
+        val bottom = frame.uprightTop + box.bottom
         val centerY = (top + bottom) / 2f
 
         val canvas = frame.canvas
@@ -51,6 +51,23 @@ public class StepsOverlay : StreamOverlay {
         // и центровка по метрикам шрифта заметно сажает число вниз
         val ink = canvas.inkVerticalBounds(text, size, bold = true)
         canvas.drawTextCentered(text, (textLeft + textRight) / 2f, centerY - ink.centerY, size, bold = true, color = WHITE)
+    }
+
+    override fun bounds(size: OverlaySize): OverlayRect? {
+        val scale = OverlayLayout.scale(size.height)
+        if (scale <= 0f) return null
+        // обводка идёт серединой линии по краю рамки и сглаживается — наружу нужен запас
+        return box(size, scale).inflate(BORDER * scale)
+    }
+
+    /** Рамка в пикселях вертикального кадра, от его левого верхнего угла. */
+    private fun box(size: OverlaySize, scale: Float): OverlayRect {
+        val frameWidth = size.width.toFloat()
+        val frameHeight = size.height.toFloat()
+        val safe = StepsBadge.coerce(position, frameWidth, frameHeight)
+        val left = safe.x * frameWidth
+        val top = safe.y * frameHeight
+        return OverlayRect(left, top, left + StepsBadge.WIDTH * scale, top + StepsBadge.HEIGHT * scale)
     }
 
     /** Уменьшает кегль, если число переросло рамку (за сутки бывает и шестизначное). */

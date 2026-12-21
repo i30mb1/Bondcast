@@ -15,7 +15,7 @@ import n7.bondcast.settings.StreamSettings
 /**
  * Два раза в секунду рисует оверлеи эфира в картинку и отдаёт мосту — на iOS их нельзя рисовать
  * прямо в кадр камеры, как на Android, поэтому слой идёт поверх. Чаще не нужно: шаги меняются
- * медленно, а картинка размером с кадр стоит памяти и времени.
+ * медленно, а каждая картинка — это ещё одна текстура в GPU.
  */
 internal class OverlayPump(
     private val bridge: MediaBridge,
@@ -31,13 +31,13 @@ internal class OverlayPump(
             var shown = false
             while (isActive) {
                 val current = settings.value
-                val image = current?.let { runCatching { renderer.render(it.width, it.height) }.onFailure { e -> Log.w(TAG, "оверлей не нарисовался: $e") }.getOrNull() }
-                if (image != null) {
-                    bridge.setOverlay(image)
+                val layer = current?.let { runCatching { renderer.render(it.width, it.height) }.onFailure { e -> Log.w(TAG, "оверлей не нарисовался: $e") }.getOrNull() }
+                if (layer != null) {
+                    bridge.setOverlay(layer.image, layer.left, layer.top)
                     shown = true
                 } else if (shown) {
                     // оверлеи выключили — убираем слой один раз и дальше молчим
-                    bridge.setOverlay(null)
+                    bridge.setOverlay(null, 0, 0)
                     shown = false
                 }
                 delay(PERIOD_MS)

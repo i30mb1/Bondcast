@@ -317,9 +317,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     func stats() -> BridgeStats? { cachedStats }
 
-    func setOverlay(image: UIImage?) {
+    func setOverlay(image: UIImage?, left: Int32, top: Int32) {
         let cgImage = image?.cgImage
         let size = videoSettings.videoSize
+        // картинка размером с нарисованное, а не с кадр: её место в кадре приходит отдельно
+        let origin = CGPoint(x: CGFloat(left), y: CGFloat(top))
         let mixer = self.mixer
         let overlay = self.overlay
         Task {
@@ -330,7 +332,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 await mixer.setVideoMixerSettings(VideoMixerSettings(mode: wanted))
                 await overlay.setMode(wanted)
             }
-            await overlay.show(cgImage, size: size, on: mixer)
+            await overlay.show(cgImage, at: origin, frame: size, on: mixer)
         }
     }
 
@@ -482,15 +484,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     /// Снимок статистики для Kotlin и проверка, что соединение живо.
     ///
-    /// Дважды в секунду, а не пять раз: libsrt отдаёт счётчики раз в секунду (их собирает
-    /// таймер NetworkMonitor), так что более частый опрос вычитывал бы тот же кэш и зря будил
-    /// актор, на котором крутится отправка пакетов. Не раз в секунду — чтобы не попадать
-    /// в противофазу с обновлением и не терять решение автобитрейта.
+    /// Пять раз в секунду: HaishinKit обновляет счётчики раз в секунду своим таймером, а опрос
+    /// чаще лишь сокращает задержку, с которой свежее значение попадёт в автобитрейт (до 200 мс
+    /// вместо 500). Сами данные от этого не свежее — читается тот же кэш.
     private func startWatching() {
         watcher?.cancel()
         watcher = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 guard let self else { return }
                 let alive: Bool
                 if let connection = srtConnection {
@@ -506,7 +507,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                             bandwidthKbps: Int32(data.mbpsBandwidth * 1000),
                             // отправлено без повторов минус то, что ещё в пути
                             deliveredBytesTotal: Int64(data.byteSentTotal) - Int64(data.byteRetransTotal)
-                                - Int64(data.pktFlightSize) * 1360
+                                - Int64(data.pktFlightSize) * 1360,
+                            // по подтверждениям общий код замечает, что сервер закрыл соединение,
+                            // а телефон об этом так и не узнал
+                            acksTotal: KotlinInt(int: data.pktRecvACKTotal)
                         )
                     }
                 } else if let connection = rtmpConnection {
@@ -626,9 +630,10 @@ private final class OverlayLayer {
         self.mode = mode
     }
 
-    /// Слой во весь кадр: оверлеи нарисованы в пикселях кадра эфира, как на Android.
-    func show(_ image: CGImage?, size: CGSize, on mixer: MediaMixer) {
-        if mixer.screen.size != size { mixer.screen.size = size }
+    /// Слой размером с картинку и на своём месте в кадре [frame]: композиция на каждом кадре идёт
+    /// по площади бейджа, а не всего 1080p. Оверлеи нарисованы в пикселях кадра эфира, как на Android.
+    func show(_ image: CGImage?, at origin: CGPoint, frame: CGSize, on mixer: MediaMixer) {
+        if mixer.screen.size != frame { mixer.screen.size = frame }
         guard let image else {
             object?.isVisible = false
             return
@@ -644,9 +649,13 @@ private final class OverlayLayer {
             try? mixer.screen.addChild(target)
             object = target
         }
-        target.size = size
+        // выравнивание слева сверху, так что место в кадре задаётся отступом от этого угла
+        target.layoutMargin = .init(top: origin.y, left: origin.x, bottom: 0, right: 0)
+        target.size = CGSize(width: image.width, height: image.height)
         target.isVisible = true
         target.ciImage = CIImage(cgImage: image)
+        // смена отступа сама по себе разметку устаревшей не помечает — переехавший слой застрял бы
+        target.invalidateLayout()
     }
 }
 

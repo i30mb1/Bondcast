@@ -27,6 +27,17 @@ internal class OverlayCompositorImpl : OverlayCompositor {
         for (i in snapshot.indices) snapshot[i].overlay.draw(frame)
     }
 
+    override fun boundsAll(size: OverlaySize): OverlayRect? {
+        val snapshot = entries.load()
+        var result: OverlayRect? = null
+        for (i in snapshot.indices) {
+            // один не знает своих границ — общего прямоугольника нет, слой пойдёт во весь кадр
+            val rect = snapshot[i].overlay.bounds(size) ?: return null
+            result = result?.union(rect) ?: rect
+        }
+        return result
+    }
+
     private inline fun update(transform: (List<Entry>) -> List<Entry>) {
         while (true) {
             val current = entries.load()

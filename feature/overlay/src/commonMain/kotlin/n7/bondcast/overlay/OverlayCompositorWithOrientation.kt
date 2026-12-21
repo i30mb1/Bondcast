@@ -3,6 +3,8 @@ package n7.bondcast.overlay
 /**
  * Разворачивает холст так, чтобы оверлеи рисовали в вертикальном кадре, не думая о повороте
  * сенсора и зеркале фронталки: сначала поворот вокруг центра буфера, затем зеркало.
+ *
+ * Границы оверлеев заданы в том же вертикальном кадре, поэтому [boundsAll] проходит как есть.
  */
 internal class OverlayCompositorWithOrientation(
     private val origin: OverlayCompositor,

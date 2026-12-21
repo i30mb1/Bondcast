@@ -3,6 +3,29 @@ package n7.bondcast.overlay
 /** Размер буфера в пикселях. */
 public data class OverlaySize(public val width: Int, public val height: Int)
 
+/**
+ * Прямоугольник в пикселях вертикального кадра — та его часть, в которой оверлей что-то рисует.
+ *
+ * Нужен там, где слой наложения отдельный от кадра (iOS): по нему рисуется и передаётся картинка
+ * размером с бейдж, а не с весь кадр.
+ */
+public data class OverlayRect(
+    public val left: Float,
+    public val top: Float,
+    public val right: Float,
+    public val bottom: Float,
+) {
+    public fun union(other: OverlayRect): OverlayRect = OverlayRect(
+        left = minOf(left, other.left),
+        top = minOf(top, other.top),
+        right = maxOf(right, other.right),
+        bottom = maxOf(bottom, other.bottom),
+    )
+
+    /** Раздаться во все стороны на [by] — запас под обводку по краю и сглаживание. */
+    public fun inflate(by: Float): OverlayRect = OverlayRect(left - by, top - by, right + by, bottom + by)
+}
+
 public data class OverlayFrame(
     public val canvas: OverlayCanvas,
     public val size: OverlaySize,
