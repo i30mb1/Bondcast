@@ -113,6 +113,22 @@ class VideoLadderTest {
     }
 
     @Test
+    fun `кадр стоймя меряется короткой стороной`() = runTest {
+        val upright = VideoLadder(VideoSize(1080, 1920), resolutionLadder(24), observer) { tract }
+        answer = { VideoSize(it, it * 16 / 9) }
+        backgroundScope.launch { upright.run() }
+        upright.onConnected()
+        runCurrent()
+        repeat(25) {
+            nanos += 200_000_000L
+            upright.onSample(nanos, 250, 0, adapts = true)
+            runCurrent()
+        }
+        assertEquals(listOf(720), asked)
+        assertEquals(listOf(Triple(VideoSize(1080, 1920), VideoSize(720, 1280), "down")), events)
+    }
+
+    @Test
     fun `платформа не умеет и лестница молчит`() = runTest {
         tract = null
         start()

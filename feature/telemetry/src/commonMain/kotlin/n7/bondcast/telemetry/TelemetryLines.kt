@@ -108,8 +108,8 @@ internal fun bitrateLine(t: Long, from: Int, to: Int, reason: String): String = 
 
 /** Лестница разрешений сменила кадр: `down`, `up` или `failed` (кадр остался прежним). */
 internal fun resizeLine(t: Long, from: VideoSize, to: VideoSize, reason: String): String = event("res", t) {
-    put("from", from.height)
-    put("to", to.height)
+    put("from", from.short)
+    put("to", to.short)
     put("w", to.width)
     put("h", to.height)
     put("m", reason)

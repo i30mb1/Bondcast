@@ -28,7 +28,7 @@ internal class VideoLadder(
     /** Какую высоту хочется на соединении [Want.connection]. */
     private data class Want(val connection: Int, val height: Int)
 
-    private val wanted = MutableStateFlow(Want(0, full.height))
+    private val wanted = MutableStateFlow(Want(0, full.short))
 
     @Volatile
     private var broken = false
@@ -37,7 +37,7 @@ internal class VideoLadder(
     /** Новое соединение: движок начинает его с полного кадра, лестница — с начала. Зовёт тот же, кто зовёт [onSample]. */
     fun onConnected() {
         ladder.reset()
-        wanted.value = Want(wanted.value.connection + 1, full.height)
+        wanted.value = Want(wanted.value.connection + 1, full.short)
     }
 
     /**
@@ -50,7 +50,7 @@ internal class VideoLadder(
             ladder.onSample(nowNanos, targetKbps, queueMs)
         } else {
             ladder.reset()
-            full.height
+            full.short
         }
         wanted.value = wanted.value.copy(height = height)
     }
@@ -64,7 +64,7 @@ internal class VideoLadder(
                 connection = want.connection
                 applied = full
             }
-            if (broken || want.height == applied.height) return@collect
+            if (broken || want.height == applied.short) return@collect
             val resize = tract() ?: return@collect
             val got = try {
                 resize.resize(want.height)
@@ -83,7 +83,7 @@ internal class VideoLadder(
                 return@collect
             }
             failures = 0
-            observer.onVideoSize(applied, got, if (got.height < applied.height) "down" else "up")
+            observer.onVideoSize(applied, got, if (got.short < applied.short) "down" else "up")
             applied = got
         }
     }
