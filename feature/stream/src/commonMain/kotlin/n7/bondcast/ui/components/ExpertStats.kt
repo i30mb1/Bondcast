@@ -131,13 +131,23 @@ private fun HudStats(controller: StreamController) {
                 info = stringResource(Res.string.stream_info_drop),
             )
         }
-        StreetStatCard(
-            label = stringResource(Res.string.stream_stat_encoder_label),
-            value = s?.let { formatLag(it.encoderLagMs) } ?: "—",
-            modifier = Modifier.fillMaxWidth(),
-            labelColor = healthColor(h?.encoderLevel),
-            info = stringResource(Res.string.stream_info_encoder),
-        )
+        // кадр рядом с кодером: лестница разрешений уменьшает его на слабой сети, новичок этого не видит
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StreetStatCard(
+                stringResource(Res.string.stream_stat_encoder_label),
+                s?.let { formatLag(it.encoderLagMs) } ?: "—",
+                Modifier.weight(1f),
+                labelColor = healthColor(h?.encoderLevel),
+                info = stringResource(Res.string.stream_info_encoder),
+            )
+            StreetStatCard(
+                stringResource(Res.string.stream_stat_frame_label),
+                s?.videoSize?.let { "${it.width}×${it.height}" } ?: "—",
+                Modifier.weight(1f),
+                labelColor = DiscordColors.textSecondary,
+                info = stringResource(Res.string.stream_info_frame),
+            )
+        }
     }
 }
 

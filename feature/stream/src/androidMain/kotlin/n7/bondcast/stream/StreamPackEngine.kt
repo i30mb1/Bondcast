@@ -83,6 +83,10 @@ internal class StreamPackEngine(
     @Volatile
     private var qualityExtra = 0.0
     private var appliedSettings: StreamSettings? = null
+
+    /** Настройка штатного кодера видео: свои кодеры другого размера берут её же, см. [LiveResize]. */
+    @Volatile
+    private var appliedVideo: VideoCodecConfig? = null
     private var hevcUnavailable = false
 
     // таргет вморожен в endpointFactory на момент создания streamer — смена свой-сервер↔Twitch требует пересоздания
@@ -98,6 +102,12 @@ internal class StreamPackEngine(
             if (it.picture.still != was) applyBitrate()
         }
     }
+
+    // только в эфире на свой сервер: прямой RTMP идёт мимо нашей упаковки
+    override val liveResize: LiveResizeTract?
+        get() = if (voice == null) null else resizeTract
+
+    private val resizeTract = LiveResizeTract { height -> resizeLive(height)?.let { VideoSize(it.width, it.height) } }
 
     override val lastError: Throwable?
         get() = streamer?.throwableFlow?.value
@@ -161,9 +171,7 @@ internal class StreamPackEngine(
     private suspend fun configure(streamer: SingleStreamer, settings: StreamSettings, mime: String) {
         // прямой Twitch идёт мимо SRT и без автобитрейта: там кодеру слушаться некого
         encoderRate.choose(mime, wanted = !settings.twitchDirectEnabled)
-        streamer.setConfig(
-            AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000),
-            VideoCodecConfig(
+        val video = VideoCodecConfig(
                 mimeType = mime,
                 // не с потолка: первый же ключевой кадр залил бы слабую сеть
                 startBitrate = settings.startBitrateKbps * 1000,
@@ -176,8 +184,9 @@ internal class StreamPackEngine(
                 // приемлемо; Twitch RTMP — тоже (их рекомендация как раз 2 с).
                 gopDurationInS = GOP_DURATION_S,
                 customize = { fallback -> encoderRate.customize(this, fallback) },
-            ),
-        )
+            )
+        streamer.setConfig(AudioCodecConfig(startBitrate = AUDIO_KBPS * 1000), video)
+        appliedVideo = video
     }
 
     private suspend fun releaseStreamer() {
@@ -215,6 +224,8 @@ internal class StreamPackEngine(
             input.reset()
             frameRate.reset()
             wantedKbps = settings.startBitrateKbps
+            // после обрыва StreamPack останавливает эфир сам, мимо stopStream: свои кодеры прошлого соединения убрать здесь
+            voice?.resize?.reset()
         }
         current.startStream()
     }
@@ -248,6 +259,7 @@ internal class StreamPackEngine(
             stillPicture = voice?.picture?.still == true,
             inputKbps = input.kbps,
             videoFps = frameRate.fps,
+            videoSize = voice?.resize?.liveSize?.let { VideoSize(it.width, it.height) },
         )
     }
 
@@ -283,7 +295,20 @@ internal class StreamPackEngine(
      */
     private fun applyBitrate() {
         val kbps = if (voice?.picture?.still == true) min(STILL_KBPS, wantedKbps) else wantedKbps
-        runCatching { streamer?.videoEncoder?.bitrate = encoderRate.askKbps(kbps, qualityExtra, limitKbps) * 1000 }
+        val bps = encoderRate.askKbps(kbps, qualityExtra, limitKbps) * 1000
+        runCatching { streamer?.videoEncoder?.bitrate = bps }
+        // свой кодер другого размера получает тот же битрейт: автобитрейт про смену кадра не знает
+        voice?.resize?.setBitrate(bps)
+    }
+
+    /** Сменить высоту кадра посреди эфира, не трогая соединение и звук, см. [LiveResize]. @return кадр, который теперь в эфире. */
+    private suspend fun resizeLive(height: Int): Size? {
+        val (resize, config, main) = streamerLock.withLock {
+            val current = streamer ?: return null
+            if (!current.isStreamingFlow.value) return null
+            Triple(voice?.resize ?: return null, appliedVideo ?: return null, current.videoEncoder ?: return null)
+        }
+        return resize.resize(height, config, main, encoderRate.isObedient)
     }
 
     private fun applyPace() {
@@ -397,6 +422,7 @@ internal class StreamPackEngine(
         val current = streamer ?: return
         streamerLock.withLock {
             voice?.apply(Sparing.None)
+            voice?.resize?.reset()
             runCatching { current.stopStream() }
             runCatching { current.close() }
             appliedSettings = null
@@ -404,6 +430,7 @@ internal class StreamPackEngine(
     }
 
     override suspend fun release() = streamerLock.withLock {
+        voice?.resize?.reset()
         runCatching { streamer?.release() }
         streamer = null
         sink = null

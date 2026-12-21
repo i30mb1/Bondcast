@@ -25,12 +25,16 @@ internal class StillPictureSwitch : ISurfaceProcessorInternal.Factory {
     @Volatile
     var still = false
 
+    /** Свои кодеры другого размера, см. [LiveResize]. */
+    val targets = PictureTargets()
+
     override fun create(dynamicRangeProfile: DynamicRangeProfile, dispatcherProvider: IVideoDispatcherProvider): ISurfaceProcessorInternal =
-        StillPictureProcessor(dynamicRangeProfile, dispatcherProvider.createVideoHandlerExecutor("gl")) { still }
+        StillPictureProcessor(dynamicRangeProfile, dispatcherProvider.createVideoHandlerExecutor("gl"), targets) { still }
 }
 
 /**
- * Копия штатного обработчика кадров из StreamPack 3.2.0 (без снимков экрана) с одним отличием: картинку можно остановить.
+ * Копия штатного обработчика кадров из StreamPack 3.2.0 (без снимков экрана) с двумя отличиями: картинку можно остановить, и
+ * вместо кодера StreamPack её можно рисовать в свой кодер другого размера ([PictureTargets]) — так кадр меняется на ходу.
  *
  * Выбрасывать кадры после кодера нельзя: следующие ссылаются на них, и зритель видит кашу до опорного кадра. Не слать видео
  * совсем — тоже: OBS без него молчит. Поэтому кодер получает один и тот же кадр восемь раз в секунду. Сжимать в нём нечего,
@@ -39,6 +43,7 @@ internal class StillPictureSwitch : ISurfaceProcessorInternal.Factory {
 private class StillPictureProcessor(
     private val dynamicRange: DynamicRangeProfile,
     private val glThread: HandlerThreadExecutor,
+    private val targets: PictureTargets,
     private val still: () -> Boolean,
 ) : ISurfaceProcessorInternal, SurfaceTexture.OnFrameAvailableListener {
     private class Input(val surface: Surface, val texture: SurfaceTexture, var clock: VideoTimebaseConverter)
@@ -55,6 +60,9 @@ private class StillPictureProcessor(
     private val inputs = ArrayList<Input>()
     private val held = HashMap<Surface, StillFrame>()
 
+    /** Поверхности своих кодеров, уже подключённые к рисовальщику. */
+    private val drawn = LinkedHashSet<Surface>()
+
     init {
         try {
             call { renderer.init(dynamicRange) }
@@ -62,6 +70,7 @@ private class StillPictureProcessor(
             glThread.quit()
             throw e
         }
+        targets.wake = { post { syncTargets() } }
     }
 
     override fun createInputSurface(surfaceSize: Size, timebase: Timebase): Surface {
@@ -94,6 +103,7 @@ private class StillPictureProcessor(
             if (surfaceOutput !is SurfaceOutput || outputs.any { it.targetSurface == surfaceOutput.targetSurface }) return@post
             renderer.registerOutputSurface(surfaceOutput.targetSurface)
             outputs.add(surfaceOutput)
+            targets.onMain(surfaceOutput.targetSurface, surfaceOutput.targetResolution)
         }
     }
 
@@ -121,6 +131,9 @@ private class StillPictureProcessor(
 
     private fun releaseWhenIdle() {
         if (!released || inputs.isNotEmpty()) return
+        targets.wake = null
+        targets.extra.clear()
+        syncTargets()
         remove(outputs.toList())
         renderer.release()
         glThread.quit()
@@ -134,6 +147,9 @@ private class StillPictureProcessor(
         texture.getTransformMatrix(textureMatrix)
         val input = inputs.find { it.texture === texture } ?: return
         val nanos = input.clock.convertToUptimeNs(texture.timestamp)
+        syncTargets()
+        // свой кодер — вместо штатного, тем же преобразованием: оно в долях кадра
+        val side = targets.drawTo?.takeIf { it in drawn }
         for (output in outputs) {
             runCatching {
                 if (!output.isStreaming()) {
@@ -141,15 +157,33 @@ private class StillPictureProcessor(
                     return@runCatching
                 }
                 output.updateTransformMatrix(outputMatrix, textureMatrix)
-                render(output, nanos)
+                val target = if (side != null && output.targetSurface == targets.mainSurface) side else output.targetSurface
+                render(target, output.targetResolution, nanos)
             }.onFailure { Log.e(TAG, "кадр не нарисован", it) }
         }
     }
 
-    private fun render(output: SurfaceOutput, nanos: Long) {
-        val target = output.targetSurface
+    /** В потоке GL: подключить новые поверхности своих кодеров и отпустить снятые, см. [PictureTargets.remove]. */
+    private fun syncTargets() {
+        for (surface in targets.extra) {
+            if (drawn.add(surface)) renderer.registerOutputSurface(surface)
+        }
+        for (surface in drawn.filter { it !in targets.extra }) {
+            held.remove(surface)?.release()
+            runCatching { renderer.unregisterOutputSurface(surface) }
+            drawn.remove(surface)
+        }
+        for (entry in targets.leaving) {
+            if (entry.first in drawn) continue
+            targets.leaving.remove(entry)
+            runCatching(entry.second).onFailure { Log.e(TAG, "кодер после снятия", it) }
+        }
+    }
+
+    /** [size] — кадр штатного кодера: замершая картинка снимается с него, а в меньший кодер рисуется уменьшенной. */
+    private fun render(target: Surface, size: Size, nanos: Long) {
         if (still()) {
-            val frame = held[target] ?: StillFrame(renderer, output.targetResolution, nanos, outputMatrix).also { held[target] = it }
+            val frame = held[target] ?: StillFrame(renderer, size, nanos, outputMatrix).also { held[target] = it }
             frame.render(nanos, target, isMuted)
         } else {
             held.remove(target)?.release()

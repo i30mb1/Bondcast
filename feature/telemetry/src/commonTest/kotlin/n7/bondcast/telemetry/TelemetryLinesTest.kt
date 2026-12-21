@@ -2,6 +2,7 @@ package n7.bondcast.telemetry
 
 import n7.bondcast.stream.StreamLimits
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.stream.VideoSize
 import n7.bondcast.thermal.ThermalState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +56,14 @@ class TelemetryLinesTest {
     }
 
     @Test
+    fun `настоящий размер кадра рядом с частотой`() {
+        val second = testSecond().copy(stats = testStats().copy(videoFps = 24, videoSize = VideoSize(1280, 720)))
+        val line = secondLine(0, StreamPhase.Live(0), second, heat = null, power = null)
+        assertTrue(""""fps":24,"w":1280,"h":720""" in line, line)
+        assertTrue("\"h\"" !in secondLine(0, StreamPhase.Live(0), testSecond(), heat = null, power = null))
+    }
+
+    @Test
     fun `чего не знаем — того в строке нет`() = assertEquals(
         """{"k":"s","t":5,"ph":"retry"}""",
         secondLine(5, StreamPhase.Retrying(1, null), emptySecond, heat = null, power = null),
@@ -73,6 +82,10 @@ class TelemetryLinesTest {
         assertEquals(
             """{"k":"e","t":1,"e":"limits","max":6000,"min":800,"latency":1500,"abr":true}""",
             limitsLine(1, StreamLimits(6000, 800, 1500, true)),
+        )
+        assertEquals(
+            """{"k":"e","t":1,"e":"res","from":1080,"to":720,"w":1280,"h":720,"m":"down"}""",
+            resizeLine(1, VideoSize(1920, 1080), VideoSize(1280, 720), "down"),
         )
         assertEquals("""{"k":"e","t":1,"e":"end"}""", endLine(1))
     }

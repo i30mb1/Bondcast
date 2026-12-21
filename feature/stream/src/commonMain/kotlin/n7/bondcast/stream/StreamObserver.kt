@@ -28,6 +28,13 @@ public interface StreamObserver {
     /** Стример сдвинул пределы посреди эфира. */
     public fun onLimits(limits: StreamLimits)
 
+    /**
+     * Лестница разрешений сменила кадр посреди эфира ([reason] — `down`, `up`) или не смогла (`failed`, тогда [to] равно
+     * [from]; после второй неудачи подряд кадр до конца сеанса больше не меняется). На новом соединении кадр снова полный,
+     * события об этом нет.
+     */
+    public fun onVideoSize(from: VideoSize, to: VideoSize, reason: String): Unit = Unit
+
     public fun onSessionEnd()
 
     /** Никто не смотрит. */

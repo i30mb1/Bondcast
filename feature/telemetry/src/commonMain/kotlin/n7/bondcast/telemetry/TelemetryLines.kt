@@ -9,6 +9,7 @@ import n7.bondcast.settings.StreamSettings
 import n7.bondcast.stream.StreamLimits
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.StreamSecond
+import n7.bondcast.stream.VideoSize
 import n7.bondcast.thermal.ThermalState
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.math.roundToInt
@@ -57,6 +58,10 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
         stats.audioKbps?.let { put("au", it) }
         if (second.stillPercent > 0) put("st", second.stillPercent)
         stats.videoFps?.let { put("fps", it) }
+        stats.videoSize?.let {
+            put("w", it.width)
+            put("h", it.height)
+        }
     }
     heat?.let {
         put("th", it.status)
@@ -98,6 +103,15 @@ internal fun phaseLine(t: Long, phase: StreamPhase, cleaner: TextCleaner): Strin
 internal fun bitrateLine(t: Long, from: Int, to: Int, reason: String): String = event("abr", t) {
     put("from", from)
     put("to", to)
+    put("m", reason)
+}
+
+/** Лестница разрешений сменила кадр: `down`, `up` или `failed` (кадр остался прежним). */
+internal fun resizeLine(t: Long, from: VideoSize, to: VideoSize, reason: String): String = event("res", t) {
+    put("from", from.height)
+    put("to", to.height)
+    put("w", to.width)
+    put("h", to.height)
     put("m", reason)
 }
 

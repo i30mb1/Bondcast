@@ -35,6 +35,14 @@ public val StreamSettings.hasOwnBitrate: Boolean
 public val StreamSettings.hardLimitKbps: Int?
     get() = videoBitrateKbps.takeIf { expertMode && hasOwnBitrate }
 
+/**
+ * Размер кадра решает приложение: у новичка всегда, у «Эксперта» — пока он разрешение не менял. Тогда на слабой сети кадр
+ * меньше (лестница разрешений), а сервер доводит его до прежнего. Своё разрешение «Эксперта» — его выбор, его не трогаем.
+ * Спрашивать у [forAir]: у новичка там уже разрешение автоматики.
+ */
+public val StreamSettings.resolutionByApp: Boolean
+    get() = width == Auto.width && height == Auto.height
+
 /** У «Эксперта» свои числа картинки или задержки, и новичку о них стоит напомнить. */
 public val StreamSettings.hasExpertNumbers: Boolean
     get() = hasOwnBitrate || width != Auto.width || height != Auto.height || fps != Auto.fps || abrEnabled != Auto.abrEnabled ||

@@ -71,6 +71,8 @@ internal class BondModel(
     private val measuredInput: Boolean = true,
     /** Ход прогона, строка на замер автобитрейта: разобраться, почему вышло так. */
     private val trace: ((String) -> Unit)? = null,
+    /** Каждое решение автобитрейта: секунда эфира, заданный битрейт и очередь линков — для того, кто решает рядом с ним. */
+    private val onDecision: ((seconds: Double, targetKbps: Int, queueMs: Int) -> Unit)? = null,
 ) : SchedulerActionSink {
     private val random = Random(seed)
     private val up = specs.map { ModelPipe(it, limited = true, random) }
@@ -247,6 +249,7 @@ internal class BondModel(
                     )
                     if (decision.targetKbps < target) cuts++
                     target = decision.targetKbps
+                    onDecision?.invoke(nowMs / 1000, target, if (bonding) signal.queueMs else 0)
                     extra = decision.qualityExtra
                     input.onTotal(encodedBytes, nanos)
                     pace.onStats(buffer, rttMs.toInt(), nanos, if (camera == null || !measuredInput) 0 else input.kbps)

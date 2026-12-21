@@ -13,6 +13,7 @@ internal class StreamObserverGuarded(private val origin: StreamObserver) : Strea
     override fun onLinks(links: List<LinkInfo>) = guard { origin.onLinks(links) }
     override fun onBitrate(fromKbps: Int, toKbps: Int, reason: String) = guard { origin.onBitrate(fromKbps, toKbps, reason) }
     override fun onLimits(limits: StreamLimits) = guard { origin.onLimits(limits) }
+    override fun onVideoSize(from: VideoSize, to: VideoSize, reason: String) = guard { origin.onVideoSize(from, to, reason) }
     override fun onSessionEnd() = guard { origin.onSessionEnd() }
 
     private inline fun guard(block: () -> Unit) {

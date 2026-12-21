@@ -15,5 +15,9 @@ internal object StreetSetup {
         encoder: PhoneEncoder? = null,
         measuredInput: Boolean = true,
         trace: ((String) -> Unit)? = null,
-    ) = BondModel(specs, WindowParams(), seed, seconds, Camera(seed, seconds, encoder, dark), config, measuredInput = measuredInput, trace = trace).run()
+        onDecision: ((seconds: Double, targetKbps: Int, queueMs: Int) -> Unit)? = null,
+    ) = BondModel(
+        specs, WindowParams(), seed, seconds, Camera(seed, seconds, encoder, dark), config,
+        measuredInput = measuredInput, trace = trace, onDecision = onDecision,
+    ).run()
 }

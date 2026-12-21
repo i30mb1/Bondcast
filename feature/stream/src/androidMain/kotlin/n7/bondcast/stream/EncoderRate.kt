@@ -28,6 +28,9 @@ internal class EncoderRate(private val supportsCbr: (mime: String) -> Boolean = 
     @Volatile
     private var obedient = false
 
+    /** Кодер настроен с постоянным битрейтом: свои кодеры другого размера настраиваются так же, см. [LiveResize]. */
+    val isObedient: Boolean get() = obedient
+
     /**
      * Сколько просить у кодера, чтобы вышел битрейт [targetKbps]; [qualityExtra] — надбавка от автобитрейта, [limitKbps] — предел,
      * заданный человеком.

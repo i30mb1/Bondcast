@@ -24,6 +24,7 @@ import n7.bondcast.settings.TelemetryStatus
 import n7.bondcast.stream.StreamLimits
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.StreamSecond
+import n7.bondcast.stream.VideoSize
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.thermal.ThermalState
 import kotlin.coroutines.CoroutineContext
@@ -137,6 +138,11 @@ internal class TelemetryImpl(
             gate.onBitrate(fromKbps, toKbps)
             write(bitrateLine(t, fromKbps, toKbps, reason))
         }
+    }
+
+    override fun onVideoSize(from: VideoSize, to: VideoSize, reason: String) {
+        val t = now()
+        post { write(resizeLine(t, from, to, reason)) }
     }
 
     override fun onLimits(limits: StreamLimits) {

@@ -39,6 +39,12 @@ public interface StreamEngine {
     /** null — платформа или адрес (прямой RTMP) этого не умеет: тогда на слабой сети помогает только битрейт видео. */
     val voiceFirst: VoiceFirstTract? get() = null
 
+    /**
+     * Смена размера кадра на ходу, см. [LiveResizeTract]. null — платформа или адрес (прямой RTMP) этого не умеют: тогда кадр весь
+     * эфир того размера, что в настройках. Новое соединение всегда начинается с полного кадра.
+     */
+    val liveResize: LiveResizeTract? get() = null
+
     fun availableCameras(): List<CameraOption>
 
     /** Меняет источник видео. Result.failure — источник не открылся (UVC/CameraX), камеру не сменили. */

@@ -210,6 +210,29 @@ test('камера в сцене: что растянуть, что закреп
   assert.equal(placeFix(item({ scaleX: -1 }), CANVAS, true), null);
 });
 
+test('лестница разрешений: телефон уменьшил кадр — картинка всё равно во весь экран', () => {
+  // На слабой сети телефон сам переходит 1080p → 720p → 540p. Камера во весь экран без рамки (как её кладёт OBS
+  // на 1080p) от этого сжалась бы в левый верхний угол: правило закрепляет её рамкой холста заранее.
+  const full = placeFix(item({ sourceWidth: 1920, sourceHeight: 1080 }), CANVAS, true);
+  assert.equal(full.kind, 'pin');
+  assert.deepEqual(
+    { w: full.values.boundsWidth, h: full.values.boundsHeight, t: full.values.boundsType },
+    { w: 1920, h: 1080, t: 'OBS_BOUNDS_SCALE_INNER' },
+  );
+  // Не закрепили, и кадр уже уменьшился посреди эфира: «растянуть» тем же прямоугольником холста.
+  for (const [w, h] of [[1280, 720], [960, 540]]) {
+    const fix = placeFix(item({ sourceWidth: w, sourceHeight: h }), CANVAS, true);
+    assert.equal(fix.kind, 'full');
+    assert.deepEqual(coverRect(item({ ...fix.values, sourceWidth: w, sourceHeight: h })), { x: 0, y: 0, width: 1920, height: 1080 });
+  }
+  // Закреплённая рамкой картинка любого кадра ложится на весь холст, и править нечего.
+  const pinned = { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 };
+  for (const [w, h] of [[1920, 1080], [1280, 720], [960, 540]]) {
+    assert.equal(placeFix(item({ ...pinned, sourceWidth: w, sourceHeight: h }), CANVAS, true), null);
+    assert.deepEqual(coverRect(item({ ...pinned, sourceWidth: w, sourceHeight: h })), { x: 0, y: 0, width: 1920, height: 1080 });
+  }
+});
+
 test('заглушка под камерой: только где под камерой пусто', () => {
   const bare = place({ visible: true, covered: false });
   const layer = (over, s = {}) => pick(good({ ...s, sources: [goodSource({ places: [bare], ...over })] }), 'layer:Камера');

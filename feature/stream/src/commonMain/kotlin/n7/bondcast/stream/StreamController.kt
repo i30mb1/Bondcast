@@ -41,6 +41,7 @@ import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.forAir
 import n7.bondcast.settings.hardLimitKbps
+import n7.bondcast.settings.resolutionByApp
 import n7.bondcast.thermal.ThermalMitigations
 import n7.srtla.abr.AbrConfig
 import n7.srtla.abr.AbrController
@@ -50,6 +51,7 @@ import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.QUALITY_EXTRA_MAX
 import n7.srtla.abr.Sparing
 import n7.srtla.abr.abrController
+import n7.srtla.abr.resolutionLadder
 import n7.srtla.time.monotonicNanos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -278,7 +280,9 @@ public class StreamController(
             }
         }
         val pause = ReconnectPause(timeSource)
-        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, onStats = pause::onStats) }
+        val ladder = videoLadder(settings)
+        val resizer = ladder?.let { launch { it.run() } }
+        val sampler = launch { sampleStats(canAdapt = !settings.twitchDirectEnabled, ladder = ladder, onStats = pause::onStats) }
         // Twitch напрямую — одно RTMP-соединение, бондинг (SRTLA-релей) к нему не подключается
         val bonding = settings.bondingEnabled && !settings.twitchDirectEnabled
         Log.i(
@@ -341,6 +345,7 @@ public class StreamController(
         } finally {
             withContext(NonCancellable) {
                 sampler.cancelAndJoin()
+                resizer?.cancelAndJoin()
                 engine.stopStream()
                 if (bonding) srtlaClient.stop()
                 foreground.stop()
@@ -358,6 +363,16 @@ public class StreamController(
         Log.i(TAG, "фаза → $phase")
         _phase.value = phase
         if (phase != StreamPhase.Idle) observer.onPhase(phase)
+    }
+
+    /**
+     * Лестница разрешений: на слабой сети кадр меньше, сервер доводит его до 1080p. Только когда разрешение решает приложение и
+     * эфир подстраивается под сеть: прямой Twitch не подстраивается, и улучшать там некому.
+     */
+    private fun videoLadder(settings: StreamSettings): VideoLadder? {
+        if (!settings.resolutionByApp || settings.twitchDirectEnabled) return null
+        val decide = resolutionLadder(settings.fps) { Log.i(TAG, it) }
+        return VideoLadder(VideoSize(settings.width, settings.height), decide, observer) { engine.liveResize }
     }
 
     private fun buildAbr(enabled: Boolean, config: AbrConfig): AbrController? =
@@ -378,7 +393,7 @@ public class StreamController(
     }
 
     /** @param canAdapt false — RTMP: статистики сети нет, подстраиваться не по чему, держим потолок. */
-    private suspend fun sampleStats(canAdapt: Boolean, onStats: (StreamStats) -> Unit) {
+    private suspend fun sampleStats(canAdapt: Boolean, ladder: VideoLadder?, onStats: (StreamStats) -> Unit) {
         val monotonic = TimeSource.Monotonic.markNow()
         var curMax = _maxBitrateKbps.value
         var abrLatency = _latencyMs.value
@@ -435,6 +450,7 @@ public class StreamController(
                     qualityExtra = if (abr != null && canAdapt) 0.0 else QUALITY_EXTRA_MAX
                     engine.setQualityExtra(qualityExtra)
                     engine.setVideoBitrate(desiredKbps)
+                    ladder?.onConnected()
                     _videoBitrateKbps.value = desiredKbps
                     observer.onBitrate(0, desiredKbps, "start")
                     appliedKbps = desiredKbps
@@ -491,6 +507,7 @@ public class StreamController(
                     _videoBitrateKbps.value = effective
                     appliedKbps = effective
                 }
+                ladder?.onSample(nowNanos(), effective, links.queueMs, adapts = abr != null && canAdapt)
                 // автобитрейту нужны частые замеры, а на экране числа меняются раз в секунду
                 if (stats != null) sendRates.add(stats.sendRateKbps)
                 if (stats != null && sendRates.size >= PUBLISH_EVERY) {

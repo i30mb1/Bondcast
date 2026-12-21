@@ -22,6 +22,8 @@ public data class StreamStats(
     val inputKbps: Int? = null,
     /** Сколько кадров видео в секунду уходит на самом деле (заданная частота — в настройках); null — платформа не считает. */
     val videoFps: Int? = null,
+    /** Размер кадра, который уходит в эфир сейчас (лестница разрешений его меняет); null — платформа не сообщает. */
+    val videoSize: VideoSize? = null,
 )
 
 public const val AUDIO_KBPS: Int = 128

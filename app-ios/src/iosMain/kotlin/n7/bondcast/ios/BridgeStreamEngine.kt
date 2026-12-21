@@ -10,6 +10,7 @@ import n7.bondcast.stream.CameraOption
 import n7.bondcast.stream.ConfirmedEstimate
 import n7.bondcast.stream.StreamEngine
 import n7.bondcast.stream.StreamStats
+import n7.bondcast.stream.VideoSize
 import n7.bondcast.stream.startBitrateKbps
 import n7.srtla.abr.Sparing
 import kotlin.concurrent.Volatile
@@ -30,6 +31,10 @@ internal class BridgeStreamEngine(
     private val confirmed = ConfirmedEstimate()
 
     override val voiceFirst: BridgeVoiceFirstTract? = (bridge as? BridgeVoiceFirst)?.let(::BridgeVoiceFirstTract)
+
+    // мост без BridgeLiveResize — лестница разрешений на iOS выключена
+    override val liveResize: BridgeLiveResizeTract? =
+        (bridge as? BridgeLiveResize)?.let { resize -> BridgeLiveResizeTract(resize) { appliedConfig?.let { VideoSize(it.width, it.height) } } }
 
     @Volatile
     private var appliedConfig: BridgeVideoConfig? = null
@@ -67,12 +72,15 @@ internal class BridgeStreamEngine(
         val error = bridge.call { done -> bridge.configure(config, done) }
         if (error == null) {
             appliedConfig = config
+            liveResize?.onConfigured()
         } else {
             Log.e(TAG, "кодер не настроен: $error")
         }
     }
 
     override suspend fun startStream(settings: StreamSettings) {
+        // кадр меняли на прошлом соединении: новое начинается с полного, как на Android
+        if (liveResize?.current != null && !live) appliedConfig = null
         prepare(settings)
         check(appliedConfig == settings.toVideoConfig()) { "video encoder is not configured" }
         disconnected = CompletableDeferred()
@@ -114,6 +122,7 @@ internal class BridgeStreamEngine(
             acksTotal = it.acksTotal,
             audioKbps = voiceFirst?.audioKbps,
             stillPicture = voiceFirst?.stillPicture == true,
+            videoSize = liveResize?.current ?: appliedConfig?.let { c -> VideoSize(c.width, c.height) },
         )
     }
 
