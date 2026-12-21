@@ -104,6 +104,8 @@ internal class CameraXVideoSource(
         mainHandler.post { unbind() }
     }
 
+    // Пересобирать камеру тут не нужно, даже если сменилась только частота: StreamPack зовёт
+    // configure() лишь вне эфира, а startStream() ниже всегда делает bind() с текущим config.
     override suspend fun configure(config: VideoSourceConfig) {
         this.config = config
     }
@@ -161,6 +163,10 @@ internal class CameraXVideoSource(
                 CameraControlBus.publishPipSupported(this, concurrentCombo != null)
                 val pip = concurrentCombo != null && CameraControlBus.pipWanted.value
 
+                val frameRateRange = fps?.let { cameraInfo?.pickFrameRateRange(it) }
+                // одиночной камере частоту задаёт сессия, и тогда у use-case'ов её быть не должно (иначе бинд бросает)
+                val useCaseFrameRate = if (pip) pipTargetFrameRate(fps, frameRateRange) else null
+
                 // В PiP кадр энкодера забирает VideoCapture, а не Preview: composition-режим CameraX
                 // включает только для пары Preview + VideoCapture (см. EncoderVideoOutput). В обычном
                 // режиме остаётся Preview — он дешевле и не тянет MediaSpec/QualitySelector.
@@ -175,6 +181,7 @@ internal class CameraXVideoSource(
                     VideoCapture.Builder(EncoderVideoOutput(encoder))
                         .setResolutionSelector(resolutionSelector)
                         .setTargetRotation(landscapeRotation)
+                        .withFrameRate(useCaseFrameRate)
                         .build()
                 } else {
                     Preview.Builder()
@@ -192,10 +199,9 @@ internal class CameraXVideoSource(
                 // Превью экрана держим в сессии всегда, даже когда экран погашен: добавить или убрать
                 // его — значит пересобрать камеру, а это 2,6 с без картинки в эфире на каждое
                 // включение экрана. Пустует не сессия, а поверхность: см. CameraXPreviewBus.onScreenShown.
-                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).build()
+                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).withFrameRate(useCaseFrameRate).build()
                 showOnScreen(displayPreview)
 
-                val frameRateRange = fps?.let { cameraInfo?.pickFrameRateRange(it) }
                 val useCases = listOf(encoderUseCase, displayPreview)
                 // Эффект ставим ВСЕГДА, даже когда рисовать нечего (а сейчас нечего: StreamOverlay
                 // никто не регистрирует, hasOverlays() всегда false). Дело не в оверлеях: его
@@ -207,7 +213,7 @@ internal class CameraXVideoSource(
                 val effects = listOf(overlayEffect())
 
                 if (pip) {
-                    bindPip(cameraProvider, concurrentCombo!!, useCases, effects, size)
+                    bindPip(cameraProvider, concurrentCombo!!, useCases, effects, size, useCaseFrameRate)
                     return@addListener
                 }
 
@@ -287,8 +293,9 @@ internal class CameraXVideoSource(
      *   IllegalArgumentException («Two camera configs need to have the same...»);
      * - селекторы только через requireLensFacing: bindToLifecycle сравнивает getLensFacing(), и при
      *   null считает камеры одной («dual selfie») → «Camera is already running»;
-     * - use-case'ы обеих групп объединяются в один LegacySessionConfig, поэтому fps, стабилизация и
-     *   шумодав (они живут в SessionConfig) в этом режиме недоступны — их отдаёт только одиночный бинд.
+     * - use-case'ы обеих групп объединяются в один LegacySessionConfig, поэтому стабилизация и шумодав
+     *   (они живут в SessionConfig) в этом режиме недоступны — их отдаёт только одиночный бинд. Частоту
+     *   кадров поэтому просят у самих use-case'ов, см. [pipTargetFrameRate].
      */
     private fun bindPip(
         provider: ProcessCameraProvider,
@@ -296,6 +303,7 @@ internal class CameraXVideoSource(
         useCases: List<UseCase>,
         effects: List<CameraEffect>,
         size: Size,
+        frameRate: Range<Int>?,
     ) {
         val layout = CameraControlBus.pipLayout.value.coerced()
         val mainLens = if (layout.mainIsBack) CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT
@@ -335,7 +343,7 @@ internal class CameraXVideoSource(
             CameraControlBus.publishCamera(this, camera)
             // перетаскивание меняет только композицию — без ребинда, иначе камера мигала бы на жесте
             CameraControlBus.onPipLayoutChanged = { updated -> applyPipComposition(updated) }
-            Log.i(TAG, "bound PiP main=$mainLens size=$size layout=$layout")
+            Log.i(TAG, "bound PiP main=$mainLens size=$size fps=$frameRate layout=$layout")
         }.onFailure {
             Log.w(TAG, "PiP bind failed, откат на одиночную камеру", it)
             concurrentCamera = null
@@ -365,22 +373,6 @@ internal class CameraXVideoSource(
         runCatching {
             concurrent.setCompositionSettings(listOf(CompositionSettings.DEFAULT, safe.insetComposition()))
         }.onFailure { Log.w(TAG, "setCompositionSettings failed: $it") }
-    }
-
-    /**
-     * Подбирает диапазон, реально поддерживаемый камерой, под целевой fps энкодера.
-     *
-     * Порядок важен именно из-за 24 к/с: жёсткий [24,24] есть не у всех сенсоров, а «просто
-     * содержащий 24» диапазон вроде [7,30] или [15,30] — плавающий, и на свету камера в нём
-     * уедет к 30. Поэтому сначала жёсткая фиксация, потом диапазон с ВЕРХНЕЙ границей ровно
-     * в целевой fps (там 24 — это потолок, ниже автоэкспозиция опускается только в темноте),
-     * и лишь в последнюю очередь любой подходящий.
-     */
-    private fun CameraInfo.pickFrameRateRange(fps: Int): Range<Int>? {
-        val ranges = runCatching { supportedFrameRateRanges }.getOrNull() ?: return null
-        return ranges.firstOrNull { it.lower == fps && it.upper == fps }
-            ?: ranges.firstOrNull { it.upper == fps }
-            ?: ranges.firstOrNull { it.contains(fps) }
     }
 
     private fun unbind() {

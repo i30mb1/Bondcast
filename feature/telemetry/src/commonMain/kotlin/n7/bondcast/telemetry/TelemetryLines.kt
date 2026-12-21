@@ -56,6 +56,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
         stats.inputKbps?.let { put("in", it) }
         stats.audioKbps?.let { put("au", it) }
         if (second.stillPercent > 0) put("st", second.stillPercent)
+        stats.videoFps?.let { put("fps", it) }
     }
     heat?.let {
         put("th", it.status)

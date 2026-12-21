@@ -47,6 +47,14 @@ class TelemetryLinesTest {
     }
 
     @Test
+    fun `настоящая частота кадров рядом с заданной`() {
+        val second = testSecond().copy(stats = testStats().copy(videoFps = 30))
+        val line = secondLine(0, StreamPhase.Live(0), second, heat = null, power = null)
+        assertTrue(""""in":3820,"fps":30""" in line, line)
+        assertTrue("\"fps\"" !in secondLine(0, StreamPhase.Live(0), testSecond(), heat = null, power = null))
+    }
+
+    @Test
     fun `чего не знаем — того в строке нет`() = assertEquals(
         """{"k":"s","t":5,"ph":"retry"}""",
         secondLine(5, StreamPhase.Retrying(1, null), emptySecond, heat = null, power = null),

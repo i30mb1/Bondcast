@@ -9,8 +9,12 @@ import n7.srtla.abr.Sparing
 internal class StreamPackVoiceFirst(muxer: IMuxerInternal) : VoiceFirstTract {
     private var streamer: SingleStreamer? = null
     private val audio = MuxerWithThinAudio(MuxerWithSoloPackets(muxer)) { streamer?.audioEncoder?.info?.name }
-    val muxer: IMuxerInternal = MuxerWithSafeStop(audio)
+    private val counted = MuxerWithFrameCount(audio)
+    val muxer: IMuxerInternal = MuxerWithSafeStop(counted)
     val picture = StillPictureSwitch()
+
+    /** Кадров видео, ушедших в эфир, см. [FrameRate]. */
+    val videoFrames: Long get() = counted.videoFrames
 
     private var applied = Sparing.None
 
