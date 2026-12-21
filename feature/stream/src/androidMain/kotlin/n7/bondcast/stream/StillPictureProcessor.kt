@@ -103,7 +103,7 @@ private class StillPictureProcessor(
             if (surfaceOutput !is SurfaceOutput || outputs.any { it.targetSurface == surfaceOutput.targetSurface }) return@post
             renderer.registerOutputSurface(surfaceOutput.targetSurface)
             outputs.add(surfaceOutput)
-            targets.onMain(surfaceOutput.targetSurface, surfaceOutput.targetResolution)
+            targets.onMain(surfaceOutput.targetResolution)
         }
     }
 
@@ -148,8 +148,9 @@ private class StillPictureProcessor(
         val input = inputs.find { it.texture === texture } ?: return
         val nanos = input.clock.convertToUptimeNs(texture.timestamp)
         syncTargets()
-        // свой кодер — вместо штатного, тем же преобразованием: оно в долях кадра
+        // свой кодер — вместо штатного, один раз и тем же преобразованием: оно в долях кадра
         val side = targets.drawTo?.takeIf { it in drawn }
+        var sideDone = false
         for (output in outputs) {
             runCatching {
                 if (!output.isStreaming()) {
@@ -157,8 +158,11 @@ private class StillPictureProcessor(
                     return@runCatching
                 }
                 output.updateTransformMatrix(outputMatrix, textureMatrix)
-                val target = if (side != null && output.targetSurface == targets.mainSurface) side else output.targetSurface
-                render(target, output.targetResolution, nanos)
+                when {
+                    side == null -> render(output.targetSurface, output.targetResolution, nanos)
+                    !sideDone -> render(side, output.targetResolution, nanos)
+                }
+                sideDone = true
             }.onFailure { Log.e(TAG, "кадр не нарисован", it) }
         }
     }

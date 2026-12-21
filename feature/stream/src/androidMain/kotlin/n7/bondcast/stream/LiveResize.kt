@@ -160,10 +160,7 @@ internal class LiveResize(private val targets: PictureTargets) {
             if (cbr) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
 
-    /**
-     * Кадр той же формы, что у штатного, высотой [height]; стороны кратны тому, что кодер умеет. 960×540 кодер A024 сам кодирует
-     * как 960×544 с обрезкой, телефон и ffmpeg читают без ошибок.
-     */
+    /** Кадр той же формы, что у штатного, высотой [height]; стороны кратны тому, что кодер умеет. */
     private fun scaled(full: Size, height: Int, main: IEncoder): Size {
         val factor = height.toDouble() / minOf(full.width, full.height)
         val caps = runCatching {

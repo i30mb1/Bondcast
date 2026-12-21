@@ -20,11 +20,6 @@ internal class PictureTargets {
     @Volatile
     var drawTo: Surface? = null
 
-    /** Поверхность штатного кодера: вместо неё и рисуется [drawTo]. null — кодер ещё не подключён. */
-    @Volatile
-    var mainSurface: Surface? = null
-        private set
-
     /** Размер кадра штатного кодера — от него считается уменьшенный. */
     @Volatile
     var mainSize: Size? = null
@@ -41,8 +36,7 @@ internal class PictureTargets {
     internal val leaving = CopyOnWriteArrayList<Pair<Surface, () -> Unit>>()
 
     /** Обработчик подключил кодер StreamPack. */
-    internal fun onMain(surface: Surface, size: Size) {
-        mainSurface = surface
+    internal fun onMain(size: Size) {
         mainSize = size
     }
 
