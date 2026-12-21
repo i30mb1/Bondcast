@@ -21,6 +21,9 @@ const AUDIO_KBPS = 160;
 const AUDIO_MIN_KBPS = 128;
 // С этой версии OBS собран с FFmpeg 8 — старше HEVC по ссылке .flv не открывает (звук без картинки).
 const HEVC_FLV_SINCE = [32, 2];
+// Своя заставка, когда заглушку в «Заглушке при обрыве» не выбрали или в ней есть звук.
+const PLACEHOLDER_SCENE = 'Bondcast - нет связи';
+const PLACEHOLDER_TEXT = 'Связь пропала, скоро вернусь';
 
 // Виды источников OBS. Перечислены те, что точно не помешают; незнакомый считаем живым
 // видео — лучше лишний раз промолчать, чем испортить чужую картинку.
@@ -168,6 +171,25 @@ function placeFix(t, canvas, alone) {
       boundsAlignment: 0, boundsWidth: w, boundsHeight: h,
     },
   };
+}
+
+// Где на экране камера: туда же кладём заставку, чтобы её не было видно по краям, когда
+// камера уже, чем экран (телефон стоймя). Размер неизвестен — рамка камеры или весь экран.
+function coverRect(t, canvas) {
+  const whole = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+  if (!t || Math.abs(t.rotation || 0) > 0.01 || t.alignment !== 5) return whole;
+  const sw = (t.sourceWidth || 0) - (t.cropLeft || 0) - (t.cropRight || 0);
+  const sh = (t.sourceHeight || 0) - (t.cropTop || 0) - (t.cropBottom || 0);
+  if (t.boundsType === 'OBS_BOUNDS_NONE') {
+    if (sw < 1 || sh < 1) return whole;
+    return { x: t.positionX, y: t.positionY, width: sw * t.scaleX, height: sh * t.scaleY };
+  }
+  const box = { x: t.positionX, y: t.positionY, width: t.boundsWidth, height: t.boundsHeight };
+  if (t.boundsType !== 'OBS_BOUNDS_SCALE_INNER' || t.boundsAlignment !== 0 || sw < 1 || sh < 1) return box;
+  const k = Math.min(box.width / sw, box.height / sh);
+  const width = sw * k;
+  const height = sh * k;
+  return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
 }
 
 // Телефон в эфире, а картинки в OBS ещё нет: какой камера величины, пока не сказать.
@@ -436,6 +458,32 @@ function assess(s) {
       });
     }
 
+    // Под камерой пусто: эфир с телефона закончился (сам или через 5 с тишины) — источник
+    // очищается, и зритель видит чёрный холст. Заставка снизу видна ровно тогда, а с первым кадром её снова
+    // закрывает камера: ни сцену, ни источник не трогаем, ждать нечего (замер — п. 8 плана).
+    const bare = src.places.filter((p) => p.visible && p.covered === false);
+    if (bare.length) {
+      const holder = s.placeholder;
+      items.push({
+        id: `layer:${src.name}`,
+        title: 'Пропала связь — у зрителя чёрный экран',
+        why: 'Пока телефон переподключается, на месте камеры пусто.',
+        then: holder
+          ? `Под камерой ляжет твоя заглушка «${holder.name}»: видна, только пока нет камеры.`
+          : `Под камерой ляжет заставка «${PLACEHOLDER_TEXT}»: видна, только пока нет камеры.`,
+        // Камеру не перезапускаем и не двигаем: при живой картинке зритель ничего не заметит.
+        live: true,
+        ops: bare.map((p) => {
+          const fixed = places.find((x) => x.scene === p.scene && x.itemId === p.itemId);
+          const t = fixed && fixed.fix.values ? { ...p.transform, ...fixed.fix.values } : p.transform;
+          return {
+            type: 'layer', scene: p.scene, sceneUuid: p.sceneUuid, itemId: p.itemId, input: src.name, inputUuid: src.uuid,
+            rect: coverRect(t, { width: s.video.baseWidth, height: s.video.baseHeight }), placeholder: holder || null,
+          };
+        }),
+      });
+    }
+
     const hevc = src.codec ? /hevc|h265/i.test(src.codec) : null;
     if (src.flv && olderThan(s.version, HEVC_FLV_SINCE) && hevc !== false) {
       items.push({
@@ -462,4 +510,4 @@ function assess(s) {
   };
 }
 
-module.exports = { assess, placeFix, cameraOpening, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
+module.exports = { assess, placeFix, coverRect, cameraOpening, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };

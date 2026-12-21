@@ -1648,6 +1648,7 @@ mountObsPicture(app, createObsPicture({
   statePath: path.join(process.env.DATA_DIR || '/data', 'obs-picture.json'),
   encoderFile: createEncoderFile({ dir: process.env.OBS_PROFILES_DIR || '/obs-profiles' }),
   getStreams: () => getActiveSrsStreams({ includeEnhanced: true }),
+  getFallbackScene: () => sceneSwitcher.state.fallbackScene,
   measureFps: (name) => measureFps(`http://srs:8080/live/${name}.flv`),
   measureUplink,
 }));

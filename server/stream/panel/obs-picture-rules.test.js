@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { assess, placeFix, parseStreamUrl, pickKbps, isLanHost, fpsFits, framesText, AUDIO_KINDS, STILL_KINDS, WIDGET_URL } = require('./obs-picture-rules');
+const { assess, placeFix, coverRect, parseStreamUrl, pickKbps, isLanHost, fpsFits, framesText, AUDIO_KINDS, STILL_KINDS, WIDGET_URL } = require('./obs-picture-rules');
 
 const CANVAS = { width: 1920, height: 1080 };
 const item = (over = {}) => ({
@@ -208,6 +208,36 @@ test('камера в сцене: что растянуть, что закреп
   assert.equal(placeFix(item({ boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 500, boundsHeight: 300 }), CANVAS, true), null);
   assert.equal(placeFix(item({ rotation: 90 }), CANVAS, true), null);
   assert.equal(placeFix(item({ scaleX: -1 }), CANVAS, true), null);
+});
+
+test('заглушка под камерой: только где под камерой пусто', () => {
+  const bare = place({ visible: true, covered: false });
+  const layer = (over) => pick(good({ sources: [goodSource({ places: [bare], ...over })] }), 'layer:Камера');
+  assert.ok(layer());
+  assert.equal(layer().live, true); // камеру не трогает — можно и в эфире
+  assert.deepEqual(layer().ops[0], {
+    type: 'layer', scene: 'A', sceneUuid: undefined, itemId: 1, input: 'Камера', inputUuid: undefined,
+    // камера в углу растянется на весь экран — заглушка ляжет туда же, куда камера
+    rect: { x: 0, y: 0, width: 1920, height: 1080 }, placeholder: null,
+  });
+  assert.equal(layer({ places: [{ ...bare, covered: true }] }), undefined); // под камерой игра или своя заглушка
+  assert.equal(layer({ places: [{ ...bare, visible: false }] }), undefined); // камера убрана «глазиком»
+  assert.equal(layer({ places: [place()] }), undefined); // старый снимок без сведений — молчим
+  const own = pick(good({ placeholder: { name: 'Отошёл', uuid: 'u1' }, sources: [goodSource({ places: [bare] })] }), 'layer:Камера');
+  assert.deepEqual(own.ops[0].placeholder, { name: 'Отошёл', uuid: 'u1' });
+  assert.match(own.then, /«Отошёл»/);
+});
+
+test('заглушка ложится ровно под картинку камеры', () => {
+  const bounds = { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080 };
+  assert.deepEqual(coverRect(item(bounds), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
+  // Телефон стоймя: по краям чёрные поля, и заглушки там быть не должно.
+  assert.deepEqual(coverRect(item({ ...bounds, sourceWidth: 720, sourceHeight: 1280 }), CANVAS), { x: 656.25, y: 0, width: 607.5, height: 1080 });
+  assert.deepEqual(coverRect(item({ positionX: 30, positionY: 40, scaleX: 0.5, scaleY: 0.5 }), CANVAS), { x: 30, y: 40, width: 640, height: 360 });
+  // Размер ещё неизвестен — рамка камеры, а без неё весь экран.
+  assert.deepEqual(coverRect(item({ ...bounds, boundsWidth: 800, boundsHeight: 450, sourceWidth: 0, sourceHeight: 0 }), CANVAS), { x: 0, y: 0, width: 800, height: 450 });
+  assert.deepEqual(coverRect(item({ sourceWidth: 0, sourceHeight: 0 }), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
+  assert.deepEqual(coverRect(item({ rotation: 90 }), CANVAS), { x: 0, y: 0, width: 1920, height: 1080 });
 });
 
 test('ссылки: свой эфир узнаём в любом виде, чужое — нет', () => {

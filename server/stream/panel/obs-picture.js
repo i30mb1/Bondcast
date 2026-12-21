@@ -10,9 +10,16 @@
 //   • любая правка сетевого медиаисточника открывает его заново — 1–5 с чёрного;
 //   • сменить профиль, частоту или размер, пока камера открывается, — OBS изредка зависает
 //     целиком. Отсюда порядок: дождаться камер, потом всё остальное, источники — последними.
+//
+// Что проверено 21.12.2026 (OBS 32.2.1, свой SRS, обрывы 1–60 с, п. 8 плана):
+//   • пока эфир с телефона жив, источник держит последний кадр; эфир кончился — очищается и
+//     становится прозрачным. Чёрное — это пустой холст под ним, а не кадр источника;
+//   • поэтому заглушка под камерой видна ровно, пока камеры нет, и пропадает с первым кадром.
 const fs = require('fs');
 const path = require('path');
-const { assess, cameraOpening, parseStreamUrl, hostOf, isLanHost, AUDIO_KINDS, STILL_KINDS, WIDGET_URL, framesText } = require('./obs-picture-rules');
+const {
+  assess, cameraOpening, parseStreamUrl, hostOf, isLanHost, AUDIO_KINDS, STILL_KINDS, WIDGET_URL, framesText, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT,
+} = require('./obs-picture-rules');
 const { ownPageOnly } = require('./own-page');
 
 const TEMP_PROFILE = 'Bondcast - служебный';
@@ -109,6 +116,8 @@ function describe(entry, v) {
     }
     case 'transform':
       return [`«${entry.input}» в сцене «${entry.scene}»`, v.boundsType === 'OBS_BOUNDS_NONE' ? 'не закреплён' : `${Math.round(v.boundsWidth)}×${Math.round(v.boundsHeight)}`];
+    case 'layer': return [`Заглушка под камерой в сцене «${entry.scene}»`, v ? 'есть' : 'нет'];
+    case 'scene': return [`Сцена «${entry.scene}»`, v ? 'есть' : 'нет'];
     default: return null;
   }
 }
@@ -120,6 +129,7 @@ function createObsPicture({
   statePath,
   encoderFile,
   getStreams = async () => [],
+  getFallbackScene = () => null, // заглушка из «Заглушки при обрыве» (scene-switcher.js)
   measureFps = async () => null,
   measureUplink,
   now = Date.now,
@@ -342,11 +352,16 @@ function createObsPicture({
     for (const scene of scenes) {
       const mine = scene.items.filter((i) => i.sourceName === inputName);
       if (!mine.length) continue;
-      const pictures = scene.items.filter((i) => !AUDIO_KINDS.test(i.inputKind || ''));
+      // Заглушка под камерой не мешает растянуть камеру: её и так видно, только пока камеры нет.
+      const holders = [PLACEHOLDER_SCENE, getFallbackScene()];
+      const pictures = scene.items.filter((i) => !AUDIO_KINDS.test(i.inputKind || '') && !(!i.inputKind && holders.includes(i.sourceName)));
       const caption = (i) => /^text_/.test(i.inputKind || '') || widgets.has(i.sourceName);
       const onAir = await isActive(scene.name);
       for (const item of mine) {
         places.push({
+          index: item.sceneItemIndex,
+          // Под камерой есть картинка: связь пропадёт — зритель увидит её, а не чёрное.
+          covered: scene.items.some((i) => i !== item && !AUDIO_KINDS.test(i.inputKind || '') && i.sceneItemEnabled && i.sceneItemIndex < item.sceneItemIndex),
           scene: scene.name,
           sceneUuid: scene.uuid,
           itemId: item.sceneItemId,
@@ -420,6 +435,7 @@ function createObsPicture({
       .map((i) => ({ name: i.inputName, uuid: i.inputUuid || null, kind: i.unversionedInputKind || i.inputKind || '' }));
     const { sources, otherVideo } = await readSources(inputs, scenes);
     return {
+      placeholder: pickPlaceholder(scenes),
       version,
       profile,
       profiles,
@@ -441,6 +457,15 @@ function createObsPicture({
       sources,
       uplink: state.uplink && now() - state.uplink.at < UPLINK_DAYS * DAY_MS ? state.uplink : null,
     };
+  }
+
+  // Заглушку из «Заглушки при обрыве» кладём под камеру, только если в ней одни картинки и
+  // надписи: звук или ролик в ней играли бы под камерой весь эфир.
+  function pickPlaceholder(scenes) {
+    const name = getFallbackScene();
+    const scene = name && scenes.find((x) => x.name === name);
+    if (!scene || !scene.items.length || !scene.items.every((i) => STILL_KINDS.test(i.inputKind || ''))) return null;
+    return { name: scene.name, uuid: scene.uuid };
   }
 
   // --- Пересоздать кодер ---
@@ -570,7 +595,102 @@ function createObsPicture({
       };
       const saved = remember(entry, Object.fromEntries(Object.keys(op.values).map((k) => [k, t[k]])), op.values);
       await tracked([saved], () => change('SetSceneItemTransform', { sceneName: op.scene, sceneItemId: op.itemId, sceneItemTransform: op.values }));
+    } else if (op.type === 'layer') {
+      await addLayer(op, snap, inScenes);
     }
+  }
+
+  // --- Заглушка под камерой ---
+  const sceneList = async () => (await obsCall('GetSceneList')).scenes;
+  const findScene = (scenes, uuid, name) => scenes.find((x) => (uuid && x.sceneUuid ? x.sceneUuid === uuid : x.sceneName === name));
+
+  // Новый слой появляется скрытым и включается последним: сорвётся посередине — не ляжет
+  // поверх камеры, а «Вернуть» его уберёт.
+  async function addLayer(op, snap, inScenes) {
+    const holder = (op.placeholder && findScene(await sceneList(), op.placeholder.uuid, op.placeholder.name))
+      ? op.placeholder : await builtInPlaceholder(snap, inScenes);
+    const camera = (await obsCall('GetSceneItemList', { sceneName: op.scene })).sceneItems
+      .find((i) => i.sceneItemId === op.itemId && i.sourceName === op.input);
+    if (!camera) throw new Error(`камеры «${op.input}» больше нет в сцене «${op.scene}»`);
+    const entry = {
+      ...inScenes, key: `layer:${op.sceneUuid || op.scene}:${op.itemId}`, kind: 'layer',
+      scene: op.scene, sceneUuid: op.sceneUuid, source: holder.name, sourceUuid: holder.uuid || null, itemId: null,
+    };
+    const saved = remember(entry, false, true);
+    await tracked([saved], async () => {
+      const { sceneItemId } = await change('CreateSceneItem', { sceneName: op.scene, sourceName: holder.name, sceneItemEnabled: false });
+      saved.itemId = sceneItemId;
+      save();
+      const { rect } = op;
+      await change('SetSceneItemIndex', { sceneName: op.scene, sceneItemId, sceneItemIndex: camera.sceneItemIndex });
+      await change('SetSceneItemTransform', {
+        sceneName: op.scene,
+        sceneItemId,
+        sceneItemTransform: {
+          positionX: rect.x, positionY: rect.y, alignment: 5,
+          boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: rect.width, boundsHeight: rect.height,
+        },
+      });
+      await change('SetSceneItemEnabled', { sceneName: op.scene, sceneItemId, sceneItemEnabled: true });
+    });
+  }
+
+  // Своя заставка: тёмный фон и надпись посередине. Уже есть (прошлое «Исправить») — берём её.
+  async function builtInPlaceholder(snap, inScenes) {
+    const have = findScene(await sceneList(), null, PLACEHOLDER_SCENE);
+    if (have) return { name: have.sceneName, uuid: have.sceneUuid || null };
+    const taken = new Set((await obsCall('GetInputList')).inputs.map((i) => i.inputName));
+    const names = { back: `${PLACEHOLDER_SCENE}: фон`, text: `${PLACEHOLDER_SCENE}: надпись` };
+    const entry = {
+      ...inScenes, key: 'scene:placeholder', kind: 'scene', scene: PLACEHOLDER_SCENE, sceneUuid: null,
+      inputs: Object.values(names).filter((n) => !taken.has(n)), // чужие с тем же именем не удаляем
+    };
+    const saved = remember(entry, false, true);
+    await tracked([saved], async () => {
+      saved.sceneUuid = (await change('CreateScene', { sceneName: PLACEHOLDER_SCENE })).sceneUuid || null;
+      save();
+      const { inputKinds } = await obsCall('GetInputKindList', { unversioned: false });
+      const kind = (re) => inputKinds.filter((k) => re.test(k)).pop();
+      const { baseWidth: w, baseHeight: h } = snap.video;
+      const add = async (name, inputKind, inputSettings) => (taken.has(name)
+        ? change('CreateSceneItem', { sceneName: PLACEHOLDER_SCENE, sourceName: name })
+        : change('CreateInput', { sceneName: PLACEHOLDER_SCENE, inputName: name, inputKind, inputSettings }));
+      await add(names.back, kind(/^color_source/), { color: 0xFF202020, width: w, height: h });
+      const text = kind(/^text_gdiplus/) || kind(/^text_ft2_source/);
+      if (!text) return;
+      const size = Math.round(h / 14);
+      const { sceneItemId } = await add(names.text, text, /^text_gdiplus/.test(text)
+        ? { text: PLACEHOLDER_TEXT, font: { face: 'Arial', size, style: 'Regular', flags: 0 }, color: 0xFFFFFF, align: 'center', valign: 'center' }
+        : { text: PLACEHOLDER_TEXT, font: { face: 'Sans Serif', size, style: 'Regular', flags: 0 }, color1: 0xFFFFFFFF, color2: 0xFFFFFFFF });
+      await change('SetSceneItemTransform', { sceneName: PLACEHOLDER_SCENE, sceneItemId, sceneItemTransform: { alignment: 0, positionX: w / 2, positionY: h / 2 } });
+    });
+    return { name: PLACEHOLDER_SCENE, uuid: saved.sceneUuid };
+  }
+
+  async function layerItemId(entry) {
+    if (!findScene(await sceneList(), entry.sceneUuid, entry.scene)) return null;
+    const same = (i) => (entry.sourceUuid && i.sourceUuid ? i.sourceUuid === entry.sourceUuid : i.sourceName === entry.source);
+    const item = (await obsCall('GetSceneItemList', { sceneName: entry.scene })).sceneItems
+      .find((i) => same(i) && (entry.itemId == null || i.sceneItemId === entry.itemId));
+    return item ? item.sceneItemId : null;
+  }
+
+  // Свою сцену убираем, только если она больше нигде не нужна: человек мог положить её и сам.
+  async function removePlaceholderScene(entry) {
+    const scenes = await sceneList();
+    const own = findScene(scenes, entry.sceneUuid, entry.scene);
+    if (!own) return;
+    const name = own.sceneName;
+    if (getFallbackScene() === name) throw new Error('её выбрал переключатель «Заглушка при обрыве» — выбери там другую сцену и повтори');
+    if ((await obsCall('GetCurrentProgramScene')).currentProgramSceneName === name) throw new Error('она сейчас в эфире — переключи сцену и повтори');
+    for (const scene of scenes) {
+      if (scene.sceneName === name) continue;
+      const { sceneItems } = await obsCall('GetSceneItemList', { sceneName: scene.sceneName });
+      if (sceneItems.some((i) => i.sourceName === name)) throw new Error(`она лежит в сцене «${scene.sceneName}» — убери её там и повтори`);
+    }
+    const left = new Set((await obsCall('GetInputList')).inputs.map((i) => i.inputName));
+    for (const input of entry.inputs || []) if (left.has(input)) await change('RemoveInput', { inputName: input });
+    await change('RemoveScene', { sceneName: name });
   }
 
   // Файл кодера один на несколько пунктов — собираем правки и пишем его один раз.
@@ -666,6 +786,8 @@ function createObsPicture({
         const t = await getTransform(entry);
         return Object.fromEntries(Object.keys(entry.after).map((k) => [k, t[k]]));
       }
+      case 'layer': return (await layerItemId(entry)) != null;
+      case 'scene': return Boolean(findScene(await sceneList(), entry.sceneUuid, entry.scene));
       default: return undefined;
     }
   }
@@ -702,6 +824,8 @@ function createObsPicture({
     if (entry.profile && !snap.profiles.includes(entry.profile)) return `Профиля «${entry.profile}» больше нет в OBS`;
     if (entry.collection && !snap.collections.includes(entry.collection)) return `Коллекции сцен «${entry.collection}» больше нет в OBS`;
     if (!entry.collection || entry.collection !== snap.collection) return null;
+    // Слой и своя сцена: нет их в OBS — значит, уже убраны, возвращать нечего.
+    if (entry.kind === 'layer' || entry.kind === 'scene') return null;
     const { input, scene, item } = findTarget(entry, snap);
     if (!input) return `Источника «${entry.input}» больше нет в OBS`;
     if (entry.kind === 'input' || item) return null;
@@ -758,6 +882,12 @@ function createObsPicture({
         await keepOffAir(entry.scene);
         return change('SetSceneItemTransform', { sceneName: entry.scene, sceneItemId: entry.itemId, sceneItemTransform: values });
       }
+      case 'layer': {
+        await keepOffAir(entry.scene);
+        const id = await layerItemId(entry);
+        return id == null ? undefined : change('RemoveSceneItem', { sceneName: entry.scene, sceneItemId: id });
+      }
+      case 'scene': return removePlaceholderScene(entry);
       default: return undefined;
     }
   }
@@ -796,7 +926,8 @@ function createObsPicture({
     for (const entry of here) {
       try {
         // Пока идёт эфир, можно трогать только то, чего нет на экране.
-        const free = !busy || (entry.kind === 'transform' && !(await isActive(entry.scene))) || (entry.kind === 'input' && !(await isActive(entry.input)));
+        const inScene = ['transform', 'layer', 'scene'].includes(entry.kind);
+        const free = !busy || (inScene && !(await isActive(entry.scene))) || (entry.kind === 'input' && !(await isActive(entry.input)));
         if (!free) {
           later += 1;
           continue;
@@ -832,7 +963,11 @@ function createObsPicture({
         log('error', `не вернулось (${title}): ${whyFailed(e)}`);
       }
     };
-    for (const entry of todo.filter((e) => e.kind !== 'input')) await attempt([entry], labelOf(entry), () => writeBack(entry, snap));
+    // Свою сцену — последней: пока под камерами лежат слои, она ещё нужна.
+    const late = (e) => (e.kind === 'scene' ? 1 : 0);
+    for (const entry of todo.filter((e) => e.kind !== 'input').sort((a, b) => late(a) - late(b))) {
+      await attempt([entry], labelOf(entry), () => writeBack(entry, snap));
+    }
     if (done.some(needsRebuild)) await attempt([], 'Кодер', rebuildOutputs);
     const inputs = todo.filter((e) => e.kind === 'input');
     for (const input of new Set(inputs.map((e) => e.input))) {
