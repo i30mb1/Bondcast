@@ -104,13 +104,10 @@ internal class CameraXVideoSource(
         mainHandler.post { unbind() }
     }
 
+    // Пересобирать камеру тут не нужно, даже если сменилась только частота: StreamPack зовёт
+    // configure() лишь вне эфира, а startStream() ниже всегда делает bind() с текущим config.
     override suspend fun configure(config: VideoSourceConfig) {
-        val old = this.config
         this.config = config
-        if (outputSurface != null && fpsChangedOnly(old, config)) {
-            Log.i(TAG, "частота ${old?.fps} -> ${config.fps}, камера пересобирается")
-            bind()
-        }
     }
 
     override suspend fun startStream() {

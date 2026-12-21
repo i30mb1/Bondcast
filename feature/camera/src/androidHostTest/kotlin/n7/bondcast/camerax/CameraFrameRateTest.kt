@@ -30,6 +30,13 @@ class CameraFrameRateTest {
     }
 
     @Test
+    fun `PiP просит подобранный диапазон, а без него ровно заданную частоту`() {
+        assertEquals(FpsRange(15, 24), pipFpsRange(24, FpsRange(15, 24)))
+        assertEquals(FpsRange(24, 24), pipFpsRange(24, null))
+        assertNull(pipFpsRange(null, null))
+    }
+
+    @Test
     fun `60 для эксперта`() {
         assertEquals(FpsRange(60, 60), pickFpsRange(60, main + FpsRange(60, 60)))
         assertNull(pickFpsRange(60, main))

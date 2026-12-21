@@ -4,7 +4,6 @@ import android.util.Range
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.Preview
 import androidx.camera.video.VideoCapture
-import io.github.thibaultbee.streampack.core.elements.sources.video.VideoSourceConfig
 
 /**
  * Частота кадров, которую камера отдаёт кодеру.
@@ -40,16 +39,12 @@ internal fun CameraInfo.pickFrameRateRange(fps: Int): Range<Int>? {
  * частоту просим у каждого из них. Это просьба, а не требование: CameraX возьмёт ближайшую, которую пара камер умеет, и бинд
  * из-за неё не упадёт. Без неё PiP шёл бы на 30 к/с шаблона VideoCapture.
  */
-internal fun pipTargetFrameRate(fps: Int?, picked: Range<Int>?): Range<Int>? = picked ?: fps?.let { Range(it, it) }
+internal fun pipTargetFrameRate(fps: Int?, picked: Range<Int>?): Range<Int>? =
+    pipFpsRange(fps, picked?.let { FpsRange(it.lower, it.upper) })?.let { Range(it.lower, it.upper) }
+
+/** То же без Android: диапазон, подобранный под камеру, а если его нет — ровно [fps, fps]. */
+internal fun pipFpsRange(fps: Int?, picked: FpsRange?): FpsRange? = picked ?: fps?.let { FpsRange(it, it) }
 
 internal fun VideoCapture.Builder<*>.withFrameRate(range: Range<Int>?) = apply { if (range != null) setTargetFrameRate(range) }
 
 internal fun Preview.Builder.withFrameRate(range: Range<Int>?) = apply { if (range != null) setTargetFrameRate(range) }
-
-/**
- * Камеру надо пересобрать, потому что поменялась только частота. Смену размера StreamPack пересобирает сам (новая
- * поверхность, а с ней и бинд), а одну частоту лишь передаёт в configure — и камера продолжала бы снимать с прежней:
- * после «Эксперта» с 60 к/с новичок шёл бы не на 24.
- */
-internal fun fpsChangedOnly(old: VideoSourceConfig?, new: VideoSourceConfig): Boolean =
-    old != null && old.fps != new.fps && old.resolution == new.resolution && old.dynamicRangeProfile == new.dynamicRangeProfile
