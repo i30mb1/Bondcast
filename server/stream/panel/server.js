@@ -22,6 +22,9 @@ const { createEncoderFile } = require('./obs-encoder-file');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
+const {
+  enhancedName, isEnhancedName, enhanceOptions, parseWorkerLog, workerSummary, createEnhanceObs,
+} = require('./enhance-obs');
 
 // Единый логгер стека: сюда пишет и сама панель, и коллектор докеровских логов
 // (см. attachCollector ниже). Папка /logs bind-монтирована с хоста — файл оттуда
@@ -75,40 +78,11 @@ const ENROLL_DURATION_SEC = 15;
 
 // Улучшение картинки (enhance/) — такой же тяжёлый GPU-контейнер под конкретный
 // стрим, как субтитры: образ собирается по кнопке, контейнер пересоздаётся при
-// включении. Публикует обработанный эфир обратно в SRS под именем
-// <стрим>ENHANCE_SUFFIX — этот служебный поток в списках стримов не показываем.
+// включении. Публикует обработанный эфир обратно в SRS под именем <стрим>_enh — этот
+// служебный поток в списках стримов не показываем. Что делать с кадром, воркер решает
+// сам; что делать с OBS — enhance-obs.js.
 const ENHANCE_CONTAINER = 'enhance-worker';
 const ENHANCE_IMAGE = 'bondcast-enhance:latest';
-const ENHANCE_SUFFIX = '_enh';
-const ENHANCE_TARGETS = ['auto', 'same', '1080', '1440', '2160'];
-// Характер апскейла (см. plan_output в enhance/app/main.py): natural — как снято,
-// sharp — резче, но «дорисованнее». Что лучше, зависит от сцены — выбирает человек.
-const ENHANCE_STYLES = ['natural', 'sharp'];
-
-// Доля 0..1 из запроса или из Env контейнера. Пусто и мусор — значение по умолчанию;
-// округление до сотых, чтобы сравнение «настройки поменялись?» не спотыкалось о хвосты.
-function unitParam(value, fallback) {
-  if (value === undefined || value === null || value === '') return fallback;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.round(Math.min(1, Math.max(0, n)) * 100) / 100;
-}
-
-// Настройки улучшения из тела запроса. Умолчания — те же, что у воркера без
-// переменных (enhance/app/main.py): старая панель и прямой docker run ведут себя одинаково.
-function enhanceOptions(body) {
-  const b = body || {};
-  return {
-    target: ENHANCE_TARGETS.includes(String(b.target)) ? String(b.target) : 'auto',
-    style: ENHANCE_STYLES.includes(String(b.style)) ? String(b.style) : 'natural',
-    strength: unitParam(b.strength, 1),
-    clean: unitParam(b.clean, 1),
-    preclean: b.preclean === true,
-    smooth: b.smooth === true,
-  };
-}
-const enhancedName = (name) => `${name}${ENHANCE_SUFFIX}`;
-const isEnhancedName = (name) => typeof name === 'string' && name.endsWith(ENHANCE_SUFFIX);
 
 // Тот же каталог, что панель монтирует себе на запись для сборки образа
 // (docker-compose.yml: ./asr-obs:/build-context/asr-obs) — переиспользуем его и для
@@ -2263,23 +2237,7 @@ const enhanceBuildEmitter = new EventEmitter();
 
 // Что панель сейчас сделала с OBS. Живёт в памяти: после перезапуска панели
 // первый же тик найдёт медиаисточники по ссылке заново, а они и есть правда.
-const enhanceObs = {
-  pointedAt: null, // имя стрима, на который сейчас смотрят переключённые нами медиаисточники
-  sourceName: null, // исходный стрим этих медиаисточников — чтобы вернуть их назад
-  inputs: [], // имена медиаисточников, которые мы переключили
-  state: 'idle', // idle | switched | not_found | unreachable
-  error: null,
-  outMissingSince: null,
-  retryAt: 0,
-};
-let enhanceTickBusy = false;
-// Медиаисточника с нашим стримом в OBS может не быть вовсе (картинку берут из
-// другого места) — тогда не перебираем все источники OBS каждые 2 секунды.
-const ENHANCE_OBS_RETRY_MS = 10000;
-// Улучшенный поток пропал, а исходный жив — значит упал воркер. Даём ему время
-// подняться (переподключение после обрыва телефона — пара секунд) и только потом
-// возвращаем OBS на исходный, чтобы зрители не смотрели в чёрный экран.
-const ENHANCE_FALLBACK_AFTER_MS = 6000;
+const enhanceObs = createEnhanceObs({ obsCall, logger });
 
 function pushEnhanceBuildLine(line) {
   enhanceBuildLog.push(line);
@@ -2340,10 +2298,6 @@ function enhanceSpec(streamName, opts) {
       `ENHANCE_SOURCE=${streamName}`,
       `ENHANCE_OUTPUT=${enhancedName(streamName)}`,
       `ENHANCE_TARGET=${opts.target}`,
-      `ENHANCE_STYLE=${opts.style}`,
-      `ENHANCE_STRENGTH=${opts.strength}`,
-      `ENHANCE_CLEAN=${opts.clean}`,
-      `ENHANCE_PRECLEAN=${opts.preclean ? 1 : 0}`,
       `ENHANCE_SMOOTH=${opts.smooth ? 1 : 0}`,
       // Без "all" (по умолчанию только compute,utility) в контейнер не попадает
       // libnvidia-ngx — VSR падает на load() с кодом -12. А NVENC нужен "video".
@@ -2370,154 +2324,36 @@ async function readEnhanceContainer() {
       exists: true,
       running: info.State.Running,
       streamName: findEnv('ENHANCE_SOURCE'),
-      target: findEnv('ENHANCE_TARGET'),
-      // Контейнер, созданный до появления стилей, работал в резком режиме.
-      style: findEnv('ENHANCE_STYLE') || 'sharp',
-      strength: unitParam(findEnv('ENHANCE_STRENGTH'), 1),
-      clean: unitParam(findEnv('ENHANCE_CLEAN'), 1),
-      preclean: findEnv('ENHANCE_PRECLEAN') === '1',
-      smooth: findEnv('ENHANCE_SMOOTH') === '1',
+      // Контейнер от прежней панели (same, 1080) — то же, что auto.
+      ...enhanceOptions({ target: findEnv('ENHANCE_TARGET'), smooth: findEnv('ENHANCE_SMOOTH') === '1' }),
       exitCode: info.State.Running ? null : info.State.ExitCode,
     };
   } catch (e) {
     return {
-      exists: false, running: false, streamName: null, exitCode: null,
-      target: null, style: null, strength: null, clean: null, preclean: null, smooth: null,
+      exists: false, running: false, streamName: null, exitCode: null, target: null, smooth: null,
     };
   }
 }
 
-// Последняя строка STATS из лога воркера → цифры для панели. Хвост лога —
-// дёшево, а отдельный канал статистики ради одной строки не нужен.
-async function readEnhanceStats() {
+// Хвост лога воркера → состояние (STATE/STATS, см. enhance/app/main.py) и цифры.
+// Отдельный канал ради пары строк не нужен: хвост лога — дёшево.
+async function readEnhanceWorker(tail = 200) {
   try {
-    const raw = await docker.getContainer(ENHANCE_CONTAINER).logs({ stdout: true, stderr: true, tail: 200 });
-    const lines = raw.toString('utf8').split(/\r?\n/);
-    let stats = null;
-    let lastError = null;
-    for (const line of lines) {
-      const m = /STATS fps=([\d.]+) in=(\d+)x(\d+) out=(\d+)x(\d+) mode=(\S+) gpu_ms=([\d.]+) frame_ms=([\d.]+) lag_ms=(-?\d+)/.exec(line);
-      if (m) {
-        stats = {
-          fps: Number(m[1]),
-          inWidth: Number(m[2]),
-          inHeight: Number(m[3]),
-          outWidth: Number(m[4]),
-          outHeight: Number(m[5]),
-          mode: m[6],
-          gpuMs: Number(m[7]),
-          frameMs: Number(m[8]),
-          lagMs: Number(m[9]),
-        };
-        lastError = null;
-      } else if (/ ERROR |сессия упала|не загрузился/.test(line)) {
-        lastError = line.replace(/^\S+ \S+ \S+ /, '').slice(0, 300);
-      }
-    }
-    return { stats, lastError };
+    const raw = await docker.getContainer(ENHANCE_CONTAINER).logs({ stdout: true, stderr: true, tail });
+    return parseWorkerLog(raw.toString('utf8'));
   } catch (e) {
-    return { stats: null, lastError: null };
+    return parseWorkerLog('');
   }
-}
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Переписывает ссылку во всех медиаисточниках OBS, которые смотрят на fromName,
-// на toName. Ловит и HTTP-FLV (/live/<имя>.flv — то, что выдаёт раздел «Картинка
-// в OBS»), и HLS, и SRT (streamid=…live/<имя>,…). Возвращает имена переключённых.
-async function swapObsMediaInputs(fromName, toName) {
-  const re = new RegExp(`(?<=[=/])live/${escapeRegExp(fromName)}(?=\\.flv|\\.m3u8|[,&?]|$)`);
-  const { inputs } = await obsCall('GetInputList', { inputKind: 'ffmpeg_source' });
-  const swapped = [];
-  for (const input of inputs || []) {
-    const { inputSettings } = await obsCall('GetInputSettings', { inputName: input.inputName });
-    const url = inputSettings && inputSettings.input;
-    if (typeof url !== 'string' || !re.test(url)) continue;
-    await obsCall('SetInputSettings', {
-      inputName: input.inputName,
-      inputSettings: { input: url.replace(re, `live/${toName}`) },
-    });
-    swapped.push(input.inputName);
-  }
-  return swapped;
-}
-
-async function pointObsAtEnhanced(sourceName) {
-  const swapped = await swapObsMediaInputs(sourceName, enhancedName(sourceName));
-  if (!swapped.length) {
-    enhanceObs.state = 'not_found';
-    enhanceObs.error = null;
-    enhanceObs.retryAt = Date.now() + ENHANCE_OBS_RETRY_MS;
-    return;
-  }
-  enhanceObs.pointedAt = enhancedName(sourceName);
-  enhanceObs.sourceName = sourceName;
-  enhanceObs.inputs = swapped;
-  enhanceObs.state = 'switched';
-  enhanceObs.error = null;
-  logger.log('panel', 'info', `улучшение: OBS переключён на "${enhancedName(sourceName)}" (${swapped.join(', ')})`);
-}
-
-async function pointObsBackToSource(reason) {
-  if (!enhanceObs.pointedAt) return;
-  const swapped = await swapObsMediaInputs(enhanceObs.pointedAt, enhanceObs.sourceName);
-  logger.log('panel', 'info', `улучшение: OBS возвращён на "${enhanceObs.sourceName}" — ${reason} (${swapped.join(', ') || 'источников не нашлось'})`);
-  enhanceObs.pointedAt = null;
-  enhanceObs.sourceName = null;
-  enhanceObs.inputs = [];
-  enhanceObs.state = 'idle';
-  enhanceObs.outMissingSince = null;
-}
-
-function rememberObsFailure(e) {
-  enhanceObs.state = 'unreachable';
-  enhanceObs.error = e.message;
-  enhanceObs.retryAt = Date.now() + ENHANCE_OBS_RETRY_MS;
 }
 
 // Раз в 2 секунды из общего monitorTick. Держит OBS в согласии с тем, что реально
 // идёт: улучшенный поток есть — смотрим его; пропал при живом исходном — назад.
 async function enhanceTick(allStreams) {
-  if (enhanceTickBusy) return;
-  enhanceTickBusy = true;
-  try {
-    const container = await readEnhanceContainer();
-    const live = new Set(allStreams.map((s) => s.name));
-    const source = container.running ? container.streamName : null;
-
-    // Улучшение выключили, контейнер умер насовсем или переключён на другой стрим —
-    // OBS назад на тот исходник, с которого мы его забирали.
-    if (enhanceObs.pointedAt && enhanceObs.sourceName !== source) {
-      if (Date.now() < enhanceObs.retryAt) return;
-      await pointObsBackToSource('улучшение выключено');
-    }
-    if (!source) {
-      enhanceObs.state = 'idle';
-      return;
-    }
-
-    if (live.has(enhancedName(source))) {
-      enhanceObs.outMissingSince = null;
-      if (enhanceObs.pointedAt !== enhancedName(source) && Date.now() >= enhanceObs.retryAt) {
-        await pointObsAtEnhanced(source);
-      }
-      return;
-    }
-
-    if (enhanceObs.pointedAt && live.has(source)) {
-      enhanceObs.outMissingSince = enhanceObs.outMissingSince || Date.now();
-      if (Date.now() - enhanceObs.outMissingSince >= ENHANCE_FALLBACK_AFTER_MS) {
-        await pointObsBackToSource('улучшенный поток пропал, а исходный жив');
-        logger.log('panel', 'warn', 'улучшение: воркер не отдаёт картинку — зрители снова видят исходный поток');
-      }
-    }
-  } catch (e) {
-    rememberObsFailure(e);
-  } finally {
-    enhanceTickBusy = false;
-  }
+  const container = await readEnhanceContainer();
+  const source = container.running ? container.streamName : null;
+  // Строки STATE пишутся сразу при смене, STATS — раз в 5 с: 60 строк хватает с запасом.
+  const worker = source ? await readEnhanceWorker(60) : { state: null };
+  await enhanceObs.tick({ source, workerState: worker.state, live: new Set(allStreams.map((s) => s.name)) });
 }
 
 app.post('/api/enhance/build', async (req, res) => {
@@ -2579,7 +2415,8 @@ app.get('/api/enhance/status', async (req, res) => {
       // SRS моргнул — просто покажем «готовлюсь» до следующего опроса
     }
   }
-  const { stats, lastError } = container.exists ? await readEnhanceStats() : { stats: null, lastError: null };
+  const worker = container.exists ? await readEnhanceWorker() : parseWorkerLog('');
+  const { stats, lastError } = worker;
   let error = null;
   if (container.running) error = lastError;
   else if (container.exists && container.exitCode) error = lastError || `воркер остановился с кодом ${container.exitCode}`;
@@ -2591,19 +2428,22 @@ app.get('/api/enhance/status', async (req, res) => {
     connected: container.running,
     streamName: container.running ? container.streamName : null,
     target: container.target,
-    style: container.style,
-    strength: container.strength,
-    clean: container.clean,
-    preclean: container.preclean,
     smooth: container.smooth,
+    // Что воркер делает сейчас: pass — улучшать нечего (1080p и выше), enhance —
+    // увеличивает, slow — видеокарта не успевает. null — ещё не начал.
+    state: container.running ? workerSummary(worker.state) : null,
+    inWidth: container.running ? worker.inWidth || null : null,
+    inHeight: container.running ? worker.inHeight || null : null,
+    outWidth: container.running ? worker.outWidth || null : null,
+    outHeight: container.running ? worker.outHeight || null : null,
     outputName: container.running && container.streamName ? enhancedName(container.streamName) : null,
     outputLive,
     stats: container.running ? stats : null,
     error,
     obs: {
-      state: enhanceObs.state,
-      inputs: enhanceObs.inputs,
-      error: enhanceObs.error,
+      state: enhanceObs.state.obs,
+      inputs: enhanceObs.state.inputs,
+      error: enhanceObs.state.error,
     },
   });
 });
@@ -2623,11 +2463,11 @@ app.post('/api/enhance/connect', async (req, res) => {
   try {
     // Другой стрим или новые настройки — сначала вернуть OBS на исходник: ссылка
     // на старый улучшенный поток сейчас перестанет работать.
-    if (enhanceObs.pointedAt) {
+    if (enhanceObs.state.pointedAt) {
       try {
-        await pointObsBackToSource('улучшение перезапускается');
+        await enhanceObs.pointBack('улучшение перезапускается');
       } catch (e) {
-        rememberObsFailure(e);
+        enhanceObs.rememberFailure(e);
       }
     }
     try {
@@ -2636,12 +2476,11 @@ app.post('/api/enhance/connect', async (req, res) => {
       if (e.statusCode !== 404) throw e;
     }
     await ensureNetwork();
-    enhanceObs.retryAt = 0;
-    enhanceObs.error = null;
+    enhanceObs.state.retryAt = 0;
+    enhanceObs.state.error = null;
     const container = await docker.createContainer(enhanceSpec(name, opts));
     await container.start();
-    logger.log('panel', 'info', `улучшение картинки включено для "${name}": цель ${opts.target}, стиль ${opts.style}, `
-      + `сила ${opts.strength}, очистка ${opts.clean}${opts.preclean ? ' (и перед увеличением)' : ''}${opts.smooth ? ', плавность' : ''}`);
+    logger.log('panel', 'info', `улучшение картинки включено для "${name}": цель ${opts.target}${opts.smooth ? ', плавность' : ''}`);
     res.json({ ok: true, streamName: name, ...opts });
   } catch (e) {
     logger.log('panel', 'error', `улучшение не включилось для "${name}": ${e.message}`);
@@ -2653,11 +2492,11 @@ app.post('/api/enhance/disconnect', async (req, res) => {
   // Порядок важен: сначала OBS назад на исходный поток, потом гасим воркер —
   // иначе зрители увидят обрыв между этими двумя шагами.
   let warning = null;
-  if (enhanceObs.pointedAt) {
+  if (enhanceObs.state.pointedAt) {
     try {
-      await pointObsBackToSource('улучшение выключено');
+      await enhanceObs.pointBack('улучшение выключено');
     } catch (e) {
-      rememberObsFailure(e);
+      enhanceObs.rememberFailure(e);
       warning = `OBS не ответил — верни ссылку в медиаисточнике руками: ${e.message}`;
     }
   }
@@ -2669,7 +2508,7 @@ app.post('/api/enhance/disconnect', async (req, res) => {
       return res.status(500).json({ error: e.message });
     }
   }
-  if (!enhanceObs.pointedAt) enhanceObs.state = 'idle';
+  if (!enhanceObs.state.pointedAt) enhanceObs.state.obs = 'idle';
   logger.log('panel', 'info', 'улучшение картинки выключено');
   res.json({ ok: true, warning });
 });

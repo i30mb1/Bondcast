@@ -288,7 +288,8 @@ const FEATURES = {
       : enhanceState.imageOutdated ? 'нужно обновить'
       : !enhanceOn() ? ''
       : !isLive(enhanceState.streamName) ? 'жду эфир'
-      : !enhanceState.outputLive ? 'готовлюсь' : '',
+      : !enhanceState.state ? 'готовлюсь'
+      : enhanceState.state === 'slow' ? 'не успевает' : '',
     toggle: toggleEnhance,
   }),
   scene: () => ({
@@ -3063,49 +3064,33 @@ document.addEventListener('visibilitychange', () => {
 
 // --- Раздел «Улучшение картинки» --------------------------------------------
 // Тумблер в шапке — настоящее вкл/выкл (как у «Заглушки»), а не свернуть/развернуть.
-// Включение: воркер на сервере берёт эфир с телефона, улучшает на видеокарте и
-// отдаёт рядом как <стрим>_enh, а панель сама перекидывает медиаисточник OBS на
-// него (см. enhanceTick в server.js). Выключение — OBS назад, воркер гасится.
+// Включение: воркер на сервере сам решает, что делать (enhance/app/plan.py): телефон
+// шлёт 1080p — ничего не трогает, OBS смотрит исходный поток; меньше — доводит до
+// 1080p на видеокарте и отдаёт рядом как <стрим>_enh, а панель сама перекидывает
+// медиаисточник OBS на него (enhance-obs.js). Выключение — OBS назад, воркер гасится.
+// Новичку — только тумблер и строка о том, что происходит. Цель и плавность — в
+// «Для опытных»: очистка, «резкий» режим и силы убраны, по замерам они вредили.
 const ENHANCE_TARGET_KEY = 'bondcast_enhance_target';
 const ENHANCE_TARGET_OPTIONS = [
   ['auto', 'Авто'],
-  ['same', 'Без увеличения'],
-  ['1080', '1080p'],
   ['1440', '1440p'],
   ['2160', '4K'],
 ];
+const ENHANCE_OPTS_KEY = 'bondcast_enhance_opts';
 let enhanceState = { imageExists: false, buildStatus: 'idle', connected: false, obs: { state: 'idle', inputs: [] } };
+// Сохранённое прежней панелью («Без увеличения», «1080p») — как «Авто».
 let enhanceTarget = ENHANCE_TARGET_OPTIONS.some(([v]) => v === localStorage.getItem(ENHANCE_TARGET_KEY))
   ? localStorage.getItem(ENHANCE_TARGET_KEY)
   : 'auto';
-// Тонкие настройки улучшения. Одной «лучшей» комбинации нет: на тонких линиях и
-// фактуре приятнее «Натурально», на лице крупным планом — «Резко», на плохой связи
-// нужна очистка посильнее — поэтому выбор отдан человеку. Умолчания те же, что у
-// воркера без переменных (enhance/app/main.py).
-const ENHANCE_OPTS_KEY = 'bondcast_enhance_opts';
-const ENHANCE_STYLE_OPTIONS = [
-  ['natural', 'Натурально'],
-  ['sharp', 'Резко'],
-];
-function loadEnhanceOpts() {
-  let saved = {};
+function loadEnhanceSmooth() {
   try {
-    saved = JSON.parse(localStorage.getItem(ENHANCE_OPTS_KEY)) || {};
+    return (JSON.parse(localStorage.getItem(ENHANCE_OPTS_KEY)) || {}).smooth === true;
   } catch (e) {
-    // битая запись — берём умолчания
+    return false; // битая запись — по умолчанию
   }
-  const unit = (v) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : 1);
-  return {
-    style: ENHANCE_STYLE_OPTIONS.some(([v]) => v === saved.style) ? saved.style : 'natural',
-    strength: unit(saved.strength),
-    clean: unit(saved.clean),
-    preclean: saved.preclean === true,
-    smooth: saved.smooth === true,
-  };
 }
-let enhanceOpts = loadEnhanceOpts();
-let enhanceAdvancedOpen = false;
-let enhanceDemoCut = 50; // где стоит шторка примера «было/стало», в процентах
+let enhanceSmooth = loadEnhanceSmooth();
+let enhanceExpertOpen = false;
 let enhanceBusy = false;
 let enhancePick = null;    // эфир, выбранный руками; null — берём по умолчанию
 let enhancePending = null; // true/false, пока идёт запрос на вкл/выкл; null — запроса нет
@@ -3147,35 +3132,39 @@ function toggleEnhance() {
   else connectEnhance(enhanceTargetStream());
 }
 
-function enhanceStatsHtml() {
-  const st = enhanceState.stats;
-  if (!enhanceState.outputLive || !st) {
-    return isLive(enhanceState.streamName)
-      ? '<div class="status-line"><span class="spinner"></span>Готовлюсь — пара секунд</div>'
-      : `<div class="status-line">${dot('wait')}Жду эфир · ${escapeHtml(enhanceState.streamName || '')}</div>`;
-  }
-  const upscale = st.outWidth !== st.inWidth || st.outHeight !== st.inHeight;
-  const what = upscale
-    ? `${st.inWidth}×${st.inHeight} → ${st.outWidth}×${st.outHeight}`
-    : `${st.inWidth}×${st.inHeight}, только очистка`;
-  // Отставание растёт, только если видеокарта/процессор не успевают за эфиром —
-  // тогда честно говорим и подсказываем, что поменять.
-  const slow = st.lagMs > 500
-    ? `<div class="flow-warn">Не успевает, отстаёт на ${(st.lagMs / 1000).toFixed(1)} с — снизь разрешение</div>`
-    : '';
-  return `
-    <div class="status-line">${dot('ok')}${escapeHtml(what)} · ${st.fps.toFixed(0)} к/с · ${st.gpuMs.toFixed(0)} мс на кадр</div>
-    ${slow}`;
+// «720p», «1080p», «4K» — по короткой стороне, кадр может стоять вертикально.
+function enhanceRes(w, h) {
+  const short = Math.min(w || 0, h || 0);
+  if (!short) return '';
+  return short >= 2160 ? '4K' : `${short}p`;
 }
 
+// Одна строка о том, что происходит. Без цифр, кроме названия разрешения.
+function enhanceStatusHtml() {
+  const st = enhanceState;
+  if (!isLive(st.streamName)) return `<div class="status-line">${dot('wait')}Жду эфир</div>`;
+  const from = enhanceRes(st.inWidth, st.inHeight);
+  if (st.state === 'pass') {
+    return `<div class="status-line">${dot('ok')}Телефон шлёт ${escapeHtml(from)} — улучшать нечего</div>`;
+  }
+  if (st.state === 'slow') {
+    return `<div class="status-line">${dot('wait')}Видеокарта не успевает — показываю как есть</div>`;
+  }
+  if (st.state === 'enhance') {
+    const to = enhanceRes(st.outWidth, st.outHeight);
+    const what = from === to ? 'делаю вдвое плавнее' : `довожу до ${escapeHtml(to)}`;
+    return `<div class="status-line">${dot('ok')}Телефон шлёт ${escapeHtml(from)} — ${what}</div>`;
+  }
+  return '<div class="status-line"><span class="spinner"></span>Готовлюсь — пара секунд</div>';
+}
+
+// OBS — только когда есть что показать и панель не смогла переключить сама.
 function enhanceObsHtml() {
   const out = enhanceState.outputName;
-  if (!out || !enhanceState.outputLive) return '';
-  const manual = addrRow('Улучшенный эфир', obsPlayUrl(out), 'OBS → медиаисточник → «Ввод». Выключишь — верни прежнюю');
+  if (enhanceState.state !== 'enhance' || !out || !enhanceState.outputLive) return '';
   const obs = enhanceState.obs || {};
-  if (obs.state === 'switched') {
-    return `<div class="status-line">${dot('ok')}OBS показывает улучшенную картинку</div>`;
-  }
+  if (obs.state === 'switched') return '';
+  const manual = addrRow('Улучшенный эфир', obsPlayUrl(out), 'OBS → медиаисточник → «Ввод». Выключишь — верни прежнюю');
   if (obs.state === 'unreachable') {
     return `
       <div class="row-meta">OBS не отвечает — вставь ссылку сам</div>
@@ -3185,42 +3174,6 @@ function enhanceObsHtml() {
   return `
     <div class="row-meta">Источник в OBS не найден — вставь ссылку сам</div>
     ${manual}`;
-}
-
-// Пример «было/стало» — пока улучшение выключено: человек решает, включать ли, по
-// картинке, а не по словам. Правая половина — в выбранном характере:
-// переключил «Резко» — сразу видно разницу.
-// Кадры в public/enhance-demo — настоящий эфир со слабой связи (360p), пропущенный
-// через этот же воркер, а не нарисованная реклама.
-function enhanceDemoHtml() {
-  const sharp = enhanceOpts.style === 'sharp';
-  return `
-    <div>
-      <div class="enh-demo-view" id="enhanceDemo">
-        <img src="enhance-demo/${sharp ? 'sharp' : 'natural'}.jpg" alt="" draggable="false">
-        <img class="before" src="enhance-demo/before.jpg" alt="" draggable="false">
-        <span class="enh-demo-tag left">Было</span>
-        <span class="enh-demo-tag right">Стало</span>
-        <span class="enh-demo-line"></span>
-        <input type="range" min="0" max="100" value="50" aria-label="Сравнить картинку до и после улучшения">
-      </div>
-    </div>`;
-}
-
-function bindEnhanceDemo() {
-  const demo = document.getElementById('enhanceDemo');
-  if (!demo) return;
-  const range = demo.querySelector('input');
-  // Положение шторки помним сами: раздел перерисовывается при каждом переключении
-  // (характер, плавность), и шторка иначе прыгала бы обратно в середину — а человек
-  // как раз поставил её на интересное место, чтобы сравнить «Натурально» и «Резко».
-  range.value = enhanceDemoCut;
-  const apply = () => {
-    enhanceDemoCut = Number(range.value);
-    demo.style.setProperty('--cut', `${enhanceDemoCut}%`);
-  };
-  range.oninput = apply;
-  apply();
 }
 
 let enhanceBodyHtml = '';
@@ -3239,7 +3192,6 @@ function renderEnhanceBody() {
     // Образ есть, но от прошлой версии Bondcast: новые настройки он не понимает.
     const update = enhanceState.imageExists;
     if (!setEnhanceBodyHtml(`
-      ${enhanceDemoHtml()}
       <div class="row" data-need>
         <div class="row-label">
           <b>${update ? 'Улучшение обновилось' : 'Скачай улучшение'}</b>
@@ -3250,7 +3202,6 @@ function renderEnhanceBody() {
       ${enhanceBuildLines.length ? `<pre class="log-box" id="enhanceBuildLog">${escapeHtml(enhanceBuildLines.slice(-200).join('\n'))}</pre>` : ''}
       ${enhanceState.buildStatus === 'error' ? `<div class="flow-warn">Не скачалось: ${escapeHtml(enhanceState.buildError || '')}</div>` : ''}`)) return;
     enhanceBodyEl.querySelector('.enhance-build').onclick = buildEnhance;
-    bindEnhanceDemo();
     const logEl = document.getElementById('enhanceBuildLog');
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
     return;
@@ -3259,23 +3210,14 @@ function renderEnhanceBody() {
   const seg = ENHANCE_TARGET_OPTIONS
     .map(([value, label]) => `<button type="button" data-target="${value}" class="${value === enhanceTarget ? 'active' : ''}">${escapeHtml(label)}</button>`)
     .join('');
-  const styleSeg = ENHANCE_STYLE_OPTIONS
-    .map(([value, label]) => `<button type="button" data-style="${value}" class="${value === enhanceOpts.style ? 'active' : ''}">${escapeHtml(label)}</button>`)
-    .join('');
-  const smoothSeg = [[false, 'Как с телефона'], [true, 'Вдвое плавнее']]
-    .map(([value, label]) => `<button type="button" data-smooth="${value ? 1 : 0}" class="${value === enhanceOpts.smooth ? 'active' : ''}">${label}</button>`)
-    .join('');
-  const pct = (v) => Math.round(v * 100);
-  // Что происходит прямо сейчас — первой строкой. При выключенном тумблере тут
-  // пример «было/стало»: настройки ниже меняют его на глазах.
-  const connectedHtml = enhanceState.connected
+  const statusHtml = enhanceState.connected
     ? `
       <div class="stack-s">
-        ${enhanceStatsHtml()}
+        ${enhanceStatusHtml()}
         ${enhanceState.error ? `<div class="flow-warn">${escapeHtml(enhanceState.error)}</div>` : ''}
         ${enhanceObsHtml()}
       </div>`
-    : enhanceDemoHtml();
+    : ''; // что делает выключенное — уже сказано под названием раздела
   const chips = streamChipsHtml(
     streamCandidates(enhanceState.connected ? enhanceState.streamName : null),
     enhanceTargetStream(),
@@ -3283,41 +3225,22 @@ function renderEnhanceBody() {
   );
 
   if (!setEnhanceBodyHtml(`
-    ${connectedHtml}
+    ${statusHtml}
     ${chips}
-    <div>
-      <label class="field-label">Разрешение <span class="info" tabindex="0">?<span class="bubble">«Авто» — поднимет до 1080p. 1440p и 4K — для YouTube. Twitch выше 1080p не показывает.</span></span></label>
-      <div class="seg" id="enhanceTargetSeg">${seg}</div>
-    </div>
-    <div>
-      <label class="field-label">Характер</label>
-      <div class="seg" id="enhanceStyleSeg">${styleSeg}</div>
-      <div class="row-meta" style="margin-top:6px">${enhanceOpts.style === 'sharp' ? 'Чётче лицо, мелочи дорисованы' : 'Как снято, без дорисовки'}</div>
-    </div>
-    <div>
-      <label class="field-label">Плавность</label>
-      <div class="seg" id="enhanceSmoothSeg">${smoothSeg}</div>
-      ${enhanceOpts.smooth ? '<div class="row-meta" style="margin-top:6px">В OBS поставь 60 к/с</div>' : ''}
-    </div>
-    <details class="nested" id="enhanceAdvanced"${enhanceAdvancedOpen ? ' open' : ''}>
-      <summary>Тонкая настройка</summary>
+    <details class="nested" id="enhanceExpert"${enhanceExpertOpen ? ' open' : ''}>
+      <summary>Для опытных</summary>
       <div class="body" style="gap:14px">
-        <div class="range-field">
-          <div class="range-head"><span>Сила эффекта</span><output id="enhanceStrengthOut">${pct(enhanceOpts.strength)}%</output></div>
-          <input type="range" id="enhanceStrength" min="0" max="100" step="5" value="${pct(enhanceOpts.strength)}" />
-        </div>
-        <div class="range-field">
-          <div class="range-head"><span>Очистка от квадратов</span><output id="enhanceCleanOut">${pct(enhanceOpts.clean)}%</output></div>
-          <input type="range" id="enhanceClean" min="0" max="100" step="5" value="${pct(enhanceOpts.clean)}" />
-          <div class="row-meta">Больше — чище, но мягче кожа</div>
+        <div>
+          <label class="field-label">Доводить до <span class="info" tabindex="0">?<span class="bubble">«Авто» — 1080p: больше Twitch не принимает. 1440p и 4K — для YouTube.</span></span></label>
+          <div class="seg" id="enhanceTargetSeg">${seg}</div>
         </div>
         <label class="switch-row">
-          <span>Чистить до увеличения</span>
-          ${switchHtml({ on: enhanceOpts.preclean, small: true, label: 'Чистить до увеличения', attrs: 'id="enhancePreclean"' })}
+          <span>Вдвое плавнее</span>
+          ${switchHtml({ on: enhanceSmooth, small: true, label: 'Вдвое плавнее', attrs: 'id="enhanceSmooth"' })}
         </label>
+        ${enhanceSmooth ? '<div class="row-meta">В OBS поставь 60 к/с</div>' : ''}
       </div>
     </details>`)) return;
-  bindEnhanceDemo();
   bindCopyButtons(enhanceBodyEl);
   enhanceBodyEl.querySelectorAll('[data-enhance-stream]').forEach((btn) => {
     btn.onclick = () => {
@@ -3329,27 +3252,14 @@ function renderEnhanceBody() {
   enhanceBodyEl.querySelectorAll('#enhanceTargetSeg button').forEach((btn) => {
     btn.onclick = () => setEnhanceTarget(btn.dataset.target);
   });
-  enhanceBodyEl.querySelectorAll('#enhanceStyleSeg button').forEach((btn) => {
-    btn.onclick = () => setEnhanceOpt('style', btn.dataset.style);
-  });
-  enhanceBodyEl.querySelectorAll('#enhanceSmoothSeg button').forEach((btn) => {
-    btn.onclick = () => setEnhanceOpt('smooth', btn.dataset.smooth === '1');
-  });
-  document.getElementById('enhancePreclean').onclick = () => setEnhanceOpt('preclean', !enhanceOpts.preclean);
+  document.getElementById('enhanceSmooth').onclick = () => setEnhanceSmooth(!enhanceSmooth);
   // Спойлер помним сами: раздел перерисовывается на каждое изменение статуса.
-  const advanced = document.getElementById('enhanceAdvanced');
-  advanced.ontoggle = () => {
-    if (advanced.open === enhanceAdvancedOpen) return;
-    enhanceAdvancedOpen = advanced.open;
+  const expert = document.getElementById('enhanceExpert');
+  expert.ontoggle = () => {
+    if (expert.open === enhanceExpertOpen) return;
+    enhanceExpertOpen = expert.open;
     renderEnhanceBody();
   };
-  // Ползунки: пока тянут — меняем только цифру (перерисовка оборвала бы
-  // перетаскивание), а применяем и перезапускаем воркер, когда отпустили.
-  for (const [id, outId, key] of [['enhanceStrength', 'enhanceStrengthOut', 'strength'], ['enhanceClean', 'enhanceCleanOut', 'clean']]) {
-    const input = document.getElementById(id);
-    input.oninput = () => { document.getElementById(outId).textContent = `${input.value}%`; };
-    input.onchange = () => setEnhanceOpt(key, Number(input.value) / 100);
-  }
 }
 
 function applyEnhanceState() {
@@ -3388,7 +3298,7 @@ async function connectEnhance(name) {
   clearEnhanceError();
   applyEnhanceState();
   try {
-    await enhancePost('/api/enhance/connect', { name, target: enhanceTarget, ...enhanceOpts });
+    await enhancePost('/api/enhance/connect', { name, target: enhanceTarget, smooth: enhanceSmooth });
   } catch (e) {
     showEnhanceError(`Улучшение не включилось: ${e.message}`);
   } finally {
@@ -3418,9 +3328,9 @@ async function disconnectEnhance() {
   }
 }
 
-// Новое разрешение при включённом улучшении применяется сразу — перезапуском
-// воркера (пара секунд старой картинки в OBS, обрыва нет: панель сначала
-// возвращает OBS на исходный поток).
+// Настройки эксперта при включённом улучшении применяются сразу — перезапуском
+// воркера (несколько секунд: панель сначала возвращает OBS на исходный поток, обрыва
+// нет). Без перезапуска нельзя: другая цель или частота — другой выходной поток.
 function setEnhanceTarget(value) {
   enhanceTarget = value;
   localStorage.setItem(ENHANCE_TARGET_KEY, value);
@@ -3430,13 +3340,11 @@ function setEnhanceTarget(value) {
   }
 }
 
-// Остальные настройки (характер, сила, очистка, плавность) меняются так же —
-// перезапуском воркера на ходу. Имена ключей совпадают с полями /api/enhance/status.
-function setEnhanceOpt(key, value) {
-  enhanceOpts[key] = value;
-  localStorage.setItem(ENHANCE_OPTS_KEY, JSON.stringify(enhanceOpts));
+function setEnhanceSmooth(value) {
+  enhanceSmooth = value;
+  localStorage.setItem(ENHANCE_OPTS_KEY, JSON.stringify({ smooth: value }));
   renderEnhanceBody();
-  if (enhanceState.connected && enhanceState.streamName && enhanceState[key] !== value) {
+  if (enhanceState.connected && enhanceState.streamName && enhanceState.smooth !== value) {
     connectEnhance(enhanceState.streamName);
   }
 }
