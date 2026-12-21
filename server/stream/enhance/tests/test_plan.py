@@ -7,7 +7,10 @@ app/plan.py ничего не импортирует, поэтому тесты 
 
 import unittest
 
-from app.plan import HOLD_SEC, SLOW_RETRY_SEC, Planner, decide, frame_route, goal_short, upscale_size
+from app.plan import (
+    HOLD_SEC, SLOW_RETRY_AGAIN_SEC, SLOW_RETRY_SEC, Planner, decide, frame_route, goal_short, upscale_size,
+    worker_behind,
+)
 
 P1080 = (1920, 1080)
 P720 = (1280, 720)
@@ -114,6 +117,18 @@ class PlannerTest(unittest.TestCase):
         self.assertTrue(p.wants_frames(P720, 5 + SLOW_RETRY_SEC + 1))
         self.assertEqual(p.on_frame(P720, 5 + SLOW_RETRY_SEC + 1)[0], 'enhance')
 
+    def test_second_slow_waits_longer(self):
+        # Разовый всплеск — снова пробуем через пару минут; не успели ещё раз — через 10.
+        self.assertLessEqual(SLOW_RETRY_SEC, 180)
+        self.assertGreater(SLOW_RETRY_AGAIN_SEC, SLOW_RETRY_SEC)
+        p = Planner(1080)
+        p.mark_slow(0, P720)
+        self.assertFalse(p.wants_frames(P720, SLOW_RETRY_SEC - 1))
+        self.assertTrue(p.wants_frames(P720, SLOW_RETRY_SEC + 1))
+        p.mark_slow(SLOW_RETRY_SEC + 10, P720)
+        self.assertFalse(p.wants_frames(P720, 2 * SLOW_RETRY_SEC + 20))
+        self.assertTrue(p.wants_frames(P720, SLOW_RETRY_SEC + 10 + SLOW_RETRY_AGAIN_SEC + 1))
+
     def test_reset_forgets_output_but_not_slow(self):
         p = Planner(1080)
         p.on_frame(P720, 0)
@@ -132,6 +147,17 @@ class PlannerTest(unittest.TestCase):
         p = Planner(1080, smooth=True)
         self.assertEqual(p.on_frame(P1080, 0, fps=24), ('enhance', 'copy', ('open', P1080)))
         self.assertEqual(p.on_frame(P720, 1, fps=24), ('enhance', 'vsr', None))
+
+
+class BehindTest(unittest.TestCase):
+    def test_worker_behind_only_when_lagging_and_busy(self):
+        # Отстал на 1,6 с и всё это время работал без передышки — не успевает сам.
+        self.assertTrue(worker_behind(1600, 1.6))
+        # Отставание как раз на пороге или ниже — ещё успевает.
+        self.assertFalse(worker_behind(1500, 5))
+        self.assertFalse(worker_behind(300, 5))
+        # Источник замер и догоняет: отставание большое, но воркер только что ждал вход.
+        self.assertFalse(worker_behind(2700, 0.2))
 
 
 if __name__ == '__main__':

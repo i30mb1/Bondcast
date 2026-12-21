@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const {
-  enhanceOptions, parseWorkerLog, obsTarget, workerSummary, streamUrlRe, createEnhanceObs, FALLBACK_AFTER_MS,
+  enhanceOptions, enhanceEnv, parseWorkerLog, obsTarget, workerSummary, streamUrlRe, createEnhanceObs, FALLBACK_AFTER_MS,
 } = require('./enhance-obs');
 
 test('настройки: только цель и плавность, старые значения — как авто', () => {
@@ -74,8 +74,10 @@ test('ссылка на поток: FLV, HLS, SRT — и не задевает �
 
 // Маленький OBS в памяти: медиаисточник без кадра (только что сменили ссылку) — нулевой
 // ширины, как настоящий OBS 32.2.1; кадр приходит через frameAfter опросов.
-function fakeObs({ frameAfter = 2 } = {}) {
+function fakeObs({ frameAfter = 2, failOn = null } = {}) {
   const inputs = new Map();
+  const filters = new Map();
+  const removed = new Set(); // настоящий OBS освобождает имя убранного источника не сразу
   const scenes = new Map([['Эфир', []], ['Вторая', []]]);
   let nextId = 1;
   const calls = [];
@@ -95,7 +97,18 @@ function fakeObs({ frameAfter = 2 } = {}) {
   const find = (sceneName, id) => scenes.get(sceneName).find((i) => i.sceneItemId === id);
   const obsCall = async (type, d = {}) => {
     calls.push([type, d]);
+    if (failOn && failOn(type, d, calls)) throw new Error(`OBS отказал: ${type}`);
     switch (type) {
+      case 'GetSourceFilterList': return { filters: (filters.get(d.sourceName) || []).map((f) => ({ ...f })) };
+      case 'CreateSourceFilter': {
+        const list = filters.get(d.sourceName) || [];
+        list.push({ filterName: d.filterName, filterKind: d.filterKind, filterSettings: d.filterSettings, filterEnabled: true });
+        filters.set(d.sourceName, list);
+        return {};
+      }
+      case 'SetSourceFilterEnabled':
+        filters.get(d.sourceName).find((f) => f.filterName === d.filterName).filterEnabled = d.filterEnabled;
+        return {};
       case 'GetInputList': return { inputs: [...inputs.keys()].map((inputName) => ({ inputName })) };
       case 'GetInputSettings': return { inputSettings: { ...inputs.get(d.inputName).settings } };
       case 'SetInputSettings':
@@ -106,6 +119,7 @@ function fakeObs({ frameAfter = 2 } = {}) {
       case 'GetGroupList': return { groups: [] };
       case 'GetSceneItemList': return { sceneItems: scenes.get(d.sceneName).map((i) => ({ ...i })) };
       case 'CreateInput':
+        if (inputs.has(d.inputName) || removed.has(d.inputName)) throw new Error('A source already exists by that input name.');
         inputs.set(d.inputName, { settings: { ...d.inputSettings }, muted: false });
         polls.set(d.inputName, 0);
         return { sceneItemId: addItem(d.sceneName, d.inputName, d.sceneItemEnabled).sceneItemId };
@@ -135,6 +149,8 @@ function fakeObs({ frameAfter = 2 } = {}) {
       case 'RemoveInput':
         if (!inputs.has(d.inputName)) throw new Error('600 нет такого');
         inputs.delete(d.inputName);
+        removed.add(d.inputName);
+        filters.delete(d.inputName);
         for (const items of scenes.values()) {
           for (let i = items.length - 1; i >= 0; i--) if (items[i].sourceName === d.inputName) items.splice(i, 1);
           reindex(items);
@@ -143,7 +159,7 @@ function fakeObs({ frameAfter = 2 } = {}) {
       default: throw new Error(`не умею ${type}`);
     }
   };
-  return { obsCall, inputs, scenes, calls };
+  return { obsCall, inputs, scenes, calls, filters };
 }
 
 const noSleep = async () => {};
@@ -157,7 +173,7 @@ test('переключение с мостом: мост под камерой �
   assert.deepEqual(ctl.state.inputs, ['Камера']);
   assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test_enh.flv');
   assert.equal(obs.inputs.get('Чужое').settings.input, 'http://h:8080/live/other.flv');
-  assert.ok(!obs.inputs.has('Камера · мост'), 'мост убран');
+  assert.ok(![...obs.inputs.keys()].some((n) => n.includes('мост')), 'мост убран');
 
   const types = obs.calls.map(([t]) => t);
   const created = obs.calls.find(([t]) => t === 'CreateInput')[1];
@@ -240,4 +256,145 @@ test('OBS не отвечает — unreachable с текстом ошибки',
   await ctl.tick({ source: 'test', workerState: 'enhance', live: new Set(['test', 'test_enh']) });
   assert.equal(ctl.state.obs, 'unreachable');
   assert.equal(ctl.state.error, 'OBS не ответил');
+});
+
+// Тик, задержанный на первом же ожидании кадра, — чтобы влезть посреди переключения.
+function gatedSleep() {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  let first = true;
+  const sleep = async () => {
+    if (first) {
+      first = false;
+      await gate;
+    }
+  };
+  return { sleep, open: () => open() };
+}
+
+test('панель перезапустили, OBS на _enh, воркер в pass — первый же тик возвращает OBS, без моста на мёртвый поток', async () => {
+  const obs = fakeObs();
+  obs.inputs.get('Камера').settings.input = 'http://h:8080/live/test_enh.flv';
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.tick({ source: 'test', workerState: 'pass', live: new Set(['test']) });
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test.flv');
+  assert.equal(ctl.state.pointedAt, null);
+  assert.equal(ctl.state.obs, 'idle');
+  assert.ok(!obs.calls.some(([t]) => t === 'CreateInput'), 'мост с мёртвого _enh не строим');
+});
+
+test('панель перезапустили, OBS на _enh, старый воркер ещё работает — OBS не трогаем, но помним', async () => {
+  const obs = fakeObs();
+  obs.inputs.get('Камера').settings.input = 'http://h:8080/live/test_enh.flv';
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.tick({ source: 'test', workerState: null, live: new Set(['test', 'test_enh']) });
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test_enh.flv');
+  assert.equal(ctl.state.pointedAt, 'test_enh');
+  assert.equal(ctl.state.obs, 'switched');
+});
+
+test('улучшение выключено, а OBS после перезапуска панели на _enh — тик возвращает', async () => {
+  const obs = fakeObs();
+  obs.inputs.get('Камера').settings.input = 'http://h:8080/live/test_enh.flv';
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.tick({ source: null, workerState: null, live: new Set(['test']) });
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test.flv');
+});
+
+test('выключение возвращает все источники на _enh, даже если панель их не помнит', async () => {
+  const obs = fakeObs();
+  obs.inputs.get('Камера').settings.input = 'http://h:8080/live/test_enh.flv';
+  obs.inputs.get('Чужое').settings.input = 'srt://h:10080?streamid=#!::r=live/other_enh,m=request';
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.releaseAll('улучшение выключено', new Set(['test', 'other']));
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test.flv');
+  assert.equal(obs.inputs.get('Чужое').settings.input, 'srt://h:10080?streamid=#!::r=live/other,m=request');
+  assert.equal(ctl.state.pointedAt, null);
+});
+
+test('выключили посреди переключения — дожидаемся его и возвращаем OBS', async () => {
+  const obs = fakeObs();
+  const g = gatedSleep();
+  const warns = [];
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: g.sleep, logger: { log: (_, level, text) => { if (level === 'warn') warns.push(text); } } });
+  let running = true; // контейнер воркера
+  const read = () => ({ source: running ? 'test' : null, workerState: running ? 'enhance' : null, live: new Set(running ? ['test', 'test_enh'] : ['test']) });
+  const tick = ctl.tick(read);
+  await new Promise((r) => setImmediate(r));
+  // /api/enhance/disconnect: под тем же замком — OBS назад, потом гасим воркер.
+  const off = ctl.withLock(async ({ releaseAll }) => {
+    await releaseAll('улучшение выключено', new Set(['test', 'test_enh']));
+    running = false;
+  });
+  g.open();
+  await Promise.all([tick, off]);
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test.flv');
+  // Оба перехода — с мостом: имя первого OBS ещё держит, у второго своё.
+  assert.equal(obs.calls.filter(([t]) => t === 'CreateInput').length, 2);
+  assert.deepEqual(warns, []);
+  // Следующий тик читает уже выключенное — и OBS не трогает.
+  await ctl.tick(read);
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test.flv');
+  assert.equal(ctl.state.pointedAt, null);
+});
+
+test('два тика сразу — переключение одно', async () => {
+  const obs = fakeObs();
+  const g = gatedSleep();
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: g.sleep });
+  const args = { source: 'test', workerState: 'enhance', live: new Set(['test', 'test_enh']) };
+  const a = ctl.tick(args);
+  await new Promise((r) => setImmediate(r));
+  const b = ctl.tick(args);
+  g.open();
+  await Promise.all([a, b]);
+  assert.equal(obs.calls.filter(([t]) => t === 'CreateInput').length, 1);
+  assert.equal(obs.calls.filter(([t]) => t === 'SetInputSettings').length, 1);
+});
+
+test('мост несёт фильтры камеры в том же порядке, выключенные — выключены', async () => {
+  const obs = fakeObs();
+  obs.filters.set('Камера', [
+    { filterName: 'Цвет', filterKind: 'color_filter_v2', filterSettings: { color_multiply: 65280 }, filterEnabled: true },
+    { filterName: 'Тише', filterKind: 'gain_filter', filterSettings: { db: -30 }, filterEnabled: false },
+  ]);
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.tick({ source: 'test', workerState: 'enhance', live: new Set(['test', 'test_enh']) });
+  const made = obs.calls.filter(([t, d]) => t === 'CreateSourceFilter' && d.sourceName.startsWith('Камера · мост')).map(([, d]) => [d.filterName, d.filterKind, d.filterSettings]);
+  assert.deepEqual(made, [['Цвет', 'color_filter_v2', { color_multiply: 65280 }], ['Тише', 'gain_filter', { db: -30 }]]);
+  assert.ok(obs.calls.some(([t, d]) => t === 'SetSourceFilterEnabled' && d.filterName === 'Тише' && d.filterEnabled === false));
+  // Фильтры легли до того, как мост стал видимым.
+  const types = obs.calls.map(([t]) => t);
+  assert.ok(types.lastIndexOf('CreateSourceFilter') < types.indexOf('SetSceneItemEnabled'));
+  assert.equal(obs.filters.get('Камера').length, 2, 'у камеры фильтры на месте');
+});
+
+test('мост лёг наполовину (OBS отказал) — убран, камера всё равно переключена', async () => {
+  const obs = fakeObs({ failOn: (t, d) => t === 'SetSceneItemTransform' && d.sceneName === 'Вторая' });
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  await ctl.tick({ source: 'test', workerState: 'enhance', live: new Set(['test', 'test_enh']) });
+  assert.ok(![...obs.inputs.keys()].some((n) => n.includes('мост')));
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test_enh.flv');
+});
+
+test('чужой мост со старой ссылкой не переключаем', async () => {
+  const obs = fakeObs();
+  obs.inputs.set('Другая · мост', { settings: { input: 'http://h:8080/live/test.flv' }, muted: true });
+  const ctl = createEnhanceObs({ obsCall: obs.obsCall, sleep: noSleep });
+  ctl.state.cleaned = true; // первый тик уже был — мост появился посреди эфира
+  ctl.state.adoptCheckAt = Date.now();
+  await ctl.tick({ source: 'test', workerState: 'enhance', live: new Set(['test', 'test_enh']) });
+  assert.equal(obs.inputs.get('Камера').settings.input, 'http://h:8080/live/test_enh.flv');
+  assert.equal(obs.inputs.get('Другая · мост').settings.input, 'http://h:8080/live/test.flv');
+});
+
+test('воркеру — стрим, цель и плавность', () => {
+  const env = enhanceEnv('test', { target: '1440', smooth: true });
+  assert.ok(env.includes('ENHANCE_SOURCE=test'));
+  assert.ok(env.includes('ENHANCE_OUTPUT=test_enh'));
+  assert.ok(env.includes('ENHANCE_TARGET=1440'));
+  assert.ok(env.includes('ENHANCE_SMOOTH=1'));
+  assert.ok(env.includes('NVIDIA_DRIVER_CAPABILITIES=all'));
+  assert.ok(enhanceEnv('test', { target: 'same' }).includes('ENHANCE_SMOOTH=0'));
+  assert.ok(!enhanceEnv('test', { style: 'sharp' }).some((e) => /STYLE|CLEAN|STRENGTH/.test(e)));
 });

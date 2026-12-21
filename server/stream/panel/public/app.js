@@ -3171,6 +3171,8 @@ function enhanceObsHtml() {
       ${manual}
       ${OBS_WEBSOCKET_HOWTO}`;
   }
+  // idle — панель как раз переключает OBS (секунды две): это не ошибка.
+  if (obs.state !== 'not_found') return '';
   return `
     <div class="row-meta">Источник в OBS не найден — вставь ссылку сам</div>
     ${manual}`;

@@ -28,6 +28,20 @@ function enhanceOptions(body) {
   };
 }
 
+// Переменные окружения воркера: только стрим, цель и плавность (enhance/app/main.py).
+function enhanceEnv(streamName, opts) {
+  const o = enhanceOptions(opts);
+  return [
+    `ENHANCE_SOURCE=${streamName}`,
+    `ENHANCE_OUTPUT=${enhancedName(streamName)}`,
+    `ENHANCE_TARGET=${o.target}`,
+    `ENHANCE_SMOOTH=${o.smooth ? 1 : 0}`,
+    // Без "all" (по умолчанию только compute,utility) в контейнер не попадает
+    // libnvidia-ngx — VSR падает на load() с кодом -12. А NVENC нужен "video".
+    'NVIDIA_DRIVER_CAPABILITIES=all',
+  ];
+}
+
 const WORKER_STATES = ['wait', 'pass', 'enhance', 'hold', 'slow'];
 
 // Хвост лога воркера → состояние, размеры и цифры. Строки старого воркера (без state=)
@@ -97,7 +111,16 @@ function streamUrlRe(name) {
   return new RegExp(`(?<=[=/])live/${escapeRegExp(name)}(?=\\.flv|\\.m3u8|[,&?]|$)`);
 }
 
+// Любой улучшенный поток в ссылке: live/<имя>_enh — имя исходного стрима в группе.
+const ANY_ENHANCED_URL_RE = /(?<=[=/])live\/([A-Za-z0-9_-]+)_enh(?=\.flv|\.m3u8|[,&?]|$)/;
+
+// Мост — «<источник> · мост <n>». Номер свой у каждого: OBS убирает источник не сразу,
+// и имя прошлого моста ещё секунду занято — второе переключение подряд (выключили
+// посреди перехода) с тем же именем осталось бы без моста.
 const BRIDGE_SUFFIX = ' · мост';
+const isBridgeName = (name) => name.includes(BRIDGE_SUFFIX);
+// Как часто сверять OBS с памятью, пока панель считает, что OBS на исходном.
+const ADOPT_EVERY_MS = 10000;
 
 function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), bridge = true }) {
   const state = {
@@ -109,6 +132,7 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
     missingSince: null,
     retryAt: 0,
     cleaned: false,
+    adoptCheckAt: 0, // когда последний раз сверяли OBS с памятью
   };
   const log = (level, text) => logger.log('panel', level, `улучшение: ${text}`);
 
@@ -151,17 +175,25 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
   // Мост: копия источника со СТАРОЙ ссылкой прямо под ним — та же картинка, тот же
   // звук (громкость, дорожки, сдвиг), но пока без звука, чтобы не было эха. Пока
   // источник после смены ссылки пуст (прозрачен), зритель видит и слышит мост.
-  async function buildBridge(inputName, settings) {
+  async function buildBridge(inputName, settings, name) {
     const places = await placesOf(inputName);
     if (!places.length) return null;
-    const name = `${inputName}${BRIDGE_SUFFIX}`;
-    await removeBridge(name);
     const [first, ...rest] = places;
     const made = await obsCall('CreateInput', {
       sceneName: first.sceneName, inputName: name, inputKind: 'ffmpeg_source',
       inputSettings: { ...settings, close_when_inactive: false, restart_on_activate: false },
       sceneItemEnabled: false,
     });
+    try {
+      return await dressBridge(inputName, name, first, rest, made.sceneItemId);
+    } catch (e) {
+      // Мост лёг наполовину — не оставляем его тянуть поток под камерой.
+      await removeBridge(name);
+      throw e;
+    }
+  }
+
+  async function dressBridge(inputName, name, first, rest, firstItemId) {
     const created = { name, camera: first, items: [] };
     await obsCall('SetInputMute', { inputName: name, inputMuted: true });
     const copies = [
@@ -176,7 +208,8 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
         // не важно: мост живёт секунду
       }
     }
-    created.items.push({ sceneName: first.sceneName, group: first.group, id: made.sceneItemId, cameraId: first.id });
+    await copyFilters(inputName, name);
+    created.items.push({ sceneName: first.sceneName, group: first.group, id: firstItemId, cameraId: first.id });
     for (const place of rest) {
       try {
         const { sceneItemId } = await obsCall('CreateSceneItem', { sceneName: place.sceneName, sourceName: name, sceneItemEnabled: false });
@@ -203,6 +236,29 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
     return created;
   }
 
+  // Фильтры камеры (цвет, LUT, обрезка, шумодав, усиление) — на мост в том же
+  // порядке, иначе на секунду переключения картинка мигает цветом, а звук — громкостью.
+  async function copyFilters(fromName, toName) {
+    let filters = [];
+    try {
+      filters = (await obsCall('GetSourceFilterList', { sourceName: fromName })).filters || [];
+    } catch (e) {
+      return; // старый OBS — мост без фильтров лучше, чем без моста
+    }
+    for (const f of filters) {
+      try {
+        await obsCall('CreateSourceFilter', {
+          sourceName: toName, filterName: f.filterName, filterKind: f.filterKind, filterSettings: f.filterSettings || {},
+        });
+        if (f.filterEnabled === false) {
+          await obsCall('SetSourceFilterEnabled', { sourceName: toName, filterName: f.filterName, filterEnabled: false });
+        }
+      } catch (e) {
+        log('warn', `фильтр "${f.filterName}" на мост не лёг: ${e.message}`);
+      }
+    }
+  }
+
   async function removeBridge(name) {
     try {
       await obsCall('RemoveInput', { inputName: name });
@@ -211,29 +267,35 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
     }
   }
 
+  let bridgeNo = 0;
+
   // Мосты, оставшиеся от прерванного переключения (панель перезапустили посередине).
   async function cleanBridges() {
     const { inputs } = await obsCall('GetInputList', { inputKind: 'ffmpeg_source' });
     for (const input of inputs || []) {
-      if (input.inputName.endsWith(BRIDGE_SUFFIX)) await removeBridge(input.inputName);
+      if (isBridgeName(input.inputName)) await removeBridge(input.inputName);
     }
   }
 
   // Переписывает ссылку во всех медиаисточниках OBS, которые смотрят на fromName,
-  // на toName. Возвращает имена переключённых.
-  async function swap(fromName, toName) {
+  // на toName. Возвращает имена переключённых. live — потоки в SRS: с мёртвого
+  // потока мост не строим — показать ему нечего, а ждали бы его кадр 4 с.
+  async function swap(fromName, toName, live) {
+    const useBridge = bridge && (!live || live.has(fromName));
     const re = streamUrlRe(fromName);
     const { inputs } = await obsCall('GetInputList', { inputKind: 'ffmpeg_source' });
     const swapped = [];
     for (const input of inputs || []) {
-      if (input.inputName.endsWith(BRIDGE_SUFFIX)) continue;
+      if (isBridgeName(input.inputName)) continue;
       const { inputSettings } = await obsCall('GetInputSettings', { inputName: input.inputName });
       const url = inputSettings && inputSettings.input;
       if (typeof url !== 'string' || !re.test(url)) continue;
       let made = null;
-      if (bridge) {
+      bridgeNo += 1;
+      const bridgeName = `${input.inputName}${BRIDGE_SUFFIX} ${bridgeNo}`;
+      if (useBridge) {
         try {
-          made = await buildBridge(input.inputName, inputSettings);
+          made = await buildBridge(input.inputName, inputSettings, bridgeName);
           // Мост должен успеть показать картинку — иначе он такой же пустой.
           if (made && !(await waitFrame(made.items[0], 4000))) log('warn', `мост для "${input.inputName}" не показал картинку за 4 с`);
         } catch (e) {
@@ -256,14 +318,14 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
           await waitFrame(made.camera, 6000, true);
         }
       } finally {
-        if (made) await removeBridge(made.name);
+        if (useBridge) await removeBridge(bridgeName);
       }
     }
     return swapped;
   }
 
-  async function pointAtEnhanced(sourceName) {
-    const swapped = await swap(sourceName, enhancedName(sourceName));
+  async function pointAtEnhanced(sourceName, live) {
+    const swapped = await swap(sourceName, enhancedName(sourceName), live);
     if (!swapped.length) {
       state.obs = 'not_found';
       state.error = null;
@@ -274,10 +336,47 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
     log('info', `OBS переключён на "${enhancedName(sourceName)}" (${swapped.join(', ')})`);
   }
 
-  async function pointBack(reason) {
+  async function pointBack(reason, live) {
     if (!state.pointedAt) return;
-    const swapped = await swap(state.pointedAt, state.sourceName);
+    const swapped = await swap(state.pointedAt, state.sourceName, live);
     log('info', `OBS возвращён на "${state.sourceName}" — ${reason} (${swapped.join(', ') || 'источников не нашлось'})`);
+    Object.assign(state, { pointedAt: null, sourceName: null, inputs: [], obs: 'idle', missingSince: null });
+  }
+
+  // Какие медиаисточники OBS сейчас смотрят улучшенный поток: исходное имя → источники.
+  // Правда — ссылки в самом OBS, а не память панели: её перезапуск (обновление,
+  // пересборка) ничего не должен забыть, иначе OBS останется на мёртвом _enh.
+  async function enhancedInOBS() {
+    const found = new Map();
+    const { inputs } = await obsCall('GetInputList', { inputKind: 'ffmpeg_source' });
+    for (const input of inputs || []) {
+      if (isBridgeName(input.inputName)) continue;
+      const { inputSettings } = await obsCall('GetInputSettings', { inputName: input.inputName });
+      const m = inputSettings && typeof inputSettings.input === 'string' && ANY_ENHANCED_URL_RE.exec(inputSettings.input);
+      if (!m) continue;
+      if (!found.has(m[1])) found.set(m[1], []);
+      found.get(m[1]).push(input.inputName);
+    }
+    return found;
+  }
+
+  // OBS уже смотрит улучшенный поток, а панель об этом не знает — принимаем как своё.
+  async function adopt(source) {
+    const found = await enhancedInOBS();
+    state.adoptCheckAt = Date.now();
+    if (!found.size) return;
+    const name = found.has(source) ? source : found.keys().next().value;
+    Object.assign(state, { pointedAt: enhancedName(name), sourceName: name, inputs: found.get(name), obs: 'switched', error: null });
+    log('info', `OBS уже смотрит "${enhancedName(name)}" (${found.get(name).join(', ')}) — веду его дальше`);
+  }
+
+  // Все медиаисточники, что смотрят любой _enh, — назад на исходный поток.
+  async function releaseAllUnlocked(reason, live) {
+    await pointBack(reason, live);
+    for (const [name, inputs] of await enhancedInOBS()) {
+      const swapped = await swap(enhancedName(name), name, live);
+      log('info', `OBS возвращён на "${name}" — ${reason} (${swapped.join(', ') || inputs.join(', ')})`);
+    }
     Object.assign(state, { pointedAt: null, sourceName: null, inputs: [], obs: 'idle', missingSince: null });
   }
 
@@ -287,52 +386,72 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
     state.retryAt = Date.now() + 10000;
   }
 
-  let busy = false;
-  // Раз в 2 секунды из общего тика панели. source — стрим, который улучшает воркер
-  // (null — воркера нет); workerState — его STATE; live — имена потоков в SRS.
-  async function tick({ source, workerState, live }) {
-    if (busy) return;
-    busy = true;
-    try {
-      if (!state.cleaned) {
-        await cleanBridges();
-        state.cleaned = true;
-      }
-      // Улучшение выключили, контейнер умер или переключён на другой стрим — OBS назад.
-      if (state.pointedAt && state.sourceName !== source) {
-        if (Date.now() < state.retryAt) return;
-        await pointBack('улучшение выключено');
-      }
-      if (!source) {
-        state.obs = 'idle';
-        return;
-      }
-      const enhLive = live.has(enhancedName(source));
-      const pointed = state.pointedAt === enhancedName(source);
-      if (enhLive || !pointed) state.missingSince = null;
-      else state.missingSince = state.missingSince || Date.now();
-      const want = obsTarget({
-        state: workerState, enhLive, sourceLive: live.has(source), pointed,
-        missingMs: state.missingSince ? Date.now() - state.missingSince : 0,
-      });
-      if (want === 'enh' && Date.now() >= state.retryAt) await pointAtEnhanced(source);
-      else if (want === 'source') {
-        const why = { pass: 'улучшать нечего', hold: 'улучшать нечего', slow: 'видеокарта не успевает' }[workerState]
-          || 'улучшенный поток пропал, а исходный жив';
-        await pointBack(why);
-      }
-    } catch (e) {
-      rememberFailure(e);
-    } finally {
-      busy = false;
-    }
+  // Всё, что трогает OBS, идёт по одному: переключение с мостом длится секунды, и
+  // выключение улучшения посреди него иначе не увидело бы, что OBS уже уходит на _enh.
+  let chain = Promise.resolve();
+  let pending = 0;
+  function withLock(fn) {
+    pending += 1;
+    const run = chain.then(() => fn({ releaseAll: releaseAllUnlocked }));
+    const done = () => { pending -= 1; };
+    chain = run.then(done, done);
+    return run;
   }
 
-  return { state, tick, pointBack, rememberFailure };
+  // Раз в 2 секунды из общего тика панели. input — объект или функция, которая его
+  // читает (её зовём уже под замком, чтобы не решать по устаревшему): source — стрим,
+  // который улучшает воркер (null — воркера нет); workerState — его STATE; live —
+  // имена потоков в SRS. Пока идёт другое дело с OBS, тик пропускаем.
+  async function tick(input) {
+    if (pending) return;
+    await withLock(async () => {
+      try {
+        const { source, workerState, live } = typeof input === 'function' ? await input() : input;
+        if (!state.cleaned) {
+          await cleanBridges();
+          state.cleaned = true;
+          state.adoptCheckAt = 0;
+        }
+        if (!state.pointedAt && (!state.adoptCheckAt || (source && Date.now() - state.adoptCheckAt >= ADOPT_EVERY_MS))) {
+          await adopt(source);
+        }
+        // Улучшение выключили, контейнер умер или переключён на другой стрим — OBS назад.
+        if (state.pointedAt && state.sourceName !== source) {
+          if (Date.now() < state.retryAt) return;
+          await pointBack('улучшение выключено', live);
+        }
+        if (!source) {
+          state.obs = 'idle';
+          return;
+        }
+        const enhLive = live.has(enhancedName(source));
+        const pointed = state.pointedAt === enhancedName(source);
+        if (enhLive || !pointed) state.missingSince = null;
+        else state.missingSince = state.missingSince || Date.now();
+        const want = obsTarget({
+          state: workerState, enhLive, sourceLive: live.has(source), pointed,
+          missingMs: state.missingSince ? Date.now() - state.missingSince : 0,
+        });
+        if (want === 'enh' && Date.now() >= state.retryAt) await pointAtEnhanced(source, live);
+        else if (want === 'source') {
+          const why = { pass: 'улучшать нечего', hold: 'улучшать нечего', slow: 'видеокарта не успевает' }[workerState]
+            || 'улучшенный поток пропал, а исходный жив';
+          await pointBack(why, live);
+        }
+      } catch (e) {
+        rememberFailure(e);
+      }
+    });
+  }
+
+  // Для обработчиков панели: вернуть OBS на исходный поток (выключение, перезапуск воркера).
+  const releaseAll = (reason, live) => withLock(() => releaseAllUnlocked(reason, live));
+
+  return { state, tick, withLock, releaseAll, rememberFailure };
 }
 
 module.exports = {
   ENHANCE_SUFFIX, ENHANCE_TARGETS, FALLBACK_AFTER_MS,
-  enhancedName, isEnhancedName, enhanceOptions, parseWorkerLog, obsTarget, workerSummary, streamUrlRe,
+  enhancedName, isEnhancedName, enhanceOptions, enhanceEnv, parseWorkerLog, obsTarget, workerSummary, streamUrlRe,
   createEnhanceObs,
 };

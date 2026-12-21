@@ -40,7 +40,7 @@ import cupy as cp
 import nvvfx
 
 from .colors import BT601, BT709, rgb_to_nv12, yuv420_to_rgb
-from .plan import SLOW_LAG_MS, Planner, goal_short
+from .plan import SOURCE_GAP_SEC, Planner, goal_short, worker_behind
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', stream=sys.stdout)
 log = logging.getLogger('enhance')
@@ -324,6 +324,7 @@ class Session:
         self.fg = None      # (размер, генератор) — плавность под текущий вход
         self.fps = Fraction(30)
         self.last_packet_at = time.monotonic()
+        self.idle_at = time.monotonic()  # когда основной поток последний раз ждал вход
         self.closed = False
         self.last = (None, None, None)  # прошлый кадр для плавности, его метка, время следующего ключевого
 
@@ -433,14 +434,22 @@ class Session:
 
         def reader():
             decode_all = False
+            # Разрыв считаем только по ожиданию источника: время, пока reader сам
+            # стоял в очереди (воркер не успевал) или декодировал, — не в счёт.
+            waited_from = time.monotonic()
+            gap = False
             try:
                 for packet in self.inp.demux(*demux_streams):
                     self.last_packet_at = time.monotonic()
+                    if self.last_packet_at - waited_from > SOURCE_GAP_SEC:
+                        gap = True
                     if packet.dts is None:
+                        waited_from = time.monotonic()
                         continue
                     if packet.stream.type == 'audio':
                         if not put(('a', packet)):
                             return
+                        waited_from = time.monotonic()
                         continue
                     if packet.is_keyframe:
                         size = None
@@ -458,8 +467,10 @@ class Session:
                                 return
                     if decode_all:
                         for frame in packet.decode():
-                            if not put(('v', frame)):
+                            if not put(('v', (frame, gap))):
                                 return
+                            gap = False
+                    waited_from = time.monotonic()
             except Exception as e:  # noqa: BLE001 — передаём в основной поток
                 put(('err', e))
             finally:
@@ -467,7 +478,12 @@ class Session:
 
         threading.Thread(target=reader, daemon=True).start()
         while True:
-            kind, item = q.get()
+            try:
+                kind, item = q.get_nowait()
+            except queue.Empty:
+                # Воркер ждёт вход — значит, успевает: отставание, если оно есть, не его.
+                self.idle_at = time.monotonic()
+                kind, item = q.get()
             if kind == 'end':
                 return
             if kind == 'err':
@@ -512,8 +528,12 @@ class Session:
                 in_size = item
                 planner.idle(in_size, now)
             else:
-                frame = item
+                frame, source_gap = item
                 t_start = now
+                if source_gap:
+                    # Источник молчал и теперь догоняет — его отставание не наше.
+                    clock0 = None
+                    min_lag_ms = None
                 in_size = (frame.width, frame.height)
                 _, route, op = planner.on_frame(in_size, now, float(self.fps))
                 if op is not None:
@@ -544,8 +564,9 @@ class Session:
                     raw_lag = ((now - clock0[0]) - (media_sec - clock0[1])) * 1000
                     min_lag_ms = raw_lag if min_lag_ms is None else min(min_lag_ms, raw_lag)
                     lag_ms = raw_lag - min_lag_ms
-                    if planner.state == 'enhance' and lag_ms > SLOW_LAG_MS:
-                        log.warning('не успеваю: отстаю на %.1f с — отдаю исходный поток', lag_ms / 1000)
+                    if planner.state == 'enhance' and worker_behind(lag_ms, now - self.idle_at):
+                        log.warning('не успеваю: отстаю на %.1f с и %.1f с не ждал вход — отдаю исходный поток',
+                                    lag_ms / 1000, now - self.idle_at)
                         planner.mark_slow(now, in_size)
 
             self.note_state(in_size)

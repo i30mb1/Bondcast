@@ -105,6 +105,8 @@ test('OBS переключился сам — про ссылку молчим; 
   assert.doesNotMatch(render(base), /<addr>/);
   assert.match(render({ ...base, obs: { state: 'not_found' } }), /<addr>Улучшенный эфир http:\/\/srs\/live\/phone_enh\.flv/);
   assert.match(render({ ...base, obs: { state: 'unreachable' } }), /<howto\/>/);
+  // Пока панель переключает OBS (idle), ложной ошибки «не найден» нет.
+  assert.doesNotMatch(render({ ...base, obs: { state: 'idle' } }), /не найден|<addr>/);
   // 1080p — улучшенного потока нет, и ссылку не предлагаем.
   assert.doesNotMatch(render({ ...base, state: 'pass', obs: { state: 'not_found' } }), /<addr>/);
 });
