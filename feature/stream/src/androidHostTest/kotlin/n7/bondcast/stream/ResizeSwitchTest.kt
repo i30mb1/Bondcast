@@ -3,7 +3,9 @@ package n7.bondcast.stream
 import n7.bondcast.stream.ResizeSwitch.Companion.MAIN
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ResizeSwitchTest {
     private val switch = ResizeSwitch()
@@ -49,5 +51,23 @@ class ResizeSwitchTest {
         assertEquals(1, switch.cancel())
         assertEquals(Handover.Drop, switch.onFrame(1, true))
         assertEquals(Handover.Pass, switch.onFrame(MAIN, true))
+    }
+
+    @Test
+    fun `ключевой пришёл перед отказом и смена вышла`() {
+        switch.begin(1)
+        assertEquals(Handover.Switched(MAIN), switch.onFrame(1, true))
+        assertTrue(switch.giveUp(1))
+        assertEquals(1, switch.current)
+        assertEquals(Handover.Pass, switch.onFrame(1, false))
+    }
+
+    @Test
+    fun `после отказа запоздавший ключевой выбрасывается`() {
+        switch.begin(1)
+        assertFalse(switch.giveUp(1))
+        assertNull(switch.next)
+        assertEquals(Handover.Drop, switch.onFrame(1, true))
+        assertEquals(Handover.Pass, switch.onFrame(MAIN, false))
     }
 }

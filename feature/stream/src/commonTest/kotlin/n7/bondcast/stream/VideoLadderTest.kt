@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import n7.bondcast.bonding.LinkInfo
@@ -49,6 +50,7 @@ class VideoLadderTest {
         repeat((seconds * 5).toInt()) {
             nanos += 200_000_000L
             ladder.onSample(nanos, kbps, 0, adapts)
+            advanceTimeBy(200)
             runCurrent()
         }
     }
@@ -79,20 +81,61 @@ class VideoLadderTest {
         assertEquals(listOf(720, 1_080), asked)
     }
 
+    /** Следующие [times] смен не выйдут, дальше — как обычно. */
+    private fun failNext(times: Int) {
+        var left = times
+        answer = { height -> if (left-- > 0) null else VideoSize(height * 16 / 9, height) }
+    }
+
     @Test
-    fun `смена дважды не вышла и до конца сеанса кадр не трогаем`() = runTest {
+    fun `смена не вышла и её повторяют`() = runTest {
+        start()
+        failNext(1)
+        hold(5.0, 250)
+        assertEquals(listOf(720), asked)
+        hold(6.0, 250)
+        assertEquals(listOf(720, 720), asked)
+        assertEquals(listOf(Triple(full, full, "failed"), Triple(full, VideoSize(1280, 720), "down")), events)
+    }
+
+    @Test
+    fun `неудача подъёма не оставляет малый кадр на хорошей сети`() = runTest {
+        start()
+        hold(5.0, 250)
+        failNext(1)
+        hold(600.0, 4_000)
+        assertEquals(listOf(720, 1_080, 1_080), asked)
+        assertEquals(Triple(VideoSize(1280, 720), full, "up"), events.last())
+    }
+
+    @Test
+    fun `смена дважды не вышла и кадр снова полный до конца сеанса`() = runTest {
+        start()
+        hold(10.0, 150)
+        assertEquals(listOf(720, 540), asked)
+        failNext(2)
+        hold(22.0, 450)
+        // 540 → 720 не вышло дважды: лестница сдаётся, но сначала возвращает полный кадр, а не оставляет 540
+        assertEquals(listOf(720, 540, 720, 720, 1_080), asked)
+        assertEquals(Triple(VideoSize(960, 540), full, "up"), events.last())
+        hold(60.0, 150)
+        hold(60.0, 1_000)
+        assertEquals(5, asked.size)
+    }
+
+    @Test
+    fun `неудачи на разных соединениях не копятся`() = runTest {
         start()
         answer = { null }
+        // смену оборвал разрыв, о котором контроллер ещё не знал: неудача пришлась на старое соединение
         hold(5.0, 250)
-        assertEquals(listOf(Triple(full, full, "failed")), events)
-        // лестница ушла ниже — вторая попытка, и та не вышла
-        hold(5.0, 150)
-        assertEquals(listOf(720, 540), asked)
-        assertEquals(2, events.size)
+        ladder.onConnected()
+        hold(5.0, 250)
+        assertEquals(listOf(720, 720), asked)
         answer = { VideoSize(it * 16 / 9, it) }
-        hold(60.0, 1_000)
-        hold(30.0, 150)
-        assertEquals(listOf(720, 540), asked)
+        hold(6.0, 250)
+        assertEquals(listOf(720, 720, 720), asked)
+        assertEquals(Triple(full, VideoSize(1280, 720), "down"), events.last())
     }
 
     @Test

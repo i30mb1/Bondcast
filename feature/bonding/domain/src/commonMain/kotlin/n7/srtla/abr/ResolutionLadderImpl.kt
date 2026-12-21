@@ -19,9 +19,14 @@ internal class ResolutionLadderImpl(
     private var upSince = NEVER
     private var quickSince = NEVER
 
+    /** Цель прошлого замера: снизилась — автобитрейт увидел затор, сеть не спокойна. */
+    private var lastTarget = Int.MAX_VALUE
+
     override val height: Int get() = if (step == 0) gaps[0].upper else gaps[step - 1].lower
 
     override fun onSample(nowNanos: Long, targetKbps: Int, queueMs: Int): Int {
+        val falling = targetKbps < lastTarget
+        lastTarget = targetKbps
         val below = gaps.getOrNull(step)
         if (below != null) {
             downSince = since(downSince, targetKbps < below.downBelowKbps, nowNanos)
@@ -30,9 +35,10 @@ internal class ResolutionLadderImpl(
         }
         val above = gaps.getOrNull(step - 1)
         if (above != null) {
-            val calm = queueMs < timing.upQueueMs
+            // спокойно — очереди в линках нет и автобитрейт не сбавлял: его сброс значит, что сеть уже не несёт (rtt, буфер)
+            val calm = queueMs < timing.upQueueMs && !(falling && timing.upCalmNeedsSteadyTarget)
             upSince = since(upSince, calm && targetKbps >= above.upFromKbps, nowNanos)
-            quickSince = since(quickSince, calm && targetKbps >= above.upFromKbps * timing.upQuickShare, nowNanos)
+            quickSince = since(quickSince, calm && targetKbps > above.upFromKbps * timing.upQuickShare, nowNanos)
             if (held(upSince, timing.upHoldNanos, nowNanos) || held(quickSince, timing.upQuickHoldNanos, nowNanos)) return move(-1)
         }
         return height
@@ -40,6 +46,7 @@ internal class ResolutionLadderImpl(
 
     override fun reset() {
         step = 0
+        lastTarget = Int.MAX_VALUE
         clear()
     }
 

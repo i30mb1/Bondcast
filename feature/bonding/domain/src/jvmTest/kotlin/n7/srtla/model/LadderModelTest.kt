@@ -97,6 +97,7 @@ class LadderModelTest {
         "лестница" to { resolutionLadder(fps = 24) },
         "рывок без очереди" to ladder(*auto, timing = LadderTiming(rushQueueMs = 0)),
         "без рывка у дна" to ladder(*auto.map { it.copy(rushAtOrBelowKbps = 0) }.toTypedArray()),
+        "подъём и на сбросе" to ladder(*auto, timing = LadderTiming(upCalmNeedsSteadyTarget = false)),
         "без быстрого подъёма" to ladder(*auto, timing = LadderTiming(upQuickShare = 1_000.0)),
         "только 1080↔720" to ladder(auto[0]),
         "сразу 1080↔540" to ladder(LadderGap(1_080, 540, 300, 400, 200)),
@@ -107,6 +108,10 @@ class LadderModelTest {
      * Все прогулки со всеми вариантами — для решения, рядом с прежним. Было 21.12.2026 (итог, звук, битых, смен 1080↔720):
      * слабая — без лестницы 51,6 / 85,6 % / 90 с, с лестницей 50,2 / 88,4 % / 72 с / 16,5; с пилой — 61,0 / 89,3 % / 60 с и
      * 62,7 / 95,5 % / 26 с / 11,3; застрявшая — 77,0 и 76,4 / 3,5 смены; камера — 75,6 и 73,0; быстрая — без смен.
+     *
+     * Подъём только при ровной цели (сброс автобитрейта начинает отсчёт заново) и быстрый — строго выше 2× порога, 21.12.2026:
+     * слабая 49,5 / 88,3 % / 72 с / 13,3 смены 1080↔720 (было 16,5); с пилой 62,1 / 96,4 % / 22 с / 6,3 (было 11,3). Итог ниже на
+     * 0,5–0,7, зато переключений OBS на треть-половину меньше, а звука и целых секунд больше.
      */
     @Test
     fun `лестница на прогулках`() {
@@ -127,6 +132,9 @@ class LadderModelTest {
             val now = table.getValue(bad).getValue("лестница")
             assertTrue(now.audio >= was.audio + 2 && now.broken <= was.broken - 15, "${bad.name}: $now\n$was")
         }
+        // сброс автобитрейта — не время идти наверх: на пиле OBS переключается реже
+        val saw = table.getValue(walks[4])
+        assertTrue(saw.getValue("лестница").fullSwitches < saw.getValue("подъём и на сбросе").fullSwitches, "${saw.values}")
         // на хорошей сети кадр не трогаем
         assertEquals(0.0, table.getValue(walks[1]).getValue("лестница").switches)
     }

@@ -30,6 +30,18 @@ internal class ResizeSwitch {
     @Synchronized
     fun cancel(): Int? = next.also { next = null }
 
+    /**
+     * Ждать [encoder] больше не будем. Под тем же замком, что [onFrame]: его ключевой кадр, пришедший в тот же миг, либо уже
+     * сменил кодер, либо после этого будет выброшен — середины, где в эфире он, а рисуют в прежний, нет.
+     * @return true — опоздали отказаться: [encoder] уже в эфире, смена вышла
+     */
+    @Synchronized
+    fun giveUp(encoder: Int): Boolean {
+        if (current == encoder) return true
+        if (next == encoder) next = null
+        return false
+    }
+
     /** Эфир кончился: следующий начнётся со штатного кодера. */
     @Synchronized
     fun reset() {

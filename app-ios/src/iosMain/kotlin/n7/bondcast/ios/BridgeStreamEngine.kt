@@ -34,7 +34,7 @@ internal class BridgeStreamEngine(
 
     // мост без BridgeLiveResize — лестница разрешений на iOS выключена
     override val liveResize: BridgeLiveResizeTract? =
-        (bridge as? BridgeLiveResize)?.let { resize -> BridgeLiveResizeTract(resize) { appliedConfig?.let { VideoSize(it.width, it.height) } } }
+        (bridge as? BridgeLiveResize)?.let { resize -> BridgeLiveResizeTract(resize, full = { appliedConfig?.let { VideoSize(it.width, it.height) } }) }
 
     @Volatile
     private var appliedConfig: BridgeVideoConfig? = null

@@ -112,4 +112,14 @@ class AirSettingsTest {
         assertTrue(StreamSettings(latencyMs = 2_000).hasExpertNumbers)
         assertTrue(tuned.copy(expertMode = false).hasExpertNumbers)
     }
+
+    @Test
+    fun `размер кадра решает приложение пока эксперт его не выбрал`() {
+        assertTrue(StreamSettings().forAir().resolutionByApp)
+        assertTrue(StreamSettings(expertMode = true).forAir().resolutionByApp)
+        // у новичка оставшееся от эксперта разрешение не действует
+        assertTrue(tuned.copy(expertMode = false).forAir().resolutionByApp)
+        assertFalse(tuned.forAir().resolutionByApp)
+        assertFalse(StreamSettings(expertMode = true, width = 1920, height = 1440).forAir().resolutionByApp)
+    }
 }

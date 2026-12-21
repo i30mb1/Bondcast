@@ -91,13 +91,16 @@ internal class LiveResize(private val targets: PictureTargets) {
             Log.i(TAG, "свой кодер ${encoder.id}: ${size.width}x${size.height}, поднят за ${SystemClock.elapsedRealtime() - startedAt} мс")
             encoder.id
         }
-        val done = withTimeoutOrNull(WAIT_MS) { live.first { it == wanted } } != null
+        // отказ — под замком переключателя: ключевой кадр, пришедший между таймаутом и отказом, иначе включил бы новый кодер, а
+        // рисовать мы вернулись бы в прежний, и видео встало бы
+        val done = withTimeoutOrNull(WAIT_MS) { live.first { it == wanted } } != null || switch.giveUp(wanted)
         if (!done) {
             Log.w(TAG, "смена на $height не случилась за $WAIT_MS мс, остаётся прежний")
             backToCurrent(main)
-            switch.cancel()?.let(::retire)
+            retire(wanted)
         }
-        if (done) liveSize else null
+        // не liveSize: onSwitched мог ещё не успеть отметить стык
+        if (done) sizes[wanted] ?: full else null
     }
 
     fun setBitrate(bps: Int) {
