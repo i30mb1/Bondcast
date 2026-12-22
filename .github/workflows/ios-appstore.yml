@@ -1,0 +1,128 @@
+# Сборка для App Store: архив Release, подпись и отправка в App Store Connect. Мак не нужен.
+# Запуск руками: gh workflow run ios-appstore.yml -f upload=true
+# Дальше в App Store Connect сборку выбирают в версии и отправляют на проверку.
+#
+# Подпись облачная: сертификат хранит Apple, в секретах только ключ App Store Connect API
+# (роль Admin — с другими облачная подпись отказывает).
+name: iOS App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Отправить в App Store Connect (иначе только собрать и проверить)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-appstore
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      # До сборки, а не после: без ключа незачем ждать полчаса
+      - name: Проверить секреты
+        if: inputs.upload
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for name in TEAM_ID KEY_ID ISSUER_ID KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Не задан секрет для $name"; exit 1; fi
+          done
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Выбрать Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1); fi
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      # Без подписи: её целиком ставит экспорт ниже, и сертификат разработчика не нужен.
+      # Версия — та же, что у Android; номер сборки — номер запуска, он не повторяется.
+      - name: Архив
+        run: |
+          VERSION=$(awk -F= '{gsub(/[ \r]/,""); v[$1]=$2} END {print v["MAJOR"]"."v["MINOR"]"."v["PATCH"]}' version.properties)
+          echo "Версия $VERSION, сборка $GITHUB_RUN_NUMBER"
+          xcodebuild archive \
+            -project iosApp/Bondcast.xcodeproj \
+            -scheme Bondcast \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath iosApp/build \
+            -archivePath "$RUNNER_TEMP/Bondcast.xcarchive" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee xcodebuild.log | grep -E "error:|\*\* ARCHIVE" || true
+          grep -q "\*\* ARCHIVE SUCCEEDED \*\*" xcodebuild.log
+
+      - name: Проверить архив
+        run: |
+          APP="$RUNNER_TEMP/Bondcast.xcarchive/Products/Applications/Bondcast.app"
+          plutil -lint "$APP/PrivacyInfo.xcprivacy"
+          for key in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion CFBundleIcons DTSDKName; do
+            echo "$key: $(plutil -extract $key json -o - "$APP/Info.plist" 2>/dev/null || plutil -extract $key raw "$APP/Info.plist")"
+          done
+          lipo -archs "$APP/Bondcast"
+          du -sh "$APP"
+          echo "Вложенные библиотеки:"; ls "$APP/Frameworks" 2>/dev/null || echo "нет"
+          echo "API, которые Apple требует объяснить в PrivacyInfo:"
+          nm -u "$APP/Bondcast" | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|mach_absolute_time|statfs|fstatfs|statvfs|fstatvfs|OBJC_CLASS_\$_NSUserDefaults)(\$|$)' || true
+
+      - name: Подписать и отправить
+        if: inputs.upload
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077; printf '%s\n' "$KEY_P8" > "$KEY")
+          OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
+          plutil -create xml1 "$OPTIONS"
+          plutil -insert method -string app-store-connect "$OPTIONS"
+          plutil -insert destination -string upload "$OPTIONS"
+          plutil -insert signingStyle -string automatic "$OPTIONS"
+          plutil -insert teamID -string "$TEAM_ID" "$OPTIONS"
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$OPTIONS"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Bondcast.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$OPTIONS" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Журнал сборки
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
