@@ -79,8 +79,17 @@ internal object BalconyNet {
         )
     })
 
+    /** 13:52–14:34: хорошая сеть раз в минуту-полторы срывается на пару секунд. Каждый срыв — пауза перед добавкой, всё длиннее. */
+    fun stumbles(kbps: Int) = VoiceStudy.Net(900, { seed ->
+        val random = kotlin.random.Random(seed * 53 + 9)
+        val troubles = generateSequence(60.0) { it + 60 + random.nextDouble() * 40 }.takeWhile { it < 900 }.map { it..it + 1.5 + random.nextDouble() }.toList()
+        listOf(cell({ t -> if (troubles.any { t in it }) 1_500.0 else kbps.toDouble() }))
+    })
+
     val nets: Map<String, VoiceStudy.Net> = buildMap {
         put("балкон", walk)
+        put("срывы 15000", stumbles(15_000))
+        put("срывы 9000", stumbles(9_000))
         for (kbps in listOf(170, 500, 1_000, 3_000, 10_000)) for (seconds in listOf(1.0, 2.0, 4.0)) {
             put("замер $seconds сот $kbps", froze(kbps, seconds))
             put("пропал $seconds сот $kbps", died(kbps, seconds))

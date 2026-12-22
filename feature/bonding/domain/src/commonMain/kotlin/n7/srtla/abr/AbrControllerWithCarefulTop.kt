@@ -16,6 +16,10 @@ internal const val USUAL_KBPS = 4_500
  *
  * Добавка, которой не пользуются, снимается: на простой сцене кодер даёт полтора мегабита, и просевшей за это время сети не
  * видно. Оставь потолок наверху — со сложной сценой кодер разом прыгнул бы на десять.
+ *
+ * Сразу после срыва поток мал из-за самой цели, и от простой сцены это не отличить. Потолок тогда тоже снимаем, но, как только
+ * поток дорастёт до обычного, возвращаем туда, где сеть уже держала, без паузы: 22.12.2026 после каждого срыва эфир до пяти минут
+ * шёл на 4500 вместо 6400. Пауза — только для того, что выше.
  */
 internal class AbrControllerWithCarefulTop(
     private val delegate: AbrController,
@@ -35,6 +39,9 @@ internal class AbrControllerWithCarefulTop(
     private var fullSince = 0L
     private var failedNanos = 0L
     private var raiseAfterNanos = 0L
+
+    /** Раньше этого не возвращаемся и к [knownTopKbps]. */
+    private var returnAfterNanos = 0L
     private var waitNanos = FIRST_WAIT_NANOS
 
     init {
@@ -58,7 +65,8 @@ internal class AbrControllerWithCarefulTop(
                 return stepBack(decision, before)
             }
             // споткнулись не на добавке: сеть слабая сейчас, но о том, потянет ли она добавку потом, это ничего не говорит
-            raiseAfterNanos = max(raiseAfterNanos, now + FIRST_WAIT_NANOS)
+            returnAfterNanos = now + FIRST_WAIT_NANOS
+            raiseAfterNanos = max(raiseAfterNanos, returnAfterNanos)
             return decision
         }
         val unused = flow.onSample(sample)?.let { it < usualKbps * UNUSED_SHARE } == true
@@ -71,8 +79,9 @@ internal class AbrControllerWithCarefulTop(
             }
             decision.targetKbps < topKbps -> fullSince = 0L
             fullSince == 0L -> fullSince = now
-            !unused && topKbps < config.maxKbps && now - fullSince >= CALM_NANOS && now >= raiseAfterNanos ->
-                move(min(config.maxKbps, (topKbps * if (topKbps < knownTopKbps) STEP_AGAIN else STEP_UP).toInt()))
+            unused || topKbps >= config.maxKbps || now - fullSince < CALM_NANOS -> Unit
+            now >= raiseAfterNanos -> move(min(config.maxKbps, (topKbps * if (topKbps < knownTopKbps) STEP_AGAIN else STEP_UP).toInt()))
+            topKbps < knownTopKbps && now >= returnAfterNanos -> move(min(min(config.maxKbps, knownTopKbps), (topKbps * STEP_AGAIN).toInt()))
         }
         return decision
     }
@@ -81,6 +90,7 @@ internal class AbrControllerWithCarefulTop(
         lastKbps = startKbps.coerceIn(config.minKbps, config.maxKbps)
         failedNanos = 0L
         raiseAfterNanos = 0L
+        returnAfterNanos = 0L
         waitNanos = FIRST_WAIT_NANOS
         knownTopKbps = 0
         flow.reset()

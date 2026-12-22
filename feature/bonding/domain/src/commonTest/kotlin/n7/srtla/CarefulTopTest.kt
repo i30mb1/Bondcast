@@ -170,4 +170,78 @@ class CarefulTopTest {
         assertEquals(8_000, back.last())
         assertTrue(back.zipWithNext { a, b -> b - a }.max() <= 800, "$back")
     }
+
+    /** Сеть дважды споткнулась на добавке, пауза перед новой попыткой уже 40 с. Верх после срыва — 6400, четыре пятых от 8000. */
+    private fun afterTwoFailures(encoder: (Int) -> Double): Net {
+        val net = Net(auto)
+        net.run(60)
+        repeat(2) {
+            assertEquals(8_000, net.target)
+            net.capacityKbps = 2_000.0
+            net.run(2)
+            net.capacityKbps = 50_000.0
+            if (it == 0) net.run(60)
+        }
+        net.encoder = encoder
+        return net
+    }
+
+    /** 22.12.2026, 14:08:54: 8000 → 2410, цель поднималась медленно, поток был мал из-за неё, и верх на пять минут встал на 4500. */
+    @Test
+    fun `срыв потом медленный подъём и верх возвращается туда где сеть уже держала`() {
+        val net = afterTwoFailures { it * 1.2 }
+        val after = net.run(20)
+        assertEquals(6_400, after.last(), "$after")
+        // а выше — по-прежнему только после паузы
+        assertEquals(6_400, net.run(15).max())
+        assertEquals(8_000, net.run(40).last())
+    }
+
+    @Test
+    fun `срыв и простая сцена — верх обычный и сложная сцена не рвёт эфир`() {
+        val net = afterTwoFailures { min(1_500.0, it * 1.2) }
+        assertTrue(net.run(30).max() <= 4_500, "${net.targets.takeLast(150).max()}")
+        net.capacityKbps = 3_000.0
+        net.encoder = { it * 1.2 }
+        assertTrue(net.run(20).max() <= 4_500)
+    }
+
+    /** Споткнулись уже на обычном битрейте — добавку, как и раньше, берём только через двадцать секунд спокойствия. */
+    @Test
+    fun `сеть не держит и обычный битрейт — к прежнему верху не спешим`() {
+        val net = afterTwoFailures { it * 1.2 }
+        net.run(1)
+        assertTrue(net.target in 800..4_400, "${net.target}")
+        net.capacityKbps = 1_000.0
+        net.run(2)
+        net.capacityKbps = 50_000.0
+        assertTrue(net.run(18).max() <= 4_500, "${net.targets.takeLast(90).max()}")
+    }
+
+    /**
+     * Как 22.12.2026 с 13:52 до 14:34: шесть мегабит сеть держит, а на восьми за несколько секунд рвётся. Больше половины времени эфир
+     * шёл тогда на 4500.
+     */
+    @Test
+    fun `сеть рвётся на восьми мегабитах а между срывами эфир идёт выше обычного`() {
+        val means = (1..10).map { seed ->
+            val net = Net(auto)
+            val random = Random(seed)
+            net.run(20)
+            var high = 0
+            var limit = 3
+            repeat(1_200) {
+                net.run(1)
+                high = if (net.target > 7_000) high + 1 else 0
+                if (high < limit) return@repeat
+                high = 0
+                limit = random.nextInt(1, 10)
+                net.capacityKbps = 1_500.0
+                net.run(random.nextInt(1, 4))
+                net.capacityKbps = 50_000.0
+            }
+            net.targets.average()
+        }
+        assertTrue(means.average() > 5_600, "$means")
+    }
 }
