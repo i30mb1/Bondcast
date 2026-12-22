@@ -3,6 +3,7 @@ package n7.bondcast.camerax
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Handler
+import android.os.SystemClock
 import android.view.Display
 import android.view.OrientationEventListener
 import android.view.Surface
@@ -13,7 +14,8 @@ import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNatural
  *
  * Экран эфира горизонтальный в обе стороны (sensorLandscape), а камера привязана к корпусу: перевернул телефон — кадр вверх
  * ногами и у зрителя. Слушаем именно дисплей: переворот на 180° конфигурацию активити не меняет, и она о нём не узнаёт.
- * Погашенный экран не поворачивается, экран блокировки стоит вертикально — тогда бок подсказывает датчик положения.
+ * Но последнее слово за датчиком положения ([HeldSide]): погашенный экран не поворачивается, а поверх блокировки он может
+ * встать не тем боком и так остаться.
  */
 internal class LandscapeSide(
     private val context: Context,
@@ -26,12 +28,20 @@ internal class LandscapeSide(
 
     private val sensor = object : OrientationEventListener(context) {
         override fun onOrientationChanged(orientation: Int) {
-            val held = heldRotation(orientation) ?: return
-            if (started && displaySide() == null) turnTo(landscapeOf(held, naturalPortrait(), rotation))
+            if (!started) return
+            val side = heldRotation(orientation)?.takeIf { it in landscapeSides(naturalPortrait()) }
+            if (held.see(side, SystemClock.uptimeMillis())) handler.postDelayed(settle, HeldSide.STEADY_MS)
         }
     }
 
-    /** Поворот дисплея в последний раз, когда он был горизонтальным. */
+    private val held = HeldSide()
+    private val settle = Runnable {
+        if (!started) return@Runnable
+        held.settle(SystemClock.uptimeMillis())
+        turn()
+    }
+
+    /** Последний горизонтальный бок. */
     var rotation: Int = landscapeOf(displaySide(), naturalPortrait(), last = null)
         private set
 
@@ -41,32 +51,30 @@ internal class LandscapeSide(
         started = true
         rotation = landscapeOf(displaySide(), naturalPortrait(), rotation)
         displays.registerDisplayListener(this, handler)
-        listenSensor()
+        sensor.enable()
     }
 
     fun stop() {
         started = false
         displays.unregisterDisplayListener(this)
         sensor.disable()
+        handler.removeCallbacks(settle)
+        held.reset()
     }
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId != Display.DEFAULT_DISPLAY || !started) return
-        listenSensor()
-        turnTo(landscapeOf(displaySide(), naturalPortrait(), rotation))
+        if (displayId == Display.DEFAULT_DISPLAY && started) turn()
     }
 
     override fun onDisplayAdded(displayId: Int): Unit = Unit
     override fun onDisplayRemoved(displayId: Int): Unit = Unit
 
-    private fun turnTo(now: Int) {
+    private fun turn() {
+        val now = landscapeOf(held.with(displaySide()), naturalPortrait(), rotation)
         if (now == rotation) return
         rotation = now
         onChanged()
     }
-
-    /** Датчик нужен, только пока дисплей бока не показывает: зря он ест батарею. */
-    private fun listenSensor() = if (displaySide() == null) sensor.enable() else sensor.disable()
 
     /** Поворот дисплея; null — он погашен или стоит вертикально и о том, как держат телефон, не говорит. */
     private fun displaySide(): Int? = displays.getDisplay(Display.DEFAULT_DISPLAY)
