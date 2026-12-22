@@ -34,7 +34,6 @@ import io.github.thibaultbee.streampack.core.elements.processing.video.source.IS
 import io.github.thibaultbee.streampack.core.elements.sources.video.ISurfaceSourceInternal
 import io.github.thibaultbee.streampack.core.elements.sources.video.IVideoSourceInternal
 import io.github.thibaultbee.streampack.core.elements.sources.video.VideoSourceConfig
-import io.github.thibaultbee.streampack.core.elements.utils.extensions.isNaturalToPortrait
 import io.github.thibaultbee.streampack.core.elements.utils.time.Timebase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +57,7 @@ internal class CameraXVideoSource(
     private var config: VideoSourceConfig? = null
 
     private val _isStreamingFlow = MutableStateFlow(false)
-    private val _infoProviderFlow = MutableStateFlow<ISourceInfoProvider>(CameraXSourceInfoProvider(context, cameraId))
+    private val _infoProviderFlow = MutableStateFlow<ISourceInfoProvider>(CameraXSourceInfoProvider(context, cameraId, lastFlip))
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var camera: Camera? = null
@@ -72,6 +71,15 @@ internal class CameraXVideoSource(
     private val lifecycleOwner = SourceLifecycleOwner()
 
     private val revival = CameraRevival(context, camera = { camera }, revive = ::bind)
+
+    private val side = LandscapeSide(context, mainHandler, onChanged = ::applySide)
+
+    /** Горизонтальный поворот, для которого собрана камера. Живёт до следующей сборки: пиксели повёрнуты под него. */
+    private var boundRotation: Int = side.rotation
+
+    /** Насколько кадр перевёрнут относительно собранной камеры: 0 или 180. Читает поток оверлеев. */
+    @Volatile
+    private var flip: Int = lastFlip
 
     private var overlayThread: HandlerThread? = null
     private var overlayEffect: OverlayEffect? = null
@@ -93,6 +101,7 @@ internal class CameraXVideoSource(
         // вкл/выкл PiP и смена местами меняют набор камер — нужен полный ребинд
         CameraControlBus.onPipChanged = { mainHandler.post { bind() } }
         revival.start()
+        mainHandler.post { side.start() }
         bind()
     }
 
@@ -101,7 +110,10 @@ internal class CameraXVideoSource(
         revival.stop()
         CameraXPreviewBus.clear(this)
         CameraControlBus.release(this)
-        mainHandler.post { unbind() }
+        mainHandler.post {
+            side.stop()
+            unbind()
+        }
     }
 
     // Пересобирать камеру тут не нужно, даже если сменилась только частота: StreamPack зовёт
@@ -125,6 +137,7 @@ internal class CameraXVideoSource(
         CameraXPreviewBus.clear(this)
         CameraControlBus.release(this)
         mainHandler.post {
+            side.stop()
             unbind()
             lifecycleOwner.destroy()
             overlayEffect?.close()
@@ -173,10 +186,9 @@ internal class CameraXVideoSource(
                 // Поворот фиксируем, чтобы кадр не крутился вслед за устройством, но фиксируем
                 // именно в landscape, а не в ROTATION_0: у телефона натуральная ориентация
                 // портретная, поэтому ROTATION_0 — это ПОРТРЕТ, и энкодерный кадр уезжал на 90°
-                // относительно эфира. Видно было по превью на экране: оно targetRotation не задаёт,
-                // берёт текущий поворот дисплея (ROTATION_90) и рисует правильно, а энкодер с
-                // ROTATION_0 — повёрнуто.
-                val landscapeRotation = landscapeRotation()
+                // относительно экрана. Каким из двух горизонтальных боков держат телефон сейчас,
+                // говорит LandscapeSide; перевернут позже — довернём без пересборки, см. applySide().
+                val landscapeRotation = side.rotation
                 val encoderUseCase: UseCase = if (pip) {
                     VideoCapture.Builder(EncoderVideoOutput(encoder))
                         .setResolutionSelector(resolutionSelector)
@@ -199,7 +211,8 @@ internal class CameraXVideoSource(
                 // Превью экрана держим в сессии всегда, даже когда экран погашен: добавить или убрать
                 // его — значит пересобрать камеру, а это 2,6 с без картинки в эфире на каждое
                 // включение экрана. Пустует не сессия, а поверхность: см. CameraXPreviewBus.onScreenShown.
-                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector).withFrameRate(useCaseFrameRate).build()
+                val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector)
+                    .setTargetRotation(landscapeRotation).withFrameRate(useCaseFrameRate).build()
                 showOnScreen(displayPreview)
 
                 val useCases = listOf(encoderUseCase, displayPreview)
@@ -213,7 +226,7 @@ internal class CameraXVideoSource(
                 val effects = listOf(overlayEffect())
 
                 if (pip) {
-                    bindPip(cameraProvider, concurrentCombo!!, useCases, effects, size, useCaseFrameRate)
+                    bindPip(cameraProvider, concurrentCombo!!, useCases, effects, size, useCaseFrameRate, landscapeRotation)
                     return@addListener
                 }
 
@@ -250,11 +263,10 @@ internal class CameraXVideoSource(
                     // новый источник обязан очистить старую камеру (открыть две сразу нельзя) — здесь
                     // unbindAll() уместен; опасен именно teardown старого источника, см. unbind()
                     cameraProvider.unbindAll()
+                    onUnbound(landscapeRotation)
                     lifecycleOwner.resume()
                     val camera = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, sessionConfig)
                     this.camera = camera
-                    // вышли из PiP — дальше unbind() снова работает точечно
-                    concurrentCamera = null
                     CameraControlBus.onPipLayoutChanged = null
                     boundUseCases = useCases
                     CameraControlBus.publishCamera(this, camera)
@@ -264,10 +276,44 @@ internal class CameraXVideoSource(
         }
     }
 
+    /**
+     * Телефон перевернули на другой горизонтальный бок. Камеру не пересобираем: кадр эфира доворачивает GL-проход StreamPack,
+     * превью — сам экран ([ScreenPicture]), а бейджи и врезка, которые CameraX уже впечатал в кадр, рисуются с поправкой на это.
+     *
+     * Менять `targetRotation` у превью на ходу бесполезно: вьюфайндер остаток поворота видит, но к картинке не применяет
+     * (проверено на A024, camera-compose 1.7.0-alpha03).
+     */
+    private fun applySide() {
+        val degrees = flipDegrees(boundRotation, side.rotation) ?: return bind()
+        if (degrees == flip) return
+        Log.i(TAG, "side rotation=${side.rotation} bound=$boundRotation flip=$degrees")
+        publishFlip(degrees)
+        CameraXPreviewBus.onTurned(this)
+    }
+
+    /**
+     * Прежняя камера снята, следующая соберётся сразу под [rotation]. Раньше доворот не снимать: прежняя успела бы отдать кадр
+     * без него, и он, вверх ногами, стоял бы у зрителя всю пересборку.
+     */
+    private fun onUnbound(rotation: Int) {
+        // из PiP вышли — дальше unbind() снова работает точечно
+        concurrentCamera = null
+        boundRotation = rotation
+        publishFlip(0)
+    }
+
+    private fun publishFlip(degrees: Int) {
+        flip = degrees
+        lastFlip = degrees
+        // каждый раз новый объект: StreamPack перечитает доворот, даже если прошлую смену пропустил, пока менял источник
+        _infoProviderFlow.value = CameraXSourceInfoProvider(context, cameraId, degrees)
+        applyPipComposition(CameraControlBus.pipLayout.value)
+    }
+
     /** Повторный вызов просит у экрана новую поверхность, камера при этом работает дальше. */
     private fun showOnScreen(preview: Preview) {
         preview.setSurfaceProvider(mainExecutor) { request ->
-            CameraXPreviewBus.offer(this, request, renew = { showOnScreen(preview) })
+            CameraXPreviewBus.offer(this, ScreenPicture(request, upsideDown = flip != 0), renew = { showOnScreen(preview) })
         }
     }
 
@@ -304,6 +350,7 @@ internal class CameraXVideoSource(
         effects: List<CameraEffect>,
         size: Size,
         frameRate: Range<Int>?,
+        rotation: Int,
     ) {
         val layout = CameraControlBus.pipLayout.value.coerced()
         val mainLens = if (layout.mainIsBack) CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT
@@ -324,7 +371,7 @@ internal class CameraXVideoSource(
             .sortedByDescending { it.lensFacing == mainLens }
             .mapIndexed { index, info ->
                 val isMain = index == 0
-                val composition = if (isMain) CompositionSettings.DEFAULT else layout.insetComposition()
+                val composition = if (isMain) CompositionSettings.DEFAULT else layout.insetComposition(flip = 0)
                 ConcurrentCamera.SingleCameraConfig(
                     CameraSelector.Builder().requireLensFacing(info.lensFacing).build(),
                     group,
@@ -335,6 +382,7 @@ internal class CameraXVideoSource(
 
         runCatching {
             provider.unbindAll()
+            onUnbound(rotation)
             lifecycleOwner.resume()
             val concurrent = provider.bindToLifecycle(configs)
             concurrentCamera = concurrent
@@ -356,8 +404,9 @@ internal class CameraXVideoSource(
      * [CompositionSettings] считает от центра кадра (-1..1, Y вверх), а [PipLayout] от левого
      * верхнего угла (0..1, Y вниз); без пересчёта врезка уезжает мимо рамки-хвата в превью.
      */
-    private fun PipLayout.insetComposition(): CompositionSettings = CompositionSettings.Builder()
-        .setOffset(ndcCenterX(), ndcCenterY())
+    private fun PipLayout.insetComposition(flip: Int): CompositionSettings = CompositionSettings.Builder()
+        // кадр потом перевернётся целиком вместе с врезкой — кладём её в противоположный угол
+        .setOffset(if (flip == 0) ndcCenterX() else -ndcCenterX(), if (flip == 0) ndcCenterY() else -ndcCenterY())
         .setScale(scale, scale)
         .setZOrder(1)
         // скругление и рамку рисует сам CameraX — они попадают в эфир, а не только на экран
@@ -371,7 +420,7 @@ internal class CameraXVideoSource(
         val concurrent = concurrentCamera ?: return
         val safe = layout.coerced()
         runCatching {
-            concurrent.setCompositionSettings(listOf(CompositionSettings.DEFAULT, safe.insetComposition()))
+            concurrent.setCompositionSettings(listOf(CompositionSettings.DEFAULT, safe.insetComposition(flip)))
         }.onFailure { Log.w(TAG, "setCompositionSettings failed: $it") }
     }
 
@@ -391,10 +440,6 @@ internal class CameraXVideoSource(
         lifecycleOwner.pause()
         camera = null
     }
-
-    /** Поворот, при котором кадр горизонтальный. У планшетов натуральная ориентация уже landscape. */
-    private fun landscapeRotation(): Int =
-        if (context.isNaturalToPortrait) Surface.ROTATION_90 else Surface.ROTATION_0
 
     private fun overlayEffect(): OverlayEffect {
         overlayEffect?.let { return it }
@@ -418,7 +463,7 @@ internal class CameraXVideoSource(
                 OverlayFrame(
                     overlayCanvas.wrap(canvas),
                     OverlaySize(frame.size.width, frame.size.height),
-                    frame.rotationDegrees,
+                    (frame.rotationDegrees + flip) % 360,
                     frame.isMirroring,
                 ),
             )
@@ -433,6 +478,10 @@ internal class CameraXVideoSource(
 
     private companion object {
         const val TAG = "CameraXSource"
+
+        /** Доворот кадра, который сейчас в эфире. При смене камеры новый источник начинает с него: прежний ещё дорисовывает. */
+        @Volatile
+        var lastFlip = 0
 
         // доли от половины меньшей стороны врезки, а не пиксели — врезка масштабируется вместе с рамкой
         const val INSET_CORNER_RATIO = 0.08f

@@ -5,10 +5,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** @param upsideDown телефон перевернули уже после сборки камеры, и кадр надо развернуть при показе. */
+public data class ScreenPicture(public val request: SurfaceRequest, public val upsideDown: Boolean)
+
 public object CameraXPreviewBus {
 
-    private val _request = MutableStateFlow<SurfaceRequest?>(null)
-    public val request: StateFlow<SurfaceRequest?> = _request.asStateFlow()
+    private val _picture = MutableStateFlow<ScreenPicture?>(null)
+    public val picture: StateFlow<ScreenPicture?> = _picture.asStateFlow()
 
     private var owner: Any? = null
     private var renew: () -> Unit = {}
@@ -21,15 +24,20 @@ public object CameraXPreviewBus {
      * прежнюю, уже закрытую поверхность, и превью замирает до смены камеры.
      */
     fun onScreenShown() {
-        if (_request.value?.isServiced == true) renew()
+        if (_picture.value?.request?.isServiced == true) renew()
+    }
+
+    /** Телефон перевернули: показывать кадр надо иначе, а способ показа меняется только вместе с поверхностью. */
+    fun onTurned(source: Any) {
+        if (owner === source) renew()
     }
 
     /** @param renew попросить у камеры новую поверхность взамен этой. */
     @Synchronized
-    fun offer(source: Any, request: SurfaceRequest, renew: () -> Unit) {
+    fun offer(source: Any, picture: ScreenPicture, renew: () -> Unit) {
         owner = source
         this.renew = renew
-        _request.value = request
+        _picture.value = picture
     }
 
     /** Источник закончил. При смене камеры старый делает это уже после того, как новый отдал своё превью. */
@@ -38,6 +46,6 @@ public object CameraXPreviewBus {
         if (owner !== source) return
         owner = null
         renew = {}
-        _request.value = null
+        _picture.value = null
     }
 }

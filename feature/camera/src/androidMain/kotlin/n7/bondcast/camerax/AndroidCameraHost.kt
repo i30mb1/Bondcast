@@ -5,6 +5,7 @@ import android.view.SurfaceView
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.Camera
 import androidx.camera.core.NightModeIndicator
+import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Observer
@@ -99,22 +101,34 @@ public object AndroidCameraHost : CameraHost {
             return
         }
 
-        val surfaceRequest by CameraXPreviewBus.request.collectAsState()
+        val picture by CameraXPreviewBus.picture.collectAsState()
         // Складной раскрыли/сложили, окно поменяло размер, экран включили: поверхность превью просим
         // заново, иначе CameraX продолжает отдавать кадр в старую и на экране чёрное.
         val configuration = LocalConfiguration.current
         LaunchedEffect(configuration.screenWidthDp, configuration.screenHeightDp) { CameraXPreviewBus.onScreenShown() }
-        surfaceRequest?.let { request ->
+        picture?.let { (request, upsideDown) ->
             Box(modifier = modifier, contentAlignment = Alignment.Center) {
                 Box(modifier = Modifier.aspectRatio(aspectRatio)) {
-                    CameraXViewfinder(
-                        surfaceRequest = request,
-                        modifier = Modifier.fillMaxSize(),
-                        // встроенные жесты вьюфайндера (camera-compose 1.7) — учитывают sensor-to-buffer
-                        // трансформ (crop/поворот/зеркало), в отличие от прежней ручной обвязки
-                        isTapToFocusEnabled = gesturesEnabled,
-                        isPinchToZoomEnabled = gesturesEnabled,
-                    )
+                    // встроенные жесты вьюфайндера (camera-compose 1.7) — учитывают sensor-to-buffer
+                    // трансформ (crop/поворот/зеркало), в отличие от прежней ручной обвязки
+                    if (upsideDown) {
+                        // SurfaceView вращать нельзя, поэтому TextureView; он дороже, и живёт только пока телефон перевёрнут.
+                        // Касания поворачиваются вместе с картинкой: фокус и зум попадают куда надо.
+                        CameraXViewfinder(
+                            surfaceRequest = request,
+                            modifier = Modifier.fillMaxSize().rotate(180f),
+                            implementationMode = ImplementationMode.EMBEDDED,
+                            isTapToFocusEnabled = gesturesEnabled,
+                            isPinchToZoomEnabled = gesturesEnabled,
+                        )
+                    } else {
+                        CameraXViewfinder(
+                            surfaceRequest = request,
+                            modifier = Modifier.fillMaxSize(),
+                            isTapToFocusEnabled = gesturesEnabled,
+                            isPinchToZoomEnabled = gesturesEnabled,
+                        )
+                    }
                 }
             }
         }

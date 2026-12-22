@@ -18,10 +18,14 @@ import io.github.thibaultbee.streampack.core.elements.processing.video.source.IS
  * (SurfaceOutput.calculateInvertedTextureTransform). Если сообщить сенсорные 90°, он вычтет поворот,
  * которого в матрице нет, и картинка уедет на -90°. Зеркало фронталки CameraX применяет сам — по той
  * же причине [isMirror] = false.
+ *
+ * @param flipDegrees 180, если телефон перевернули на другой бок уже после сборки камеры, см. [LandscapeSide]. Доворачивает
+ * StreamPack в своём GL-проходе — сразу, без пересборки камеры, которая стоила бы 2,6 с без картинки.
  */
 internal class CameraXSourceInfoProvider(
     context: Context,
     cameraId: String,
+    private val flipDegrees: Int = 0,
 ) : ISourceInfoProvider {
 
     private val characteristics = runCatching {
@@ -39,8 +43,8 @@ internal class CameraXSourceInfoProvider(
 
     override val isMirror: Boolean = false
 
-    // кадр приходит развёрнутым и незеркальным — доворачивать нечего
-    override fun getRelativeRotationDegrees(targetRotation: Int, requiredMirroring: Boolean): Int = 0
+    // кадр приходит развёрнутым и незеркальным — доворачиваем только переворот телефона
+    override fun getRelativeRotationDegrees(targetRotation: Int, requiredMirroring: Boolean): Int = flipDegrees
 
     override fun getSurfaceSize(targetResolution: Size): Size = targetResolution
 }
