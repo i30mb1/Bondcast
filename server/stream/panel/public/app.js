@@ -494,6 +494,11 @@ function portStepHtml({ port, proto, label, optional, note }) {
   // («OBS не запущен или в нём выключен WebSocket»), и он уже лежит в раскрывашке.
   if (optional) return compactStepHtml('', escapeHtml(`Необязательно: ${note}`), recheckBtn, obsExtras);
   const dx = diagnoseClosed({ port, proto }, data, latestPortResults);
+  // Телефон сам пойдёт дома коротким путём, поэтому закрытый снаружи порт — не поломка, а «на улице пока нельзя».
+  if (dx.scope !== 'local' && phonePicksAddress()) {
+    return stepHtml(dot('wait'), 'Дома работает, на улице — ещё нет', escapeHtml(`Порт ${port}/${protoLabel}. ${dx.hint}`),
+      obsExtras + (dx.actions || '') + (dx.howto || ''), recheckBtn);
+  }
   // Если причина не на этой машине, а дома по Wi-Fi всё заработает и так — это
   // первая кнопка: один щелчок вместо похода в роутер.
   const lanEscape = dx.scope !== 'local' && activeFlowId !== 'invite' && availableScopes().includes('lan')
@@ -1402,7 +1407,16 @@ function availableScopes() {
   return ['lan', 'internet'].filter((scope) => hostsForScope(scope).length > 0);
 }
 
+// Код для Bondcast несёт оба адреса, и телефон сам решает, дома он или на улице, — спрашивать об этом человека незачем.
+// Второго адреса в коде нет, пока не известен пароль данных об эфире (см. bondcast-link.js): тогда выбор остаётся.
+// Другим приложениям адрес вписывают руками, и он там один — им выбор тоже нужен.
+function phonePicksAddress() {
+  if (activeFlowId !== 'bondcast' || availableScopes().length < 2) return false;
+  return /&home=/.test(hostsForScope('internet')[0].bondcastUri);
+}
+
 function effectiveNetMode() {
+  if (phonePicksAddress()) return 'internet';
   const available = availableScopes();
   if (!available.length) return netMode;
   return available.includes(netMode) ? netMode : available[0];
@@ -1425,22 +1439,21 @@ function setNetMode(mode) {
   renderFlowList();
 }
 
-// Код несёт оба адреса, и приложение выбирает само. Без пароля данных об эфире второго адреса в коде
-// нет — тогда и обещать нечего. С другим приложением код ни при чём: там адрес вписывают руками.
-function netModeNote(mode) {
-  const host = hostsForScope(mode)[0];
-  const both = activeFlowId === 'bondcast' && host && /&(home|outside)=/.test(host.bondcastUri);
-  if (mode === 'lan') return both ? 'Дома — сразу, на улице — как откроешь порт на роутере. Код тот же' : 'Только дома: телефон и компьютер — в одной Wi-Fi';
-  return both ? 'На улице и дома: телефон сам выберет короткий путь' : '';
+// Чей код показать. Новому приложению всё равно, старое знает только главный адрес кода: пока порт снаружи закрыт,
+// внешний не ответил бы ему и дома.
+function codeHost() {
+  const port = latestPortResults.find((r) => r.meta.port === 5000);
+  const closed = port && !port.data.error && !port.data.reachable;
+  return phonePicksAddress() && closed ? hostsForScope('lan')[0] : activeHost();
 }
 
 // Переключатель режима — первым шагом чек-листа. Если внешний адрес неизвестен
 // (или, наоборот, машина смотрит в интернет напрямую и локального нет), выбирать
 // нечего — шаг не рисуем.
 function netModeStepHtml() {
-  if (availableScopes().length < 2) return '';
+  if (availableScopes().length < 2 || phonePicksAddress()) return '';
   const mode = effectiveNetMode();
-  return stepHtml(NUM, 'Откуда подключается телефон', netModeNote(mode), `
+  return stepHtml(NUM, 'Откуда подключается телефон', mode === 'lan' ? 'Только дома: телефон и компьютер — в одной Wi-Fi' : '', `
     <div class="seg" style="margin-top:8px">
       <button type="button" data-netmode="lan" class="${mode === 'lan' ? 'active' : ''}">Дома, по Wi-Fi</button>
       <button type="button" data-netmode="internet" class="${mode === 'internet' ? 'active' : ''}">Через интернет</button>
@@ -1591,7 +1604,8 @@ function bondcastFlowBody() {
   const finalStep = `
     <div class="flow-step flow-step-final">
       <div class="flow-step-final-head">${NUM}<b>Наведи телефон на код</b></div>
-      <img class="qr" src="${host.qrDataUrl}" alt="Код для подключения" />
+      <img class="qr" src="${codeHost().qrDataUrl}" alt="Код для подключения" />
+      ${phonePicksAddress() ? '<div class="row-meta" style="text-align:center">Один код и для дома, и для улицы</div>' : ''}
       <div class="row-meta" style="text-align:center">Bondcast → Настройки → камера → «Стримить»</div>
       <div>
         <label class="field-label" for="streamName">Имя стрима</label>
