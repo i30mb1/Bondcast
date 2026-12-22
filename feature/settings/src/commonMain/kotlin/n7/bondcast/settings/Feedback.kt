@@ -17,7 +17,7 @@ internal fun StreamSettings.secretsForLog(): List<String> =
  */
 internal fun StreamSettings.summaryForMail(): String = buildString {
     val air = forAir()
-    appendLine("режим: " + if (expertMode) "эксперт" else "авто, числа выбирает приложение")
+    appendLine("режим: " + if (expertMode) "вручную" else "авто, числа выбирает приложение")
     appendLine("видео: ${air.width}x${air.height}@${air.fps}, ${air.videoCodec.name}, ${air.videoBitrateKbps} кбит/с" + if (air.abrEnabled) ", ABR" else "")
     appendLine("задержка SRT: ${air.latencyMs} мс")
     val target = when {

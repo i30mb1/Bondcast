@@ -39,7 +39,7 @@
     <string name="settings_preset_outdoor">🌳 %1$d</string>
 
     <string name="settings_mode_novice">Авто</string>
-    <string name="settings_mode_expert">Эксперт</string>
+    <string name="settings_mode_expert">Вручную</string>
 
     <string name="settings_bonding_label">Бондинг</string>
     <string name="settings_bonding_info">Собирает Wi-Fi и сотовую в одну пати: пакеты бегут по всем сетям сразу, и если одна прилегла отдохнуть — остальные тащат.\n\nКогда включать:\n• стрим на ходу, где сеть скачет\n• есть две-три сети сразу (Wi-Fi + SIM)\n\nВидео уходит на srtla_rec, а не напрямую на SRT-порт. Дома можно и не включать.</string>
@@ -107,7 +107,7 @@
     <string name="settings_host_short_label">Адрес сервера</string>
     <string name="settings_stream_name_text">Под этим именем эфир виден в панели</string>
     <string name="settings_telemetry_novice_text">Графики связи и нагрева — у тебя в панели</string>
-    <string name="settings_novice_auto_hint">Качество картинки приложение выбирает само. Твои числа из «Эксперта» сохранены и вернутся вместе с ним.</string>
+    <string name="settings_novice_auto_hint">Качество картинки приложение выбирает само. Твои числа сохранены и вернутся в режиме «Вручную».</string>
     <string name="settings_one_network_hint">Так эфир идёт через одну сеть. Чтобы Wi-Fi и сотовая работали вместе, отсканируй QR-код в панели сервера.</string>
     <string name="settings_twitch_login_needed">Чтобы стримить в Twitch, войди в аккаунт</string>
     <string name="server_not_set">Сервер ещё не подключён</string>

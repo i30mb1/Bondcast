@@ -39,7 +39,7 @@
     <string name="settings_preset_outdoor">🌳 %1$d</string>
 
     <string name="settings_mode_novice">Auto</string>
-    <string name="settings_mode_expert">Expert</string>
+    <string name="settings_mode_expert">Manual</string>
 
     <string name="settings_bonding_label">Bonding</string>
     <string name="settings_bonding_info">Teams up Wi-Fi and cellular into one party: packets run down every network at once, so if one takes a nap, the others carry the weight.\n\nTurn it on when:\n• you're streaming on the move and the network is flaky\n• you've got two or three networks at once (Wi-Fi + SIM)\n\nVideo goes to srtla_rec instead of straight to the SRT port. At home, you can probably skip it.</string>
@@ -107,7 +107,7 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_host_short_label">Server address</string>
     <string name="settings_stream_name_text">The stream is shown under this name in the panel</string>
     <string name="settings_telemetry_novice_text">Connection and heat charts, in your panel</string>
-    <string name="settings_novice_auto_hint">The app picks the picture quality itself. Your Expert numbers are kept and come back with it.</string>
+    <string name="settings_novice_auto_hint">The app picks the picture quality itself. Your own numbers are kept and come back in Manual.</string>
     <string name="settings_one_network_hint">This way the stream uses one network. To use Wi-Fi and cellular together, scan the QR code in the server panel.</string>
     <string name="settings_twitch_login_needed">Sign in to your account to stream to Twitch</string>
     <string name="server_not_set">No server connected yet</string>
