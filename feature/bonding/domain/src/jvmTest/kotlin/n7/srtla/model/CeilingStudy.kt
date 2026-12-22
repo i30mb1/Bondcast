@@ -33,6 +33,17 @@ internal object CeilingStudy {
         listOf(wifi({ if (it < 70) 20_000.0 else maxOf(50.0, 20_000 * Math.pow(0.4, it - 70)) }), LinkSpec("cell", 30, 20, 0.001, 60_000, { cellKbps.toDouble() }))
     })
 
+    /** У сотовой честный долгий ответ, [oneWayMs] в одну сторону, а скорость хорошая. Wi-Fi рядом и пропал на [seconds] секунд. */
+    private fun farCell(oneWayMs: Int, seconds: Int) = VoiceStudy.Net(75, { s ->
+        val at = moment(s) - 30
+        listOf(wifi(dead = { it in at..at + seconds }), LinkSpec("cell", oneWayMs, 15 + oneWayMs / 5, 0.002, 60_000, { 10_000.0 }))
+    })
+
+    /** Старт через обе сети, сервер далеко. */
+    private fun farStart(oneWayMs: Int, kbps: Int) = VoiceStudy.Net(20, {
+        listOf(LinkSpec("wifi", oneWayMs, 5, 0.0, 60_000, { 20_000.0 }), LinkSpec("cell", oneWayMs + 30, 21 + oneWayMs / 5, 0.001, 60_000, { kbps.toDouble() }))
+    })
+
     /** Раз в 6–20 секунд сеть замирает на 0,3–1,5 с. */
     private fun hiccups(seed: Int, seconds: Int, kbps: Double): LinkSpec {
         val random = kotlin.random.Random(seed * 53 + 1)
@@ -109,6 +120,8 @@ internal object CeilingStudy {
         "замирает раз в 12 с" to stalls(12), "замирает раз в 18 с" to stalls(18), "замирает раз в 45 с" to stalls(45),
         "2500 и 200" to swing(330, 45 to 2_500, 10 to 200), "600 и 4000" to swing(300, 10 to 600, 10 to 4_000),
         "ступени 200-2000" to steps(200, 2_000), "ступени 800-5000" to steps(800, 5_000),
+        "далёкая 150 пропал 4" to farCell(150, 4), "далёкая 300 пропал 4" to farCell(300, 4), "далёкая 300 пропал 20" to farCell(300, 20),
+        "далёкий старт 150, 5000" to farStart(150, 5_000), "далёкий старт 300, 5000" to farStart(300, 5_000), "далёкий старт 300, 170" to farStart(300, 170),
         "старт 1000" to flat(1_000, 12), "старт 2000" to flat(2_000, 12), "старт 3000" to flat(3_000, 12),
         "старт 5000" to flat(5_000, 12), "старт 10000" to flat(10_000, 12), "старт WiFi" to VoiceStudy.Net(12, { listOf(wifi()) }),
     ) + BalconyNet.nets

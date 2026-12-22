@@ -17,11 +17,12 @@ class BalconyModelTest {
             "%s: звук %.2f%%, %.0f кбит/с, стоит %.1f с, очередь %.0f мс, снижений %.1f в минуту".format(name, audio, kbps, frozenSec, queueMs, cuts)
     }
 
-    private fun sum(name: String): Sum {
-        val net = BalconyNet.nets.getValue(name)
+    private fun sum(name: String, kind: String = "послушный"): Sum {
+        val net = CeilingStudy.nets.getValue(name)
+        val encoder = CeilingStudy.encoders.getValue(kind)
         val pool = Executors.newFixedThreadPool(4)
         try {
-            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, { _, _ -> PhoneEncoder.obedient }, 8_000, null, seed) }) }
+            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, encoder, 8_000, null, seed, CeilingStudy.rigOf(kind)) }) }
             return Sum(name, net.seconds, runs.map { it.get() }).also(::println)
         } finally {
             pool.shutdown()
@@ -55,6 +56,15 @@ class BalconyModelTest {
             val now = sum(name)
             assertTrue(now.audio > 99.9 && now.frozenSec < 1.2, "$now")
         }
+    }
+
+    /** Долгий ответ — ещё не очередь. С пределом 100 мс картинка стояла 3,7 и 9,3 с вместо 1,9 и 5,2. */
+    @Test
+    fun `далёкая быстрая сотовая подхватывает эфир без разгона с нуля`() {
+        val short = sum("далёкая 300 пропал 4", "iPhone")
+        assertTrue(short.audio > 99.9 && short.frozenSec < 2.6, "$short")
+        val long = sum("далёкая 300 пропал 20", "iPhone")
+        assertTrue(long.audio > 99.9 && long.frozenSec < 6.5, "$long")
     }
 
     private companion object {
