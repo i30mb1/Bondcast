@@ -272,7 +272,7 @@ internal class VoiceModel(
                     rateBytes[id] = linkBytes[id]
                 }
                 if (startMs != Int.MAX_VALUE && ms > startMs + 400) {
-                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
+                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos), scheduler.isSpare(it)) })
                     if (ms % rig.statsEveryMs == 0) stats = Stats(rttMs.toInt().coerceAtLeast(1), if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0, confirmedBytes, losses, senderDrops)
                     val buffer = stats.bufferMs
                     val sample = AbrSample(

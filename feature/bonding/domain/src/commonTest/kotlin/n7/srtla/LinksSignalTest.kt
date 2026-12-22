@@ -62,4 +62,31 @@ class LinksSignalTest {
         signal.update(listOf(wifi.copy(queueMs = 0), cell.copy(kbps = 100, queueMs = 900)))
         assertTrue(signal.queueMs < 40, "${signal.queueMs}")
     }
+
+    /** 22.12.2026, 13:38:44: в запасную попало 88 кбит/с, её старая очередь дала в среднем 376 мс, и битрейт упал с 4137 до 1056. */
+    @Test
+    fun `очередь запасной не в счёт пока рабочая свободна`() {
+        val signal = LinksSignal()
+        signal.update(listOf(wifi.copy(kbps = 3_456, queueMs = 4), cell.copy(kbps = 88, queueMs = 14_968, spare = true)))
+        assertEquals(4, signal.queueMs)
+        // 13:45:54, наоборот: запас — Wi-Fi, а поток несёт сотовая
+        signal.update(listOf(wifi.copy(kbps = 141, queueMs = 5_087, spare = true), cell.copy(kbps = 5_179, queueMs = 42)))
+        assertEquals(42, signal.queueMs)
+    }
+
+    @Test
+    fun `очередь запасной в счёт когда рабочая не справляется`() {
+        val signal = LinksSignal()
+        val spare = cell.copy(kbps = 1_000, queueMs = 1_000, spare = true)
+        signal.update(listOf(wifi.copy(kbps = 1_000, queueMs = 600), spare))
+        assertEquals(800, signal.queueMs)
+        // только что ушла в запас, а до того несла почти всё: перегрузка настоящая
+        signal.update(listOf(wifi.copy(kbps = 1_000, queueMs = 0), spare))
+        assertEquals(500, signal.queueMs)
+        // рабочая пропала или сама стоит на нуле
+        signal.update(listOf(wifi.copy(alive = false), spare))
+        assertEquals(1_000, signal.queueMs)
+        signal.update(listOf(spare))
+        assertEquals(1_000, signal.queueMs)
+    }
 }

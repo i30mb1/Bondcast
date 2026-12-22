@@ -551,4 +551,4 @@ public class StreamController(
 
 private val StreamSettings.limits get() = StreamLimits(videoBitrateKbps, minVideoBitrateKbps, latencyMs, abrEnabled)
 
-private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs)
+private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs, spare)

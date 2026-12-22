@@ -1,7 +1,7 @@
 package n7.srtla.abr
 
-/** Линк глазами автобитрейта: отвечает ли он, сколько несёт и какая в нём накопилась очередь. */
-public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0)
+/** Линк глазами автобитрейта: отвечает ли он, сколько несёт, какая в нём накопилась очередь и не в запасе ли он. */
+public data class LinkLoad(val id: Int, val alive: Boolean, val kbps: Int, val queueMs: Int = 0, val spare: Boolean = false)
 
 /**
  * Что линки говорят о перегрузке. RTT соединения при бондинге слеп: служебный пакет уходит по самому
@@ -17,7 +17,10 @@ public class LinksSignal {
     public var lostShare: Double = 0.0
         private set
 
-    /** Очередь в линках, взвешенная по потоку: занят один медленный на 5 % — это ещё не перегрузка. */
+    /**
+     * Очередь в линках, взвешенная по потоку: занят один медленный на 5 % — это ещё не перегрузка. Запасной с хвостом от прошлой
+     * заминки не в счёт, пока рабочий свободен, а сам он везёт крохи: 22.12.2026 очередь в 15 с на 2 % потока вчетверо уронила битрейт.
+     */
     public var queueMs: Int = 0
         private set
 
@@ -40,7 +43,9 @@ public class LinksSignal {
             if (link.alive) carried[link.id] = maxOf(link.kbps.toDouble(), (carried[link.id] ?: 0.0) * CARRIED_DECAY)
         }
         freeLink = links.count { it.alive } > 1 && links.any { it.alive && it.queueMs < FREE_QUEUE_MS }
-        val alive = links.filter { it.alive && it.kbps > 0 }
+        // сколько везут рабочие без очереди. Заметная доля у запасного — он только что нёс поток, и его очередь настоящая
+        val free = links.sumOf { if (it.alive && !it.spare && it.queueMs < FREE_QUEUE_MS) it.kbps.toLong() else 0L }
+        val alive = links.filter { it.alive && it.kbps > 0 && !(it.spare && it.kbps < free * SPARE_SHARE) }
         val flow = alive.sumOf { it.kbps.toLong() }
         queueMs = if (flow == 0L) 0 else (alive.sumOf { it.kbps.toLong() * it.queueMs } / flow).toInt()
     }
@@ -48,5 +53,6 @@ public class LinksSignal {
     private companion object {
         const val FREE_QUEUE_MS = 100
         const val CARRIED_DECAY = 0.9
+        const val SPARE_SHARE = 0.1
     }
 }

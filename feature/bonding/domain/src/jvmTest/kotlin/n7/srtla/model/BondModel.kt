@@ -230,7 +230,7 @@ internal class BondModel(
                 }
                 if (startMs != Int.MAX_VALUE && ms > startMs + 400) {
                     specs.indices.forEach { if (scheduler.isSpare(it)) spareTicks[it]++ }
-                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos)) })
+                    signal.update(specs.indices.map { LinkLoad(it, scheduler.isAlive(it, nanos), rateKbps[it], scheduler.queueMsOf(it, nanos), scheduler.isSpare(it)) })
                     val buffer = if (acked < encoded) (nowMs - bornAt[acked]).toInt() else 0
                     maxBuffer = maxOf(maxBuffer, buffer)
                     val decision = abr.onSample(
