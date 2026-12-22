@@ -130,6 +130,8 @@
     <string name="network_and">%1$s и %2$s</string>
     <string name="notice_work_one">Работает %1$s</string>
     <string name="notice_work_many">Работают %1$s</string>
+    <string name="notice_only_wifi">Работает только Wi-Fi</string>
+    <string name="notice_no_cellular">Сотовая не подключена: уйдёшь от Wi-Fi — эфир оборвётся. Проверь, включены ли на телефоне сотовые данные.</string>
     <string name="notice_backup">Пропадёт одна сеть — эфир продолжится через другую.</string>
     <string name="notice_no_backup">Подключишь вторую сеть — эфир не оборвётся, если эта пропадёт.</string>
     <string name="notice_lost">%1$s пропал</string>

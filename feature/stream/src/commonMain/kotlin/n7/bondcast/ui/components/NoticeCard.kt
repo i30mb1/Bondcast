@@ -29,6 +29,7 @@ import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.NETWORK_ORDER
 import n7.bondcast.stream.NetworkNotice
+import n7.bondcast.stream.onlyWifi
 import n7.bondcast.ui.NetworkIcon
 import n7.bondcast.ui.listed
 import n7.bondcast.ui.street.screenReaderOn
@@ -60,8 +61,13 @@ internal fun NoticeCard(watch: LinkWatch, modifier: Modifier = Modifier) {
         is NetworkNotice.Working -> {
             network = NETWORK_ORDER.first { it in notice.networks }
             val many = notice.networks.size > 1
-            title = stringResource(if (many) Res.string.notice_work_many else Res.string.notice_work_one, notice.networks.listed { it.inList })
-            text = stringResource(if (many) Res.string.notice_backup else Res.string.notice_no_backup)
+            if (onlyWifi(notice.networks)) {
+                title = stringResource(Res.string.notice_only_wifi)
+                text = stringResource(Res.string.notice_no_cellular)
+            } else {
+                title = stringResource(if (many) Res.string.notice_work_many else Res.string.notice_work_one, notice.networks.listed { it.inList })
+                text = stringResource(if (many) Res.string.notice_backup else Res.string.notice_no_backup)
+            }
         }
 
         is NetworkNotice.Lost -> {
@@ -82,7 +88,7 @@ internal fun NoticeCard(watch: LinkWatch, modifier: Modifier = Modifier) {
             text = stringResource(Res.string.notice_goes_via, notice.others.listed { it.via })
         }
     }
-    val trouble = notice is NetworkNotice.Lost || notice is NetworkNotice.NoUse
+    val trouble = notice is NetworkNotice.Lost || notice is NetworkNotice.NoUse || notice is NetworkNotice.Working && onlyWifi(notice.networks)
     Row(
         modifier = modifier
             .widthIn(max = 300.dp)

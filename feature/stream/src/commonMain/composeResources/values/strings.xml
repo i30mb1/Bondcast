@@ -130,6 +130,8 @@
     <string name="network_and">%1$s and %2$s</string>
     <string name="notice_work_one">Streaming over %1$s</string>
     <string name="notice_work_many">%1$s are working</string>
+    <string name="notice_only_wifi">Only Wi-Fi is working</string>
+    <string name="notice_no_cellular">Mobile data is not connected: leave Wi-Fi and the stream will drop. Check that mobile data is on.</string>
     <string name="notice_backup">If one network drops, the stream carries on over the other.</string>
     <string name="notice_no_backup">Connect a second network and the stream survives if this one drops.</string>
     <string name="notice_lost">%1$s is gone</string>

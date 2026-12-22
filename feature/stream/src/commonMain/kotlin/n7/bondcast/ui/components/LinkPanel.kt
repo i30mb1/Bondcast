@@ -41,6 +41,7 @@ import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.connected
 import n7.bondcast.stream.linkHeadline
 import n7.bondcast.stream.linkSummary
+import n7.bondcast.stream.onlyWifi
 import n7.bondcast.ui.NetworkIcon
 import n7.bondcast.ui.formatDecimal
 import n7.bondcast.ui.street.ChipShape
@@ -81,7 +82,8 @@ internal fun LinkPanel(
     }
     val rows = view.summary.rows
     val states = rows.mapNotNull { it.state }
-    val headline = linkHeadline(phase, signal, reached, view.bonded, states, weak)
+    val networks = rows.filter { it.state != null }.mapTo(mutableSetOf()) { it.network }
+    val headline = linkHeadline(phase, signal, reached, view.bonded, states, weak, onlyWifi(networks))
     StreetPanelScaffold(
         title = when (headline) {
             LinkHeadline.IDLE -> stringResource(Res.string.link_title)
@@ -93,6 +95,7 @@ internal fun LinkPanel(
             LinkHeadline.WEAK -> stringResource(Res.string.link_title_weak)
             LinkHeadline.NO_USE ->
                 stringResource(Res.string.notice_no_use, stringResource(rows.first { it.state == NetworkState.SILENT }.network.words.name))
+            LinkHeadline.ONLY_WIFI -> stringResource(Res.string.notice_only_wifi)
             LinkHeadline.GOOD -> stringResource(Res.string.link_title_good)
         },
         onClose = onClose,
@@ -106,9 +109,10 @@ internal fun LinkPanel(
             LinkHeadline.BROKEN -> Reason(trouble, stringResource(Res.string.link_broken))
             LinkHeadline.NO_NETWORK -> Note(stringResource(Res.string.link_no_network))
             LinkHeadline.SERVER_SILENT -> Note(stringResource(Res.string.link_server_silent))
-            LinkHeadline.WEAK, LinkHeadline.NO_USE, LinkHeadline.GOOD -> {
+            LinkHeadline.WEAK, LinkHeadline.NO_USE, LinkHeadline.ONLY_WIFI, LinkHeadline.GOOD -> {
                 if (view.bonded) Speed(view.summary) else OneNetwork(view)
                 if (headline == LinkHeadline.WEAK) Note(stringResource(Res.string.link_weak))
+                if (headline == LinkHeadline.ONLY_WIFI) Note(stringResource(Res.string.notice_no_cellular))
             }
         }
         if (qrAddsNetwork && rows.isEmpty() && reached) Note(stringResource(Res.string.link_add_network))

@@ -132,5 +132,5 @@ class LinkWatchTest {
     }
 
     private fun LinkWatch.headline() =
-        linkHeadline(phase.value, signal.value, reached.value, bonded.value, networks.value.values, weak.value)
+        linkHeadline(phase.value, signal.value, reached.value, bonded.value, networks.value.values, weak.value, onlyWifi(networks.value.keys))
 }

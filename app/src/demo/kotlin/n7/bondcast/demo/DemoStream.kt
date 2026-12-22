@@ -34,7 +34,7 @@ internal class DemoLinks(private val scene: DemoScene, private val scope: Corout
             var tick = 0
             // эфир как будто идёт уже двенадцать минут; в эфир с нуля или со второй попытки — ничего не добавляем
             if (traffic.snapshot().isEmpty() && scene.name !in setOf("cafe", "never")) traffic.counter(Transport.WIFI).takeIf { scene.name != "cell" }?.add(386_000_000)
-            traffic.counter(Transport.CELLULAR).takeIf { traffic.snapshot()[Transport.CELLULAR] == null && scene.name !in setOf("spare", "never") }?.add(94_000_000)
+            traffic.counter(Transport.CELLULAR).takeIf { traffic.snapshot()[Transport.CELLULAR] == null && scene.name !in setOf("spare", "never", "wifi") }?.add(94_000_000)
             while (true) {
                 _links.value = snapshot(tick++)
                 for (link in _links.value) traffic.counter(link.transport).add(link.sendRateKbps * 1000 / 8 / 5)
@@ -57,6 +57,7 @@ internal class DemoLinks(private val scene: DemoScene, private val scope: Corout
         return when (scene.name) {
             "spare" -> listOf(link(1, Transport.WIFI, 5_040 + wave, tick), link(2, Transport.CELLULAR, 24, tick).copy(spare = true))
             "cafe" -> listOf(silent(1, Transport.WIFI), link(2, Transport.CELLULAR, 3_150 + wave, tick))
+            "wifi" -> listOf(link(1, Transport.WIFI, 5_040 + wave, tick))
             "cell" -> listOf(link(2, Transport.CELLULAR, 4_100 + wave, tick))
             "joining" -> listOf(silent(1, Transport.WIFI).takeIf { second > 1 }, cell.copy(sendRateKbps = 4_000)).filterNotNull()
             "joined" -> if (second < 15) listOf(cell) else listOf(cell, wifi)

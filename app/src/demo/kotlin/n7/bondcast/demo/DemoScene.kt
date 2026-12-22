@@ -6,7 +6,7 @@ import n7.bondcast.steps.StepsBadge
 /** Что показать: приходит параметрами запуска, по умолчанию — обычный эфир по Wi-Fi и сотовой. */
 internal class DemoScene(intent: Intent) {
     /**
-     * idle, live, spare, cafe, cell, lost, reconnect, joining, joined, tunnel (обе сети пропали, обрыв ещё не замечен), silent
+     * idle, live, spare, cafe, cell, wifi, lost, reconnect, joining, joined, tunnel (обе сети пропали, обрыв ещё не замечен), silent
      * (сервер молчит), never (эфир ни разу не вышел).
      */
     val name: String = intent.getStringExtra("scene") ?: "live"
