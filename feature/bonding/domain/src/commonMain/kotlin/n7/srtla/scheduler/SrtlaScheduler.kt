@@ -135,7 +135,7 @@ public class SrtlaScheduler(
                     count++
                 }
                 link.flow.add(count, nowNanos)
-                link.onAck(last, nowNanos)
+                link.onAck(last, count, nowNanos)
                 // данные приняты — значит линк в группе, даже если сам REG3 потерялся
                 link.reg = RegState.ACTIVE
             }
@@ -188,12 +188,14 @@ public class SrtlaScheduler(
         val best = (if (repeat) reserve?.fastest(links.values, nowNanos, params.windowMult) else null)
             ?: (if (reserve?.mainAlive(links.values, nowNanos) == true) bestLink(nowNanos, allowSpare = false) else null)
             ?: bestLink(nowNanos)
+            // запасной ещё не разогнался: лишнее ждёт в замершей сети, она часто оживает раньше, чем слабая успеет это увезти
             ?: bestLink(nowNanos, allowStalled = true)
+            ?: bestLink(nowNanos, allowStalled = true, anyway = true)
         if (best != null) best.lastSentNanos = nowNanos
         return best
     }
 
-    private fun bestLink(nowNanos: Long, allowSpare: Boolean = true, allowStalled: Boolean = false): LinkState? {
+    private fun bestLink(nowNanos: Long, allowSpare: Boolean = true, allowStalled: Boolean = false, anyway: Boolean = false): LinkState? {
         var best: LinkState? = null
         var maxScore = -1
         for (link in links.values) {
@@ -201,6 +203,7 @@ public class SrtlaScheduler(
             if (link.timedOut(nowNanos)) continue
             if (!allowSpare && reserve?.carries(link, links.values, nowNanos) == false) continue
             if (!allowStalled && link.stalled(nowNanos)) continue
+            if (reserve != null && !anyway && !link.spare.ramp.open) continue
             if (!allowStalled && reserve?.worth(link, links.values, nowNanos) == false) continue
             val score = link.window / (link.inFlight + 1)
             if (score > maxScore) {

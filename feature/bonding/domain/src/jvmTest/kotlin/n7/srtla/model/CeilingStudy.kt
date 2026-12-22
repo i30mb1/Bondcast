@@ -111,7 +111,7 @@ internal object CeilingStudy {
         "ступени 200-2000" to steps(200, 2_000), "ступени 800-5000" to steps(800, 5_000),
         "старт 1000" to flat(1_000, 12), "старт 2000" to flat(2_000, 12), "старт 3000" to flat(3_000, 12),
         "старт 5000" to flat(5_000, 12), "старт 10000" to flat(10_000, 12), "старт WiFi" to VoiceStudy.Net(12, { listOf(wifi()) }),
-    )
+    ) + BalconyNet.nets
 
     val encoders: Map<String, (Int, Int) -> PhoneEncoder> = linkedMapOf(
         "сложная" to { _, _ -> PhoneEncoder.complex },

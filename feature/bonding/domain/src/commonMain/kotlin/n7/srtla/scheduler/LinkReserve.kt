@@ -44,6 +44,7 @@ internal class LinkReserve(private val params: ReserveParams) {
      * Wi-Fi на 100 мс сеть на 50 кбит/с не спасёт, а каждый пакет в ней опоздает на полсекунды.
      */
     fun worth(link: LinkState, links: Collection<LinkState>, nowNanos: Long): Boolean {
+        if (!link.spare.ramp.open) return false
         if (link.spare.working || link.spare.packetNanos == 0L) return true
         if (unknown(link, nowNanos)) return true
         val limit = max(mainDelay(links, nowNanos), if (strained) params.lagNanos else 0L)
@@ -148,6 +149,7 @@ internal class LinkReserve(private val params: ReserveParams) {
     private fun retire(link: LinkState, nowNanos: Long) {
         val spare = link.spare
         spare.working = false
+        spare.ramp.restart()
         spare.onQueue(link.steadyDelayNanos(nowNanos) - link.normNanos(), link.unanswered, nowNanos)
         if (nowNanos - spare.workSinceNanos > params.forgiveNanos) spare.holdNanos = 0L
         fail(link, nowNanos)
@@ -194,6 +196,7 @@ internal class LinkReserve(private val params: ReserveParams) {
     private fun onSpareSent(link: LinkState, nowNanos: Long, sink: SchedulerActionSink) {
         val spare = link.spare
         spare.onPacket(nowNanos)
+        spare.ramp.onSpareSent(demand.perSecond(nowNanos), link.normNanos(), nowNanos)
         if (strained && link.measured && spare.probeLeft == 0 && spare.probeStampNanos == 0L && link.unanswered == params.probeSmall) {
             closeProbe(link, nowNanos, sink)
         }

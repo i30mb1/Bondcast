@@ -3,7 +3,8 @@ package n7.srtla.scheduler
 import kotlin.math.max
 
 /** Роль одного линка для [LinkReserve]. Начинает он с запаса: пока есть кому нести поток, сперва проба. */
-internal class SpareState {
+internal class SpareState(params: ReserveParams?) {
+    val ramp = SpareRamp(params)
     var working = false
 
     /** Уже работал или провалил пробу. У нового — false: показывать человеку, что он в запасе, рано. */
@@ -51,6 +52,7 @@ internal class SpareState {
     }
 
     fun reset() {
+        ramp.reset()
         stopProbe()
         working = false
         tried = false

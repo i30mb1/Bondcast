@@ -27,6 +27,7 @@ internal class LinkState(
     // отдельно от pktLog: там запись стирает общий SRT ACK, а он приходит раньше подтверждения линка
     private val sentSeqnums = IntArray(params.sentLogSize) { -1 }
     private val sentNanos = LongArray(params.sentLogSize)
+    private val sentCounts = IntArray(sentNanos.size)
     private var sentIdx = 0
 
     /** Задержка подтверждений линка и её минимум за два последних окна по [DELAY_FLOOR_NANOS]. 0 — не измерена. */
@@ -46,7 +47,7 @@ internal class LinkState(
 
     /** Сколько пакетов линк на самом деле доставляет. */
     val flow = FlowMeter()
-    val spare = SpareState()
+    val spare = SpareState(params.reserve)
     val join = JoinState()
     private val spread = DelaySpread()
     private val queueDelay = QueueDelay()
@@ -145,13 +146,16 @@ internal class LinkState(
     private fun silenceNanos(nowNanos: Long): Long =
         if (unconfirmedPackets >= params.stallMinPackets) nowNanos - ackDueSinceNanos else 0L
 
-    /** Линк подтвердил пакет [seqnum]. */
-    fun onAck(seqnum: Int, nowNanos: Long) {
+    /** Линк подтвердил [count] пакетов, последний — [seqnum]. */
+    fun onAck(seqnum: Int, count: Int, nowNanos: Long) {
         unconfirmedPackets = 0
         val logIdx = if (seqnum < 0) -1 else sentSeqnums.indexOf(seqnum)
         if (logIdx >= 0) {
             confirmedIdx = (logIdx + 1) % sentSeqnums.size
             onDelay(nowNanos - sentNanos[logIdx], nowNanos)
+            spare.ramp.onConfirmed(sentCounts[logIdx], normNanos(), nowNanos)
+        } else {
+            spare.ramp.onConfirmedSome(count, normNanos(), nowNanos)
         }
     }
 
@@ -160,6 +164,7 @@ internal class LinkState(
         unconfirmedPackets = 0
         // порядок внутри линка сохраняется: всё, что ушло раньше, либо дошло, либо потеряно
         while (confirmedIdx != sentIdx && sentNanos[confirmedIdx] <= sentAtNanos) confirmedIdx = (confirmedIdx + 1) % sentSeqnums.size
+        spare.ramp.onEcho(unanswered)
         onDelay(nowNanos - sentAtNanos, nowNanos)
     }
 
@@ -178,6 +183,7 @@ internal class LinkState(
     }
 
     fun logPacket(seqnum: Int, nowNanos: Long) {
+        spare.ramp.onSent(nowNanos)
         if (++unconfirmedPackets == params.stallMinPackets) ackDueSinceNanos = nowNanos
         pktLog[pktIdx] = seqnum
         // номер ушёл по линку второй раз: чьё придёт подтверждение, не понять, такую задержку не меряем
@@ -187,6 +193,7 @@ internal class LinkState(
         } else {
             sentSeqnums[sentIdx] = seqnum
             sentNanos[sentIdx] = nowNanos
+            sentCounts[sentIdx] = spare.ramp.sent
             sentIdx = (sentIdx + 1) % sentSeqnums.size
         }
         pktIdx++

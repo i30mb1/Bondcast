@@ -18,6 +18,8 @@ internal class LinkSpec(
     val dead: (Double) -> Boolean = { false },
     /** Путь стал длиннее на столько мс: вышка или сервер дальше, а очереди нет. */
     val detourMs: (Double) -> Int = { 0 },
+    /** После простоя столько байт проходит разом: сотовая короткую пачку отдаёт сразу, а долгий поток режет. */
+    val burstBytes: Int = 0,
 )
 
 /** Направление сети: очередь с настоящей скоростью обслуживания, задержка, дрожание, потери. Порядок сохраняется. */
@@ -33,6 +35,7 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
     private val flying = ArrayDeque<Item>()
     private var waitingBytes = 0.0
     private var lastArrive = 0.0
+    private var burst = spec.burstBytes.toDouble()
 
     /** Сколько ждал в очереди последний отданный пакет. */
     var lastWaitMs = 0.0
@@ -54,6 +57,12 @@ internal class ModelPipe(private val spec: LinkSpec, private val limited: Boolea
         val kbps = spec.kbps(nowMs / 1000)
         // замершая сеть не везёт в обе стороны
         var budget = if (limited) kbps / 8 else if (kbps < 1) 0.0 else Double.MAX_VALUE
+        if (limited && spec.burstBytes > 0 && kbps >= 1) {
+            if (waiting.isEmpty()) burst = minOf(spec.burstBytes.toDouble(), burst + budget)
+            val extra = minOf(burst, waitingBytes)
+            burst -= extra
+            budget += extra
+        }
         while (budget > 0) {
             val head = waiting.peek() ?: break
             val served = minOf(budget, head.bytes)

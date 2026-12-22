@@ -1,0 +1,63 @@
+package n7.srtla.model
+
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/** Эфир 22.12.2026 с балкона и две его беды порознь, см. [BalconyNet]. Рядом с порогами — что выходило до правок. */
+class BalconyModelTest {
+    private class Sum(val name: String, seconds: Int, runs: List<VoiceResult>) {
+        val audio = runs.map { it.audio }.average()
+        val kbps = runs.map { it.video }.average()
+        val frozenSec = runs.map { it.frozen }.average() * seconds / 100
+        val queueMs = runs.map { it.queueMs }.average()
+        val cuts = runs.map { it.cuts }.average()
+        override fun toString() =
+            "%s: звук %.2f%%, %.0f кбит/с, стоит %.1f с, очередь %.0f мс, снижений %.1f в минуту".format(name, audio, kbps, frozenSec, queueMs, cuts)
+    }
+
+    private fun sum(name: String): Sum {
+        val net = BalconyNet.nets.getValue(name)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val runs = (1..SEEDS).map { seed -> pool.submit(Callable { CeilingStudy.run(net, { _, _ -> PhoneEncoder.obedient }, 8_000, null, seed) }) }
+            return Sum(name, net.seconds, runs.map { it.get() }).also(::println)
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    /** Было: звук 94,1 %, 3821 кбит/с, очередь 330 мс. */
+    @Test
+    fun `на балконе сотовая не завалена и звука больше`() {
+        val now = sum("балкон")
+        assertTrue(now.audio > 94.8 && now.kbps > 3_900 && now.queueMs < 200, "$now")
+    }
+
+    @Test
+    fun `слабая сотовая не тянет вниз эфир после заминки Wi-Fi`() {
+        val runs = listOf("замер 1.0 сот 170", "пропал 1.0 сот 170", "замер 2.0 сот 170", "пропал 2.0 сот 170").map(::sum)
+        val one = runs.take(2)
+        val two = runs.drop(2)
+        assertTrue(one.all { it.kbps > 6_000 && it.audio > 99.7 }, "$one")
+        assertTrue(two.all { it.kbps > 5_400 && it.audio > 98.8 }, "$two")
+    }
+
+    /** Разгон не должен стоить ничего там, где сотовая и правда быстрая. */
+    @Test
+    fun `здоровая сотовая подхватывает эфир так же скоро`() {
+        for (name in listOf("ожила 10000 замер 4.0", "ожила 10000 пропал 4.0", "ожила 10000 пропал 20.0")) {
+            val now = sum(name)
+            assertTrue(now.audio > 99.9 && now.frozenSec < 0.4, "$now")
+        }
+        for (name in listOf("ожила 3000 замер 1.0", "ожила 3000 пропал 1.0")) {
+            val now = sum(name)
+            assertTrue(now.audio > 99.9 && now.frozenSec < 1.2, "$now")
+        }
+    }
+
+    private companion object {
+        const val SEEDS = 24
+    }
+}
