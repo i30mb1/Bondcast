@@ -34,6 +34,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private var audioSettings = AudioCodecSettings()
     private var frameRate: Double = 30
     private var currentCamera: AVCaptureDevice?
+    /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
+    @MainActor
+    private var frameRateGuard: FrameRateGuard?
     private var microphoneAttached = false
     /// Аудиосессия поднята — повторно не трогаем, она общая на всё приложение.
     private var audioSessionActive = false
@@ -77,6 +80,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             else { return }
             self?.reactivateAudioSession()
         }
+        // Уходя в фон, HaishinKit снимает вход камеры с сессии, а на возврате добавляет заново —
+        // по AVCaptureDevice.h это сбрасывает частоту к значению формата (30 вместо 24).
+        // К didBecomeActive вход обычно уже на месте; если нет — сброс поймает FrameRateGuard.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { await self?.applyCameraFrameRate() }
+        }
     }
 
     // MARK: - Камера
@@ -110,6 +121,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 }
                 try await mixer.setFrameRate(frameRate)
                 await applyCameraFrameRate()
+                await watchFrameRate(of: device)
                 await applyOrientation()
                 // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
                 // Повторный вызов безопасен — внутри выход по isRunning.
@@ -195,16 +207,33 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// проходят весь тракт и выбрасываются, грея телефон впустую. Способ показан в
     /// документации самого HaishinKit (MediaMixer.setFrameRate).
     ///
-    /// Звать нужно и после смены пресета: по заголовку AVCaptureDevice.h смена `sessionPreset`
-    /// сбрасывает `activeVideoMinFrameDuration` к значению формата.
+    /// Звать нужно и после смены пресета, и после возврата входа камеры в сессию: по заголовку
+    /// AVCaptureDevice.h и то и другое сбрасывает `activeVideoMinFrameDuration` к значению формата.
     private func applyCameraFrameRate() async {
-        try? await mixer.configuration(video: 0) { unit in
-            // формат может не уметь нужную частоту — внутри тогда подбирается другой
-            try? unit.setFrameRate(self.frameRate)
-            guard let device = unit.device else { return }
-            let actual = 1.0 / CMTimeGetSeconds(device.activeVideoMinFrameDuration)
-            NSLog("[Camera] камера снимает %.0f к/с, в эфир %.0f", actual, self.frameRate)
+        guard currentCamera != nil else { return }
+        let wanted = frameRate
+        do {
+            try await mixer.configuration(video: 0) { unit in
+                // уже стоит — камеру зря не перенастраиваем
+                if let device = unit.device, FrameRateGuard.holds(wanted, on: device) { return }
+                // формат может не уметь нужную частоту — внутри тогда подбирается другой
+                try unit.setFrameRate(wanted)
+                guard let device = unit.device else { return }
+                let actual = 1.0 / CMTimeGetSeconds(device.activeVideoMinFrameDuration)
+                NSLog("[Camera] камера снимает %.0f к/с, в эфир %.0f", actual, wanted)
+            }
+        } catch {
+            NSLog("[Camera] частота %.0f к/с не встала: %@", wanted, String(describing: error))
         }
+    }
+
+    @MainActor
+    private func watchFrameRate(of device: AVCaptureDevice) {
+        frameRateGuard = FrameRateGuard(
+            device: device,
+            wanted: { [weak self] in self?.frameRate },
+            restore: { [weak self] in await self?.applyCameraFrameRate() }
+        )
     }
 
     /// Стабилизация, которая не ломает эфир задержкой.
@@ -281,6 +310,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             activateAudioSession()
             await attachMicrophone()
             await MainActor.run { self.startPictureInPicture() }
+            // configure() проходит ещё при открытии экрана, а до выхода в эфир частоту мог сбросить
+            // QR-сканер: он открывает ту же камеру второй сессией, и в эфир уходило 30 к/с вместо 24
+            await applyCameraFrameRate()
             do {
                 if target.rtmpUrl.isEmpty {
                     try await connectSrt(target)
@@ -614,6 +646,66 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private enum BridgeError: Error {
         case badRtmpUrl
         case badSrtUrl
+    }
+}
+
+/// Возвращает камере частоту эфира, если её сбросила система.
+///
+/// Сбрасывает она молча: при смене формата, пресета и добавлении входа в сессию, в том числе в чужую
+/// (QR-сканер открывает ту же камеру). Без присмотра
+/// камера снимала бы 30 к/с при 24 в настройках до следующего переподключения.
+@MainActor
+private final class FrameRateGuard {
+    private static let maxAttempts = 5
+    /// Продержалась столько — следующий сброс считаем новым, а не продолжением борьбы.
+    private static let calmSeconds: TimeInterval = 10
+
+    private let device: AVCaptureDevice
+    private let wanted: () -> Double?
+    private let restore: () async -> Void
+    private var observations: [NSKeyValueObservation] = []
+    private var check: Task<Void, Never>?
+    private var attempts = 0
+    private var lastAttempt = Date.distantPast
+
+    init(device: AVCaptureDevice, wanted: @escaping () -> Double?, restore: @escaping () async -> Void) {
+        self.device = device
+        self.wanted = wanted
+        self.restore = restore
+        let changed: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.scheduleCheck() }
+        }
+        observations = [
+            device.observe(\.activeVideoMinFrameDuration) { _, _ in changed() },
+            device.observe(\.activeVideoMaxFrameDuration) { _, _ in changed() },
+        ]
+    }
+
+    /// Обе границы на нужной частоте: по одной минимальной камера в темноте ушла бы ниже.
+    nonisolated static func holds(_ frameRate: Double, on device: AVCaptureDevice) -> Bool {
+        [device.activeVideoMinFrameDuration, device.activeVideoMaxFrameDuration].allSatisfy {
+            $0.isNumeric && abs(CMTimeGetSeconds($0) * frameRate - 1) < 0.01
+        }
+    }
+
+    /// Границы меняются по одной, и свои же правки тоже приходят сюда — ждём, пока улягутся.
+    private func scheduleCheck() {
+        guard check == nil else { return }
+        check = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            await self?.restoreIfNeeded()
+        }
+    }
+
+    private func restoreIfNeeded() async {
+        check = nil
+        guard let frameRate = wanted(), !Self.holds(frameRate, on: device) else { return }
+        if Date().timeIntervalSince(lastAttempt) > Self.calmSeconds { attempts = 0 }
+        guard attempts < Self.maxAttempts else { return }
+        attempts += 1
+        lastAttempt = Date()
+        NSLog("[Camera] система сбросила частоту, возвращаем %.0f к/с (попытка %ld)", frameRate, attempts)
+        await restore()
     }
 }
 
