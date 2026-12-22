@@ -210,10 +210,10 @@ internal class CameraXVideoSource(
 
                 // Превью экрана держим в сессии всегда, даже когда экран погашен: добавить или убрать
                 // его — значит пересобрать камеру, а это 2,6 с без картинки в эфире на каждое
-                // включение экрана. Пустует не сессия, а поверхность: см. CameraXPreviewBus.onScreenShown.
+                // включение экрана. Отключается только выход на экран, см. CameraXPreviewBus.onScreenHidden.
                 val displayPreview = Preview.Builder().setResolutionSelector(resolutionSelector)
                     .setTargetRotation(landscapeRotation).withFrameRate(useCaseFrameRate).build()
-                showOnScreen(displayPreview)
+                CameraXPreviewBus.attach(this, screenOutput(displayPreview))
 
                 val useCases = listOf(encoderUseCase, displayPreview)
                 // Эффект ставим ВСЕГДА, даже когда рисовать нечего (а сейчас нечего: StreamOverlay
@@ -310,11 +310,13 @@ internal class CameraXVideoSource(
         applyPipComposition(CameraControlBus.pipLayout.value)
     }
 
-    /** Повторный вызов просит у экрана новую поверхность, камера при этом работает дальше. */
-    private fun showOnScreen(preview: Preview) {
-        preview.setSurfaceProvider(mainExecutor) { request ->
-            CameraXPreviewBus.offer(this, ScreenPicture(request, upsideDown = flip != 0), renew = { showOnScreen(preview) })
+    private fun screenOutput(preview: Preview) = object : ScreenOutput {
+        override fun show() = preview.setSurfaceProvider(mainExecutor) { request ->
+            CameraXPreviewBus.offer(this@CameraXVideoSource, ScreenPicture(request, upsideDown = flip != 0))
         }
+
+        // CameraX убирает этот выход из своего GL-прохода, выход кодера и камера работают дальше
+        override fun hide() = preview.setSurfaceProvider(null)
     }
 
     /**
@@ -449,12 +451,16 @@ internal class CameraXVideoSource(
         // CameraUseCaseAdapter.isSharingEffect → TargetUtils.getNumberOfTargets > 1
         val effect = OverlayEffect(
             CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
-            4,
+            // очередь нужна тем, кто сам решает, какой кадр рисовать (drawFrameAsync), а мы рисуем каждый. С очередью кадр
+            // лишний раз копируется и выходит на её длину позже
+            0,
             Handler(thread.looper),
             { Log.w(TAG, "overlay error: $it") },
         )
         val overlayCanvas = AndroidOverlayCanvas()
+        val layer = OverlayLayer()
         effect.setOnDrawListener { frame ->
+            if (!layer.needsRedraw(compositor.hasOverlays())) return@setOnDrawListener true
             val canvas = frame.overlayCanvas
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             // поворот/зеркало берём из самого кадра, а не из провайдера: провайдер сообщает

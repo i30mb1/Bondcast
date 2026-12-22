@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -19,6 +18,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -103,9 +103,12 @@ public object AndroidCameraHost : CameraHost {
 
         val picture by CameraXPreviewBus.picture.collectAsState()
         // Складной раскрыли/сложили, окно поменяло размер, экран включили: поверхность превью просим
-        // заново, иначе CameraX продолжает отдавать кадр в старую и на экране чёрное.
+        // заново, иначе CameraX продолжает отдавать кадр в старую и на экране чёрное. А пока картинки не видно — не рисуем её.
         val configuration = LocalConfiguration.current
-        LaunchedEffect(configuration.screenWidthDp, configuration.screenHeightDp) { CameraXPreviewBus.onScreenShown() }
+        LifecycleStartEffect(configuration.screenWidthDp, configuration.screenHeightDp) {
+            CameraXPreviewBus.onScreenShown()
+            onStopOrDispose { CameraXPreviewBus.onScreenHidden() }
+        }
         picture?.let { (request, upsideDown) ->
             Box(modifier = modifier, contentAlignment = Alignment.Center) {
                 Box(modifier = Modifier.aspectRatio(aspectRatio)) {

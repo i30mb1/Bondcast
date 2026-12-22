@@ -163,7 +163,11 @@ internal class SendTimeSrtSink(private val coroutineDispatcher: CoroutineDispatc
         }
 
         try {
-            return socket.send(packet.buffer, buildMsgCtrl(packet)).also { confirmed.onSent(it) }
+            val ctrl = buildMsgCtrl(packet)
+            // send() на каждый пакет заводит свой epoll и уходит на другой поток, а место в буфере есть почти всегда.
+            // Ждём, только когда буфер полон: пакет при этом не тронут, и send() отдаст его же
+            val sent = socket.trySend(packet.buffer, ctrl).takeIf { it >= 0 } ?: socket.send(packet.buffer, ctrl)
+            return sent.also { confirmed.onSent(it) }
         } catch (t: Throwable) {
             isOnError = true
             life.death?.let { throw ClosedException(it) }
