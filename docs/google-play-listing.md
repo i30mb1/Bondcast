@@ -33,7 +33,7 @@ Wi-Fi and mobile data (and a wired connection, if you've got one) all work toget
 No server, no computer, nothing to set up? Log in with your Twitch account right in the app, tap one button to grab your key, and go live straight to your channel. Got a streaming server already? Just scan a QR code and it's all filled in for you.
 
 ★ TWO SIMPLE MODES
-"Beginner" picks good settings for you automatically. "Expert" gives you full control over every setting, for when you want to fine-tune things yourself.
+"Auto" picks good settings for you automatically. "Expert" gives you full control over every setting, for when you want to fine-tune things yourself.
 
 ★ CONTROL YOUR COMPUTER FROM YOUR PHONE
 If you stream through a PC as well, switch scenes, start or stop recording, and check on it — all from your phone, no keyboard needed.
@@ -107,7 +107,7 @@ Bondcast is what happens when someone gets mad enough at "reconnecting…" to bu
 and no, you don't need to be a tech wizard to turn it on:
 🚀 no server? hit Twitch Direct, log in, grab your key, you're live before this sentence ends
 📷 got a server? scan a QR and every setting fills itself in, zero brain cells required
-🐣 "Beginner" mode picks smart defaults, "Expert" mode hands you every knob once you're feeling dangerous
+🐣 "Auto" mode picks smart defaults, "Expert" mode hands you every knob once you're feeling dangerous
 
 the actual feature list, for the skeptics:
 🔗 streams over Wi-Fi + mobile data at once, so one bad network can't end your broadcast

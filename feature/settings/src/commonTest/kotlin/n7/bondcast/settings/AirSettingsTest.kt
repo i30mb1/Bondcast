@@ -79,7 +79,7 @@ class AirSettingsTest {
         val expert = tuned.summaryForMail()
         assertTrue("режим: эксперт" in expert && "1280x720@60" in expert && "9000 кбит/с" in expert && "4000 мс" in expert, expert)
         val novice = tuned.copy(expertMode = false).summaryForMail()
-        assertTrue("режим: новичок" in novice && "1920x1080@24" in novice && "$autoTopKbps кбит/с, ABR" in novice && "1000 мс" in novice, novice)
+        assertTrue("режим: авто" in novice && "1920x1080@24" in novice && "$autoTopKbps кбит/с, ABR" in novice && "1000 мс" in novice, novice)
     }
 
     @Test

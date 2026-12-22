@@ -38,7 +38,7 @@
     <string name="settings_preset_indoor">🏠 %1$d</string>
     <string name="settings_preset_outdoor">🌳 %1$d</string>
 
-    <string name="settings_mode_novice">Новичок</string>
+    <string name="settings_mode_novice">Авто</string>
     <string name="settings_mode_expert">Эксперт</string>
 
     <string name="settings_bonding_label">Бондинг</string>
