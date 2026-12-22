@@ -22,3 +22,6 @@ xcuserdata/
 
 # Разовые сценарии ручной проверки
 manual-check-*.md
+
+# Ключ App Store Connect API: живёт в секретах GitHub, в репозиторий не попадает
+*.p8
