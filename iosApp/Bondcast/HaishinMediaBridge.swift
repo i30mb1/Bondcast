@@ -16,7 +16,7 @@ import VideoToolbox
 ///
 /// Kotlin зовёт методы с любого потока и ждёт ответа в колбэке, поэтому каждый метод
 /// запускает Task и отвечает из него ровно один раз.
-final class HaishinMediaBridge: NSObject, MediaBridge {
+final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeLiveResize {
 
     private let mixer = MediaMixer()
     /// Один вид и на экран, и как источник «картинки в картинке»: второй приёмник кадров
@@ -25,14 +25,22 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     /// Живёт, пока идёт эфир: держит приложение выполняющимся в фоне.
     private var pipController: AVPictureInPictureController?
 
-    private var srtConnection: SRTConnection?
-    private var srtStream: SRTStream?
-    private var rtmpConnection: RTMPConnection?
-    private var rtmpStream: RTMPStream?
+    @Locked private var srtConnection: SRTConnection?
+    @Locked private var srtStream: SRTStream?
+    @Locked private var rtmpConnection: RTMPConnection?
+    @Locked private var rtmpStream: RTMPStream?
+    /// Между микшером и эфиром SRT; у прямого RTMP его нет, как и «голоса вперёд».
+    @Locked private var frameGate: FrameGate?
 
-    private var videoSettings = VideoCodecSettings()
-    private var audioSettings = AudioCodecSettings()
-    private var frameRate: Double = 30
+    private let encoderSettings = EncoderSettings()
+    private lazy var liveResize = LiveResize(
+        settings: encoderSettings,
+        passedPictures: { [weak self] in self?.frameGate?.passedPictures ?? 0 },
+        apply: { [weak self] in try await self?.applyEncoderSettings() }
+    )
+    @Locked private var frameRate: Double = 30
+    /// Есть оверлеи: в эфир идут кадры, перерисованные микшером, а не прямо с камеры.
+    @Locked private var isRedrawing = false
     private var currentCamera: AVCaptureDevice?
     /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
     @MainActor
@@ -45,7 +53,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     private var appliedOrientation: AVCaptureVideoOrientation?
 
     /// Последний снимок статистики: Kotlin спрашивает синхронно, а HaishinKit отдаёт её async.
-    private var cachedStats: BridgeStats?
+    @Locked private var cachedStats: BridgeStats?
     private var watcher: Task<Void, Never>?
     private var onDisconnected: ((String?) -> Void)?
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
@@ -57,6 +65,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
     override init() {
         super.init()
+        InBandCodecFactory.shared.onFirstKey { [liveResize] in liveResize.onFirstKey($0) }
+        InBandCodecFactory.shared.onEncoding { [weak self] in self?.frameGate?.onEncoding(at: $0) }
         Task { @MainActor in
             // Без этого UIDevice.orientation всегда .unknown, а уведомление о повороте не приходит:
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
@@ -271,7 +281,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     // MARK: - Эфир
 
     func configure(config: BridgeVideoConfig, done: @escaping (String?) -> Void) {
-        videoSettings = VideoCodecSettings(
+        let video = VideoCodecSettings(
             videoSize: CGSize(width: Int(config.width), height: Int(config.height)),
             bitRate: Int(config.bitrateKbps) * 1000,
             profileLevel: config.hevc
@@ -281,7 +291,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             expectedFrameRate: Double(config.fps),
             codec: config.hevc ? .hevc : .h264
         )
-        audioSettings = AudioCodecSettings(bitRate: Int(config.audioBitrateKbps) * 1000)
+        encoderSettings.configure(video: video, audioBitRate: Int(config.audioBitrateKbps) * 1000)
+        liveResize.reset()
+        frameGate?.setStill(false)
         frameRate = Double(config.fps)
         let preset: AVCaptureSession.Preset = config.height >= 1080 ? .hd1920x1080 : .hd1280x720
         Task {
@@ -292,10 +304,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                 try await mixer.setFrameRate(frameRate)
                 // после смены пресета частота камеры сбрасывается к значению формата
                 await applyCameraFrameRate()
-                if let stream = srtStream {
-                    try await stream.setVideoSettings(videoSettings)
-                    try await stream.setAudioSettings(audioSettings)
-                }
+                try await applyEncoderSettings()
                 done(nil)
             } catch {
                 done(String(describing: error))
@@ -307,6 +316,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         Task {
             await closeAll()
             closingOnPurpose = false
+            encoderSettings.restart()
             activateAudioSession()
             await attachMicrophone()
             await MainActor.run { self.startPictureInPicture() }
@@ -339,19 +349,44 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
     }
 
     func setBitrate(kbps: Int32) {
-        videoSettings.bitRate = Int(kbps) * 1000
-        let settings = videoSettings
-        Task {
-            if let stream = srtStream { try? await stream.setVideoSettings(settings) }
-            if let stream = rtmpStream { try? await stream.setVideoSettings(settings) }
+        encoderSettings.setVideoBitRate(Int(kbps) * 1000)
+        Task { try? await applyEncoderSettings() }
+    }
+
+    // MARK: - Слабая сеть
+    // Только на своём сервере, как и на Android: прямой RTMP под сеть не подстраивается.
+
+    func setAudioBitrate(kbps: Int32) {
+        guard srtStream != nil else { return }
+        let taken = encoderSettings.setAudioBitRate(Int(kbps) * 1000)
+        NSLog("[Audio] звук %ld кбит/с, просили %d", taken / 1000, kbps)
+        Task { try? await applyEncoderSettings() }
+    }
+
+    func audioBitrateKbps() -> Int32 { Int32(encoderSettings.audioBitRate / 1000) }
+
+    func setStillPicture(still: Bool) {
+        guard let frameGate else { return }
+        NSLog("[Video] картинка %@", still ? "стоит" : "живая")
+        encoderSettings.setStill(still)
+        frameGate.setStill(still)
+        Task { try? await applyEncoderSettings() }
+    }
+
+    func resizeVideo(width: Int32, height: Int32, done: @escaping (KotlinBoolean) -> Void) {
+        guard srtStream != nil else {
+            done(KotlinBoolean(bool: false))
+            return
         }
+        liveResize.resize(to: CGSize(width: Int(width), height: Int(height))) { done(KotlinBoolean(bool: $0)) }
     }
 
     func stats() -> BridgeStats? { cachedStats }
 
     func setOverlay(image: UIImage?, left: Int32, top: Int32) {
         let cgImage = image?.cgImage
-        let size = videoSettings.videoSize
+        // полный кадр, даже когда в эфир идёт уменьшенный: оверлеи нарисованы в его пикселях, уменьшает уже кодер
+        let size = encoderSettings.fullSize
         // картинка размером с нарисованное, а не с кадр: её место в кадре приходит отдельно
         let origin = CGPoint(x: CGFloat(left), y: CGFloat(top))
         let mixer = self.mixer
@@ -363,6 +398,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
             if await overlay.mode != wanted {
                 await mixer.setVideoMixerSettings(VideoMixerSettings(mode: wanted))
                 await overlay.setMode(wanted)
+                isRedrawing = wanted == .offscreen
             }
             await overlay.show(cgImage, at: origin, frame: size, on: mixer)
         }
@@ -489,13 +525,70 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
 
         let connection = SRTConnection()
         let stream = SRTStream(connection: connection)
-        try await stream.setVideoSettings(videoSettings)
-        try await stream.setAudioSettings(audioSettings)
-        await mixer.addOutput(stream)
+        let gate = FrameGate(stream, redrawnStep: { [weak self] in
+            guard let self, isRedrawing else { return nil }
+            return 1 / frameRate
+        }) { [weak self] in self?.onSoundFormat($0) }
+        try await InBandCodecFactory.register()
+        InBandCodecFactory.shared.forgetPrevious()
+        try await encoderSettings.apply(to: stream, codecFactory: InBandCodecFactory.shared.identifier)
+        await mixer.addOutput(gate)
         srtConnection = connection
         srtStream = stream
+        frameGate = gate
         try await connection.connect(url)
+        let hasPicture = await gate.hasLivePicture()
+        // звук publish() добавит сам, если он уже идёт, а видео впереди него придержит FrameGate
+        await stream.setExpectedMedias([.video])
+        gate.holdUntilSound()
         await stream.publish()
+        startSoundAnyway(stream, gate, hasPicture: hasPicture)
+    }
+
+    /// Картинки нет: переподключились свёрнутыми и камера молчит, или кодер занят записью экрана. Голос зрителю нужен
+    /// сразу, а не когда она появится.
+    ///
+    /// Заглушка уходит вместе с первым звуком: во время звонка нет и его, а раньше времени она сама развела бы дорожки.
+    private func startSoundAnyway(_ stream: SRTStream, _ gate: FrameGate, hasPicture: Bool) {
+        Task {
+            while !gate.hasSound {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                // эфир закрыли или камера успела раньше
+                guard frameGate === gate, hasPicture || gate.passedPictures == 0 else { return }
+            }
+            if hasPicture {
+                // обычно первый кадр готов за десятки миллисекунд
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard frameGate === gate, !InBandCodecFactory.shared.hasPicture else { return }
+            }
+            NSLog("[Video] картинки нет, эфир начинается со звука")
+            // publish() мог добавить к ожидаемым и звук — тогда упаковщик выбросил бы заглушку, не дождавшись его формата
+            await stream.setExpectedMedias([.video])
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            guard
+                let codec = encoderSettings.videoCodec,
+                let placeholder = InBandCodecFactory.placeholder(codec, at: now)
+            else { return }
+            await stream.append(placeholder)
+        }
+    }
+
+    /// Отдать последние настройки кодеров идущему эфиру.
+    private func applyEncoderSettings() async throws {
+        if let stream = srtStream {
+            try await encoderSettings.apply(to: stream, codecFactory: InBandCodecFactory.shared.identifier)
+        }
+        if let stream = rtmpStream {
+            try await encoderSettings.apply(to: stream, codecFactory: VideoToolboxCodecFactory().identifier)
+        }
+    }
+
+    private func onSoundFormat(_ format: AVAudioFormat) {
+        let rate = encoderSettings.onSoundFormat(format)
+        NSLog("[Audio] микрофон %.0f Гц, каналов %u: звук %ld кбит/с", format.sampleRate, format.channelCount, rate.taken / 1000)
+        // обычно кодер берёт, что просили, и трогать его незачем: смена битрейта — провал звука на 20 мс
+        guard rate.taken != rate.wanted else { return }
+        Task { try? await applyEncoderSettings() }
     }
 
     private func connectRtmp(_ url: String) async throws {
@@ -505,8 +598,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         let name = String(url[url.index(after: slash)...])
         let connection = RTMPConnection()
         let stream = RTMPStream(connection: connection)
-        try await stream.setVideoSettings(videoSettings)
-        try await stream.setAudioSettings(audioSettings)
+        try await encoderSettings.apply(to: stream, codecFactory: VideoToolboxCodecFactory().identifier)
         await mixer.addOutput(stream)
         rtmpConnection = connection
         rtmpStream = stream
@@ -551,6 +643,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
                     return
                 }
                 if !alive {
+                    // ключевого кадра уже не будет, а смену размера общий код ждёт
+                    liveResize.reset()
                     if !closingOnPurpose { onDisconnected?("connection closed") }
                     return
                 }
@@ -562,18 +656,24 @@ final class HaishinMediaBridge: NSObject, MediaBridge {
         watcher?.cancel()
         watcher = nil
         cachedStats = nil
+        liveResize.reset()
         // эфира нет — микрофон можно отпустить, слушать его некому
         await detachMicrophone()
-        if let stream = srtStream {
-            await mixer.removeOutput(stream)
-            _ = try? await stream.close()
+        if let gate = frameGate { await mixer.removeOutput(gate) }
+        let (stream, connection) = (srtStream, srtConnection)
+        let closing = Task {
+            if let stream { _ = try? await stream.close() }
+            if let connection { await connection.close() }
         }
-        if let connection = srtConnection { await connection.close() }
+        // Поток может стоять в очереди за кодером, который не отвечает. Кнопка «Завершить» ждать его не должна:
+        // он закроется сам, как только кодер отпустит
+        if await !closing.finishes(within: 2) { NSLog("[Stream] поток не закрылся за 2 с, закроется сам") }
         if let stream = rtmpStream {
             await mixer.removeOutput(stream)
             _ = try? await stream.close()
         }
         if let connection = rtmpConnection { try? await connection.close() }
+        frameGate = nil
         srtStream = nil
         srtConnection = nil
         rtmpStream = nil
@@ -766,7 +866,11 @@ private enum CameraCatalog {
 
     static func label(for device: AVCaptureDevice) -> String {
         let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-        if device.position == .front { return russian ? "Фронт" : "Front" }
+        if device.position == .front {
+            // на iPad спереди бывает две камеры: с одинаковой подписью их не различить
+            guard device.deviceType == .builtInUltraWideCamera else { return russian ? "Фронт" : "Front" }
+            return russian ? "Фронт шир." : "Front wide"
+        }
         switch device.deviceType {
         case .builtInUltraWideCamera: return russian ? "Ультра" : "Ultra"
         case .builtInTelephotoCamera: return russian ? "Теле" : "Tele"

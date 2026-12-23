@@ -9,6 +9,12 @@
 /* Begin PBXBuildFile section */
 		20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */; };
 		C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */; };
+		CB4583D2F1B431FB25EF85B1 /* EncoderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B51CE20C88EA6E856BE625 /* EncoderSettings.swift */; };
+		64AA1C79B6F9ABE81D33F3E5 /* FrameGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D353ACBDA69D259380FF33D /* FrameGate.swift */; };
+		8D49386253EBAC732CC139CB /* InBandVideoCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0039587BF05CFA580C199AC /* InBandVideoCodec.swift */; };
+		926DA8371DD8AD7B37D6FCAD /* LiveResize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C6961B65A23A5AB597A6F8F /* LiveResize.swift */; };
+		D62D9FA93242FF90869D84D9 /* Locked.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132230 /* Locked.swift */; };
+		D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132231 /* TaskTimeout.swift */; };
 		AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */; };
 		437C57F44D909256DA27B66A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C29F6DB06F667967DF3A6186 /* Assets.xcassets */; };
 		7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */; };
@@ -22,6 +28,12 @@
 		D2A57DC1D883FD21FB995169 /* Bondcast.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bondcast.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BondcastIosApp.swift; sourceTree = "<group>"; };
 		898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaishinMediaBridge.swift; sourceTree = "<group>"; };
+		D7B51CE20C88EA6E856BE625 /* EncoderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncoderSettings.swift; sourceTree = "<group>"; };
+		4D353ACBDA69D259380FF33D /* FrameGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameGate.swift; sourceTree = "<group>"; };
+		F0039587BF05CFA580C199AC /* InBandVideoCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InBandVideoCodec.swift; sourceTree = "<group>"; };
+		0C6961B65A23A5AB597A6F8F /* LiveResize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveResize.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132230 /* Locked.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locked.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132231 /* TaskTimeout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskTimeout.swift; sourceTree = "<group>"; };
 		FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewView.swift; sourceTree = "<group>"; };
 		C29F6DB06F667967DF3A6186 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D453E70C62F6CFEE5F51E68F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -65,6 +77,12 @@
 			children = (
 				F0157BD6F0744EB74C011EE6 /* BondcastIosApp.swift */,
 				898DF140EAD1B02532B4C55B /* HaishinMediaBridge.swift */,
+				D7B51CE20C88EA6E856BE625 /* EncoderSettings.swift */,
+				4D353ACBDA69D259380FF33D /* FrameGate.swift */,
+				F0039587BF05CFA580C199AC /* InBandVideoCodec.swift */,
+				0C6961B65A23A5AB597A6F8F /* LiveResize.swift */,
+				670FA82C177FDBB574132230 /* Locked.swift */,
+				670FA82C177FDBB574132231 /* TaskTimeout.swift */,
 				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
 				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
 				D453E70C62F6CFEE5F51E68F /* Info.plist */,
@@ -175,6 +193,12 @@
 			files = (
 				20BE32740C8FCDA41102030B /* BondcastIosApp.swift in Sources */,
 				C71EF2AF2C3C7FDEA0E2B41D /* HaishinMediaBridge.swift in Sources */,
+				CB4583D2F1B431FB25EF85B1 /* EncoderSettings.swift in Sources */,
+				64AA1C79B6F9ABE81D33F3E5 /* FrameGate.swift in Sources */,
+				8D49386253EBAC732CC139CB /* InBandVideoCodec.swift in Sources */,
+				926DA8371DD8AD7B37D6FCAD /* LiveResize.swift in Sources */,
+				D62D9FA93242FF90869D84D9 /* Locked.swift in Sources */,
+				D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
