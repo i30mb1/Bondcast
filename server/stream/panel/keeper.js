@@ -1,3 +1,5 @@
+const { within } = require('./soon');
+
 // Следит, чтобы части сервера работали. Остановленную запускает сама, но один раз: не помогло — решает человек.
 // Остановленную человеком не трогает вовсе. Пересоздание по ярлыку выглядит так же, как остановка, поэтому сначала ждём.
 const TICK_MS = 5 * 1000;
@@ -5,6 +7,9 @@ const WAIT_MS = 20 * 1000;
 const PANEL_START_MS = 60 * 1000;
 const RETRY_MS = 60 * 60 * 1000;
 const STARTING_MS = 20 * 1000;
+// Docker бывает и зависает: не ответил — это тоже ответ.
+const INSPECT_MS = 5 * 1000;
+const START_MS = 60 * 1000;
 
 // inspect(name) — { found, running, state, startedAt, error } или { dockerError }.
 function createKeeper({ names, inspect, start, memory, isUpdating = () => false, log = () => {}, now = Date.now }) {
@@ -21,7 +26,7 @@ function createKeeper({ names, inspect, start, memory, isUpdating = () => false,
   }
 
   async function check(part) {
-    const info = await inspect(part.name);
+    const info = await within(inspect(part.name), INSPECT_MS, 'Docker не ответил');
     const t = now();
     if (info.dockerError) return false;
     part.info = info;
@@ -48,7 +53,7 @@ function createKeeper({ names, inspect, start, memory, isUpdating = () => false,
       part.tryError = '';
       log('info', `${part.name} остановлен — запускаю сам, один раз`);
       try {
-        await start(part.name);
+        await within(start(part.name), START_MS, 'Docker не ответил');
       } catch (e) {
         part.tryError = e.message;
         log('warn', `${part.name} сам не запустился: ${e.message}`);

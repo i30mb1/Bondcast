@@ -115,7 +115,9 @@
   .now-text { margin: 4px 0 0; font-size: var(--fs-m); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .now-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .now-actions button, .now-actions a.btn { height: var(--h-l); }
-  .now-error { flex-basis: 100%; color: var(--danger); }
+  .now-error, .now-ask { flex-basis: 100%; }
+  .now-error { color: var(--danger); }
+  .now-card:focus { outline: none; }
   .now-nets { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 12px; }
   .now-net { display: grid; grid-template-columns: auto 96px auto; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .now-net i { height: 6px; border-radius: var(--r-pill); background: var(--elevated); overflow: hidden; }
@@ -640,7 +642,7 @@
   </div>
 
   <!-- Карточка «Сейчас»: что происходит и что сделать. Рисует now.js. Стоит до меню, поэтому на телефоне она первая. -->
-  <section class="card now-card" id="nowCard" aria-label="Сейчас" data-tone="idle" hidden>
+  <section class="card now-card" id="nowCard" aria-label="Сейчас" data-tone="idle" tabindex="-1" hidden>
     <div class="now-main">
       <h2 class="now-title" id="nowTitle" role="status"></h2>
       <p class="now-text" id="nowText"></p>

@@ -12,7 +12,7 @@ const START = { ...BASE, id: 'not-streaming', text: 'Начинай', clock: nul
 
 function page(answer) {
   const els = {};
-  const el = (id) => (els[id] = els[id] || { id, dataset: {}, hidden: true, textContent: '', innerHTML: '', on: {}, addEventListener(type, fn) { this.on[type] = fn; } });
+  const el = (id) => (els[id] = els[id] || { id, dataset: {}, hidden: true, textContent: '', innerHTML: '', on: {}, contains: () => false, addEventListener(type, fn) { this.on[type] = fn; } });
   const env = { els, posts: [], answer, time: 1e6, dead: false, intervals: [], timeouts: [], reject: null, refreshed: 0 };
   const classes = new Set();
   const ctx = {
@@ -21,8 +21,9 @@ function page(answer) {
     fetch: async (url, options = {}) => {
       if (options.method === 'POST') {
         env.posts.push([url, JSON.parse(options.body)]);
-        return env.reject ? { ok: false, status: 502, json: async () => ({ ok: false, message: env.reject }) } : { ok: true, json: async () => ({ ok: true }) };
+        return env.reject ? { ok: false, status: 502, json: async () => ({ ok: false, message: env.reject, ...env.rejectMore }) } : { ok: true, json: async () => ({ ok: true }) };
       }
+      if (url.startsWith('/api/obs/camera')) return { ok: true, json: async () => ({ canUndo: env.canUndo !== false }) };
       env.asked = url;
       if (env.dead) throw new Error('fetch failed');
       return { ok: true, json: async () => env.answer };
@@ -33,7 +34,7 @@ function page(answer) {
     setHtml: (node, html) => { node.innerHTML = html; }, PLAY_URL: 'https://play.example',
     currentStreamName: 'phone', inviteStreamName: 'friend', seenLive: new Set(), activeFlowId: 'bondcast', setupOpen: false,
     setSection: (name) => { env.section = name; }, setActiveFlow: (name) => { env.flow = name; }, renderFlowList() {},
-    refreshConnections: () => { env.refreshed += 1; }, pollStreamsAndCaptions() {}, refreshObsScenes() {}, flowPanelEl: { querySelector: () => ({ scrollIntoView() {} }), scrollIntoView() {} },
+    refreshConnections: () => { env.refreshed += 1; }, pollStreamsAndCaptions() {}, pollObsCamera() {}, connectObs: async () => { env.connected = true; }, flowPanelEl: { querySelector: () => ({ scrollIntoView() {} }), scrollIntoView() {} },
     console,
   };
   vm.createContext(ctx);
@@ -140,17 +141,63 @@ test('камера: добавляет в свой эфир, вернуть мо
   p.reject = 'OBS <закрыт>';
   await p.press('add-camera');
   await p.settle();
-  assert.ok(p.html().includes('OBS &lt;закрыт>') && !p.html().includes('Убрать камеру'));
+  assert.ok(p.html().includes('OBS &lt;закрыт>') && !p.html().includes('Вернуть как было'));
   p.reject = null;
   p.answer = START;
   await p.press('add-camera');
   await p.settle();
-  assert.deepEqual(p.posts[1], ['/api/obs/camera', { name: 'phone' }]);
-  assert.ok(p.html().includes('Убрать камеру') && !p.html().includes('OBS &lt;закрыт>'));
+  assert.deepEqual(p.posts[1], ['/api/obs/camera', { name: 'phone', over: false }]);
+  assert.ok(p.html().includes('Вернуть как было') && !p.html().includes('OBS &lt;закрыт>'));
   await p.press('undo-camera');
   await p.settle();
   assert.equal(p.posts[2][0], '/api/obs/camera/undo');
-  assert.ok(!p.html().includes('Убрать камеру'));
+  assert.ok(!p.html().includes('Вернуть как было'));
+});
+
+test('камера: весь экран занят — называет чем и кладёт поверх только по второму нажатию', async () => {
+  const p = page({ ...START, id: 'no-camera', button: { action: 'add-camera', label: 'Добавить' } });
+  await p.settle();
+  Object.assign(p, { reject: 'Весь экран занимает «Игра»', rejectMore: { needsOver: true } });
+  await p.press('add-camera');
+  await p.settle();
+  assert.ok(p.html().includes('Весь экран занимает «Игра»') && p.html().includes('Положить поверх') && !p.html().includes('role="alert"'));
+  await p.press('cancel');
+  assert.ok(p.html().includes('Добавить') && p.posts.length === 1);
+  await p.press('add-camera');
+  await p.settle();
+  p.reject = null;
+  await p.press('over-camera');
+  await p.settle();
+  assert.deepEqual(p.posts.at(-1), ['/api/obs/camera', { name: 'phone', over: true }]);
+});
+
+test('трансляцию закончили в самом OBS — предлагать «Завершить» уже нечего', async () => {
+  const p = page(START);
+  await p.settle();
+  await p.press('start-stream');
+  p.answer = BASE;
+  await p.press('start-stream');
+  await p.settle();
+  assert.ok(p.html().includes('Завершить трансляцию'));
+  p.answer = { ...START, chain: CHAIN.map((l) => (l.id === 'site' ? { ...l, state: 'wait' } : l)) };
+  await p.poll();
+  assert.ok(!p.html().includes('Завершить трансляцию') && p.html().includes('Начать трансляцию'));
+});
+
+test('камера уже стояла — возвращать нечего', async () => {
+  const p = page({ ...START, id: 'no-camera', button: { action: 'add-camera', label: 'Добавить' } });
+  p.canUndo = false;
+  await p.settle();
+  await p.press('add-camera');
+  await p.settle();
+  assert.ok(!p.html().includes('Вернуть как было'));
+});
+
+test('«Подключить OBS» налаживает связь, а не только открывает OBS', async () => {
+  const p = page({ ...START, id: 'obs-silent', button: { action: 'launch-obs', label: 'Подключить OBS' } });
+  await p.settle();
+  await p.press('launch-obs');
+  assert.ok(p.connected);
 });
 
 test('код: открывает подключение и говорит серверу, что телефон узнает адрес', async () => {
@@ -167,7 +214,7 @@ test('у каждой кнопки сервера есть действие в �
   const p = page(BASE);
   const { nowState } = require('./now');
   assert.equal(typeof nowState, 'function');
-  const labels = fs.readFileSync(path.join(__dirname, 'now.js'), 'utf8').match(/action: '([a-z-]+)'/g).map((s) => s.slice(9, -1));
+  const labels = ['now.js', 'now-obs.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('').match(/action: '([a-z-]+)'/g).map((s) => s.slice(9, -1));
   const known = vm.runInContext('Object.keys(NOW_ACTIONS)', p.ctx);
   for (const action of new Set(labels)) assert.ok(action === 'install' || known.includes(action), action);
 });
@@ -175,7 +222,7 @@ test('у каждой кнопки сервера есть действие в �
 test('страница: карточка стоит до меню, прежние кнопки на месте', () => {
   const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
   assert.ok(html.indexOf('id="nowCard"') > 0 && html.indexOf('id="nowCard"') < html.indexOf('class="page-sidebar"'));
-  const order = ['outside-verdict.js', 'outside.js', 'app.js', 'now.js'].map((name) => html.indexOf(`src="${name}"`));
+  const order = ['outside-verdict.js', 'outside.js', 'obs-camera.js', 'app.js', 'now.js'].map((name) => html.indexOf(`src="${name}"`));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(order[0] > 0);
 });

@@ -21,6 +21,7 @@ const { createObsPicture, mountObsPicture } = require('./obs-picture');
 const { createEncoderFile } = require('./obs-encoder-file');
 const { createObsLink, mountObsLink, mountObsLinkReport } = require('./obs-link');
 const { createObsCamera, mountObsCamera } = require('./obs-camera');
+const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
@@ -1600,29 +1601,7 @@ const obsLink = createObsLink({
 const ensureObsConnected = () => obsLink.ensure();
 mountObsLink(app, obsLink);
 
-// obs-websocket-js не ограничивает время ответа: на «зависшем» сокете вызов
-// не завершится никогда, и возврат сцены молча пропадёт. Рвём соединение по
-// таймауту — следующий вызов переподключится через ensureObsConnected.
-const OBS_CALL_TIMEOUT_MS = 5000;
-
-async function obsCall(requestType, requestData, timeoutMs = OBS_CALL_TIMEOUT_MS) {
-  const client = await ensureObsConnected();
-  let timer;
-  try {
-    return await Promise.race([
-      client.call(requestType, requestData),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          obs.disconnect().catch(() => {});
-          // noAnswer — не отказ: замерший OBS выполнит запрос, когда оживёт (obs-picture.js).
-          reject(Object.assign(new Error(`OBS не ответил на ${requestType} за ${timeoutMs / 1000} с`), { noAnswer: true }));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const obsCall = createObsCall({ obs, link: obsLink }); // предел ожидания — в obs-call.js
 
 const sceneSwitcher = createSceneSwitcher({ obsCall, logger });
 
@@ -1698,17 +1677,6 @@ const keeper = createKeeper({
   log: (level, message) => logger.log('panel', level, message),
 });
 
-// Есть ли камера в OBS, отвечает своя ручка панели (obs-camera). Её может не быть — тогда карточка живёт без неё.
-let cameraMissing = false;
-async function askCamera(name) {
-  if (cameraMissing) return null;
-  const login = process.env.PANEL_USER && process.env.PANEL_PASS
-    ? { Authorization: `Basic ${Buffer.from(`${process.env.PANEL_USER}:${process.env.PANEL_PASS}`).toString('base64')}` } : {};
-  const answer = await fetch(`http://127.0.0.1:${port}/api/obs/camera?name=${encodeURIComponent(name)}`, { headers: login, signal: AbortSignal.timeout(6000) });
-  if (answer.status === 404) cameraMissing = true;
-  return answer.ok ? answer.json() : null;
-}
-
 const nowCard = createNow({
   air,
   keeper,
@@ -1728,7 +1696,8 @@ const nowCard = createNow({
     return recreateContainer(name);
   },
   receiver: () => receiver.state(),
-  camera: askCamera,
+  camera: (name) => obsCamera.view(name), // создаётся ниже
+  link: () => obsLink.view(),
   probes: () => ({ udp: probeOf('5000/udp'), tcp: probeOf('5000/tcp') }),
   srtHealth: (name) => {
     const stream = lastStreams.find((s) => s.name === name);
@@ -1736,7 +1705,8 @@ const nowCard = createNow({
   },
   placeholder: () => sceneSwitcher.state.state === 'switched',
   addresses: (seen) => {
-    if (seen && seen.address && !isPrivateIp(seen.address)) return 'both';
+    // Справка о внешнем адресе ещё идёт — верим тому, что узнал ярлык при запуске.
+    if ([seen && seen.address, ...ipList(process.env.HOST_IPS)].some((ip) => ip && !isPrivateIp(ip))) return 'both';
     return ipList(process.env.LAN_IPS).length || ipList(process.env.HOST_IPS).length ? 'lan' : 'none';
   },
 });
@@ -1745,8 +1715,7 @@ setInterval(() => nowCard.tick().catch((e) => logger.log('panel', 'debug', `ка
 
 app.get('/api/obs/scenes', async (req, res) => {
   try {
-    const client = await ensureObsConnected();
-    const { scenes } = await client.call('GetSceneList');
+    const { scenes } = await obsCall('GetSceneList');
     // OBS отдаёт сцены снизу вверх относительно списка в самом OBS — разворачиваем,
     // чтобы порядок в выпадающем списке совпадал с тем, что стример видит в OBS.
     res.json({ scenes: scenes.map((s) => s.sceneName).reverse() });
@@ -2322,7 +2291,7 @@ const enhanceObs = createEnhanceObs({ obsCall, logger });
 // «Добавить камеру в OBS» (obs-camera.js). Очередь — через «Картинку» и «Улучшение»: все трое
 // правят одни и те же источники.
 const envList = (name) => (process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
-mountObsCamera(app, createObsCamera({
+const obsCamera = createObsCamera({
   obsCall,
   link: obsLink,
   logger,
@@ -2333,7 +2302,8 @@ mountObsCamera(app, createObsCamera({
   ownHosts: [...envList('LAN_IPS'), ...envList('HOST_IPS')],
   exclusive: (fn) => obsPicture.exclusive(() => enhanceObs.withLock(fn)),
   dropTraces: obsPicture.dropTraces,
-}));
+});
+mountObsCamera(app, obsCamera);
 
 // Потоки в SRS сейчас; undefined — SRS не ответил (тогда мост строим как обычно).
 async function srsLiveNames() {

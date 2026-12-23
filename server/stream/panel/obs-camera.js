@@ -21,6 +21,8 @@ const CAMERA_KINDS = /^(ffmpeg_source|vlc_source|browser_source)/;
 const LOOPBACK = /^(localhost|host\.docker\.internal|127\.\d+\.\d+\.\d+|::1)$/i;
 
 const whyFailed = (e) => e.message || `OBS отказал, код ${e.code}`;
+const sayFailed = (e) => (e.closed ? 'OBS закрылся. Открой его и нажми ещё раз'
+  : e.noAnswer ? 'OBS задумался и не ответил. Подожди немного и нажми ещё раз' : `Не вышло: ${whyFailed(e)}`);
 const fail = (message, status = 502, extra = {}) => Object.assign(new Error(message), { status, extra });
 
 const fullCanvas = (canvas) => ({
@@ -198,7 +200,7 @@ function createObsCamera({
       } catch (e) {
         if (e.status) throw e;
         log('error', `не добавилась: ${whyFailed(e)}`);
-        throw fail(e.noAnswer ? 'OBS задумался и не ответил. Подожди немного и нажми ещё раз' : `Не вышло: ${whyFailed(e)}`);
+        throw fail(sayFailed(e));
       } finally {
         forgetView();
       }
@@ -455,7 +457,7 @@ function createObsCamera({
         return { ok: true, message: 'Вернул как было' };
       } catch (e) {
         log('error', `не вернулось: ${whyFailed(e)}`);
-        throw fail(e.noAnswer ? 'OBS задумался и не ответил. Подожди немного и нажми ещё раз' : `Не вышло: ${whyFailed(e)}`);
+        throw fail(sayFailed(e));
       } finally {
         forgetView();
       }

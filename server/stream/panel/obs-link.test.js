@@ -18,7 +18,7 @@ function stand(t, { need = null, open = true } = {}) {
   const obs = new EventEmitter();
   obs.connect = async (url, password) => {
     s.tries.push(url);
-    if (s.hang) await new Promise(() => {});
+    if (s.hang) { obs.emit('ConnectionOpened'); await new Promise(() => {}); }
     if (!s.open || !url.includes('//a:')) throw refused();
     obs.emit('ConnectionOpened'); // сокет открывается раньше, чем OBS проверит пароль
     if (s.need && password !== s.need) { obs.emit('ConnectionClosed'); throw Object.assign(new Error('Authentication failed.'), { code: 4009 }); }
@@ -57,7 +57,9 @@ test('нужен пароль: второй адрес не сбивает от�
 test('OBS завис — «не отвечает», а не вечное ожидание', async (t) => {
   const s = stand(t);
   s.hang = true;
-  assert.equal((await state(s.make()))[0], 'unknown');
+  const link = s.make();
+  assert.equal((await state(link))[0], 'unknown');
+  assert.equal(link.isConnected(), false, 'сокет открылся, но OBS не поздоровался — это ещё не связь');
 });
 
 test('все просят связь разом — попытка одна', async (t) => {

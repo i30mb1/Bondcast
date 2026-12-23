@@ -2,6 +2,8 @@
 // важное первым. createNow() собирает факты. Правила текста: коротко, без терминов, и не обещать того, чего панель не
 // видит, — например, что картинку смотрят зрители: известно лишь, что OBS её отправляет.
 const { outsideVerdict } = require('./public/outside-verdict');
+const { obsTrouble, cameraTrouble, obsNote, createAway } = require('./now-obs');
+const { createSoon, within } = require('./soon');
 
 // Обрыв: до двух минут телефон обычно возвращается сам.
 const SILENT_MS = 2 * 60 * 1000;
@@ -17,9 +19,6 @@ const GONE = { WIFI: 'Wi-Fi пропал', CELLULAR: 'Сотовая пропа�
 const BUTTONS = {
   code: { action: 'show-code', label: 'Показать код' },
   install: { action: 'install', label: 'Нет приложения?' },
-  launchObs: { action: 'launch-obs', label: 'Запустить OBS' },
-  linkObs: { action: 'launch-obs', label: 'Подключить OBS' },
-  camera: { action: 'add-camera', label: 'Добавить' },
   start: { action: 'start-stream', label: 'Начать трансляцию' },
   stop: { action: 'stop-stream', label: 'Завершить трансляцию' },
   server: { action: 'start-server', label: 'Запустить' },
@@ -64,25 +63,16 @@ function liveState(f) {
   const { obs, camera, phone } = f;
   const cam = camera ? camera.state : 'unknown';
   if (!obs || obs.link === 'wait') return { id: 'live-wait', tone: 'wait', title: 'Телефон в эфире', text: 'Смотрю, что с OBS' };
-  if (obs.link !== 'ok') {
-    if (cam === 'disabled' || cam === 'password' || obs.link === 'password') {
-      return { id: 'obs-refuses', tone: 'bad', title: 'OBS не пускает панель', text: 'Закрой OBS и нажми кнопку, остальное сделаю сам', button: BUTTONS.linkObs };
-    }
-    // Пока вторая сторона не ответила точно, «закрыт» — лишь догадка: связь в OBS могли и не включать.
-    return cam === 'closed'
-      ? { id: 'obs-closed', tone: 'bad', title: 'Телефон в эфире, а OBS закрыт', text: 'Зрители тебя не видят', button: BUTTONS.launchObs }
-      : { id: 'obs-silent', tone: 'bad', title: 'Телефон в эфире, а OBS не отвечает', text: 'Он закрыт или не пускает панель', button: BUTTONS.launchObs };
-  }
+  if (obs.link !== 'ok') return obsTrouble(f);
   if (obs.streaming && obs.reconnecting) {
     return { id: 'obs-reconnecting', tone: 'bad', title: `OBS потерял связь${obs.service ? ` с ${obs.service}` : ''}`, text: 'Он подключается сам. Проверь интернет на компьютере' };
   }
-  if (cam === 'none') {
-    return {
-      id: 'no-camera', tone: obs.streaming ? 'bad' : 'wait', title: 'Осталось добавить камеру в OBS', button: BUTTONS.camera,
-      text: obs.streaming ? `${sends(obs)}, но без твоей камеры` : 'Появится в открытой сцене',
-    };
-  }
+  const camTrouble = cameraTrouble(f, sends(obs));
+  if (camTrouble) return camTrouble;
   if (!obs.streaming) {
+    if (cam === 'ready' && camera.away && camera.scene) {
+      return { id: 'not-streaming', tone: 'wait', title: 'Камера в OBS есть', text: `Она в сцене «${camera.scene}». Открой её и начинай`, button: BUTTONS.start };
+    }
     return cam === 'ready'
       ? { id: 'not-streaming', tone: 'wait', title: 'Картинка в OBS есть', text: 'Зрители увидят её, когда начнёшь трансляцию', button: BUTTONS.start }
       : { id: 'not-streaming', tone: 'wait', title: 'Телефон в эфире, трансляция не начата', text: 'Проверь, что в OBS видно камеру, и начинай', button: BUTTONS.start };
@@ -96,7 +86,7 @@ function liveState(f) {
   if (!(phone && phone.fresh) && f.srt) {
     return phone ? { id: 'weak', tone: 'wait', title: 'Связь слабая', text: 'Телефон сам подбирает качество, делать ничего не надо' } : {
       id: 'weak-app', tone: 'wait', title: 'Связь слабая',
-      text: f.srt.suggestKbps ? `Поставь в приложении битрейт не выше ${(f.srt.suggestKbps / 1000).toFixed(1).replace('.', ',')} Мбит/с` : 'Попробуй снизить битрейт в приложении',
+      text: f.srt.suggestKbps ? `Поставь в приложении битрейт не выше ${(f.srt.suggestKbps / 1000).toFixed(1).replace('.', ',')}\u00a0Мбит/с` : 'Попробуй снизить битрейт в приложении',
     };
   }
   // VPN мешает только сотовой. Если телефон говорит, что она работает, тревожить незачем.
@@ -112,7 +102,8 @@ function goneState(f) {
   const sending = Boolean(obs && obs.link === 'ok' && obs.streaming);
   if (gone.finished) {
     if (gone.ms > ENDED_MS && !sending) return null;
-    const total = duration(gone.airMs) + (gone.breaks ? ` · обрывов: ${gone.breaks}` : ' · без обрывов');
+    // Панель включили посреди эфира — сколько обрывов было до неё, не знаем и не выдумываем.
+    const total = duration(gone.airMs) + (gone.breaks ? ` · обрывов: ${gone.breaks}` : gone.joined ? '' : ' · без обрывов');
     return sending
       ? { id: 'ended-sending', tone: 'wait', title: 'Эфир закончен, а OBS всё ещё в эфире', text: `${sends(obs)} · {t}`, clock: { ms: obs.ms, as: 'min' }, button: BUTTONS.stop }
       : { id: 'ended', tone: 'idle', title: 'Эфир закончен', text: total[0].toUpperCase() + total.slice(1), button: BUTTONS.result };
@@ -158,22 +149,17 @@ function idleState(f) {
 
 // Цепочка «Телефон → Компьютер → OBS → Twitch»: ok, wait, bad или off (серая). note — то же словом, не одним цветом.
 function chainOf(f, state) {
-  const { obs, camera, live, gone } = f;
-  const cam = camera ? camera.state : 'unknown';
+  const { obs, live, gone } = f;
   const mark = (value, note) => ({ state: value, note });
   const phone = live ? mark('ok', 'в эфире')
     : gone && gone.finished ? mark('off', 'закончил')
       : state.id === 'gone' ? mark('wait', 'отключился')
         : ['lost', 'silent'].includes(state.id) ? mark('bad', 'пропал') : mark('off', 'ждём');
   const serverBad = state.id === 'docker' || state.id === 'receiver' || state.id.startsWith('server');
-  const computer = !serverBad ? mark('ok', 'работает') : state.id === 'server-starting' ? mark('wait', 'запускаю') : mark('bad', 'не работает');
-  let studio;
-  if (!obs || obs.link === 'wait') studio = mark('off', 'проверяю');
-  else if (obs.link === 'ok') studio = live && cam === 'none' ? mark('wait', 'нет камеры') : mark('ok', 'открыт');
-  else if (cam === 'disabled' || cam === 'password' || obs.link === 'password') studio = mark(live ? 'bad' : 'off', 'не пускает');
-  else studio = mark(live ? 'bad' : 'off', cam === 'closed' ? 'закрыт' : 'не отвечает');
+  const computer = state.id === 'checking' ? mark('wait', 'проверяю') : !serverBad ? mark('ok', 'работает') : state.id === 'server-starting' ? mark('wait', 'запускаю') : mark('bad', 'не работает');
+  const studio = mark(...obsNote(f, state.id));
   const on = obs && obs.link === 'ok';
-  const site = on && obs.streaming ? (obs.reconnecting ? mark('bad', 'связь пропала') : mark('ok', 'OBS отправляет')) : mark(live && on ? 'wait' : 'off', on ? 'не начато' : '—');
+  const site = on && obs.streaming ? (obs.reconnecting ? mark('bad', 'связь пропала') : mark('ok', 'OBS отправляет')) : mark(live && on ? 'wait' : 'off', on ? (live ? 'не начато' : 'не идёт') : '—');
   return [
     { id: 'phone', label: 'Телефон', ...phone },
     { id: 'computer', label: 'Компьютер', ...computer },
@@ -209,25 +195,18 @@ const OBS_RETRY_MS = 1500;
 const OBS_TIMEOUT_MS = 4000;
 const SERVICE_MS = 60 * 1000;
 
-function createObsWatch({ obsCall, now = Date.now, timeoutMs = OBS_TIMEOUT_MS }) {
+function createObsWatch({ obsCall, lost = () => false, now = Date.now, timeoutMs = OBS_TIMEOUT_MS }) {
   let view = { link: 'wait' };
   let polledAt = 0;
   let fails = 0;
   let inFlight = null;
   let service = { name: null, at: 0 };
 
-  // У подключения к OBS своего предела нет, а ждать его вечно карточке нельзя.
-  const limited = (promise) => {
-    let timer;
-    return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('OBS не ответил')), timeoutMs); })])
-      .finally(() => clearTimeout(timer));
-  };
-
   async function poll() {
     try {
-      const status = await limited(obsCall('GetStreamStatus', undefined, timeoutMs));
+      const status = await within(obsCall('GetStreamStatus'), timeoutMs, 'OBS не ответил');
       if (now() - service.at > SERVICE_MS || !service.at) {
-        const name = await limited(obsCall('GetStreamServiceSettings', undefined, timeoutMs)).then(serviceName, () => service.name);
+        const name = await within(obsCall('GetStreamServiceSettings'), timeoutMs, 'OBS не ответил').then(serviceName, () => service.name);
         service = { name, at: now() };
       }
       fails = 0;
@@ -237,7 +216,7 @@ function createObsWatch({ obsCall, now = Date.now, timeoutMs = OBS_TIMEOUT_MS })
       };
     } catch (e) {
       fails += 1;
-      if (e && (e.code === 4009 || /authentication/i.test(e.message || ''))) view = { link: 'password', label: view.label };
+      if (e && e.obsState === 'password') view = { link: 'password', label: view.label };
       else if (fails >= 2 || view.link === 'wait') view = fails >= 2 ? { link: 'none', label: view.label } : view;
     } finally {
       polledAt = now();
@@ -247,7 +226,8 @@ function createObsWatch({ obsCall, now = Date.now, timeoutMs = OBS_TIMEOUT_MS })
 
   // Опрашиваем, только пока кто-то смотрит на карточку. force — сразу после нажатия.
   async function get({ force = false } = {}) {
-    const wait = fails ? OBS_RETRY_MS : OBS_POLL_MS;
+    // Связь уже оборвалась, а мы ещё помним «открыт» — переспрашиваем сразу.
+    const wait = fails ? OBS_RETRY_MS : view.link === 'ok' && lost() ? 0 : OBS_POLL_MS;
     if (!inFlight && (force || !polledAt || now() - polledAt >= wait)) inFlight = poll();
     if (inFlight) await Promise.race([inFlight, new Promise((r) => { setTimeout(r, 1000); })]);
     // Время трансляции идёт и между опросами.
@@ -260,16 +240,19 @@ function createObsWatch({ obsCall, now = Date.now, timeoutMs = OBS_TIMEOUT_MS })
 // --- Сбор фактов ------------------------------------------------------------------------
 
 const CAMERA_POLL_MS = 4000;
+const CAMERA_FAST_MS = 1500; // OBS подключается — человек смотрит на экран и ждёт
 const START_CHECK_MS = 8 * 1000;
 const JUST_UP_MS = 20 * 1000;
 
 function createNow({
   air, keeper, feed, outside, memory, obsCall, startServer,
-  receiver = async () => null, camera = async () => null, probes = () => ({}), srtHealth = () => null, placeholder = () => false,
+  receiver = async () => null, camera = async () => null, link = () => null, probes = () => ({}), srtHealth = () => null, placeholder = () => false,
   addresses = () => 'both', logger, now = Date.now, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }),
 }) {
-  const obs = createObsWatch({ obsCall, now });
-  let cam = { at: 0, name: null, value: null };
+  const obs = createObsWatch({ obsCall, now, lost: () => { const l = link(); return Boolean(l) && l.state !== 'ready'; } });
+  let cam = { name: null }; // про какой эфир спрашиваем
+  const outsideSoon = createSoon({ ask: () => outside.facts(), now, keepMs: 10 * 60 * 1000 });
+  const receiverSoon = createSoon({ ask: () => receiver(), now });
   let starting = false;
   let downAt = -Infinity; // когда последний раз что-то из сервера лежало
 
@@ -291,29 +274,32 @@ function createNow({
     if (air.names().length || feed.known()) memory.set('hadPhone', true);
   }
 
+  // «OBS закрыт» и «не отвечает» скажет сама связь. Для карточки это не ответ про камеру — помним прошлый.
+  const askCamera = async (name) => {
+    const seen = await camera(name);
+    return seen && ['none', 'ready'].includes(seen.state) ? seen : null;
+  };
+
   async function cameraOf(name) {
-    if (cam.name === name && now() - cam.at < CAMERA_POLL_MS) return cam.value;
-    let value = null;
-    try {
-      value = await camera(name);
-    } catch (e) {
-      // ручки камеры нет или она молчит — карточка обходится без неё
-    }
-    // Один пропущенный ответ не должен переключать карточку туда и обратно.
-    if (!value && cam.name === name && cam.value && now() - cam.at < 4 * CAMERA_POLL_MS) return cam.value;
-    cam = { at: now(), name, value };
-    return value;
+    // Один пропущенный ответ не должен переключать карточку туда и обратно, поэтому прошлый живёт четыре опроса.
+    if (cam.name !== name) cam = { name, ask: createSoon({ ask: () => askCamera(name), now, keepMs: 4 * CAMERA_POLL_MS }), away: createAway({ now }), at: -Infinity };
+    const linkNow = link();
+    const force = now() - cam.at >= (linkNow && linkNow.state !== 'ready' ? CAMERA_FAST_MS : CAMERA_POLL_MS);
+    if (force) cam.at = now();
+    return cam.away(await cam.ask({ force }), placeholder());
   }
 
   async function facts({ name, friend } = {}) {
     const current = air.pick({ name, friend });
     const live = current && !current.goneAt && air.fresh() ? { name: current.name } : null;
-    const [obsView, outsideFacts, receiverOk] = await Promise.all([obs.get(), outside.facts().catch(() => null), receiver().catch(() => null)]);
+    const [obsView, outsideFacts, receiverOk] = await Promise.all([obs.get(), outsideSoon(), receiverSoon()]);
     // Лежащий контейнер — забота keeper: он пробует поднять его сам.
     const silentReceiver = Boolean(receiverOk && receiverOk.ok === false && receiverOk.local && receiverOk.local.running && receiverOk.local.published !== false);
     const said = current ? saidOf(current) : null;
     const gone = current && current.goneAt ? {
-      name: current.name, ms: now() - current.goneAt, airMs: current.goneAt - current.startedAt, breaks: current.breaks, finished: current.finished,
+      name: current.name, ms: now() - current.goneAt, breaks: current.breaks, finished: current.finished, joined: current.joined,
+      // Панель включили посреди эфира — начало знает сам телефон.
+      airMs: current.goneAt - (current.joined && said ? Math.min(said.start, current.startedAt) : current.startedAt),
     } : null;
     const { udp = null, tcp = null } = probes();
     const service = keeper.view();
@@ -324,11 +310,13 @@ function createNow({
       ...service,
       serverSilent: service.docker && !service.down.length && !air.fresh() && (air.silentMs() === null || air.silentMs() > 15000) && uptime() > 20000 && !justUp,
       receiver: silentReceiver ? false : null,
-      stale: !air.fresh() && (justUp || Boolean(current && !current.goneAt)),
+      // Панель только включили — эфир, может, и идёт, но она о нём ещё не спросила.
+      stale: !air.fresh() && (justUp || air.silentMs() === null || Boolean(current && !current.goneAt)),
       live,
       gone,
       phone: said,
       obs: obsView,
+      link: link(),
       // Состояние камеры важно, только пока эфир идёт: до него добавлять нечего торопиться.
       camera: live ? await cameraOf(live.name) : null,
       placeholder: placeholder(),
@@ -384,17 +372,22 @@ function createNow({
     }
   }
 
+  // Слова самого Docker — в логах и под «Подробнее», человеку они ничего не скажут.
+  const sayStart = (message) => (PORT_BUSY.test(message) ? 'Порт занят другой программой. Закрой её и нажми ещё раз'
+    : /[a-z]{4,}/i.test(message) ? 'Не запустилось. Перезапусти Docker Desktop и нажми ещё раз' : message);
+
   async function startDown() {
     const errors = [];
     for (const part of keeper.view().down) {
       try {
         await startServer(part.name, part.found);
       } catch (e) {
+        logger.log('panel', 'error', `запуск ${part.name}: ${e.message}`);
         errors.push(e.message);
       }
     }
     await keeper.tick();
-    if (errors.length) throw fail(500, errors[0]);
+    if (errors.length) throw fail(500, sayStart(errors[0]));
     return { ok: true, message: 'Запускаю' };
   }
 
@@ -430,4 +423,4 @@ function createNow({
   return { tick, facts, view, setStreaming, startDown, codeShown, mount };
 }
 
-module.exports = { nowState, createNow, createObsWatch, serviceName, duration };
+module.exports = { PORT_BUSY, nowState, createNow, createObsWatch, serviceName, duration };

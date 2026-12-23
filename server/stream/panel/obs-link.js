@@ -89,8 +89,14 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
   let failure = null; // { kind, at }
   let refusedAt = 0;
   let disabledAt = 0; // скрипт видел OBS открытым, а связь в нём — выключенной
-  obs.on('ConnectionOpened', () => { connected = true; });
+  // «Открылось» — ещё не связь: завис OBS — сокет он откроет, а поздоровается ли, неизвестно. Поэтому ставим её в open().
   obs.on('ConnectionClosed', () => { connected = false; });
+  // OBS молчит: связь рвём и сразу считаем её потерянной — закрытия сокета от зависшего ждать полминуты.
+  function drop() {
+    connected = false;
+    failure = { kind: 'unknown' };
+    obs.disconnect().catch(() => {});
+  }
 
   // Одна попытка. Зависший OBS соединение принимает, а здороваться не приходит — ждать не вечно.
   async function attempt(address) {
@@ -100,7 +106,7 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
         obs.connect(`ws://${address}:${saved.port || port}`, saved.password || undefined),
         new Promise((_, reject) => {
           timer = setTimeout(() => {
-            obs.disconnect().catch(() => {});
+            drop();
             reject(Object.assign(new Error('OBS не отвечает'), { slow: true }));
           }, connectMs);
         }),
@@ -116,6 +122,7 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
     for (const address of [...new Set([host, ...hosts].filter(Boolean))]) {
       try {
         await attempt(address);
+        connected = true;
         host = address;
         failure = null;
         disabledAt = 0;
@@ -204,7 +211,7 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
     return { state: kind, sure: kind === 'password' || (kind === 'closed' && saved.seen), link };
   }
 
-  return { ensure, view, start, report, isConnected: () => connected };
+  return { ensure, drop, view, start, report, isConnected: () => connected };
 }
 
 // Доклад — до авторизации панели: логина у скрипта нет, вместо него ключ.

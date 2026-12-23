@@ -1,15 +1,16 @@
 // Карточка «Сейчас» вверху страницы: одна строка о том, что происходит, и не больше одной главной кнопки. Что показать,
 // решает сервер (panel/now.js), здесь — разметка, часы и нажатия. Подключается последней: берёт escapeHtml, icon,
-// setHtml, setSection и шаги подключения из app.js.
+// setHtml, setSection и шаги подключения из app.js, connectObs и pollObsCamera — из obs-camera.js.
 const NOW_POLL_MS = 2500;
 const NOW_TIMEOUT_MS = 4000;
 const NOW_CONFIRM_MS = 8000;
-// Столько кнопка «Запустить OBS» ждёт, прежде чем её можно нажать снова: OBS открывается не сразу.
-const NOW_LAUNCH_MS = 20000;
 // Вернуть нажатое можно две минуты: дальше кнопка только мешала бы.
 const NOW_UNDO_MS = 2 * 60 * 1000;
 // Второго нажатия просит то, что увидят чужие люди.
 const NOW_ASK = { 'start-stream': 'Точно начать?', 'stop-stream': 'Точно завершить?' };
+// «Положить поверх» спрашивает сервер: весь экран в сцене уже чем-то занят, и он назвал чем. Читать дольше.
+const NOW_OVER = 'over-camera';
+const NOW_OVER_MS = 30000;
 const NOW_ICONS = { phone: 'phone', computer: 'monitor', obs: 'scene', site: 'users' };
 const NOW_POST = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
 const NOW_DEAD = { id: 'dead', tone: 'idle', title: 'Панель не отвечает', text: 'Подожди минуту. Не прошло — нажми ярлык «Запустить трансляцию»', button: null, details: [], clock: null, nets: [] };
@@ -28,6 +29,8 @@ let nowMisses = 0;     // пропущенных опросов подряд
 let nowBusy = '';      // действие, которое сейчас выполняется
 let nowConfirm = '';   // действие, которое ждёт второго нажатия
 let nowConfirmTimer = null;
+let nowOverText = '';  // что закроет камера, если положить её поверх
+let nowFocus = false;  // фокус был на кнопке карточки: разметка сменится — вернём его на место
 let nowError = '';     // что не получилось; живёт, пока карточка говорит о том же самом
 let nowErrorFor = '';  // в каком состоянии это случилось
 let nowUndo = null;    // чем отменить последнее нажатие: { action, label, until }
@@ -54,7 +57,8 @@ function nowShown() {
 }
 
 function nowFill(text, clock) {
-  return clock ? text.replace('{t}', nowClock(clock.ms + Date.now() - nowAt, clock.as)) : text;
+  const whole = text.replace(/Wi-Fi/g, 'Wi\u2011Fi'); // на телефоне строка рвалась бы посреди «Wi-Fi»
+  return clock ? whole.replace('{t}', nowClock(clock.ms + Date.now() - nowAt, clock.as)) : whole;
 }
 
 // Часы идут и между опросами, поэтому текст обновляется отдельно от разметки.
@@ -66,24 +70,32 @@ function nowTick() {
   put(nowTextEl, nowFill(s.text, s.clock));
 }
 
-const NOW_BUSY = { 'launch-obs': 'Запускаю OBS…', 'add-camera': 'Добавляю…', 'start-stream': 'Начинаю…', 'stop-stream': 'Завершаю…', 'start-server': 'Запускаю…', 'undo-camera': 'Возвращаю…' };
+// Возвращать есть что, только пока оно есть: OBS закрыли или трансляцию завершили в нём самом — кнопка ни к чему.
+function nowUndoFor(s) {
+  if (!nowUndo || Date.now() >= nowUndo.until || (s.button && s.button.action === nowUndo.action)) return null;
+  const state = (id) => ((s.chain || []).find((l) => l.id === id) || {}).state;
+  if (nowUndo.action === 'stop-stream') return ['ok', 'bad'].includes(state('site')) ? nowUndo : null;
+  return state('obs') === 'bad' || s.id === 'obs-linking' ? null : nowUndo;
+}
+
+const NOW_BUSY = { 'launch-obs': 'Подключаю OBS…', 'add-camera': 'Выполняю…', 'over-camera': 'Выполняю…', 'start-stream': 'Начинаю…', 'stop-stream': 'Завершаю…', 'start-server': 'Запускаю…', 'undo-camera': 'Возвращаю…' };
 
 function nowActionsHtml(s) {
   const { button } = s;
   let html = '';
   if (nowBusy) html = `<button type="button" class="primary" disabled>${escapeHtml(NOW_BUSY[nowBusy] || 'Подожди…')}</button>`;
   else if (nowConfirm) {
-    html = `<span>${NOW_ASK[nowConfirm]}</span>
-      <button type="button" class="primary" data-now="${nowConfirm}">Да</button>
-      <button type="button" class="btn-ghost" data-now="cancel">Отмена</button>`;
+    const over = nowConfirm === NOW_OVER;
+    html = `<span id="nowAsk"${over ? ' class="now-ask"' : ''}>${escapeHtml(over ? nowOverText : NOW_ASK[nowConfirm])}</span>
+      <button type="button" class="primary" data-now="${nowConfirm}" aria-describedby="nowAsk">${over ? 'Положить поверх' : 'Да'}</button>
+      <button type="button" class="btn-ghost" data-now="cancel" aria-describedby="nowAsk">Отмена</button>`;
   } else if (button && button.action === 'install') {
     html = `<a class="btn" href="${PLAY_URL}" target="_blank" rel="noopener">${escapeHtml(button.label)}</a>`;
   } else if (button) {
     html = `<button type="button" class="primary" data-now="${button.action}">${escapeHtml(button.label)}</button>`;
   }
-  if (!nowBusy && !nowConfirm && nowUndo && Date.now() < nowUndo.until && !(button && button.action === nowUndo.action)) {
-    html += `<button type="button" class="btn-ghost" data-now="${nowUndo.action}">${escapeHtml(nowUndo.label)}</button>`;
-  }
+  const undo = nowBusy || nowConfirm ? null : nowUndoFor(s);
+  if (undo) html += `<button type="button" class="btn-ghost" data-now="${undo.action}">${escapeHtml(undo.label)}</button>`;
   if (nowError) html += `<span class="now-error" role="alert">${escapeHtml(nowError)}</span>`;
   return html;
 }
@@ -93,20 +105,35 @@ function nowRender() {
   if (!s) return;
   if (nowErrorFor !== s.id) nowError = '';
   // Пока человек думал, повод пропал — вопрос тоже.
-  const offered = [s.button, nowUndo].some((b) => b && b.action === nowConfirm);
+  const asked = nowConfirm === NOW_OVER ? 'add-camera' : nowConfirm;
+  const offered = [s.button, nowUndoFor(s)].some((b) => b && b.action === asked);
   if (nowConfirm && (!offered || nowDead())) nowConfirm = '';
   nowCardEl.hidden = false;
   nowCardEl.dataset.tone = s.tone;
   document.body.classList.toggle('panel-dead', nowDead());
   nowTick();
   const actions = nowActionsHtml(s);
+  const held = nowActionsEl.contains(document.activeElement);
   nowActionsEl.hidden = !actions;
-  setHtml(nowActionsEl, actions);
+  if (setHtml(nowActionsEl, actions)) {
+    nowFocus = nowFocus || held;
+    nowKeepFocus();
+  }
   nowNetsEl.hidden = !s.nets.length;
   setHtml(nowNetsEl, s.nets.map((n) => `<span class="now-net${n.up ? '' : ' is-off'}">${escapeHtml(n.label)}<i style="--share:${n.up ? Number(n.share) : 0}%"></i>${n.up ? `${Number(n.share)} %` : 'нет'}</span>`).join(''));
   nowDetailsEl.hidden = !s.details.length;
   setHtml(nowDetailsEl, s.details.length ? detailsHtml('Подробнее', s.details.map((d) => `<div>${escapeHtml(d)}</div>`).join('')) : '');
   setHtml(nowChainEl, s.chain.map((l) => `<li class="now-link is-${l.state}"><span class="now-badge">${icon(NOW_ICONS[l.id])}</span><b>${escapeHtml(l.label)}</b><span>${escapeHtml(l.note)}</span></li>`).join(''));
+}
+
+// Кнопку нажали с клавиатуры, а разметка сменилась: без этого фокус улетел бы в начало страницы. На вопросе встаём на
+// «Отмена»: зажатый Enter не должен ответить «да» за человека. Кнопок не осталось — на саму карточку.
+function nowKeepFocus() {
+  if (!nowFocus || nowBusy) return;
+  nowFocus = false;
+  if (document.activeElement && document.activeElement !== document.body) return; // человек уже ушёл дальше
+  const next = nowActionsEl.querySelector(nowConfirm ? '[data-now="cancel"]' : 'button, a');
+  (next || nowCardEl).focus({ preventScroll: true });
 }
 
 async function nowPoll() {
@@ -142,7 +169,7 @@ async function nowPoll() {
 async function nowPost(url, body) {
   const res = await fetch(url, NOW_POST(body));
   const answer = await res.json().catch(() => ({}));
-  if (!res.ok || answer.ok === false) throw new Error(answer.message || answer.error || 'Не получилось');
+  if (!res.ok || answer.ok === false) throw Object.assign(new Error(answer.message || answer.error || 'Не получилось'), { needsOver: answer.needsOver === true });
   return answer;
 }
 
@@ -165,6 +192,28 @@ function nowOpenConnect(key, unfold) {
   nowScrollTo(key, unfold);
 }
 
+async function nowAddCamera(over) {
+  const name = (nowData && nowData.stream) || currentStreamName;
+  try {
+    await nowPost('/api/obs/camera', { name, over });
+  } catch (e) {
+    if (!e.needsOver) throw e;
+    nowOverText = e.message;
+    nowAskFor(NOW_OVER, NOW_OVER_MS);
+    return;
+  }
+  // Менять могло быть и нечего (камера уже стояла) — тогда и возвращать нечего.
+  const camera = await fetch(`/api/obs/camera?name=${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => null);
+  if (camera && camera.canUndo) nowUndo = { action: 'undo-camera', label: 'Вернуть как было', until: Date.now() + NOW_UNDO_MS };
+  pollObsCamera(true);
+}
+
+// Не ответили — вопрос сам убирается.
+function nowAskFor(action, ms) {
+  nowConfirm = action;
+  nowConfirmTimer = setTimeout(() => { nowConfirm = ''; nowRender(); }, ms);
+}
+
 const NOW_ACTIONS = {
   'show-code': async () => {
     nowOpenConnect('final');
@@ -173,20 +222,14 @@ const NOW_ACTIONS = {
   'show-outside': () => nowOpenConnect('port-5000', true),
   'show-result': () => setSection('telemetry'),
   'show-logs': () => setSection('logs'),
-  'launch-obs': async () => {
-    window.location.href = 'bondcast-obs://launch';
-    // Кнопку держим занятой, пока OBS открывается; как только он ответит, карточка сменится сама.
-    const was = nowData && nowData.id;
-    for (let waited = 0; waited < NOW_LAUNCH_MS && nowData && nowData.id === was; waited += 500) await new Promise((r) => { setTimeout(r, 500); });
-    refreshObsScenes();
-  },
-  'add-camera': async () => {
-    await nowPost('/api/obs/camera', { name: (nowData && nowData.stream) || currentStreamName });
-    nowUndo = { action: 'undo-camera', label: 'Убрать камеру', until: Date.now() + NOW_UNDO_MS };
-  },
+  // Дальше карточку ведёт сервер: «жду ответа», «закрой OBS», «запускается» (now-obs.js).
+  'launch-obs': () => connectObs(),
+  'add-camera': () => nowAddCamera(false),
+  'over-camera': () => nowAddCamera(true),
   'undo-camera': async () => {
     await nowPost('/api/obs/camera/undo');
     nowUndo = null;
+    pollObsCamera(true);
   },
   'start-stream': async () => {
     await nowPost('/api/now/stream', { on: true });
@@ -204,9 +247,7 @@ async function nowPress(action) {
   clearTimeout(nowConfirmTimer);
   if (action === 'cancel') nowConfirm = '';
   else if (NOW_ASK[action] && nowConfirm !== action) {
-    // Не ответили — вопрос сам убирается.
-    nowConfirm = action;
-    nowConfirmTimer = setTimeout(() => { nowConfirm = ''; nowRender(); }, NOW_CONFIRM_MS);
+    nowAskFor(action, NOW_CONFIRM_MS);
   } else {
     nowConfirm = '';
     nowError = '';

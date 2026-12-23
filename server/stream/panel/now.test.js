@@ -41,12 +41,19 @@ const TABLE = [
   ['порт занят', say(IDLE, { down: down({ error: 'Bind for 0.0.0.0:5000 failed: port is already allocated' }) }), 'server-port', 'Сервер остановился', 'start-server', 'off bad off off'],
   ['сервер запущен, но молчит', say(IDLE, { serverSilent: true }), 'server-silent', 'Сервер не отвечает', null, 'off bad off off'],
   ['приёмник молчит', say(IDLE, { receiver: false }), 'receiver', 'Телефон не узнает этот сервер', null, 'off bad off off'],
-  ['сервер моргнул в эфире', say(IDLE, { stale: true }), 'checking', 'Проверяю связь с сервером', null, 'off ok off off'],
+  ['сервер моргнул в эфире', say(IDLE, { stale: true }), 'checking', 'Проверяю связь с сервером', null, 'off wait off off'],
   ['OBS ещё не спросили', say(LIVE, { obs: { link: 'wait' } }), 'live-wait', 'Телефон в эфире', null, 'ok ok off off'],
-  ['OBS закрыт', say(LIVE, { obs: { link: 'none' }, camera: { state: 'closed' } }), 'obs-closed', 'Телефон в эфире, а OBS закрыт', 'launch-obs', 'ok ok bad off'],
+  ['OBS закрыт', say(LIVE, { obs: { link: 'none' }, link: { state: 'closed', sure: true } }), 'obs-closed', 'Телефон в эфире, а OBS закрыт', 'launch-obs', 'ok ok bad off'],
   ['OBS молчит, почему — неизвестно', say(LIVE, { obs: { link: 'none' }, camera: null }), 'obs-silent', 'Телефон в эфире, а OBS не отвечает', 'launch-obs', 'ok ok bad off'],
-  ['связь в OBS выключена', say(LIVE, { obs: { link: 'none' }, camera: { state: 'disabled' } }), 'obs-refuses', 'OBS не пускает панель', 'launch-obs', 'ok ok bad off'],
+  ['связь в OBS выключена', say(LIVE, { obs: { link: 'none' }, link: { state: 'disabled', sure: true } }), 'obs-refuses', 'OBS не пускает панель', 'launch-obs', 'ok ok bad off'],
   ['OBS просит пароль', say(LIVE, { obs: { link: 'password' }, camera: null }), 'obs-refuses', 'OBS не пускает панель', 'launch-obs', 'ok ok bad off'],
+  ['OBS завис', say(LIVE, { obs: { link: 'none' }, link: { state: 'unknown', sure: false } }), 'obs-hung', 'Телефон в эфире, а OBS не отвечает', 'launch-obs', 'ok ok bad off'],
+  ['OBS подключается', say(LIVE, { obs: { link: 'none' }, link: { state: 'closed', link: { step: 'opening', text: 'OBS запускается…' } } }), 'obs-linking', 'Подключаю OBS', null, 'ok ok wait off'],
+  ['в камере старый адрес', say(LIVE, { camera: { state: 'none', reason: 'old_address' } }), 'camera-broken', 'Камера в OBS не покажет картинку', 'add-camera', 'ok ok wait ok'],
+  ['камеры нет, открыта заставка', say(LIVE, { camera: { state: 'none', fallback: true } }), 'no-camera-cover', 'Осталось добавить камеру в OBS', null, 'ok ok wait ok'],
+  ['камера скрыта', say(LIVE, { camera: { state: 'ready', here: true, hidden: true } }), 'camera-hidden', 'Камера в OBS скрыта', 'add-camera', 'ok ok wait ok'],
+  ['открыта другая сцена', say(LIVE, { camera: { state: 'ready', away: true, scene: 'Прогулка' } }), 'camera-away', 'Камеры сейчас нет в кадре', null, 'ok ok wait ok'],
+  ['камера в другой сцене, трансляции нет', say(LIVE, { obs: { ...OBS, streaming: false }, camera: { state: 'ready', away: true, scene: 'Прогулка' } }), 'not-streaming', 'Камера в OBS есть', 'start-stream', 'ok ok ok wait'],
   ['камеры нет', say(LIVE, { camera: { state: 'none' }, obs: { ...OBS, streaming: false } }), 'no-camera', 'Осталось добавить камеру в OBS', 'add-camera', 'ok ok wait wait'],
   ['трансляция не начата', say(LIVE, { obs: { ...OBS, streaming: false } }), 'not-streaming', 'Картинка в OBS есть', 'start-stream', 'ok ok ok wait'],
   ['то же, про камеру неизвестно', say(LIVE, { obs: { ...OBS, streaming: false }, camera: null }), 'not-streaming', 'Телефон в эфире, трансляция не начата', 'start-stream', 'ok ok ok wait'],
@@ -76,7 +83,7 @@ for (const [name, state, id, title, action, chain] of TABLE) {
 
 test('у каждого состояния свой текст', () => {
   const byId = new Map(TABLE.map(([, s]) => [`${s.id}|${s.title}|${s.text}`, s.id]));
-  assert.equal(byId.size, TABLE.length - 3, 'совпадают только «готово», «не проверено» и «не пускает» — у них по две причины');
+  assert.equal(byId.size, TABLE.length - 2, 'совпадают только «готово» и «не проверено» — у них по две причины');
 });
 
 test('порядок: важное для зрителей раньше мелочей', () => {
@@ -178,7 +185,7 @@ test('OBS: один промах не «закрыт», два — «закры�
 });
 
 test('OBS: пароль отличаем, зависший вызов не держит карточку', async () => {
-  const locked = createObsWatch({ obsCall: async () => { throw Object.assign(new Error('x'), { code: 4009 }); } });
+  const locked = createObsWatch({ obsCall: async () => { throw Object.assign(new Error('OBS просит пароль'), { obsState: 'password' }); } });
   assert.equal((await locked.get()).link, 'password');
   const stuck = createObsWatch({ obsCall: () => new Promise(() => {}), timeoutMs: 50 });
   assert.equal((await stuck.get()).link, 'wait');
@@ -303,6 +310,71 @@ test('кнопка «Запустить» и открытый код', async () 
   assert.deepEqual(env.calls, ['start srs', 'start srtla-rec']);
   env.startError = 'занято';
   await assert.rejects(env.now.startDown(), /занято/);
+  env.startError = '(HTTP code 500) server error - driver failed';
+  await assert.rejects(env.now.startDown(), /^Error: Не запустилось\. Перезапусти Docker Desktop/);
   await env.now.codeShown();
   assert.equal(env.knows, '203.0.113.7');
+});
+
+test('справка зависла — карточка отвечает сразу и помнит прежнее', async () => {
+  const env = setup({ active: true, camera: { state: 'none' } });
+  const view = async () => { env.live('phone'); return env.now.view({ name: 'phone' }); };
+  await view();
+  env.camera = () => new Promise(() => {});
+  env.time += 5000;
+  const from = Date.now();
+  assert.equal((await view()).id, 'no-camera');
+  assert.ok(Date.now() - from < 2000);
+  env.time += 20000;
+  assert.equal((await view()).id, 'live', 'слишком старое уже не повторяем');
+});
+
+test('сцену сменили на пару секунд — молчим; заглушку показал сам переключатель — тоже', async () => {
+  const env = setup({ active: true, camera: { state: 'ready', here: true } });
+  const id = async (ms) => { env.time += ms; env.live('phone'); return (await env.now.view({ name: 'phone' })).id; };
+  assert.equal(await id(0), 'live');
+  env.camera = { state: 'ready', here: false, scene: 'Прогулка' };
+  assert.equal(await id(5000), 'live');
+  assert.equal(await id(7000), 'camera-away');
+  env.camera = { state: 'ready', here: true };
+  assert.equal(await id(5000), 'live');
+});
+
+test('панель включили посреди эфира: длительность — по телефону, про обрывы не выдумываем', async () => {
+  const env = setup();
+  env.live('phone');
+  env.told = { start: env.time - 3600000, end: env.time + 5000, ended: true, fresh: false, nets: [], weak: false, lost: null };
+  env.time += 60000;
+  env.live();
+  await env.now.tick();
+  assert.equal((await env.now.view({ name: 'phone' })).text, '1 ч 1 мин');
+});
+
+test('два телефона: свой пропал — говорим о нём, а смена имени за обрыв не сойдёт', () => {
+  let time = 1e6;
+  const air = createAir({ now: () => time });
+  const note = (...names) => air.note(names.map((name) => ({ name })));
+  const pick = () => air.pick({ name: 'phone', friend: 'fr' });
+  note('phone', 'second', 'fr');
+  assert.equal(pick().name, 'phone');
+  time += 5000;
+  note('second');
+  assert.deepEqual([pick().name, Boolean(pick().goneAt)], ['phone', true]);
+  time += 121000;
+  note('second');
+  assert.equal(pick().name, 'second', 'две минуты прошли — показываем живой');
+  const renamed = createAir({ now: () => time });
+  renamed.note([{ name: 'phone' }]);
+  time += 5000;
+  renamed.note([]);
+  time += 5000;
+  renamed.note([{ name: 'new-name' }]);
+  assert.equal(renamed.pick({ name: 'phone' }).name, 'new-name');
+});
+
+test('панель только включили: «проверяю», а не «телефона нет»', async () => {
+  const env = setup({ active: true });
+  assert.equal((await env.now.view({ name: 'phone' })).id, 'checking');
+  env.live();
+  assert.equal((await env.now.view({ name: 'phone' })).id, 'obs-alone');
 });
