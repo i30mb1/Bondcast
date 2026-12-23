@@ -49,6 +49,7 @@ class LadderModelTest {
         Walk("прогулка камера", WalkTrace.edge) { it < 32 || it > 58 },
         Walk("прогулка застрявшая", WalkTrace.stuck),
         Walk("прогулка с пилой", WalkTrace.saw),
+        Walk("прогулка 3G", WalkTrace.threeG),
     )
 
     private fun run(walk: Walk, seed: Int, ladder: ResolutionLadder?): Run {
