@@ -14,5 +14,8 @@ logs/
 # Данные об эфирах, пароль к ним и записи видео — пишет контейнер telemetry
 telemetry-data/
 
+# Свои пароль панели и адрес сервера (docker-compose.yml, start.bat)
+.env
+
 # Прежние настройки OBS для «Вернуть как было» — пишет панель (panel/obs-picture.js)
 panel-data/

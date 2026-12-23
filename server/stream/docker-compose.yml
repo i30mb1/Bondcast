@@ -125,11 +125,13 @@ services:
       - GATEWAY_IPS=${GATEWAY_IPS}
       # Где публиковать UDP-порты — тот же адрес панель ставит, когда пересоздаёт контейнеры.
       - BIND_IP=${BIND_IP:-0.0.0.0}
-      - PANEL_USER=
-      - PANEL_PASS=
+      # Вход в панель. Вписывать не сюда, а в файл .env рядом (PANEL_USER=…, PANEL_PASS=…):
+      # этот файл обновление заменяет, а .env не трогает.
+      - PANEL_USER=${PANEL_USER:-}
+      - PANEL_PASS=${PANEL_PASS:-}
       # Токен для друзей, которым нужен только read-only доступ к статистике битрейта
       # (NOALBS ?token=...) — отдельно от PANEL_PASS, чтобы не давать им пароль от всей панели.
-      - NOALBS_STATS_TOKEN=
+      - NOALBS_STATS_TOKEN=${NOALBS_STATS_TOKEN:-}
       # Уровень лога панели. debug включают только на время отлова конкретного бага —
       # на нём в файл идут и подробности docker-подписок.
       - LOG_LEVEL=${LOG_LEVEL:-info}

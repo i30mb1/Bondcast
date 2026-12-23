@@ -8,7 +8,7 @@
 ; до кнопки скачивания, см. ../index.html).
 
 #define MyAppName "Bondcast Stream"
-#define MyAppVersion "1.9.4"
+#define MyAppVersion "1.10.0"
 #define MyAppPublisher "Bondcast"
 #define MyAppURL "https://github.com/i30mb1/Bondcast"
 
@@ -40,7 +40,7 @@ PrivilegesRequired=lowest
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Messages]
-russian.WelcomeLabel2=Установим сервер для трансляции. Нужно 5-10 минут и, возможно, одна перезагрузка.%n%nПрограмма поставит всё, что нужно: видеосервер, приём сигнала с телефона и панель управления ими в браузере.
+russian.WelcomeLabel2=Установим сервер для трансляции. Обычно нужно 10-20 минут, хороший интернет и, возможно, одна перезагрузка.%n%nПрограмма поставит всё, что нужно: видеосервер, приём сигнала с телефона и панель управления ими в браузере.
 
 [Files]
 Source: "..\docker-compose.yml"; DestDir: "{app}"; Flags: ignoreversion
@@ -63,10 +63,10 @@ Source: "..\srs\*"; DestDir: "{app}\srs"; Flags: ignoreversion recursesubdirs cr
 Source: "..\srtla-rec\*"; DestDir: "{app}\srtla-rec"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; telemetry - только код. Пароль, эфиры и видео лежат отдельно, в {app}\telemetry-data:
 ; папку создаёт Docker при первом запуске, обновление её не трогает, в установщик она не входит.
-Source: "..\telemetry\*"; DestDir: "{app}\telemetry"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\telemetry\*"; DestDir: "{app}\telemetry"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.test.js,\test-util.js"
 ; node_modules намеренно не копируется - ставится внутри Docker-образа панели
-; через npm install (см. panel/Dockerfile), таскать его сюда незачем.
-Source: "..\panel\*"; DestDir: "{app}\panel"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\node_modules\*"
+; через npm install (см. panel/Dockerfile), таскать его сюда незачем. Тесты - тоже.
+Source: "..\panel\*"; DestDir: "{app}\panel"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\node_modules\*,*.test.js"
 ; asr-obs (субтитры) - должен остаться sibling'ом srs/srtla-rec/panel: docker-compose.yml
 ; ссылается на него как на "./asr-obs" (build-контекст аср-worker), а панель монтирует
 ; его же как build-context на "/build-context/asr-obs" - оба пути ломаются, если это
@@ -77,7 +77,7 @@ Source: "..\asr-obs\*"; DestDir: "{app}\asr-obs"; Flags: ignoreversion recursesu
 ; enhance (улучшение картинки на NVIDIA) - тот же расклад, что у asr-obs: sibling
 ; srs/srtla-rec/panel, панель монтирует его как "/build-context/enhance" и собирает образ
 ; по кнопке.
-Source: "..\enhance\*"; DestDir: "{app}\enhance"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*"
+Source: "..\enhance\*"; DestDir: "{app}\enhance"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*,\tests\*"
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -246,15 +246,20 @@ end;
 // (управление не из локальной сети), панель сама объясняет его отдельно (см.
 // OBS_WEBSOCKET_HOWTO в app.js) и там же явно предупреждает включить пароль в OBS
 // перед пробросом наружу - открывать его молча по умолчанию для всех не стоит.
+function FirewallRuleExists(RuleName: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'),
+    '/c netsh advfirewall firewall show rule name="' + RuleName + '" >nul 2>&1',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
 procedure EnsureFirewallRuleFor(RuleName, Port, Protocol: String);
 var
   ResultCode: Integer;
-  RuleExists: Boolean;
 begin
-  RuleExists := Exec(ExpandConstant('{cmd}'),
-    '/c netsh advfirewall firewall show rule name="' + RuleName + '" >nul 2>&1',
-    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
-  if RuleExists then
+  if FirewallRuleExists(RuleName) then
     Exit;
 
   WizardForm.StatusLabel.Caption := 'Открываю порт ' + Port + '/' + Protocol + ' в брандмауэре Windows...';
@@ -267,6 +272,9 @@ begin
        '/c netsh advfirewall firewall add rule name="' + RuleName + '" dir=in action=allow protocol=' + Protocol + ' localport=' + Port,
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
+    // В тихом обновлении окно держало бы установку, пока его не закроют.
+    if WizardSilent then
+      Exit;
     MsgBox('Не удалось автоматически открыть порт ' + Port + '/' + Protocol + ' в брандмауэре Windows (отменено или не хватило прав).' + #13#10#13#10 +
       'Если телефон не будет подключаться - открой его вручную: Win+R -> wf.msc -> Enter -> ' +
       '"Правила для входящих подключений" -> "Создать правило..." -> "Для порта" -> ' + Protocol + ', порт ' + Port + ' -> ' +
@@ -279,11 +287,14 @@ procedure EnsureFirewallRule();
 begin
   EnsureFirewallRuleFor('Bondcast Stream (SRTLA 5000/UDP)', '5000', 'UDP');
   EnsureFirewallRuleFor('Bondcast Stream (Direct SRT 10080/UDP)', '10080', 'UDP');
-  // Данные об эфире эфиру не нужны и выключены, пока их не включат в приложении: ради них
-  // не выскакиваем с запросом прав посреди тихого обновления. Панель проверит порт сама.
-  if not WizardSilent then
+  // По 5000/TCP телефон дома узнаёт свой сервер (см. docker-compose.yml), без него эфир с домашнего
+  // адреса не пойдёт. Но в тихом обновлении зря права не спрашиваем: обычно Windows уже пускает
+  // сам Docker по всем портам - правило появляется при его первом запуске.
+  if not (WizardSilent and FirewallRuleExists('Docker Desktop Backend')) then
     EnsureFirewallRuleFor('Bondcast Stream (Data 5000/TCP)', '5000', 'TCP');
 end;
+
+#include "keep-settings.iss"
 
 procedure InitializeWizard();
 begin
@@ -315,6 +326,10 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // До копирования файлов: оно заменит и docker-compose.yml, и start.bat.
+  if CurStep = ssInstall then
+    KeepHandSettings(ExpandConstant('{app}'));
+
   // ssPostInstall наступает уже ПОСЛЕ того, как Inno Setup скопировал файлы и
   // создал ярлыки ([Files]/[Icons]) - см. комментарий у DownloadAndInstallDocker.
   if CurStep = ssPostInstall then

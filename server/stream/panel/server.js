@@ -32,6 +32,7 @@ const { createAir } = require('./air');
 const { createKeeper, TICK_MS: KEEPER_TICK_MS } = require('./keeper');
 const { createPhoneFeed } = require('./phone-feed');
 const { createNow } = require('./now');
+const { isVersionNewer, readUpdateProgress } = require('./update');
 const {
   enhancedName, isEnhancedName, enhanceOptions, enhanceEnv, parseWorkerLog, workerSummary, createEnhanceObs,
 } = require('./enhance-obs');
@@ -182,20 +183,6 @@ function readCurrentVersion() {
   } catch (e) {
     return 'dev';
   }
-}
-
-// Числовое сравнение по компонентам (1.10.0 > 1.9.0) - строковое сравнение
-// версий врёт на двузначных номерах. Нечисловые версии (напр. "dev") — не
-// считаем меньше/больше ничего, isNewer просто вернёт false.
-function isVersionNewer(a, b) {
-  const pa = String(a).split('.').map(Number);
-  const pb = String(b).split('.').map(Number);
-  if (pa.some(Number.isNaN) || pb.some(Number.isNaN)) return false;
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] || 0) - (pb[i] || 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
 }
 
 // В памяти, переживать перезапуск панели незачем - опрашивается заново при
@@ -349,13 +336,9 @@ app.get('/api/captions/overlay-style', (req, res) => {
 // уже за auth, как всё остальное.
 let updateProgress = { status: 'idle', percent: 0, message: '' };
 let lastLoggedUpdateStatus = null;
+const BOOT_VERSION = readCurrentVersion();
 app.post('/api/update/progress', (req, res) => {
-  const body = req.body || {};
-  updateProgress = {
-    status: String(body.status || 'idle'),
-    percent: Math.min(100, Math.max(0, Number(body.percent) || 0)),
-    message: String(body.message || ''),
-  };
+  updateProgress = readUpdateProgress(req.body, BOOT_VERSION);
   // Установщик шлёт прогресс часто; в лог кладём только смену статуса, иначе
   // получим сотню строк «идёт загрузка, 37%».
   if (updateProgress.status !== lastLoggedUpdateStatus) {

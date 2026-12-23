@@ -27,10 +27,11 @@ title Bondcast Stream - starting up...
 set "PROJECT_ROOT=%~dp0"
 if "%PROJECT_ROOT:~-1%"=="\" set "PROJECT_ROOT=%PROJECT_ROOT:~0,-1%"
 
-:: If you want a fixed/manual address instead of auto-detection below, put it
-:: here - it'll be the only address shown in the panel's "Connections" section.
-:: Leave empty ("") to auto-detect. Example: "203.0.113.10"
+:: If you want a fixed/manual address instead of auto-detection below, put a line
+:: HOST_IP_OVERRIDE=203.0.113.10 into the .env file next to this one - it'll be the only
+:: address shown in the panel. Not here: an update replaces this file, .env stays.
 set "HOST_IP_OVERRIDE="
+if exist "%~dp0.env" for /f "usebackq tokens=1,* delims==" %%a in ("%~dp0.env") do if /i "%%a"=="HOST_IP_OVERRIDE" set "HOST_IP_OVERRIDE=%%b"
 
 :: LAN-адрес(а) этой машины - нужен панели ОТДЕЛЬНО от публичного адреса ниже:
 :: именно его вписывают в правило проброса портов на роутере, и по нему же панель

@@ -8,7 +8,7 @@
 телефона), сама **панель** и опционально **asr-obs** (субтитры, GPU).
 
 ```
-телефон (N линков) ──UDP:5000──▶ srtla-rec ──SRT──▶ SRS :10080 ──▶ зрители (RTMP/SRT/HTTP-FLV/HLS)
+телефон (N линков) ──UDP:5000──▶ srtla-rec ──SRT──▶ SRS :10081 ──▶ зрители (RTMP/SRT/HTTP-FLV/HLS)
                                                        ▲    │
 OBS ──RTMP:1935 или SRT:10080──────────────────────────┘    └─(опц.)─▶ asr-worker ──▶ overlay :8082 ──▶ OBS Browser Source (субтитры)
 
@@ -78,7 +78,14 @@ OBS ──RTMP:1935 или SRT:10080──────────────�
 
 Результат — `installer/dist/BondcastStream-Setup.exe` (не в git, см. `.gitignore`). Файл нужно
 вручную залить в [GitHub Releases](https://github.com/i30mb1/Bondcast/releases) под этим
-именем — на него ссылаются и `index.html`, и сам установщик (проверка обновлений отсутствует).
+именем — на него ссылаются `index.html` и кнопка «Обновить» в панели ([`update.ps1`](update.ps1)): она появляется, когда
+номер свежего выпуска на GitHub больше установленного. Первая строка текста выпуска видна в панели рядом с кнопкой.
+
+**Обновление ничего своего не затирает.** Установщик заменяет только файлы программы. `telemetry-data/`, `panel-data/`,
+`logs/`, голоса и вид субтитров в `asr-obs/` остаются. Пароль на панель (`PANEL_USER`, `PANEL_PASS`), токен статистики
+(`NOALBS_STATS_TOKEN`) и свой адрес сервера (`HOST_IP_OVERRIDE`) вписывай в файл `.env` рядом со `start.bat`, по строке
+`ИМЯ=значение`: `docker-compose.yml` и `start.bat` обновление заменит. Вписанное туда до версии 1.10.0 установщик перенесёт
+в `.env` сам ([`installer/keep-settings.iss`](installer/keep-settings.iss)).
 
 ## Порт не виден снаружи — почему
 
