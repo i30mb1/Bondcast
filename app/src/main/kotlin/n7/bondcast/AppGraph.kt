@@ -48,6 +48,8 @@ internal class AppGraph(application: Application) {
     val twitchChat = twitchChat(application)
     val chatController = chatController(listOf(twitchChat.source), settingsRepository)
     val telemetry = telemetry(application, settingsRepository, thermalMonitor, homeRoute)
+
+    // живёт, пока жив процесс: закрывать его вместе с экраном нельзя — человек вернётся, а «В эфир» уже не сработает
     val streamController =
         StreamController(
             application,

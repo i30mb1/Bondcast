@@ -68,12 +68,6 @@ internal class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    override fun onDestroy() {
-        val controller = appGraph().streamController
-        if (isFinishing && !controller.isSessionActive) controller.close()
-        super.onDestroy()
-    }
 }
 
 private val requiredPermissions = arrayOf(
