@@ -10,6 +10,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv
+# nvidia-vfx (443 МБ) — отдельно и прямо с сервера NVIDIA: в PyPI лежит заглушка, которая качает его
+# сама и без докачки, и на оборвавшейся связи сборка падала. pip с 25.1 продолжает с места обрыва.
+RUN pip install --no-cache-dir "pip==26.3.1" && \
+    pip install --no-cache-dir --no-deps --resume-retries 50 --timeout 30 \
+      --index-url https://pypi.nvidia.com nvidia-vfx==0.2.0.0
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
