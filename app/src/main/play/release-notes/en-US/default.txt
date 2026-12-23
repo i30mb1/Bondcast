@@ -1,0 +1,9 @@
+Streaming to your own server:
+• On a weak network your voice goes first. The picture gets smaller by itself and comes back when the network recovers
+• One QR code for home and outside, the app picks the address
+• If the stream won't start, the app tells you why
+• The panel's code turns on connection, heat and battery data. It goes only to your computer, turn it off in settings
+
+Simpler live screen. See how much Wi-Fi and mobile data carried.
+
+Update the server on your computer too.

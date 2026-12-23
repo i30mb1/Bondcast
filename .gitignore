@@ -25,3 +25,8 @@ manual-check-*.md
 
 # Ключ App Store Connect API: живёт в секретах GitHub, в репозиторий не попадает
 *.p8
+
+# Google Play: ключ для выпуска и подпись — только на этом компьютере
+play-service-account.json
+keystore.properties
+*.jks
