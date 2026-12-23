@@ -1,6 +1,5 @@
 package n7.bondcast.camerax
 
-import android.view.Surface
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,7 +64,7 @@ class HeldSideTest {
     }
 
     private companion object {
-        const val LEFT = Surface.ROTATION_90
-        const val RIGHT = Surface.ROTATION_270
+        const val LEFT = 1
+        const val RIGHT = 3
     }
 }

@@ -98,14 +98,7 @@ internal fun landscapeOf(seen: Int?, naturalPortrait: Boolean, last: Int?): Int 
  * Поворот, которым встал бы экран, по датчику положения: [orientation] — на сколько градусов корпус повёрнут по часовой
  * стрелке, экран при этом поворачивается навстречу. null — телефон плашмя или держат наискосок, гадать не будем.
  */
-internal fun heldRotation(orientation: Int): Int? = when (orientation) {
-    OrientationEventListener.ORIENTATION_UNKNOWN -> null
-    in 0..30, in 330..359 -> Surface.ROTATION_0
-    in 60..120 -> Surface.ROTATION_270
-    in 150..210 -> Surface.ROTATION_180
-    in 240..300 -> Surface.ROTATION_90
-    else -> null
-}
+internal fun heldRotation(orientation: Int): Int? = heldQuarter(orientation)?.let { (4 - it) % 4 }
 
 /**
  * На сколько градусов довернуть кадр, если камера собрана для [bound], а телефон держат как [now]. null — это не переворот:

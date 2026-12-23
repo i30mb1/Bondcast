@@ -18,9 +18,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.launch
 import n7.bondcast.AppTheme
+import n7.bondcast.camerax.TopTo
 import n7.bondcast.ButtonShape
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.ios.generated.resources.Res
@@ -33,6 +35,7 @@ import n7.bondcast.ios.generated.resources.app_twitch_login_failed
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 import org.jetbrains.compose.resources.stringResource
+import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIViewController
 
 /**
@@ -48,7 +51,9 @@ public object BondcastApp {
 
     /** Зовётся из `didFinishLaunching`, до [viewController]. */
     public fun onLaunch(bridge: MediaBridge) {
-        if (container == null) container = AppContainer(bridge)
+        if (container != null) return
+        container = AppContainer(bridge)
+        ScreenOrientation.start { top -> bridge.setFrameTop(toRight = top == TopTo.RIGHT) }
     }
 
     public fun viewController(): UIViewController {
@@ -57,6 +62,9 @@ public object BondcastApp {
             AppTheme { App(graph) }
         }
     }
+
+    /** Для `supportedInterfaceOrientationsFor`: какой экран открыт, знает только общий код. */
+    public fun supportedOrientations(): UIInterfaceOrientationMask = ScreenOrientation.supported
 
     /** Приложение закрывают совсем: на iOS эфир без него не живёт, поэтому закрываем и идущий. */
     public fun onTerminate() {
@@ -71,14 +79,21 @@ private fun App(graph: AppContainer) {
     LaunchedEffect(Unit) {
         if (!granted) granted = MediaPermissions.request()
     }
+    val settings by graph.settingsRepository.settings.collectAsState(initial = null)
+    // saveable: поворот и смена размера окна на iPad не должны закрывать настройки
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    // Единственное место, которое просит поворот, как и на Android. Стоит до экрана разрешений:
+    // он встаёт сразу так, как экран за ним, — на первом запуске вертикально, иначе горизонтально.
+    val portrait = settings?.let { showSettings || !it.onboardingCompleted }
+    LaunchedEffect(portrait) { if (portrait != null) ScreenOrientation.request(portrait) }
+    val landscapeWindow = LocalWindowInfo.current.containerSize.let { it.width > it.height }
+    LaunchedEffect(landscapeWindow, portrait) { if (landscapeWindow && portrait == false) ScreenOrientation.onLandscape() }
+
     if (!granted) {
         PermissionScreen(onRequest = { scope.launch { granted = MediaPermissions.request() } })
         return
     }
-
-    val settings by graph.settingsRepository.settings.collectAsState(initial = null)
-    // saveable: поворот и смена размера окна на iPad не должны закрывать настройки
-    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val twitchAuth by graph.twitchChat.session.authState.collectAsState()
     val twitchStatus = when (val auth = twitchAuth) {

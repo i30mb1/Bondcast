@@ -31,6 +31,15 @@ private final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// Сильнее Info.plist: там айфону разрешён только ландшафт, чтобы запуск сразу шёл в экран эфира,
+    /// а настройкам нужен портрет.
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        UIInterfaceOrientationMask(rawValue: UInt(BondcastApp.shared.supportedOrientations()))
+    }
+
     func applicationWillTerminate(_ application: UIApplication) {
         BondcastApp.shared.onTerminate()
     }
