@@ -22,5 +22,5 @@ if not errorlevel 1 (
   if errorlevel 1 echo Could not get the latest changes - starting what is already in this folder.
   rem Номер прошлого выпуска здесь врёт: панель предложит "обновиться" и вернёт старую версию.
   >VERSION echo dev
-  start.bat
+  "%~dp0start.bat"
 )
