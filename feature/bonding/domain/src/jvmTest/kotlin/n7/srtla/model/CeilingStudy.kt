@@ -133,10 +133,14 @@ internal object CeilingStudy {
         "упрямый" to { s, t -> PhoneEncoder.stubborn(s, t) },
         "простая середина" to { s, _ -> PhoneEncoder.easyBetween(60.0, 70.0 + s % 3) },
         "iPhone" to { _, _ -> PhoneEncoder.exact },
+        "iPhone, замеры раз в секунду" to { _, _ -> PhoneEncoder.exact },
     )
 
-    /** iPhone по коду моста: счётчики libsrt раз в секунду, темп отправки не ограничен. С настоящим телефоном не сверено. */
-    val iPhone = VoiceRig(statsEveryMs = 1_000, paced = false)
+    /** iPhone по коду моста: темп отправки не ограничен. Счётчики libsrt теперь свежие каждые 200 мс, раньше были раз в секунду. */
+    val iPhone = VoiceRig(paced = false)
+
+    /** Прежний iPhone. Так же будет, если HaishinKit переименует поле с номером сокета, см. SrtStats.swift. */
+    val iPhoneSlowStats = VoiceRig(statsEveryMs = 1_000, paced = false)
 
     fun run(net: VoiceStudy.Net, encoder: (Int, Int) -> PhoneEncoder, maxKbps: Int, startKbps: Int?, seed: Int, rig: VoiceRig = VoiceRig(), trace: ((String) -> Unit)? = null): VoiceResult {
         val config = AbrConfig(minKbps = 800, maxKbps = maxKbps, latencyMs = 1_000, floorKbps = 150, extraKbps = 200, thinExtraKbps = 80)
@@ -144,7 +148,11 @@ internal object CeilingStudy {
         return VoiceModel(net.links(seed), WindowParams(), seed, net.seconds, camera, config, true, rig, trace, startKbps = startKbps ?: config.startKbps).run()
     }
 
-    fun rigOf(kind: String) = if (kind == "iPhone") iPhone else VoiceRig()
+    fun rigOf(kind: String) = when (kind) {
+        "iPhone" -> iPhone
+        "iPhone, замеры раз в секунду" -> iPhoneSlowStats
+        else -> VoiceRig()
+    }
 
     /** сети;через;точку с запятой  кодеры  потолки или потолок@старт  прогонов  потоков */
     @JvmStatic

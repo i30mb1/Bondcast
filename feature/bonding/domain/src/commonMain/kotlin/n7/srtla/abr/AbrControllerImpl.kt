@@ -5,7 +5,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Битрейт по задержке сети. Рассчитан на опрос раз в 200 мс, терпит и раз в секунду (iOS).
+ * Битрейт по задержке сети. Рассчитан на опрос раз в 200 мс, терпит и раз в секунду.
  *
  * Перегрузку видно по росту задержки: RTT соединения или очереди в линках бондинга, через 0,2–0,4 с после
  * сужения сети. Буфер отправки для этого не годится: подтверждения ждут самый медленный линк и каждый
@@ -250,7 +250,7 @@ internal class AbrControllerImpl(private var config: AbrConfig) : AbrController 
         if (target < config.maxKbps && sinceCut >= HOLD_AFTER_CUT_NANOS && now - lastRaiseNanos >= RAISE_NANOS) {
             // потери высокие, но ещё терпимые: повторы их закрывают, пробуем подниматься мелко
             // при потерях RTT растёт и без очереди: подтверждения ждут повтора
-            // замеры раз в секунду (iPhone) очередь показывают поздно: растить смелее там нельзя, шаг и так крупнее
+            // замеры раз в секунду очередь показывают поздно: растить смелее там нельзя, шаг и так крупнее
             val care = if (now - lossSeenNanos < LOSS_MEMORY_NANOS || step >= RARE_POLL_NANOS) 1.0 else raiseCare(excess - usualExcess(now), high)
             return raise(now, step, careful = loss > LOSS_HIGH / 2, care)
         }
