@@ -154,8 +154,11 @@ internal class SettingsForm(private val initial: StreamSettings) {
                     obsPassword = it
                     obsEnabled = true
                 }
-                // только пароль: отправлять данные об эфире человек решает сам
-                code.telemetryPassword?.let { telemetryPassword = it }
+                // код своей панели включает и отправку: данные идут только на этот же компьютер, а переключатель остаётся на виду
+                code.telemetryPassword?.let {
+                    telemetryPassword = it
+                    telemetryEnabled = true
+                }
             }
 
             is QrPayload.Unknown -> return false

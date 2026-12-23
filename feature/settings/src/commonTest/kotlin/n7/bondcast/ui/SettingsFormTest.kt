@@ -106,6 +106,17 @@ class SettingsFormTest {
     }
 
     @Test
+    fun `код панели включает данные об эфире а без пароля не трогает`() {
+        val fresh = SettingsForm(saved)
+        assertTrue(fresh.apply(QrPayload.ServerConfig(host = "203.0.113.5", telemetryPassword = "k7m2")))
+        assertTrue(fresh.build().telemetryEnabled)
+        assertEquals("k7m2", fresh.build().telemetryPassword)
+        val old = SettingsForm(saved)
+        assertTrue(old.apply(QrPayload.ServerConfig(host = "203.0.113.5")))
+        assertFalse(old.build().telemetryEnabled)
+    }
+
+    @Test
     fun `чужой код ничего не меняет`() {
         val form = SettingsForm(saved)
         assertFalse(form.apply(QrPayload.Unknown("https://example.com")))
