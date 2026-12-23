@@ -208,6 +208,57 @@ function createTelemetry({ baseUrl, fetchStreams, log = () => {}, now = Date.now
     }
   }
 
+  // --- Для карточки «Сейчас» (phone-feed.js) ---------------------------------------------
+
+  // Список эфиров или null, если сервис молчит.
+  async function overview() {
+    if (now() < downUntil) return null;
+    try {
+      const { data } = await call('GET', '/overview', undefined, 5000);
+      setOnline(true);
+      return Array.isArray(data.sessions) ? data.sessions : null;
+    } catch (e) {
+      setOnline(false);
+      return null;
+    }
+  }
+
+  // Живой поток одного эфира с места from. Возвращает функцию «хватит»; onEnd — поток кончился сам.
+  function follow(id, from, onPart, onEnd) {
+    let done = false;
+    let buffer = '';
+    const finish = () => {
+      if (done) return;
+      done = true;
+      onEnd();
+    };
+    const req = http.request({ ...target, method: 'GET', path: `/sessions/${encodeURIComponent(id)}/live?from=${encodeURIComponent(from)}` }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        buffer += chunk;
+        const events = buffer.split('\n\n');
+        buffer = events.pop();
+        for (const event of events) {
+          const line = event.split('\n').find((l) => l.startsWith('data: '));
+          if (!line || done) continue;
+          try {
+            onPart(JSON.parse(line.slice(6)));
+          } catch (e) {
+            // битая порция — придёт следующая
+          }
+        }
+      });
+      res.on('error', finish);
+      res.on('close', finish);
+    });
+    req.on('error', finish);
+    req.end();
+    return () => {
+      done = true;
+      req.destroy();
+    };
+  }
+
   // --- Маршруты панели -----------------------------------------------------------------
 
   // Ответ сервиса как есть, потоком: там и SSE, и гигабайтное видео.
@@ -281,7 +332,7 @@ function createTelemetry({ baseUrl, fetchStreams, log = () => {}, now = Date.now
     app.delete('/api/telemetry/videos/:file', relay('DELETE', video));
   }
 
-  return { noteStreams, noteSrt, noteSrtlaLine, tick, getPassword, routes, close: () => clearInterval(timer) };
+  return { noteStreams, noteSrt, noteSrtlaLine, tick, getPassword, overview, follow, routes, close: () => clearInterval(timer) };
 }
 
 module.exports = { createTelemetry, parseSrtlaLine, streamHash };

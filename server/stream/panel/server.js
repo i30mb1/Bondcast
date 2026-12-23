@@ -14,7 +14,7 @@ const { OBSWebSocket } = require('obs-websocket-js');
 const { createLogger } = require('./logger');
 const { createSceneSwitcher } = require('./scene-switcher');
 const { createSrtHealth, parseStatsLine } = require('./srt-health');
-const { createTelemetry } = require('./telemetry');
+const { createTelemetry, streamHash } = require('./telemetry');
 const { createReceiver } = require('./receiver');
 const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-check');
 const { createObsPicture, mountObsPicture } = require('./obs-picture');
@@ -22,6 +22,13 @@ const { createEncoderFile } = require('./obs-encoder-file');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
+const { portListening } = require('./host-dial');
+const { createOutside } = require('./outside');
+const { createMemory } = require('./memory');
+const { createAir } = require('./air');
+const { createKeeper, TICK_MS: KEEPER_TICK_MS } = require('./keeper');
+const { createPhoneFeed } = require('./phone-feed');
+const { createNow } = require('./now');
 const {
   enhancedName, isEnhancedName, enhanceOptions, enhanceEnv, parseWorkerLog, workerSummary, createEnhanceObs,
 } = require('./enhance-obs');
@@ -642,7 +649,7 @@ app.get('/api/connections', async (req, res) => {
   // в /api/reachability. Сам по себе этот адрес отвечает, только если на роутере
   // настроен проброс портов — панель это не проверяет, а лишь отдаёт оба варианта
   // (см. scope ниже) и даёт человеку выбрать, откуда он будет стримить.
-  const [publicIp, telemetryPassword] = await Promise.all([fetchPublicIp(), telemetry.getPassword()]);
+  const [now, telemetryPassword] = await Promise.all([outside.address(), telemetry.getPassword()]);
 
   // LAN-адрес(а) этой машины — отдельно от HOST_IPS, куда start.bat кладёт ПУБЛИЧНЫЙ
   // адрес. Нужны панели не только для диагностики: по ним работает режим «дома, по
@@ -667,8 +674,10 @@ app.get('/api/connections', async (req, res) => {
     entries.push({ address, label, isPublic, scope: isPublic ? 'internet' : 'lan' });
   };
   lanAddresses.forEach((address) => addEntry(address, address));
+  // Свежий внешний адрес — раньше снятого при запуске: провайдер мог его сменить, и по старому телефон не дойдёт.
+  // Включённый после запуска VPN сюда не попадает — см. outside.js.
+  addEntry(now.address, now.address);
   localAddresses.forEach((address) => addEntry(address, address));
-  addEntry(publicIp, publicIp);
 
   const rawName = String(req.query.name || 'livestream').trim() || 'livestream';
   const name = STREAM_NAME_RE.test(rawName) ? rawName : 'livestream';
@@ -750,7 +759,7 @@ const fetchPublicIp = memoizeAsync(async () => {
     return (process.env.HOST_IPS || '').split(',').map((a) => a.trim()).find((a) => a && !isPrivateIp(a)) || null;
   }
   try {
-    const res = await fetch('https://api.ipify.org?format=json');
+    const res = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(5000) });
     return (await res.json()).ip;
   } catch (e) {
     return null;
@@ -784,7 +793,7 @@ function classifyProbeError(raw) {
 async function probePortExternally(publicIp, port, proto) {
   const submitRes = await fetch(
     `https://check-host.net/check-${proto}?host=${publicIp}:${port}&max_nodes=3`,
-    { headers: { Accept: 'application/json' } },
+    { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) },
   );
   const submit = await submitRes.json();
   // Свою причину отказа check-host.net кладёт в error (например, упёрлись в лимит
@@ -798,6 +807,7 @@ async function probePortExternally(publicIp, port, proto) {
     await new Promise((r) => setTimeout(r, 1500));
     const pollRes = await fetch(`https://check-host.net/check-result/${submit.request_id}`, {
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
     });
     result = await pollRes.json();
     if (Object.values(result).every((v) => v !== null)) break;
@@ -868,7 +878,7 @@ function isPrivateIp(ip) {
 // Возвращаем сырые флаги — diagnoseClosed() в app.js формулирует текст сама.
 const ipReputation = memoizeAsync(async (ip) => {
   try {
-    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=proxy,hosting,mobile,isp,reverse`);
+    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=proxy,hosting,mobile,isp,reverse`, { signal: AbortSignal.timeout(5000) });
     const data = await res.json();
     return {
       vpnLikely: Boolean(data.proxy),
@@ -936,8 +946,6 @@ async function containerPortState(port, proto) {
 // двух вопросов и живёт половина причин. host.docker.internal — тот же спецхост, через
 // который панель ходит в OBS (см. ensureObsConnected). Только TCP: UDP так не проверить,
 // на UDP-порт никто не обязан отвечать.
-const HOST_DIAL_CANDIDATES = ['host.docker.internal', '127.0.0.1'];
-
 function dialTcp(host, port, timeoutMs = 1500) {
   return new Promise((resolve) => {
     const socket = new net.Socket();
@@ -966,14 +974,7 @@ const INSIDE_CONTAINER = fs.existsSync('/.dockerenv');
 
 async function hostPortListening(port, proto) {
   if (proto !== 'tcp') return null;
-  const candidates = INSIDE_CONTAINER ? HOST_DIAL_CANDIDATES.filter((h) => h !== '127.0.0.1') : HOST_DIAL_CANDIDATES;
-  for (const host of candidates) {
-    const result = await dialTcp(host, port);
-    // 'no-host' — этого имени тут просто нет: пробуем следующего кандидата.
-    // Осмысленный ответ (слушает / отказали) отдаём сразу.
-    if (result !== 'no-host') return result;
-  }
-  return null;
+  return portListening(port, { bindIp: BIND_IP, insideContainer: INSIDE_CONTAINER, dial: dialTcp });
 }
 
 // Адрес роутера берём точный, с хоста (GATEWAY_IPS, см. get-gateway-ips.ps1): угадывать
@@ -999,16 +1000,41 @@ const gatewayWebUrl = memoizeAsync(async (ip) => {
   return '';
 }, 60 * 1000);
 
+// Что карточка «Сейчас» помнит между запусками панели — рядом с запасом настроек OBS.
+const memory = createMemory(path.join(process.env.DATA_DIR || '/data', 'now.json'));
+
+const ipList = (value) => (value || '').split(',').map((s) => s.trim()).filter(Boolean);
+const outside = createOutside({
+  storedIps: ipList(process.env.HOST_IPS),
+  lanIp: ipList(process.env.LAN_IPS)[0] || null,
+  behindVpn: BEHIND_VPN,
+  isPrivate: isPrivateIp,
+  publicIp: () => fetchPublicIp(),
+  reputation: ipReputation,
+  memory,
+});
+
+// Последние пробы порта 5000: ими же пользуется карточка «Сейчас» (now.js).
+const lastProbes = new Map();
+function rememberProbe(answer) {
+  lastProbes.set(`${answer.port}/${answer.proto}`, { ...answer, at: Date.now() });
+  return answer;
+}
+const probeOf = (spec) => {
+  const probe = lastProbes.get(spec);
+  return probe ? { ...probe, agoMs: Date.now() - probe.at } : null;
+};
+
 // --- Достижимость порта снаружи -------------------------------------------
 // Каждый запрос дёргает check-host.net и ждёт его до ~9с (6 опросов по 1.5с) —
-// нормальная страница разом шлёт максимум 3 (checkPort() по всем PORTS_TO_CHECK),
+// нормальная страница разом шлёт шесть (checkPort() по всем PORTS_TO_CHECK),
 // но ничего не мешает клиенту наспамить параллельных запросов и подвесить сервер
 // пачкой висящих промисов (или получить у check-host.net бан за flood). Лимит —
 // не по времени (это ломало бы штатный параллельный чек трёх портов), а по числу
 // одновременных проверок с одного IP.
 
 const reachabilityInFlight = new Map();
-const MAX_CONCURRENT_REACHABILITY_PER_IP = 6;
+const MAX_CONCURRENT_REACHABILITY_PER_IP = 8;
 
 app.get('/api/reachability', async (req, res) => {
   const port = Number(req.query.port) || 5000;
@@ -1056,31 +1082,15 @@ app.get('/api/reachability', async (req, res) => {
   ]);
   const local = { ...(container || {}), hostListening };
 
-  // Проверяем внешний (публичный) IP, а не localIp напрямую — если localIp приватный
-  // (почти всегда, у любого домашнего роутера), проверка снаружи ВСЕГДА уходила бы в
-  // короткое замыкание на reachable:false, даже при рабочем пробросе порта.
-  //
-  // НО: start.bat (см. корень HOST_IPS) сам уже пытается сначала получить публичный IP
-  // через ipify.org с ХОСТА, и только если это не удалось — падает на LAN-адрес через
-  // get-host-ips.ps1. Если localIp уже выглядит публичным, это и есть тот самый адрес,
-  // что показан в QR/адресах подключения — проверяем ЕГО, а не спрашиваем ipify.org
-  // ЗАНОВО из контейнера. У Docker Desktop (WSL2/Hyper-V backend) исходящий трафик
-  // контейнера иногда идёт другим сетевым путём, чем у host-процесса start.bat, и
-  // ipify.org может отдать РАЗНЫЙ IP изнутри контейнера — тогда проверка молча уходила
-  // не по тому адресу, что реально показан пользователю, и порт выглядел "закрытым"
-  // просто потому что снаружи никто и не пробрасывал именно этот, никому не показанный IP.
-  const freshPublicIp = await fetchPublicIp();
-  const targetIp = isPrivateIp(localIp) ? freshPublicIp : localIp;
-  if (!targetIp) {
+  // Проверяем внешний (публичный) адрес, а не localIp: если тот приватный (ipify не ответил при
+  // запуске), проба по нему всегда говорила бы «закрыт». И ровно тот, что стоит в коде для
+  // телефона: свежий, если провайдер его сменил, а при включённом позже VPN — прежний (outside.js).
+  // ipChanged — адрес сменился сам; VPN сюда не входит, у него свой признак.
+  const seen = await outside.facts();
+  const { address: targetIp, fresh: freshPublicIp, changed: ipChanged } = seen;
+  if (!targetIp || isPrivateIp(targetIp)) {
     return res.status(502).json({ localIp, localIps, lanIps, local, error: 'Не удалось узнать внешний IP — проверь интернет' });
   }
-
-  // HOST_IPS снимается ОДИН раз, при запуске ярлыка, и дальше живёт в переменной
-  // окружения контейнера. У бытового провайдера адрес динамический и меняется сам
-  // (переподключение сессии, перезагрузка роутера) — после этого панель продолжает
-  // показывать и проверять старый адрес, порт по нему честно "закрыт", а причина не
-  // в порте вообще. Сравниваем зафиксированный адрес с тем, что интернет видит сейчас.
-  const ipChanged = Boolean(freshPublicIp && localIp && !isPrivateIp(localIp) && freshPublicIp !== localIp);
 
   // "Между этой машиной и интернетом есть NAT" — прежняя проверка isPrivateIp(localIp)
   // в самом частом случае давала ЛОЖЬ: у домашнего пользователя start.bat кладёт в
@@ -1090,8 +1100,7 @@ app.get('/api/reachability', async (req, res) => {
   // реальный LAN-адрес: он приватный, а снаружи нас видно под другим — значит между
   // нами и интернетом кто-то есть.
   const natLikely = Boolean(lanIp) && isPrivateIp(lanIp) && lanIp !== targetIp;
-  const { vpnLikely = false, hostingLikely = false, mobileLikely = false, isp = null, reverse = null } =
-    (await ipReputation(targetIp)) || {};
+  const { vpn: vpnLikely, hosting: hostingLikely, mobile: mobileLikely, isp, reverse } = seen;
 
   const facts = {
     targetIp, localIp, localIps, lanIp, lanIps, freshPublicIp, ipChanged,
@@ -1107,10 +1116,11 @@ app.get('/api/reachability', async (req, res) => {
     logger.log('panel', 'info',
       `проверка порта ${port}/${proto} на ${targetIp}: ${probe.verdict}` +
       `${natLikely ? ', похоже на NAT' : ''}${vpnLikely ? ', похоже на VPN' : ''}`);
-    res.json({ ...facts, ...probe });
+    res.json(rememberProbe({ ...facts, ...probe }));
   } catch (e) {
     logger.log('panel', 'warn', `проверка порта ${port}/${proto} на ${targetIp} не удалась: ${e.message}`);
-    res.status(502).json({ ...facts, error: e.message });
+    // probe-silent — молчит проверочный сайт, а не порт: страница скажет об этом прямо.
+    res.status(502).json(rememberProbe({ ...facts, error: e.message, code: 'probe-silent' }));
   }
 });
 
@@ -1302,17 +1312,31 @@ const startError = (e) => (BEHIND_VPN && /bind|requested address|not available/i
   ? `адрес компьютера изменился (был ${BIND_IP}) — запусти ярлык «Запустить трансляцию» заново`
   : e.message);
 
+async function startContainer(name) {
+  await docker.getContainer(name).start();
+  logger.log('panel', 'info', `запуск контейнера ${name}: ок`);
+  keeper.noteHuman(name, false);
+  if (name === 'srs') await resyncSrtlaRec();
+}
+
 app.post('/api/containers/:name/start', checkAllowed, async (req, res) => {
   try {
-    await docker.getContainer(req.params.name).start();
-    logger.log('panel', 'info', `запуск контейнера ${req.params.name}: ок`);
-    if (req.params.name === 'srs') await resyncSrtlaRec();
+    await startContainer(req.params.name);
     res.json({ ok: true });
   } catch (e) {
     logger.log('panel', 'error', `запуск контейнера ${req.params.name}: ${e.message}`);
     res.status(500).json({ error: startError(e) });
   }
 });
+
+async function recreateContainer(name) {
+  await ensureNetwork();
+  const container = await docker.createContainer(SPECS[name]);
+  await container.start();
+  logger.log('panel', 'info', `пересоздание контейнера ${name}: ок`);
+  keeper.noteHuman(name, false);
+  if (name === 'srs') await resyncSrtlaRec();
+}
 
 app.post('/api/containers/:name/recreate', checkAllowed, async (req, res) => {
   const name = req.params.name;
@@ -1328,11 +1352,7 @@ app.post('/api/containers/:name/recreate', checkAllowed, async (req, res) => {
       if (e.statusCode !== 404) throw e;
     }
 
-    await ensureNetwork();
-    const container = await docker.createContainer(SPECS[name]);
-    await container.start();
-    logger.log('panel', 'info', `пересоздание контейнера ${name}: ок`);
-    if (name === 'srs') await resyncSrtlaRec();
+    await recreateContainer(name);
     res.json({ ok: true });
   } catch (e) {
     logger.log('panel', 'error', `пересоздание контейнера ${name}: ${e.message}`);
@@ -1343,6 +1363,7 @@ app.post('/api/containers/:name/recreate', checkAllowed, async (req, res) => {
 app.post('/api/containers/:name/stop', checkAllowed, async (req, res) => {
   try {
     await docker.getContainer(req.params.name).stop();
+    keeper.noteHuman(req.params.name, true); // человек решил сам — поднимать за него нельзя
     logger.log('panel', 'info', `остановка контейнера ${req.params.name}: ок`);
     res.json({ ok: true });
   } catch (e) {
@@ -1549,6 +1570,8 @@ app.get('/api/update/progress', (req, res) => {
 // активных, стирает при исчезновении. Сайдбар "Стримы на сервере" читает это
 // через liveSinceMs выше; тот же тик кормит и переключатель сцен ниже.
 const streamFirstSeenAt = new Map();
+let lastStreams = [];
+const air = createAir(); // то же, но с обрывами и концом эфира — для карточки «Сейчас»
 
 // Панель сидит в Docker-сети, OBS — нативно на хосте (не в контейнере). Раньше
 // подключались через HOST_IPS[0]:4455 — тот же адрес, что показываем для
@@ -1641,6 +1664,8 @@ async function monitorTick() {
   }
   const streams = allStreams.filter((s) => !isEnhancedName(s.name));
   telemetry.noteStreams(streams);
+  air.note(streams);
+  lastStreams = streams;
   enhanceTick(allStreams); // не await — OBS может отвечать долго, тик не держим
 
   // monitorTick крутится раз в 2 секунды — логируем только переходы, а не каждый тик.
@@ -1663,6 +1688,70 @@ async function monitorTick() {
 }
 
 setInterval(monitorTick, 2000);
+
+// --- Карточка «Сейчас» (now.js) ----------------------------------------------
+async function inspectPart(name) {
+  try {
+    const { State } = await docker.getContainer(name).inspect();
+    return { found: true, running: State.Running, state: State.Status, startedAt: State.StartedAt, error: State.Error || '' };
+  } catch (e) {
+    return e.statusCode === 404 ? { found: false, running: false, state: 'not_found', error: '' } : { dockerError: e.message };
+  }
+}
+
+const keeper = createKeeper({
+  names: ALLOWED,
+  inspect: inspectPart,
+  start: startContainer,
+  memory,
+  isUpdating: () => !['idle', 'done', 'error'].includes(updateProgress.status),
+  log: (level, message) => logger.log('panel', level, message),
+});
+
+// Есть ли камера в OBS, отвечает своя ручка панели (obs-camera). Её может не быть — тогда карточка живёт без неё.
+let cameraMissing = false;
+async function askCamera(name) {
+  if (cameraMissing) return null;
+  const login = process.env.PANEL_USER && process.env.PANEL_PASS
+    ? { Authorization: `Basic ${Buffer.from(`${process.env.PANEL_USER}:${process.env.PANEL_PASS}`).toString('base64')}` } : {};
+  const answer = await fetch(`http://127.0.0.1:${port}/api/obs/camera?name=${encodeURIComponent(name)}`, { headers: login, signal: AbortSignal.timeout(6000) });
+  if (answer.status === 404) cameraMissing = true;
+  return answer.ok ? answer.json() : null;
+}
+
+const nowCard = createNow({
+  air,
+  keeper,
+  outside,
+  memory,
+  obsCall,
+  logger,
+  feed: createPhoneFeed({
+    overview: telemetry.overview,
+    follow: telemetry.follow,
+    hash: streamHash,
+    onOutside: () => outside.noteProof().catch(() => {}),
+  }),
+  startServer: (name, found) => {
+    if (found) return startContainer(name);
+    if (!PROJECT_ROOT) throw new Error('Запусти ярлык «Запустить трансляцию»');
+    return recreateContainer(name);
+  },
+  receiver: () => receiver.state(),
+  camera: askCamera,
+  probes: () => ({ udp: probeOf('5000/udp'), tcp: probeOf('5000/tcp') }),
+  srtHealth: (name) => {
+    const stream = lastStreams.find((s) => s.name === name);
+    return stream && stream.cid ? srtHealth.verdictFor(stream.cid) : null;
+  },
+  placeholder: () => sceneSwitcher.state.state === 'switched',
+  addresses: (seen) => {
+    if (seen && seen.address && !isPrivateIp(seen.address)) return 'both';
+    return ipList(process.env.LAN_IPS).length || ipList(process.env.HOST_IPS).length ? 'lan' : 'none';
+  },
+});
+nowCard.mount(app);
+setInterval(() => nowCard.tick().catch((e) => logger.log('panel', 'debug', `карточка «Сейчас»: ${e.message}`)), KEEPER_TICK_MS);
 
 app.get('/api/obs/scenes', async (req, res) => {
   try {

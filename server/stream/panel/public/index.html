@@ -104,6 +104,45 @@
   }
   .top-bar .lead { font-size: var(--fs-s); color: var(--text-muted); margin: 4px 0 0; }
 
+  /* --- Карточка «Сейчас» (now.js) --- цвет полоски слева повторяет состояние, но сказано оно всегда словами. */
+  .now-card { display: flex; align-items: center; gap: 20px 32px; flex-wrap: wrap; margin-bottom: 16px; padding: 20px; position: relative; overflow: hidden; }
+  .now-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: #555; transition: background .2s ease; }
+  .now-card[data-tone="ok"]::before { background: var(--green); }
+  .now-card[data-tone="wait"]::before { background: var(--warn); }
+  .now-card[data-tone="bad"]::before { background: var(--danger); }
+  .now-main { flex: 1 1 340px; min-width: 0; }
+  .now-title { margin: 0; font-size: var(--fs-l); font-weight: 700; line-height: 1.25; text-wrap: balance; font-variant-numeric: tabular-nums; }
+  .now-text { margin: 4px 0 0; font-size: var(--fs-m); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .now-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .now-actions button, .now-actions a.btn { height: var(--h-l); }
+  .now-error { flex-basis: 100%; color: var(--danger); }
+  .now-nets { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 12px; }
+  .now-net { display: grid; grid-template-columns: auto 96px auto; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .now-net i { height: 6px; border-radius: var(--r-pill); background: var(--elevated); overflow: hidden; }
+  .now-net i::before { content: ''; display: block; width: var(--share); height: 100%; background: var(--green); transition: width .4s ease; }
+  .now-net.is-off { color: var(--text-muted); }
+  .now-chain { flex: 0 1 460px; min-width: 0; display: flex; margin: 0; padding: 0; list-style: none; }
+  .now-link { flex: 1 1 0; min-width: 0; position: relative; text-align: center; font-size: var(--fs-xs); color: var(--text-muted); }
+  /* Дорожка к следующему звену. */
+  .now-link:not(:last-child)::after { content: ''; position: absolute; top: 19px; left: calc(50% + 26px); right: calc(-50% + 26px); height: 2px; background: var(--divider); }
+  .now-badge { width: var(--h-l); height: var(--h-l); margin: 0 auto 8px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--elevated); color: var(--text-muted); transition: background .2s ease, color .2s ease; }
+  .now-badge .ico { width: 20px; height: 20px; }
+  .now-link b { display: block; color: var(--text); font-size: var(--fs-s); font-weight: 600; overflow-wrap: anywhere; }
+  .now-link.is-ok .now-badge { background: rgba(47,191,91,0.16); color: var(--green); }
+  .now-link.is-ok:not(:last-child)::after { background: rgba(47,191,91,0.45); }
+  .now-link.is-wait .now-badge { background: rgba(217,154,32,0.16); color: var(--warn); }
+  .now-link.is-bad .now-badge { background: rgba(255,82,82,0.16); color: var(--danger); }
+  @media (max-width: 860px) {
+    .now-card { padding: 16px 16px 16px 20px; }
+    .now-main, .now-chain { flex: 1 1 100%; }
+  }
+  /* Панель не отвечает: всё, что на странице горит, — уже воспоминание. */
+  .panel-dead .now-badge { background: var(--elevated) !important; color: var(--text-muted) !important; }
+  .panel-dead .now-link::after { background: var(--divider) !important; }
+  .panel-dead .page-sidebar .dot, .panel-dead .nav-dot { background: #555; animation: none; }
+  .panel-dead .nav-item > .nav-btn .nav-why { visibility: hidden; }
+  .panel-dead #serverStreams, .panel-dead .page-main { opacity: .45; }
+
   /* --- Кнопки ---
      Две высоты на всю страницу: 32 (обычная) и 40 (рядом с полем ввода).
      Ховер — через :where(), у него нулевая специфичность: любое правило с классом
@@ -595,6 +634,18 @@
     <p class="lead">Видео с телефона → картинка в OBS</p>
   </div>
 
+  <!-- Карточка «Сейчас»: что происходит и что сделать. Рисует now.js. Стоит до меню, поэтому на телефоне она первая. -->
+  <section class="card now-card" id="nowCard" aria-label="Сейчас" data-tone="idle" hidden>
+    <div class="now-main">
+      <h2 class="now-title" id="nowTitle" role="status"></h2>
+      <p class="now-text" id="nowText"></p>
+      <div class="now-nets" id="nowNets" hidden></div>
+      <div class="now-actions" id="nowActions" hidden></div>
+      <div id="nowDetails" hidden></div>
+    </div>
+    <ol class="now-chain" id="nowChain"></ol>
+  </section>
+
 <div class="page-row">
 <div class="page-sidebar">
   <nav class="nav-list" id="sectionNav"></nav>
@@ -816,9 +867,12 @@
 </div>
 
 <script src="receiver.js"></script>
+<script src="outside-verdict.js"></script>
+<script src="outside.js"></script>
 <script src="preview-tracks.js"></script>
 <script src="app.js"></script>
 <script src="obs-picture.js"></script>
 <script src="telemetry.js"></script>
+<script src="now.js"></script>
 </body>
 </html>

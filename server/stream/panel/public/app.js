@@ -374,6 +374,9 @@ const PORTS_TO_CHECK = [
   // отдаёт кадры только для стримов, пришедших тоже по SRT, для RTMP-источника
   // остаётся только HTTP-FLV (см. obsPlayUrl) — а он идёт именно через этот порт.
   { port: 8080, proto: 'tcp', label: 'Картинка для OBS', optional: true, note: 'картинка в OBS от PRISM' },
+  // Отдельного шага у неё нет: ответ нужен шагу 5000/UDP, сам по себе UDP ничего не доказывает (outside-verdict.js).
+  // Последней в списке: шаги берут свои порты по месту.
+  { port: 5000, proto: 'tcp', label: 'Данные с телефона' },
 ];
 
 // Результаты последней проверки хранятся здесь (не только рендерятся) — чек-лист
@@ -469,7 +472,7 @@ function errorStepHtml(title, meta = '', extra = '', right = '') {
 function portStepHtml({ port, proto, label, optional, note }) {
   const protoLabel = proto.toUpperCase();
   const obsExtras = port === 4455 ? OBS_WEBSOCKET_HOWTO : '';
-  const found = latestPortResults.find((r) => r.meta.port === port);
+  const found = latestPortResults.find((r) => r.meta.port === port && r.meta.proto === proto);
   const title = `${escapeHtml(label)} · порт ${port}/${protoLabel}`;
   if (!found) return stepHtml('<span class="spinner"></span>', title, 'Проверяю…');
   const { data } = found;
@@ -487,7 +490,15 @@ function portStepHtml({ port, proto, label, optional, note }) {
     const dx = diagnoseClosed({ port, proto }, data, latestPortResults);
     const localDx = dx.scope === 'local' ? dx : null;
     if (localDx) return errorStepHtml(title, escapeHtml(localDx.hint), obsExtras + (localDx.actions || '') + (localDx.howto || ''), recheckBtn);
-    return stepHtml(dot('wait'), title, 'Проверка не удалась — попробуй ещё раз', obsExtras, recheckBtn);
+    return outsideStepHtml({ port, proto, data }, obsExtras, recheckBtn);
+  }
+  // Галочка — только за твёрдый ответ. UDP без отказа им не бывает.
+  if (!optional && (port === 5000 || data.conclusive !== true)) {
+    // Приёмник лежит — это видно и без пробы, и чинится здесь, а не на роутере.
+    const here = diagnoseClosed({ port, proto }, data, latestPortResults);
+    const honest = here.scope === 'local' ? '' : outsideStepHtml({ port, proto, data }, obsExtras, recheckBtn);
+    if (honest) return honest;
+    if (here.scope === 'local') return errorStepHtml(title, escapeHtml(here.hint), obsExtras + (here.actions || '') + (here.howto || ''), recheckBtn);
   }
   if (data.reachable) return compactStepHtml('ok', `${escapeHtml(label)} · порт ${port} открыт`, recheckBtn);
   // У необязательного порта разбор причин не показываем: там ответ всегда один
@@ -618,6 +629,8 @@ const ROUTER_MENU_HINTS = `
 function forwardingHowtoHtml(port, proto, data) {
   const protoLabel = proto.toUpperCase();
   const lanIp = data.lanIp;
+  // На 5000 нужны оба: по UDP идёт видео, по TCP телефон узнаёт свой сервер и шлёт данные.
+  const both = port === 5000;
   const localIpLine = lanIp
     ? `Local IP — <code>${escapeHtml(lanIp)}</code>`
     : 'Local IP — адрес этой машины в локальной сети (<code>ipconfig</code> в командной строке, строка IPv4)';
@@ -628,11 +641,13 @@ function forwardingHowtoHtml(port, proto, data) {
       <li>Открой настройки роутера кнопкой выше.</li>
       <li>Найди раздел <b>Переадресация портов</b> (Port Forwarding, NAT, Virtual Server).
         ${ROUTER_MENU_HINTS}</li>
-      <li>Добавь правило: ${localIpLine}, порт — <code>${port}</code>, протокол — <b>${protoLabel}</b>
-        (если отдельного ${protoLabel} нет, выбери «Both»).</li>
+      <li>Добавь правило: ${localIpLine}, порт — <code>${port}</code>, протокол — ${both
+        ? '<b>TCP и UDP</b> («Both»; нет такого — сделай два правила).'
+        : `<b>${protoLabel}</b>
+        (если отдельного ${protoLabel} нет, выбери «Both»).`} Открывай только этот порт, не все сразу и не DMZ.</li>
       <li>Если правило уже есть, а порт всё равно закрыт — это частые ошибки в самом правиле:
         <ul>
-          <li><b>Протокол не тот.</b> ${protoLabel === 'UDP' ? 'SRT и бондинг ходят только по UDP — правило с одним TCP не сработает.' : 'Этому порту нужен именно TCP.'}</li>
+          <li><b>Протокол не тот.</b> ${both ? 'Нужны оба: по UDP идёт видео, по TCP телефон узнаёт сервер.' : protoLabel === 'UDP' ? 'SRT и бондинг ходят только по UDP — правило с одним TCP не сработает.' : 'Этому порту нужен именно TCP.'}</li>
           <li><b>Public (WAN) порт ≠ Local порт.</b> Легко скопировать рабочее правило для
             одного порта и забыть поменять внешний порт у копии — тогда снаружи по-прежнему
             открыт старый порт, а новый никуда не проброшен.</li>
@@ -792,7 +807,8 @@ function diagnoseClosed({ port, proto }, data, results) {
   }
 
   // --- Тот ли это вообще адрес ----------------------------------------------
-  if (data.ipChanged) {
+  // Проба уже шла по новому адресу — значит, причина не в нём (о смене говорит outsideNoteHtml).
+  if (data.ipChanged && data.targetIp !== data.freshPublicIp) {
     return {
       scope: 'address',
       hint: `Адрес сменился на ${data.freshPublicIp} — ${RESTART}`,
@@ -906,14 +922,15 @@ function renderPortResults(results) {
 }
 
 async function checkPort(ports = PORTS_TO_CHECK) {
+  refreshOutside(); // VPN и новый адрес видны сразу, пробу ради них не ждём
   renderPortChecking(ports);
   const results = await Promise.all(
     ports.map(async (meta) => {
       try {
         const res = await fetch(`/api/reachability?port=${meta.port}&proto=${meta.proto}`);
-        return { meta, data: await res.json() };
+        return { meta, data: { ...await res.json(), at: Date.now() } };
       } catch (e) {
-        return { meta, data: { error: e.message } };
+        return { meta, data: { error: e.message, at: Date.now() } };
       }
     }),
   );
@@ -936,10 +953,10 @@ async function runServiceFix(btn) {
     if (!res.ok) throw new Error(body.error || `сервер ответил ${res.status}`);
     // Сервис поднимается не мгновенно — перепроверяем именно этот порт (дважды, с
     // запасом), чтобы шаг позеленел сам, без ручного «Проверить снова».
-    const meta = PORTS_TO_CHECK.find((p) => p.port === Number(port));
+    const own = PORTS_TO_CHECK.filter((p) => p.port === Number(port));
     [1500, 6000].forEach((delay) => setTimeout(() => {
       receiverPoll();
-      checkPort(meta ? [meta] : undefined);
+      checkPort(own.length ? own : undefined);
     }, delay));
   } catch (e) {
     btn.disabled = false;
@@ -961,8 +978,8 @@ document.addEventListener('click', (e) => {
   if (recheck) {
     e.preventDefault();
     const port = Number(recheck.dataset.port);
-    const meta = PORTS_TO_CHECK.find((p) => p.port === port);
-    checkPort(meta ? [meta] : undefined); // meta не найден — на всякий случай перепроверяем всё, а не молчим
+    const own = PORTS_TO_CHECK.filter((p) => p.port === port);
+    checkPort(own.length ? own : undefined); // порт не нашёлся — на всякий случай перепроверяем всё, а не молчим
     return;
   }
 
@@ -1442,7 +1459,7 @@ function setNetMode(mode) {
 // Чей код показать. Новому приложению всё равно, старое знает только главный адрес кода: пока порт снаружи закрыт,
 // внешний не ответил бы ему и дома.
 function codeHost() {
-  const port = latestPortResults.find((r) => r.meta.port === 5000);
+  const port = latestPortResults.find((r) => r.meta === PORTS_TO_CHECK[0]);
   const closed = port && !port.data.error && !port.data.reachable;
   return phonePicksAddress() && closed ? hostsForScope('lan')[0] : activeHost();
 }
@@ -1474,7 +1491,7 @@ function netSteps(host, portItems) {
   if (effectiveNetMode() === 'lan') {
     return [{ key: 'lan-note', html: lanStepHtml() }];
   }
-  return [{ key: 'ip', html: ipStepHtml(host) }, ...portItems];
+  return [{ key: 'ip', html: ipStepHtml(host) }, { key: 'outside-note', html: outsideNoteHtml() }, ...portItems];
 }
 
 const HOST_WAIT_HTML = '<div class="status-line"><span class="spinner"></span>Ищу адрес…</div>';
@@ -1503,7 +1520,7 @@ function connectProblem() {
   const viaInternet = activeFlowId === 'invite' || effectiveNetMode() === 'internet';
   if (!viaInternet) return '';
   const port = activeFlowId === 'bondcast' ? 5000 : (activeFlowId === 'other-app' && selectedThirdPartyApp === 'prism' ? 1935 : 10080);
-  const found = latestPortResults.find((r) => r.meta.port === port);
+  const found = latestPortResults.find((r) => r.meta.port === port && r.meta !== PORTS_TO_CHECK[5]);
   return found && !found.data.error && !found.data.reachable ? 'порт закрыт' : '';
 }
 
@@ -1511,11 +1528,15 @@ function connectProblem() {
 // подключения сворачиваются в одну строку. Развернуть можно кнопкой — например,
 // чтобы показать код второму телефону.
 let setupOpen = false;
+// Кто уже выходил в эфир: на обрыве «Установи приложение» человеку не поможет, шаги остаются свёрнутыми.
+const seenLive = new Set();
 
 function phoneSteps(name, doneText, setupItems) {
-  if (!isLive(name)) return setupItems;
+  if (!isLive(name) && !seenLive.has(name)) return setupItems;
   const toggle = `<button type="button" class="btn-ghost" data-toggle-setup>${setupOpen ? 'Свернуть' : 'Показать шаги'}</button>`;
-  const done = { key: 'phone-done', html: compactStepHtml('ok', escapeHtml(doneText), toggle) };
+  const done = { key: 'phone-done', html: isLive(name)
+    ? compactStepHtml('ok', escapeHtml(doneText), toggle)
+    : compactStepHtml('', 'Телефон уже подключался, настраивать заново не нужно', toggle) };
   return setupOpen ? [done, ...setupItems] : [done];
 }
 
@@ -1523,7 +1544,7 @@ function phoneSteps(name, doneText, setupItems) {
 // отдельный раздел «Картинка в OBS» — путь обрывался на коде для телефона, и про
 // OBS надо было догадаться. Ссылка собирается из имени стрима, поэтому вставить её
 // можно заранее, до эфира.
-function obsSteps(name, waitHint = 'Начнётся, когда нажмёшь «Стримить»') {
+function obsSteps(name, waitHint = 'Начнётся, когда нажмёшь «В эфир»') {
   const stream = latestStreams.find((s) => s.name === name);
   const since = stream && stream.liveSinceMs ? ` · ${formatLiveSince(stream.liveSinceMs)}` : '';
   const link = stepHtml(NUM, 'Вставь ссылку в OBS', 'Источники → + → Медиаисточник → «Ввод»',
@@ -1606,7 +1627,7 @@ function bondcastFlowBody() {
       <div class="flow-step-final-head">${NUM}<b>Наведи телефон на код</b></div>
       <img class="qr" src="${codeHost().qrDataUrl}" alt="Код для подключения" />
       ${phonePicksAddress() ? '<div class="row-meta" style="text-align:center">Один код и для дома, и для улицы</div>' : ''}
-      <div class="row-meta" style="text-align:center">Bondcast → Настройки → камера → «Стримить»</div>
+      <div class="row-meta" style="text-align:center">Bondcast → Настройки → «Сканировать QR», потом «В эфир»</div>
       <div>
         <label class="field-label" for="streamName">Имя стрима</label>
         <div class="name-row">
@@ -1722,6 +1743,7 @@ function inviteFlowBody() {
   return gateSteps([
     ...phoneSteps(inviteStreamName, 'Друг подключён', [
       { key: 'ip', html: ipStepHtml(host) },
+      { key: 'outside-note', html: outsideNoteHtml() },
       { key: 'port-10080', html: portStepHtml(PORTS_TO_CHECK[1]) },
       { key: 'final', html: finalStep },
     ]),
@@ -2696,6 +2718,7 @@ async function refreshStreams() {
     // Замер сети едет тем же ответом — так его итог виден и после перезагрузки страницы.
     applyNetcheck(data.netcheck);
     if (latestStreams.length) everLive = true;
+    latestStreams.forEach((s) => seenLive.add(s.name));
     renderSubs();
     renderServerStreams(latestStreams);
     updatePreviewStats();
