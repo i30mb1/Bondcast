@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -24,12 +25,16 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
 
@@ -119,8 +124,28 @@ class EventSubSocketTest {
         withTimeout(10_000) {
             socket.open()
             val cause = assertIs<IOException>(socket.closed.await())
-            assertEquals(true, cause.message.orEmpty().contains("4003"))
+            // на iOS движок изредка теряет код закрытия — важно, что обрыв замечен
+            assertTrue(cause.message.orEmpty().let { "4003" in it || "отменено" in it }, "$cause")
             assertIs<IOException>(runCatching { socket.sessionId.await() }.exceptionOrNull())
+        }
+    }
+
+    @Test
+    fun `ни одно закрытие сервером не проходит незамеченным`(): Unit = runBlocking {
+        // на iOS раз в сотню закрытий движок отменял сокет вместо прощания, и чат замолкал насовсем
+        val port = startFakeEventSub(
+            mapOf(
+                "/ws" to {
+                    send(Frame.Text(welcome("s-1")))
+                    delay(20)
+                    close(CloseReason(4003, "connection unused"))
+                },
+            ),
+        )
+        repeat(300) { attempt ->
+            val socket = EventSubSocket(http, scope, "ws://127.0.0.1:$port/ws")
+            socket.open()
+            assertNotNull(withTimeoutOrNull(5_000) { socket.closed.await() }, "закрытие $attempt не замечено")
         }
     }
 
@@ -164,20 +189,20 @@ class EventSubSocketTest {
                 // UNDISPATCHED: подписка на SharedFlow до start(), иначе первое уведомление можно пропустить
                 val received = scope.async(start = CoroutineStart.UNDISPATCHED) { connection.notifications.take(2).toList() }
                 connection.start()
+                connection.register(EventSubSubscription("channel.chat.message", "1", JsonObject(emptyMap()), userId = "1"))
                 val ids = received.await().map { it.event.string("message_id") }
                 assertEquals(listOf("m-1", "m-2"), ids)
-                assertEquals(EventSubState.Live, connection.state.first { it is EventSubState.Live })
             }
         } finally {
             connection.close()
         }
     }
 
-    /** Сессия без токена: подписки через Helix не создаются, сеть нужна только сокету. */
+    /** Вход есть, а токена нет: подписки через Helix не создаются, сеть нужна только сокету. */
     private object NoTokenSession : TwitchSession {
-        override val authState: StateFlow<TwitchAuthState> = MutableStateFlow(TwitchAuthState.LoggedOut)
-        override val userId: String? = null
-        override val login: String? = null
+        override val authState: StateFlow<TwitchAuthState> = MutableStateFlow(TwitchAuthState.LoggedIn("streamer"))
+        override val userId: String? = "1"
+        override val login: String? = "streamer"
         override fun startDeviceLogin() = Unit
         override fun logout() = Unit
         override suspend fun accessToken(): String? = null

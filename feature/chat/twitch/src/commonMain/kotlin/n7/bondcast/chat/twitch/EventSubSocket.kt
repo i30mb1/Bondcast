@@ -13,8 +13,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
@@ -94,7 +96,9 @@ internal class EventSubSocket(
                 },
             )
         } catch (e: CancellationException) {
-            throw e
+            if (!currentCoroutineContext().isActive) throw e
+            // отменили не нас: движок Darwin при закрытии сервером иногда отменяет сам сокет, и об обрыве никто бы не узнал
+            finish(IOException("соединение отменено"))
         } catch (e: Exception) {
             finish(e)
         }
@@ -128,6 +132,8 @@ internal class EventSubSocket(
     private fun finish(cause: Throwable?) {
         if (!sessionId.isCompleted) sessionId.completeExceptionally(cause ?: IOException("сокет закрыт"))
         closed.complete(cause)
+        // уже пришедшее дочитают, и поток уведомлений закончится сам
+        _notifications.close()
     }
 
     private companion object {

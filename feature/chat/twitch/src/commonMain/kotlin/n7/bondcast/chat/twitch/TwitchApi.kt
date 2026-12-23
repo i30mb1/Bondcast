@@ -99,14 +99,14 @@ internal class TwitchApi(
         return user.string("id") to user.string("login")
     }
 
-    /** Создаёт EventSub-подписку на текущую WebSocket-сессию. */
+    /** Создаёт EventSub-подписку на текущую WebSocket-сессию; возвращает код ответа — по нему решают, повторять ли. */
     suspend fun createEventSubSubscription(
         accessToken: String,
         type: String,
         version: String,
         condition: JsonObject,
         sessionId: String,
-    ): Boolean {
+    ): Int {
         val payload = buildJsonObject {
             put("type", type)
             put("version", version)
@@ -123,7 +123,7 @@ internal class TwitchApi(
             helixHeaders(accessToken)
             setBody(TextContent(payload.toString(), ContentType.Application.Json))
         }
-        return response.status.value in 200..299
+        return response.status.value
     }
 
     /** Значки чата (set_id/version → url картинки): глобальные + канала. */

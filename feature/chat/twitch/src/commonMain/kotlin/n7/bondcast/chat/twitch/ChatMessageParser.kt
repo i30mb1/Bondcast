@@ -18,6 +18,9 @@ internal object ChatMessageParser {
         val roles = badges.mapNotNull { roleFor(it.setId) }.toSet()
         val name = event.optString("chatter_user_name").ifBlank { event.optString("chatter_user_login") }
         val message = event.obj("message")
+        // действие /me Twitch отмечает только обёрткой в text, в кусках её нет
+        val text = message.optString("text")
+        val action = text.startsWith(ACTION_PREFIX)
         return ChatEvent.Message(
             platform = ChatPlatform.TWITCH,
             id = event.string("message_id"),
@@ -28,8 +31,9 @@ internal object ChatMessageParser {
                 roles = roles,
                 badges = badges,
             ),
-            fragments = parseFragments(message.optArray("fragments"), message.optString("text")),
+            fragments = parseFragments(message.optArray("fragments"), if (action) text.removePrefix(ACTION_PREFIX).removeSuffix(ACTION_SUFFIX) else text),
             timestampMs = Clock.System.now().toEpochMilliseconds(),
+            action = action,
             replyToId = event.optObj("reply")?.optString("parent_message_id")?.ifBlank { null },
         )
     }
@@ -88,4 +92,7 @@ internal object ChatMessageParser {
     }
 
     private fun emoteUrl(id: String): String = "https://static-cdn.jtvnw.net/emoticons/v2/$id/default/dark/1.0"
+
+    private const val ACTION_PREFIX = "\u0001ACTION "
+    private const val ACTION_SUFFIX = "\u0001"
 }

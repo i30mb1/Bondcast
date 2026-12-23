@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,7 +37,10 @@ internal class TwitchSessionImpl(
     private var loginJob: Job? = null
 
     override fun startDeviceLogin() {
-        if (loginJob?.isActive == true) return
+        if (loginJob?.isActive == true) {
+            _authState.update { if (it is TwitchAuthState.AwaitingCode) it.copy(attempt = it.attempt + 1) else it }
+            return
+        }
         loginJob = scope.launch { runDeviceLogin() }
     }
 
