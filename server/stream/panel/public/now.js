@@ -173,14 +173,15 @@ async function nowPost(url, body) {
   return answer;
 }
 
+// Сначала шаги раскрываются (FLOW_OPEN_MS из source.js), потом едем к нужному: на ещё короткой странице код остался бы под нижним краем.
 function nowScrollTo(key, unfold) {
-  requestAnimationFrame(() => {
+  setTimeout(() => {
     const el = flowPanelEl.querySelector(`[data-step-key="${key}"]`) || flowPanelEl;
     const howto = unfold && el.querySelector('details');
     if (howto) howto.open = true; // просили показать — разворачивать самому не нужно
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
-  });
+  }, FLOW_OPEN_MS);
 }
 
 function nowOpenConnect(key, unfold) {

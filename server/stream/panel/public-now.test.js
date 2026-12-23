@@ -29,12 +29,12 @@ function page(answer) {
       return { ok: true, json: async () => env.answer };
     },
     AbortSignal, Date: class extends Date { static now() { return env.time; } },
-    setTimeout: (fn, ms) => env.timeouts.push({ fn, ms }), clearTimeout() {}, setInterval: (fn) => env.intervals.push(fn), requestAnimationFrame: (fn) => fn(),
+    setTimeout: (fn, ms) => env.timeouts.push({ fn, ms }), clearTimeout() {}, setInterval: (fn) => env.intervals.push(fn), FLOW_OPEN_MS: 240,
     escapeHtml: (s) => String(s).replace(/</g, '&lt;'), icon: (name) => `<i ${name}>`, detailsHtml: (t, h) => `${t}${h}`,
     setHtml: (node, html) => { node.innerHTML = html; }, PLAY_URL: 'https://play.example',
     currentStreamName: 'phone', inviteStreamName: 'friend', seenLive: new Set(), activeFlowId: 'bondcast', setupOpen: false,
     setSection: (name) => { env.section = name; }, setActiveFlow: (name) => { env.flow = name; }, renderFlowList() {},
-    refreshConnections: () => { env.refreshed += 1; }, pollStreamsAndCaptions() {}, pollObsCamera() {}, connectObs: async () => { env.connected = true; }, flowPanelEl: { querySelector: () => ({ scrollIntoView() {} }), scrollIntoView() {} },
+    refreshConnections: () => { env.refreshed += 1; }, pollStreamsAndCaptions() {}, pollObsCamera() {}, connectObs: async () => { env.connected = true; }, flowPanelEl: { querySelector: (q) => ({ querySelector: () => null, scrollIntoView() { env.shown = q; } }) },
     console,
   };
   vm.createContext(ctx);
@@ -208,6 +208,16 @@ test('код: открывает подключение и говорит сер
   await p.settle();
   assert.deepEqual([p.section, p.flow, p.ctx.setupOpen], ['connect', 'bondcast', true]);
   assert.deepEqual(p.posts.map(([url]) => url), ['/api/now/code-shown']);
+});
+
+test('к коду страница едет, когда шаги уже раскрылись: иначе он остался бы под краем', async () => {
+  const p = page({ ...START, button: { action: 'show-code', label: 'Показать код' } });
+  await p.settle();
+  await p.press('show-code');
+  await p.settle();
+  assert.equal(p.shown, undefined);
+  p.timeouts.find((t) => t.ms === p.ctx.FLOW_OPEN_MS).fn();
+  assert.equal(p.shown, '[data-step-key="final"]');
 });
 
 test('у каждой кнопки сервера есть действие в браузере', () => {
