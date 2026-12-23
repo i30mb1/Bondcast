@@ -862,8 +862,9 @@ function diagnoseClosed({ port, proto }, data, results) {
             Сверь в нём Local IP с адресом этого компьютера${data.lanIp ? `: сейчас это <code>${escapeHtml(data.lanIp)}</code>` : ''}.
             Адрес мог смениться после перезагрузки — закрепи его в роутере
             (DHCP → Address Reservation).</li>
-          <li>Сверь протокол: правило должно быть на <b>${protoLabel}</b>, а не на «другой» —
-            ${protoLabel === 'UDP' ? 'SRT ходит только по UDP' : 'этому порту нужен TCP'}.</li>
+          <li>Сверь протокол: правило должно быть на ${port === 5000
+    ? '<b>TCP и UDP</b>, на оба сразу'
+    : `<b>${protoLabel}</b>, а не на «другой» — ${protoLabel === 'UDP' ? 'SRT ходит только по UDP' : 'этому порту нужен TCP'}`}.</li>
           <li>Если правила нет вовсе — отказ прислал сам роутер. Заведи правило:</li>
         </ol>
         ${forwardingHowtoHtml(port, proto, data)}`),

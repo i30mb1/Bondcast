@@ -78,7 +78,7 @@ function liveState(f) {
   }
   if (cam === 'none') {
     return {
-      id: 'no-camera', tone: 'bad', title: 'Осталось добавить камеру в OBS', button: BUTTONS.camera,
+      id: 'no-camera', tone: obs.streaming ? 'bad' : 'wait', title: 'Осталось добавить камеру в OBS', button: BUTTONS.camera,
       text: obs.streaming ? `${sends(obs)}, но без твоей камеры` : 'Появится в открытой сцене',
     };
   }
@@ -115,7 +115,7 @@ function goneState(f) {
     const total = duration(gone.airMs) + (gone.breaks ? ` · обрывов: ${gone.breaks}` : ' · без обрывов');
     return sending
       ? { id: 'ended-sending', tone: 'wait', title: 'Эфир закончен, а OBS всё ещё в эфире', text: `${sends(obs)} · {t}`, clock: { ms: obs.ms, as: 'min' }, button: BUTTONS.stop }
-      : { id: 'ended', tone: 'idle', title: 'Эфир закончен', text: total, button: BUTTONS.result };
+      : { id: 'ended', tone: 'idle', title: 'Эфир закончен', text: total[0].toUpperCase() + total.slice(1), button: BUTTONS.result };
   }
   if (gone.ms > GONE_MS) return null;
   const cover = sending && f.placeholder ? '. OBS показывает заглушку' : '';
@@ -261,6 +261,7 @@ function createObsWatch({ obsCall, now = Date.now, timeoutMs = OBS_TIMEOUT_MS })
 
 const CAMERA_POLL_MS = 4000;
 const START_CHECK_MS = 8 * 1000;
+const JUST_UP_MS = 20 * 1000;
 
 function createNow({
   air, keeper, feed, outside, memory, obsCall, startServer,
@@ -270,6 +271,7 @@ function createNow({
   const obs = createObsWatch({ obsCall, now });
   let cam = { at: 0, name: null, value: null };
   let starting = false;
+  let downAt = -Infinity; // когда последний раз что-то из сервера лежало
 
   // Имя у эфиров одно и то же, поэтому вчерашний рассказ телефона за сегодняшний не принимаем.
   function saidOf(one) {
@@ -280,6 +282,7 @@ function createNow({
   // Раз в пять секунд, смотрит кто-то на страницу или нет: части сервера и доказательство «с улицы» её не ждут.
   async function tick() {
     await keeper.tick();
+    if (keeper.view().down.length) downAt = now();
     await feed.tick(air.names());
     for (const one of air.list()) {
       const said = saidOf(one);
@@ -314,12 +317,14 @@ function createNow({
     } : null;
     const { udp = null, tcp = null } = probes();
     const service = keeper.view();
+    if (service.down.length) downAt = now();
+    // Только что подняли — видеосерверу нужно несколько секунд, пугать рано.
+    const justUp = now() - downAt < JUST_UP_MS;
     return {
       ...service,
-      // SRS молчит, хотя работает: первые секунды после его запуска это нормально.
-      serverSilent: service.docker && !service.down.length && !air.fresh() && (air.silentMs() === null || air.silentMs() > 15000) && uptime() > 20000,
+      serverSilent: service.docker && !service.down.length && !air.fresh() && (air.silentMs() === null || air.silentMs() > 15000) && uptime() > 20000 && !justUp,
       receiver: silentReceiver ? false : null,
-      stale: Boolean(current && !current.goneAt && !air.fresh()),
+      stale: !air.fresh() && (justUp || Boolean(current && !current.goneAt)),
       live,
       gone,
       phone: said,

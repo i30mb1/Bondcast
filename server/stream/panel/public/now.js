@@ -146,21 +146,23 @@ async function nowPost(url, body) {
   return answer;
 }
 
-function nowScrollTo(key) {
+function nowScrollTo(key, unfold) {
   requestAnimationFrame(() => {
     const el = flowPanelEl.querySelector(`[data-step-key="${key}"]`) || flowPanelEl;
+    const howto = unfold && el.querySelector('details');
+    if (howto) howto.open = true; // просили показать — разворачивать самому не нужно
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
   });
 }
 
-function nowOpenConnect(key) {
+function nowOpenConnect(key, unfold) {
   setSection('connect');
   // Код для Bondcast есть только в своей ветке. «Другое приложение» человек выбрал сам — его и показываем.
   if (!activeFlowId || activeFlowId === 'invite') setActiveFlow('bondcast');
   setupOpen = true;
   renderFlowList();
-  nowScrollTo(key);
+  nowScrollTo(key, unfold);
 }
 
 const NOW_ACTIONS = {
@@ -168,7 +170,7 @@ const NOW_ACTIONS = {
     nowOpenConnect('final');
     await nowPost('/api/now/code-shown').catch(() => {});
   },
-  'show-outside': () => nowOpenConnect('port-5000'),
+  'show-outside': () => nowOpenConnect('port-5000', true),
   'show-result': () => setSection('telemetry'),
   'show-logs': () => setSection('logs'),
   'launch-obs': async () => {

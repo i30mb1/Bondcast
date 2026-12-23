@@ -279,6 +279,23 @@ test('видеосервер замолчал: сначала «проверяю
   assert.equal((await env.now.view({ name: 'phone' })).id, 'server-silent');
 });
 
+test('сервер только что подняли: сначала «проверяю», а не «не отвечает»', async () => {
+  const env = setup();
+  env.saved.hadPhone = true;
+  env.live();
+  env.time += 60000;
+  env.down = [{ name: 'srs', found: true, human: true }];
+  const id = async () => (await env.now.view({ name: 'phone' })).id;
+  assert.equal(await id(), 'server-human');
+  env.down = [];
+  env.time += 2000;
+  assert.equal(await id(), 'checking');
+  env.time += 20000;
+  assert.equal(await id(), 'server-silent');
+  env.live();
+  assert.notEqual(await id(), 'server-silent');
+});
+
 test('кнопка «Запустить» и открытый код', async () => {
   const env = setup();
   env.down = [{ name: 'srs', found: true }, { name: 'srtla-rec', found: true }];

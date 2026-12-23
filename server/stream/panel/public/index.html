@@ -129,7 +129,8 @@
   .now-badge .ico { width: 20px; height: 20px; }
   .now-link b { display: block; color: var(--text); font-size: var(--fs-s); font-weight: 600; overflow-wrap: anywhere; }
   .now-link.is-ok .now-badge { background: rgba(47,191,91,0.16); color: var(--green); }
-  .now-link.is-ok:not(:last-child)::after { background: rgba(47,191,91,0.45); }
+  /* Горит, только когда работают оба конца: до начала трансляции дорожка к Twitch серая. */
+  .now-link.is-ok:has(+ .is-ok)::after { background: rgba(47,191,91,0.45); }
   .now-link.is-wait .now-badge { background: rgba(217,154,32,0.16); color: var(--warn); }
   .now-link.is-bad .now-badge { background: rgba(255,82,82,0.16); color: var(--danger); }
   @media (max-width: 860px) {
@@ -141,7 +142,7 @@
   .panel-dead .now-link::after { background: var(--divider) !important; }
   .panel-dead .page-sidebar .dot, .panel-dead .nav-dot { background: #555; animation: none; }
   .panel-dead .nav-item > .nav-btn .nav-why { visibility: hidden; }
-  .panel-dead #serverStreams, .panel-dead .page-main { opacity: .45; }
+  .panel-dead #serverStreams, .panel-dead .page-main { opacity: .45; filter: grayscale(1); }
 
   /* --- Кнопки ---
      Две высоты на всю страницу: 32 (обычная) и 40 (рядом с полем ввода).
