@@ -28,8 +28,15 @@
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!--
-		На айфоне только ландшафт — как screenOrientation="sensorLandscape" у Android: эфир
-		горизонтальный, и в портрете экран эфира встаёт боком, а кадр ложится полосой посередине.
+		Приложение тёмное при любой теме телефона. Без ключа в светлой теме белым мелькали бы
+		экран запуска и края окна, пока экран поворачивается в настройки и обратно.
+	-->
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<!--
+		На айфоне запуск — только в ландшафте, как screenOrientation="sensorLandscape" у Android:
+		первым идёт экран эфира, а он горизонтальный. Портрет настройкам и сканеру разрешает уже
+		работающее приложение (supportedInterfaceOrientationsFor в BondcastIosApp.swift).
 		На iPad (ключ ниже) замка нет: там окно бывает любым, в том числе в Split View.
 	-->
 	<key>UISupportedInterfaceOrientations</key>

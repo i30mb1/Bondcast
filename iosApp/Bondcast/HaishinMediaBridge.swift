@@ -2,7 +2,6 @@ import AVFoundation
 import AVKit
 import CoreImage
 import HaishinKit
-import Network
 import RTMPHaishinKit
 import Shared
 import SRTHaishinKit
@@ -49,6 +48,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// Ориентация, уже отданная микшеру; nil — ещё ни разу, значит ставим и при неизвестной.
     @MainActor
     private var appliedOrientation: AVCaptureVideoOrientation?
+    /// Каким боком держат телефон, см. [setFrameTop].
+    @Locked private var frameOrientation = AVCaptureVideoOrientation.landscapeRight
 
     /// Последний снимок статистики: Kotlin спрашивает синхронно, а HaishinKit отдаёт её async.
     @Locked private var cachedStats: BridgeStats?
@@ -56,8 +57,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private var onDisconnected: ((String?) -> Void)?
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
     private var closingOnPurpose = false
-    /// Соединение через сотовую — держит сотовые данные включёнными, пока идёт бондинг.
-    private var cellularWake: NWConnection?
     private let overlay = OverlayOutput()
     private let cameraParking = CameraParking()
     private let turns = StreamTurns()
@@ -71,18 +70,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         InBandCodecFactory.shared.onFirstKey { [liveResize] in liveResize.onFirstKey($0) }
         InBandCodecFactory.shared.onEncoding { [weak self] in self?.frameGate?.onEncoding(at: $0) }
         Task { @MainActor in
-            // Без этого UIDevice.orientation всегда .unknown, а уведомление о повороте не приходит:
-            // кадр так и остался бы в той ориентации, что выставлена при запуске.
-            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             // первым: и превью, и эфир получают кадр уже с оверлеями
             await self.mixer.addOutput(self.overlay)
             await self.mixer.addOutput(self.preview)
             await self.applyOrientation()
-        }
-        NotificationCenter.default.addObserver(
-            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { await self?.applyOrientation() }
         }
         for (name, inBackground) in [
             (UIApplication.didEnterBackgroundNotification, true),
@@ -437,27 +428,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         )
     }
 
-    func startCellularWake(host: String, port: Int32) {
-        stopCellularWake()
-        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return }
-        // Обязательный сотовый интерфейс: ради такого соединения iOS поднимает сотовые данные
-        // даже при Wi-Fi, и у pdp_ip0 появляется адрес — его подхватит IO бондинга (IP_BOUND_IF).
-        // Само соединение ничего не шлёт: srtla_rec получает пакеты только от каналов бондинга.
-        let params = NWParameters.udp
-        params.requiredInterfaceType = .cellular
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
-        connection.stateUpdateHandler = { state in
-            NSLog("[CellularWake] %@", String(describing: state))
-        }
-        connection.start(queue: .global(qos: .utility))
-        cellularWake = connection
-    }
-
-    func stopCellularWake() {
-        cellularWake?.cancel()
-        cellularWake = nil
-    }
-
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
         onDisconnected = listener
     }
@@ -719,45 +689,15 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         rtmpConnection = nil
     }
 
-    /// Куда класть кадр.
-    ///
-    /// Нельзя доверять одному `UIDevice.orientation`: лёжа на столе, в подвесе и в портрете он
-    /// отдаёт `faceUp`/`portrait`/`unknown`, хотя экран эфира залочен в ландшафт и интерфейс
-    /// на деле всегда в одном из двух горизонтальных положений. Раньше такие положения просто
-    /// пропускались, и кадр оставался в прежнем — а на холодном старте ориентация ещё `unknown`,
-    /// и кадр жёстко клался вправо: если интерфейс поднялся влево, он был перевёрнут сразу и
-    /// сам не чинился, пока телефон физически не наклонят. Для съёмки со штатива это и есть
-    /// «кадр не поворачивается».
-    ///
-    /// Поэтому при неизвестном положении берём ориентацию интерфейса — как в Moblin (UiUtils.swift).
-    @MainActor
-    private func captureOrientation() -> AVCaptureVideoOrientation {
-        // Только горизонтальные положения: эфир всегда горизонтальный, и вертикально держать
-        // телефон — не повод класть кадр на бок. `isValidInterfaceOrientation` сюда не годится,
-        // он считает портрет допустимым, и кадр вставал вертикально.
-        switch UIDevice.current.orientation {
-        case .landscapeLeft, .landscapeRight:
-            if let known = DeviceUtil.videoOrientation(by: UIDevice.current.orientation) { return known }
-        default:
-            break
-        }
-        // Телефон вертикально, плашмя или ориентация ещё неизвестна — берём ту горизонталь,
-        // в которой стоит экран: он залочен в ландшафт, так что всегда отвечает осмысленно.
-        let interface = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.session.role == .windowApplication }?
-            .interfaceOrientation
-        switch interface {
-        case .landscapeLeft: return .landscapeLeft
-        case .landscapeRight: return .landscapeRight
-        default: return appliedOrientation ?? .landscapeRight
-        }
+    func setFrameTop(toRight: Bool) {
+        frameOrientation = toRight ? .landscapeLeft : .landscapeRight
+        Task { await applyOrientation() }
     }
 
-    /// Эфир всегда горизонтальный: экран залочен в ландшафт, кадр следует за интерфейсом.
+    /// Эфир всегда горизонтальный, а каким боком держат телефон, решает общий код (ScreenOrientation.kt).
     @MainActor
     private func applyOrientation() async {
-        let orientation = captureOrientation()
+        let orientation = frameOrientation
         guard orientation != appliedOrientation else { return }
         appliedOrientation = orientation
         await mixer.setVideoOrientation(orientation)
@@ -765,8 +705,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         try? await mixer.configuration(video: 0) { unit in
             let supported = unit.output?.connections.map { $0.isVideoOrientationSupported } ?? []
             let applied = unit.output?.connections.map { $0.videoOrientation.rawValue } ?? []
-            NSLog("[Orient] устройство=%ld просим=%ld поддержка=%@ стало=%@",
-                  UIDevice.current.orientation.rawValue, orientation.rawValue,
+            NSLog("[Orient] просим=%ld поддержка=%@ стало=%@",
+                  orientation.rawValue,
                   String(describing: supported), String(describing: applied))
         }
     }

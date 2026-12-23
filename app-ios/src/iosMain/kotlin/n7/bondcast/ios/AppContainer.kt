@@ -6,7 +6,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import n7.bondcast.bonding.CellularWaker
 import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
@@ -62,14 +61,7 @@ internal class AppContainer(bridge: MediaBridge) {
     val telemetry = telemetry(settingsRepository, thermalMonitor, homeRoute)
     val streamController = StreamController(
         settingsRepository = settingsRepository,
-        srtlaClient = srtlaClient(
-            cellularWaker = object : CellularWaker {
-                override fun start(host: String, port: Int) = bridge.startCellularWake(host, port)
-
-                override fun stop() = bridge.stopCellularWake()
-            },
-            homeSearch = homeSearch,
-        ),
+        srtlaClient = srtlaClient(homeSearch),
         mitigations = thermalMitigations,
         // Фоновой службы, как на Android, у iOS нет и не нужно: свёрнутый эфир держат фоновый звук
         // и окошко «картинки в картинке», см. HaishinMediaBridge.
