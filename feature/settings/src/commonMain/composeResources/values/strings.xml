@@ -90,7 +90,7 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_telemetry_twitch">Not available with Twitch direct: only your own server can receive this data.</string>
     <string name="settings_telemetry_password_label">Password</string>
     <string name="settings_telemetry_password_placeholder">Filled in from the panel's QR code</string>
-    <string name="settings_telemetry_password_info">No need to type it: scan the QR code in the server panel and the password fills itself in.\n\nScanning alone doesn't turn sending on — only this switch does.</string>
+    <string name="settings_telemetry_password_info">No need to type it: scan the QR code in the server panel and the password fills itself in.\n\nThe panel's code turns sending on by itself. Don't want it? Turn it off with this switch.</string>
     <string name="settings_telemetry_check_button">Check</string>
     <string name="settings_telemetry_checking">Checking…</string>
     <string name="settings_telemetry_ok">Works</string>
