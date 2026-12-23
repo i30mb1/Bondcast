@@ -39,7 +39,7 @@ function page({ password = 'k7m2pqrs', saved = null, flow = 'bondcast', lan = tr
     recheckingPorts: new Set(), OBS_WEBSOCKET_HOWTO: '', RESTART: '', icon: () => '', escapeHtml: String, isLive: () => live,
     setInterval() {}, detailsHtml: (title) => `[${title}]`, forwardingHowtoHtml: () => '',
     diagnoseClosed: () => ({ scope, hint: 'Открой порт на роутере' }), receiverProblem: () => '', receiverStepHtml: () => '',
-    addrRow: (label, value) => `${label}=${value}`, pathHtml: String, obsPlayUrl: String, renderFlowList() {},
+    addrRow: (label, value) => `${label}=${value}`, pathHtml: String, obsCameraStepHtml: () => '', renderFlowList() {},
   });
   vm.runInContext(src, ctx);
   if (facts) ctx.setOutsideFacts(facts);

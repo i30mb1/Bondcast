@@ -378,6 +378,10 @@
 
   /* Раскрывашка — длинное (инструкции по роутеру и OBS) живёт только здесь. */
   details.nested { margin: 2px 0; }
+  .obs-camera-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .flow-step:has(> .obs-camera-manual) { flex-wrap: wrap; row-gap: 0; }
+  details.nested.obs-camera-manual { flex: 1 0 100%; margin-top: 4px; }
+  @media (min-width: 600px) { details.nested.obs-camera-manual { padding-left: 34px; } }
   details.nested summary { cursor: pointer; font-size: var(--fs-s); color: var(--text-secondary); list-style: none; padding: 6px 0; }
   details.nested summary:hover { color: var(--text); }
   details.nested summary::-webkit-details-marker { display: none; }
@@ -871,6 +875,8 @@
 <script src="outside-verdict.js"></script>
 <script src="outside.js"></script>
 <script src="preview-tracks.js"></script>
+<script src="copy-text.js"></script>
+<script src="obs-camera.js"></script>
 <script src="app.js"></script>
 <script src="obs-picture.js"></script>
 <script src="telemetry.js"></script>

@@ -696,6 +696,20 @@ function createObsPicture({
     }
   }
 
+  // Камеру убирает «Вернуть как было» в obs-camera.js: слой под ней остался бы на экране один, а
+  // запас про неё — без хозяина. inputUuid — когда источник удаляют совсем.
+  async function dropTraces({ scene, sceneUuid, itemId, inputUuid }) {
+    const here = (e) => (e.sceneUuid && sceneUuid ? e.sceneUuid === sceneUuid : e.scene === scene);
+    const layers = state.entries.filter((e) => e.kind === 'layer' && e.cameraId === itemId && here(e));
+    for (const entry of layers) {
+      const id = await layerItemId(entry);
+      if (id != null) await change('RemoveSceneItem', { sceneName: entry.scene, sceneItemId: id });
+    }
+    const about = (e) => layers.includes(e) || (e.kind === 'transform' && e.itemId === itemId && here(e))
+      || (inputUuid && e.kind === 'input' && e.inputUuid === inputUuid);
+    forget(state.entries.filter(about));
+  }
+
   // Своя заставка: чёрный фон и надпись посередине. Уже есть (прошлое «Исправить») — берём её.
   async function builtInPlaceholder(snap, inScenes) {
     const have = findScene(await sceneList(), null, PLACEHOLDER_SCENE);
@@ -1171,6 +1185,8 @@ function createObsPicture({
   });
   return {
     step: () => step,
+    exclusive, // добавление камеры (obs-camera.js) не должно попасть между нашими правками
+    dropTraces,
     view() {
       reading = reading || exclusive(() => view()).finally(() => { reading = null; });
       return reading;
@@ -1226,4 +1242,4 @@ function mountObsPicture(app, picture) {
   });
 }
 
-module.exports = { createObsPicture, mountObsPicture, TEMP_PROFILE };
+module.exports = { createObsPicture, mountObsPicture, TEMP_PROFILE, onCanvas, same };
