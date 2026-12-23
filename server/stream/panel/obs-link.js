@@ -190,7 +190,8 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
         if (!Number.isInteger(p) || p < 1 || p > 65535) return 400;
         disabledAt = 0;
         refusedAt = 0;
-        save({ password: password || null, port: p });
+        // OBS открыт, а порт молчал — значит, дело не в том, что он закрыт (например, безопасный режим OBS).
+        save({ password: password || null, port: p, seen: saved.seen && (connected || body.running !== true) });
         go(connected ? 'idle' : 'opening');
         log('info', `включена, OBS ${body.running === true ? 'уже открыт' : 'запускается'}`);
         ensure().catch(() => {});

@@ -131,13 +131,17 @@ function createObsCamera({
     }
     const place = here.find((p) => p.visible) || here[0] || elsewhere;
     const camera = place ? cameras.find((c) => c.name === place.input) : null;
-    return { scene, camera, place, here: Boolean(here.length), wrong: camera && wrongLink(camera, place, name) };
+    const dark = Boolean(here.length && camera && place.visible && /^(ffmpeg|vlc)_source/.test(camera.kind) && !hasPicture(place));
+    return { scene, camera, place, here: Boolean(here.length), wrong: camera && wrongLink(camera, place, name), dark };
   }
+
+  // Размера у источника нет, пока OBS не получил от него ни кадра.
+  const hasPicture = (place) => place.item.sceneItemTransform.sourceWidth > 0;
 
   // Камера есть, а картинки по её ссылке не будет: роутер выдал компьютеру другой адрес или в
   // имени эфира другие буквы. Раз картинка всё же есть — ссылка верная, что бы мы ни думали.
   function wrongLink(camera, place, name) {
-    if (camera.kind !== 'ffmpeg_source' || place.item.sceneItemTransform.sourceWidth > 0) return null;
+    if (camera.kind !== 'ffmpeg_source' || hasPicture(place)) return null;
     if (camera.stream !== name) return 'other_name';
     const known = ownHosts.filter(isLanHost);
     if (known.length && !LOOPBACK.test(camera.host) && isLanHost(camera.host) && !known.includes(camera.host)) return 'old_address';
@@ -157,11 +161,11 @@ function createObsCamera({
     return answer;
   }
   async function read(name) {
-    const empty = { scene: null, canUndo: false, undoScene: null, here: false, fallback: false, hidden: false, reason: null, inside: null };
+    const empty = { scene: null, canUndo: false, undoScene: null, here: false, fallback: false, hidden: false, reason: null, inside: null, dark: false };
     try {
       await link.ensure();
       const seen = await look(name);
-      const { scene, camera, place, here, wrong } = seen;
+      const { scene, camera, place, here, wrong, dark } = seen;
       const last = await lastChange();
       const canUndo = Boolean(last && !(await touched(last)));
       return {
@@ -173,6 +177,7 @@ function createObsCamera({
         fallback: isFallback(scene),
         hidden: Boolean(here && !place.visible),
         inside: here && !place.direct ? place.scene : null,
+        dark,
         reason: wrong || null,
         canUndo,
         undoScene: canUndo ? (last.actions.find((a) => a.scene) || {}).scene || null : null,

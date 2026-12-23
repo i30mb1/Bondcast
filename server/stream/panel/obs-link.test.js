@@ -86,6 +86,24 @@ test('подключение: кнопка → скрипт → пароль; в
   assert.equal((await state(s.make()))[0], 'ready', 'пароль пережил перезапуск');
 });
 
+test('OBS открыт, а порт молчит (безопасный режим) — «закрыт» больше не утверждаем', async (t) => {
+  const s = stand(t);
+  const link = s.make();
+  await state(link);
+  s.open = false;
+  s.obs.emit('ConnectionClosed');
+  assert.deepEqual(await state(link), ['closed', true, 'idle']);
+  link.start();
+  link.report({ step: 'begin' }, s.key());
+  link.report({ step: 'link', port: 4455, password: 'p', running: true }, s.key());
+  assert.deepEqual((await state(link)).slice(0, 2), ['closed', false]);
+  s.open = true;
+  await state(link);
+  s.open = false;
+  s.obs.emit('ConnectionClosed');
+  assert.deepEqual((await state(link)).slice(0, 2), ['closed', true], 'связь снова работала — молчащий порт опять значит «закрыт»');
+});
+
 test('без ключа, без нажатия и с опозданием доклад не принимается', (t) => {
   const s = stand(t);
   const link = s.make();

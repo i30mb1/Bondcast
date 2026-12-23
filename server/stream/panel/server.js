@@ -1703,7 +1703,7 @@ const nowCard = createNow({
     const stream = lastStreams.find((s) => s.name === name);
     return stream && stream.cid ? srtHealth.verdictFor(stream.cid) : null;
   },
-  placeholder: () => sceneSwitcher.state.state === 'switched',
+  placeholder: () => (sceneSwitcher.state.state === 'switched' ? sceneSwitcher.state.watchStreamName : false),
   addresses: (seen) => {
     // Справка о внешнем адресе ещё идёт — верим тому, что узнал ярлык при запуске.
     if ([seen && seen.address, ...ipList(process.env.HOST_IPS)].some((ip) => ip && !isPrivateIp(ip))) return 'both';

@@ -237,6 +237,17 @@ test('камера внутри вложенной сцены или групп�
   assert.deepEqual(obs.order(), ['(Дом)']);
 });
 
+test('камера в кадре, а картинки OBS не получил — видно по нулевому размеру', async (t) => {
+  const obs = stand(t);
+  const item = obs.input('Эфир', 'cam', 'ffmpeg_source', { is_local_file: false, input: URL });
+  const cam = obs.camera();
+  assert.equal((await cam.view('phone')).dark, false);
+  item.t.sourceWidth = 0;
+  assert.equal((await obs.camera().view('phone')).dark, true);
+  item.on = false;
+  assert.deepEqual([(await obs.camera().view('phone')).dark, (await obs.camera().view('phone')).hidden], [false, true], 'скрытая — это другая беда');
+});
+
 test('открыта заставка «Заглушки при обрыве» — камеру в неё не кладём', async (t) => {
   const obs = stand(t, { fallback: 'Эфир' });
   const cam = obs.camera();

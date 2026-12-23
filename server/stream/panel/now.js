@@ -110,7 +110,8 @@ function goneState(f) {
   }
   if (gone.ms > GONE_MS) return null;
   const cover = sending && f.placeholder ? '. OBS показывает заглушку' : '';
-  if (gone.ms >= SILENT_MS) {
+  // Приложение без рассказа о себе могло просто закончить: зрители не ждут — не пугаем.
+  if (gone.ms >= SILENT_MS && (f.phone || sending)) {
     return { id: 'silent', tone: 'bad', title: 'Телефон молчит {t}', clock: { ms: gone.ms, as: 'min' }, text: `Проверь, есть ли на нём интернет${cover}`, button: BUTTONS.code };
   }
   // Телефон ничего о себе не рассказывает (Moblin, Larix) — обрыв от «сам выключил» не отличить.

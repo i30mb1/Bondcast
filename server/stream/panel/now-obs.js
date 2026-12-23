@@ -7,6 +7,8 @@ const camera = (label) => ({ action: 'add-camera', label });
 const LINK_BUSY = ['waiting', 'working', 'close', 'opening'];
 // Открытую сцену смотрим раз в несколько секунд, а после обрыва прежняя возвращается сама: сразу тревогу не поднимаем.
 const AWAY_MS = 6 * 1000;
+// Телефон только вышел в эфир или вернулся — OBS подхватывает картинку за секунды.
+const DARK_MS = 10 * 1000;
 
 // Что мешает: closed, disabled, password или unknown. Закрыт точно (sure) или порт просто молчит — разные слова.
 function whyNoObs({ obs, link }) {
@@ -22,13 +24,13 @@ function obsTrouble(f) {
   const say = (id, title, words, button) => ({ id, tone: 'bad', title, text: text || words, button });
   if (why.state === 'disabled') return say('obs-refuses', 'OBS не пускает панель', 'Закрой OBS и нажми кнопку, остальное сделаю сам', CONNECT);
   if (why.state === 'password') return say('obs-refuses', 'OBS не пускает панель', 'Нажми кнопку, остальное сделаю сам', CONNECT);
-  if (why.state === 'closed' && why.sure) return say('obs-closed', 'Телефон в эфире, а OBS закрыт', 'Зрители тебя не видят', LAUNCH);
+  if (why.state === 'closed' && why.sure) return say('obs-closed', 'Телефон в эфире, а OBS закрыт', 'Без него зрители тебя не видят', LAUNCH);
   if (why.state === 'closed') return say('obs-silent', 'Телефон в эфире, а OBS не отвечает', 'Он закрыт или не пускает панель', CONNECT);
   return say('obs-hung', 'Телефон в эфире, а OBS не отвечает', 'Если он завис, закрой и открой снова', CONNECT);
 }
 
 // Камеры в OBS нет, она сломана, спрятана или не в той сцене. null — всё в порядке или не знаем.
-function cameraTrouble({ camera: cam, obs }, sending) {
+function cameraTrouble({ camera: cam, obs, live, placeholder }, sending) {
   if (!cam) return null;
   const tone = obs.streaming ? 'bad' : 'wait';
   if (cam.state === 'none') {
@@ -49,6 +51,17 @@ function cameraTrouble({ camera: cam, obs }, sending) {
       text: cam.inside ? `Включи её глазик внутри «${cam.inside}»` : 'Картинку с телефона не видно', button: cam.inside ? null : camera('Показать'),
     };
   }
+  if (cam.cover) {
+    // Заглушку показал переключатель: он следит за одним эфиром, и это бывает не тот, что сейчас идёт.
+    const other = typeof placeholder === 'string' && live && placeholder !== live.name;
+    return {
+      id: 'camera-cover', tone: 'wait', title: 'Вместо камеры сейчас заглушка',
+      text: other ? `Она ждёт эфир «${placeholder}». Выбери свой в «Заглушке при обрыве»` : 'Связь слабая. Камера вернётся сама',
+    };
+  }
+  if (cam.dark) {
+    return { id: 'camera-dark', tone, title: 'Камера в OBS без картинки', text: 'Подожди немного. Не появится — открой в OBS свойства камеры и нажми «ОК»' };
+  }
   if (cam.away && obs.streaming) {
     return { id: 'camera-away', tone: 'wait', title: 'Камеры сейчас нет в кадре', text: cam.fallback ? 'В OBS открыта заставка' : `Она в сцене «${cam.scene}», а открыта другая` };
   }
@@ -61,6 +74,8 @@ function obsNote(f, id) {
   if (!obs || obs.link === 'wait') return ['off', 'проверяю'];
   if (obs.link === 'ok') {
     if (['no-camera', 'no-camera-cover', 'camera-broken'].includes(id)) return ['wait', 'нет камеры'];
+    if (id === 'camera-dark') return ['wait', 'нет картинки'];
+    if (id === 'camera-cover') return ['wait', 'заглушка'];
     return id === 'camera-hidden' || id === 'camera-away' ? ['wait', 'камеры не видно'] : ['ok', 'открыт'];
   }
   if (id === 'obs-linking') return ['wait', 'подключаю'];
@@ -69,14 +84,23 @@ function obsNote(f, id) {
   return [live ? 'bad' : 'off', word];
 }
 
-// Камера не в кадре — только если это длится. inCover — заглушку показал сам переключатель сцен, он же её и уберёт.
+// Камеры не видно — только если это длится. inCover — заглушку показал сам переключатель сцен (cover), иначе сцену
+// сменил человек (away); dark — камера на месте, а картинки в ней нет.
 function createAway({ now = Date.now }) {
-  let since = 0;
+  const since = {};
+  const lasts = (key, on, ms) => {
+    since[key] = on ? since[key] || now() : 0;
+    return on && now() - since[key] >= ms;
+  };
   return (cam, inCover) => {
     if (!cam) return cam;
-    const out = cam.state === 'ready' && !cam.here && !inCover;
-    since = out ? since || now() : 0;
-    return { ...cam, away: out && now() - since >= AWAY_MS };
+    const out = cam.state === 'ready' && !cam.here;
+    return {
+      ...cam,
+      away: lasts('away', out && !inCover, AWAY_MS),
+      cover: lasts('cover', out && Boolean(inCover), AWAY_MS),
+      dark: lasts('dark', cam.state === 'ready' && Boolean(cam.dark), DARK_MS),
+    };
   };
 }
 

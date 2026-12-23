@@ -53,6 +53,9 @@ const TABLE = [
   ['камеры нет, открыта заставка', say(LIVE, { camera: { state: 'none', fallback: true } }), 'no-camera-cover', 'Осталось добавить камеру в OBS', null, 'ok ok wait ok'],
   ['камера скрыта', say(LIVE, { camera: { state: 'ready', here: true, hidden: true } }), 'camera-hidden', 'Камера в OBS скрыта', 'add-camera', 'ok ok wait ok'],
   ['открыта другая сцена', say(LIVE, { camera: { state: 'ready', away: true, scene: 'Прогулка' } }), 'camera-away', 'Камеры сейчас нет в кадре', null, 'ok ok wait ok'],
+  ['камера в кадре, а картинки нет', say(LIVE, { camera: { state: 'ready', here: true, dark: true } }), 'camera-dark', 'Камера в OBS без картинки', null, 'ok ok wait ok'],
+  ['вместо камеры заглушка', say(LIVE, { camera: { state: 'ready', cover: true }, placeholder: 'phone' }), 'camera-cover', 'Вместо камеры сейчас заглушка', null, 'ok ok wait ok'],
+  ['заглушка ждёт чужой эфир', say(LIVE, { camera: { state: 'ready', cover: true }, placeholder: 'fr' }), 'camera-cover', 'Вместо камеры сейчас заглушка', null, 'ok ok wait ok'],
   ['камера в другой сцене, трансляции нет', say(LIVE, { obs: { ...OBS, streaming: false }, camera: { state: 'ready', away: true, scene: 'Прогулка' } }), 'not-streaming', 'Камера в OBS есть', 'start-stream', 'ok ok ok wait'],
   ['камеры нет', say(LIVE, { camera: { state: 'none' }, obs: { ...OBS, streaming: false } }), 'no-camera', 'Осталось добавить камеру в OBS', 'add-camera', 'ok ok wait wait'],
   ['трансляция не начата', say(LIVE, { obs: { ...OBS, streaming: false } }), 'not-streaming', 'Картинка в OBS есть', 'start-stream', 'ok ok ok wait'],
@@ -210,6 +213,7 @@ function setup({ active = false, starts = true, camera, status } = {}) {
       return type === 'GetStreamServiceSettings' ? { streamServiceSettings: { service: 'Twitch', server: 'auto', key: 'live_SECRET' } } : {};
     },
     startServer: async (name) => { env.calls.push(`start ${name}`); if (env.startError) throw new Error(env.startError); },
+    placeholder: () => env.cover || false,
     camera: async (name) => { if (typeof env.camera === 'function') return env.camera(name); return env.camera || null; },
     logger: { log: (...a) => env.log.push(a.join(' ')) },
     now: () => env.time,
@@ -338,6 +342,29 @@ test('сцену сменили на пару секунд — молчим; з�
   assert.equal(await id(7000), 'camera-away');
   env.camera = { state: 'ready', here: true };
   assert.equal(await id(5000), 'live');
+});
+
+test('«Ты в эфире» — только с картинкой: чёрная камера и затянувшаяся заглушка видны', async () => {
+  const env = setup({ active: true, camera: { state: 'ready', here: true, dark: true } });
+  const id = async (ms) => { env.time += ms; env.live('phone'); return (await env.now.view({ name: 'phone' })).id; };
+  assert.equal(await id(0), 'live');
+  assert.equal(await id(6000), 'live', 'телефон только вышел в эфир — картинка ещё идёт');
+  assert.equal(await id(5000), 'camera-dark');
+  env.camera = { state: 'ready', here: true, dark: false };
+  assert.equal(await id(5000), 'live');
+  env.camera = { state: 'ready', here: false, scene: 'Прогулка' };
+  env.cover = 'phone';
+  assert.equal(await id(5000), 'live', 'переключатель вот-вот вернёт сцену');
+  assert.equal(await id(7000), 'camera-cover');
+  assert.match((await env.now.view({ name: 'phone' })).text, /вернётся сама/);
+  env.cover = 'fr';
+  assert.match((await env.now.view({ name: 'phone' })).text, /ждёт эфир «fr»/);
+});
+
+test('чужое приложение просто закончило эфир — через две минуты не пугаем, если зрители не ждут', () => {
+  const gone = { ...GONE.gone, ms: 200000 };
+  assert.equal(say(GONE, { phone: null, gone, obs: { ...OBS, streaming: false } }).id, 'gone');
+  assert.equal(say(GONE, { phone: null, gone }).id, 'silent');
 });
 
 test('панель включили посреди эфира: длительность — по телефону, про обрывы не выдумываем', async () => {
