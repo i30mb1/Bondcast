@@ -35,7 +35,7 @@ function page({ password = 'k7m2pqrs', saved = null, flow = 'bondcast', lan = tr
     latestPortResults: ports.map((meta) => ({ meta, data: { reachable: !closed } })),
     recheckingPorts: new Set(), OBS_WEBSOCKET_HOWTO: '', RESTART: '', icon: () => '', escapeHtml: String, isLive: () => false,
     diagnoseClosed: () => ({ scope, hint: 'Открой порт на роутере' }), receiverProblem: () => '', receiverStepHtml: () => '',
-    addrRow: (label, value) => `${label}=${value}`, pathHtml: String, obsPlayUrl: String, renderFlowList() {},
+    addrRow: (label, value) => `${label}=${value}`, pathHtml: String, obsCameraStepHtml: () => '', renderFlowList() {},
   });
   vm.runInContext(src, ctx);
   return vm.runInContext(flow === 'bondcast' ? 'bondcastFlowBody()' : 'otherAppFlowBody()', ctx).map((i) => i.html).join('\n');

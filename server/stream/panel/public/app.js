@@ -106,11 +106,10 @@ function addrRow(label, value, where, extraHtml = '') {
 
 function bindCopyButtons(root) {
   root.querySelectorAll('.copy-addr').forEach((btn) => {
-    btn.onclick = () => {
-      navigator.clipboard.writeText(btn.dataset.value);
-      const original = btn.textContent;
-      btn.textContent = 'Готово';
-      setTimeout(() => { btn.textContent = original; }, 1200);
+    btn.onclick = async () => {
+      btn.dataset.label = btn.dataset.label || btn.textContent; // второе нажатие застало бы «Готово»
+      btn.textContent = await copyText(btn.dataset.value) ? 'Готово' : 'Выдели сам';
+      setTimeout(() => { btn.textContent = btn.dataset.label; }, 1200);
     };
   });
 }
@@ -412,7 +411,7 @@ const OBS_WEBSOCKET_HOWTO = `
       <ol>
         <li>В OBS открой <b>Tools → WebSocket Server Settings</b>.</li>
         <li>Включи <b>Enable WebSocket server</b>, порт <code>4455</code>.</li>
-        <li><b>Enable Authentication</b> выключи. Включай, только если открываешь порт 4455 наружу.</li>
+        <li>Пароль оставь: нажми кнопку выше ещё раз, и панель возьмёт его сама.</li>
       </ol>
     </div>
   </details>`;
@@ -975,7 +974,7 @@ document.addEventListener('click', (e) => {
 
   const btn = e.target.closest('[data-action="launch-obs"]');
   if (!btn) return;
-  window.location.href = 'bondcast-obs://launch';
+  connectObs(); // public/obs-camera.js: запустит и заодно наладит связь
   // Кнопка бесполезна, пока OBS стартует (повторный клик просто откроет второй раз
   // впустую) — прячем на время запуска и сразу перепроверяем порт, чтобы строка сама
   // обновилась на "виден", если WebSocket в OBS уже был включён раньше (не нужно
@@ -1426,9 +1425,8 @@ function activeHost() {
   return hostsForScope(effectiveNetMode())[0] || latestHosts[0] || null;
 }
 
-// OBS стоит на этом же компьютере, поэтому ссылки «посмотреть» всегда берут
-// домашний адрес, даже когда телефон подключается через интернет: до внешнего
-// адреса ещё нужен проброс порта, до локального — нет.
+// Ссылка для OBS на другом компьютере всегда берёт домашний адрес, даже когда телефон
+// подключается через интернет: до внешнего адреса ещё нужен проброс порта, до локального — нет.
 function watchHost() {
   return hostsForScope('lan')[0] || latestHosts[0] || null;
 }
@@ -1526,13 +1524,11 @@ function phoneSteps(name, doneText, setupItems) {
 function obsSteps(name, waitHint = 'Начнётся, когда нажмёшь «Стримить»') {
   const stream = latestStreams.find((s) => s.name === name);
   const since = stream && stream.liveSinceMs ? ` · ${formatLiveSince(stream.liveSinceMs)}` : '';
-  const link = stepHtml(NUM, 'Вставь ссылку в OBS', 'Источники → + → Медиаисточник → «Ввод»',
-    `<div style="margin-top:8px">${addrRow('', obsPlayUrl(name))}</div>`);
   const live = stream
     ? stepHtml(dot('ok'), 'Эфир идёт', escapeHtml(name + since), '',
       `<button type="button" class="primary" data-watch="${escapeHtml(name)}">Смотреть</button>`)
     : stepHtml(dot('wait'), 'Жду эфир', escapeHtml(waitHint));
-  return [{ key: 'obs-link', html: link }, { key: 'live', html: live }];
+  return [{ key: 'obs-link', html: obsCameraStepHtml(name) }, { key: 'live', html: live }];
 }
 
 // Чек-лист показывает состояние сети, но ничего не прячет: закрытый порт не
@@ -1850,7 +1846,15 @@ const serverStreamsEl = document.getElementById('serverStreams');
 // то же самое "зависшее превью", про которое сообщил пользователь). HTTP-FLV
 // работает в обоих случаях — SRS ремуксит в него независимо от протокола приёма
 // (та же технология, что у встроенного плеера панели, см. loadMpegts() выше).
+//
+// localhost: OBS почти всегда стоит здесь же, а домашний адрес роутер может сменить —
+// и картинка в OBS пропала бы, хотя телефон подключён.
 function obsPlayUrl(name) {
+  return `http://localhost:8080/live/${name}.flv`;
+}
+
+// Та же ссылка для OBS на другом компьютере.
+function obsLanUrl(name) {
   const host = watchHost();
   if (!host) return '';
   return `http://${host.mobileSrtlaHost}:8080/live/${name}.flv`;

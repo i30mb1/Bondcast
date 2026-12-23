@@ -998,8 +998,8 @@ const TELE_ACTIONS = {
   },
   password: async () => { telePassword = telePassword ? null : await teleLoadPassword(); teleRender(); },
   copy: async (btn) => {
-    await navigator.clipboard.writeText(telePassword || await teleLoadPassword());
-    btn.textContent = 'Готово';
+    const ok = await copyText(telePassword || await teleLoadPassword());
+    btn.textContent = ok ? 'Готово' : 'Выдели сам';
     setTimeout(() => { btn.textContent = 'Копировать'; }, 1200);
   },
   port: async () => {
