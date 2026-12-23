@@ -153,6 +153,7 @@ internal class StreamPackEngine(
         }
         return cameraSingleStreamer(
             context,
+            audioSourceFactory = MicrophoneOnTime.Factory(),
             endpointFactory = factory,
             defaultRotation = landscapeRotation(),
             surfaceProcessorFactory = newVoice?.picture ?: DefaultSurfaceProcessorFactory(),

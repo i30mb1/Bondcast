@@ -403,6 +403,7 @@ public class StreamController(
         var config = abrConfig(curMin, curMax, abrLatency)
         var abr = buildAbr(abrOn, config)
         val links = LinksSignal()
+        val weakStart = WeakStart()
         var wasLive = false
         var desiredKbps = curMax
         var qualityExtra = 0.0
@@ -443,7 +444,7 @@ public class StreamController(
                 if (!wasLive) {
                     wasLive = true
                     engine.readStats()
-                    desiredKbps = if (abr != null && canAdapt) config.startKbps else curMax
+                    desiredKbps = if (abr != null && canAdapt) weakStart.startKbps(nowNanos(), linksNow.ids(), config) else curMax
                     abr?.reset(desiredKbps)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     engine.limitVideoBitrate(curLimit)
@@ -468,6 +469,7 @@ public class StreamController(
                     onStats(stats)
                     links.update(srtlaClient.links.value.map(LinkInfo::load))
                     second.add(stats, links.queueMs)
+                    weakStart.onSample(nowNanos(), stats.confirmedBytesTotal, links.queueMs, linksNow.ids())
                 }
                 var reason = "limits"
                 if (abr != null && canAdapt) {
@@ -550,5 +552,7 @@ public class StreamController(
 }
 
 private val StreamSettings.limits get() = StreamLimits(videoBitrateKbps, minVideoBitrateKbps, latencyMs, abrEnabled)
+
+private fun List<LinkInfo>.ids(): Set<Int> = mapTo(HashSet(), LinkInfo::id)
 
 private fun LinkInfo.load() = LinkLoad(id, alive, sendRateKbps, queueMs, spare)

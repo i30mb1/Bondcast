@@ -33,9 +33,13 @@ internal class HeldSide {
     /**
      * Каким боком снимать, если экран стоит как [display]; null — он погашен или вертикальный, оставить прежний.
      *
-     * Экран повернулся туда же, куда показывает датчик, — ждать уверенности незачем.
+     * Экран повернулся туда же, куда показывает датчик, — ждать уверенности незачем. И запомнить этот бок надо сразу: 23.12.2026
+     * телефон чуть наклоняли, датчик замолкал раньше, чем набиралась секунда, и кадр прыгал на прежний бок, вверх ногами.
      */
-    fun with(display: Int?): Int? = if (display != null && display == seen) display else steady ?: display
+    fun with(display: Int?): Int? {
+        if (display != null && display == seen) steady = display
+        return steady ?: display
+    }
 
     fun reset() {
         seen = null
@@ -45,4 +49,16 @@ internal class HeldSide {
     companion object {
         const val STEADY_MS = 1_000L
     }
+}
+
+/**
+ * На сколько четвертей корпус повёрнут по часовой стрелке: 0 — стоймя, 1 — верхом вправо, 3 — верхом влево. null — держат
+ * наискосок или угла нет ([degrees] отрицательный), гадать не будем.
+ */
+internal fun heldQuarter(degrees: Int): Int? = when (degrees) {
+    in 0..30, in 330..359 -> 0
+    in 60..120 -> 1
+    in 150..210 -> 2
+    in 240..300 -> 3
+    else -> null
 }

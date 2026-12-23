@@ -26,11 +26,20 @@ internal class LandscapeSide(
     private val displays = context.getSystemService(DisplayManager::class.java)
     private var started = false
 
+    /**
+     * У телефона натуральная сторона экрана портретная, у планшета горизонтальная. Спрашиваем один раз и при смене экрана (складной
+     * раскрыли), а не на каждое показание датчика: каждый вопрос — два предупреждения в журнал, 72 тысячи строк за прогулку.
+     */
+    private var naturalPortrait = context.isNaturalToPortrait
+
     private val sensor = object : OrientationEventListener(context) {
         override fun onOrientationChanged(orientation: Int) {
             if (!started) return
-            val side = heldRotation(orientation)?.takeIf { it in landscapeSides(naturalPortrait()) }
-            if (held.see(side, SystemClock.uptimeMillis())) handler.postDelayed(settle, HeldSide.STEADY_MS)
+            val side = heldRotation(orientation)?.takeIf { it in landscapeSides(naturalPortrait) }
+            if (!held.see(side, SystemClock.uptimeMillis())) return
+            handler.postDelayed(settle, HeldSide.STEADY_MS)
+            // экран мог повернуться раньше, пока датчик молчал
+            turn()
         }
     }
 
@@ -42,14 +51,15 @@ internal class LandscapeSide(
     }
 
     /** Последний горизонтальный бок. */
-    var rotation: Int = landscapeOf(displaySide(), naturalPortrait(), last = null)
+    var rotation: Int = landscapeOf(displaySide(), naturalPortrait, last = null)
         private set
 
     /** Звать из потока [handler], как и [stop]. */
     fun start() {
         if (started) return
         started = true
-        rotation = landscapeOf(displaySide(), naturalPortrait(), rotation)
+        naturalPortrait = context.isNaturalToPortrait
+        rotation = landscapeOf(displaySide(), naturalPortrait, rotation)
         displays.registerDisplayListener(this, handler)
         sensor.enable()
     }
@@ -63,14 +73,16 @@ internal class LandscapeSide(
     }
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId == Display.DEFAULT_DISPLAY && started) turn()
+        if (displayId != Display.DEFAULT_DISPLAY || !started) return
+        naturalPortrait = context.isNaturalToPortrait
+        turn()
     }
 
     override fun onDisplayAdded(displayId: Int): Unit = Unit
     override fun onDisplayRemoved(displayId: Int): Unit = Unit
 
     private fun turn() {
-        val now = landscapeOf(held.with(displaySide()), naturalPortrait(), rotation)
+        val now = landscapeOf(held.with(displaySide()), naturalPortrait, rotation)
         if (now == rotation) return
         rotation = now
         onChanged()
@@ -79,9 +91,7 @@ internal class LandscapeSide(
     /** Поворот дисплея; null — он погашен или стоит вертикально и о том, как держат телефон, не говорит. */
     private fun displaySide(): Int? = displays.getDisplay(Display.DEFAULT_DISPLAY)
         ?.takeIf { it.state == Display.STATE_ON }?.rotation
-        ?.takeIf { it in landscapeSides(naturalPortrait()) }
-
-    private fun naturalPortrait(): Boolean = context.isNaturalToPortrait
+        ?.takeIf { it in landscapeSides(naturalPortrait) }
 }
 
 /** Повороты, при которых экран горизонтальный. У планшетов натуральная ориентация уже горизонтальная. */
@@ -98,14 +108,7 @@ internal fun landscapeOf(seen: Int?, naturalPortrait: Boolean, last: Int?): Int 
  * Поворот, которым встал бы экран, по датчику положения: [orientation] — на сколько градусов корпус повёрнут по часовой
  * стрелке, экран при этом поворачивается навстречу. null — телефон плашмя или держат наискосок, гадать не будем.
  */
-internal fun heldRotation(orientation: Int): Int? = when (orientation) {
-    OrientationEventListener.ORIENTATION_UNKNOWN -> null
-    in 0..30, in 330..359 -> Surface.ROTATION_0
-    in 60..120 -> Surface.ROTATION_270
-    in 150..210 -> Surface.ROTATION_180
-    in 240..300 -> Surface.ROTATION_90
-    else -> null
-}
+internal fun heldRotation(orientation: Int): Int? = heldQuarter(orientation)?.let { (4 - it) % 4 }
 
 /**
  * На сколько градусов довернуть кадр, если камера собрана для [bound], а телефон держат как [now]. null — это не переворот:
