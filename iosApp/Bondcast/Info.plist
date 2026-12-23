@@ -56,17 +56,17 @@
 	<true/>
 	<!-- Без описаний система не спросит разрешение, а сразу откажет. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Bondcast streams video from the camera to your server</string>
+	<string>Bondcast streams the camera picture to your own server or your Twitch channel and reads the setup QR code.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Bondcast streams sound from the microphone along with the video</string>
+	<string>Bondcast streams sound from the microphone to your own server or your Twitch channel, so your viewers can hear you.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>To show your step count on the stream when the steps overlay is on</string>
+	<string>Bondcast counts your steps to show the number on the video when you turn on the step counter.</string>
 	<!--
 		Свой сервер обычно в домашней сети (SRS на компьютере, пульт OBS): без описания iOS
 		молча не пускает в локальную сеть, и подключение к 192.168.x.x не проходит.
 	-->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>To connect to your streaming server and OBS on the local network</string>
+	<string>Bondcast connects to your streaming server and OBS on your home network to send the stream and switch scenes.</string>
 	<!--
 		Звук в фоне: заблокировал экран или ответил на звонок — микрофон и соединение не
 		обрываются. Камера в фоне работает, пока видно окошко «картинки в картинке».

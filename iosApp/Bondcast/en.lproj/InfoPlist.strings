@@ -1,4 +1,4 @@
-"NSCameraUsageDescription" = "Bondcast streams video from the camera to your server";
-"NSMicrophoneUsageDescription" = "Bondcast streams sound from the microphone along with the video";
-"NSMotionUsageDescription" = "To show your step count on the stream when the steps overlay is on";
-"NSLocalNetworkUsageDescription" = "To connect to your streaming server and OBS on the local network";
+"NSCameraUsageDescription" = "Bondcast streams the camera picture to your own server or your Twitch channel and reads the setup QR code.";
+"NSMicrophoneUsageDescription" = "Bondcast streams sound from the microphone to your own server or your Twitch channel, so your viewers can hear you.";
+"NSMotionUsageDescription" = "Bondcast counts your steps to show the number on the video when you turn on the step counter.";
+"NSLocalNetworkUsageDescription" = "Bondcast connects to your streaming server and OBS on your home network to send the stream and switch scenes.";
