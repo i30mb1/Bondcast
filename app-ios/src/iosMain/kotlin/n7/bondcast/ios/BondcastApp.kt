@@ -27,6 +27,7 @@ import n7.bondcast.ButtonShape
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.ios.generated.resources.Res
 import n7.bondcast.ios.generated.resources.app_permission_grant_button
+import n7.bondcast.ios.generated.resources.app_permission_settings_button
 import n7.bondcast.ios.generated.resources.app_permission_rationale
 import n7.bondcast.ios.generated.resources.app_twitch_awaiting_code
 import n7.bondcast.ios.generated.resources.app_twitch_logged_in
@@ -75,9 +76,15 @@ public object BondcastApp {
 @Composable
 private fun App(graph: AppContainer) {
     var granted by remember { mutableStateOf(MediaPermissions.granted()) }
+    // отказ не меняет granted, поэтому запоминаем его отдельно: иначе кнопка осталась бы «Продолжить»
+    var denied by remember { mutableStateOf(MediaPermissions.denied()) }
+    val askMedia = suspend {
+        granted = MediaPermissions.request()
+        denied = MediaPermissions.denied()
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        if (!granted) granted = MediaPermissions.request()
+        if (!granted) askMedia()
     }
     val settings by graph.settingsRepository.settings.collectAsState(initial = null)
     // saveable: поворот и смена размера окна на iPad не должны закрывать настройки
@@ -91,7 +98,7 @@ private fun App(graph: AppContainer) {
     LaunchedEffect(landscapeWindow, portrait) { if (landscapeWindow && portrait == false) ScreenOrientation.onLandscape() }
 
     if (!granted) {
-        PermissionScreen(onRequest = { scope.launch { granted = MediaPermissions.request() } })
+        PermissionScreen(denied, onRequest = { scope.launch { askMedia() } })
         return
     }
 
@@ -172,7 +179,7 @@ private fun App(graph: AppContainer) {
 }
 
 @Composable
-private fun PermissionScreen(onRequest: () -> Unit) {
+private fun PermissionScreen(denied: Boolean, onRequest: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -184,11 +191,11 @@ private fun PermissionScreen(onRequest: () -> Unit) {
             Button(
                 onClick = {
                     // iOS спрашивает один раз: после отказа помогут только Настройки системы
-                    if (MediaPermissions.denied()) uriHandler.openUri(MediaPermissions.SETTINGS_URL) else onRequest()
+                    if (denied) uriHandler.openUri(MediaPermissions.SETTINGS_URL) else onRequest()
                 },
                 shape = ButtonShape,
             ) {
-                Text(stringResource(Res.string.app_permission_grant_button))
+                Text(stringResource(if (denied) Res.string.app_permission_settings_button else Res.string.app_permission_grant_button))
             }
         }
     }

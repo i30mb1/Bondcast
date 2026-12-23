@@ -47,9 +47,12 @@ internal class TwitchSessionImpl(
     override fun logout() {
         loginJob?.cancel()
         loginJob = null
+        val old = tokens
         store.clear()
         tokens = null
         _authState.value = TwitchAuthState.LoggedOut
+        // на телефоне вышли сразу; без сети доступ у Twitch останется, пока не истечёт
+        if (old != null) scope.launch { runCatching { api.revokeAccess(old, nowMs()) } }
     }
 
     override suspend fun accessToken(): String? = freshAccessToken()

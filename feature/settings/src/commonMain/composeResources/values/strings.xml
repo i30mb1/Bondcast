@@ -83,6 +83,8 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_feedback_open_button">Write to the author</string>
     <string name="settings_feedback_send_failed">Couldn't open the message. Write to %1$s</string>
     <string name="settings_feedback_chooser_title">Send with</string>
+    <string name="settings_privacy_button">Privacy policy</string>
+    <string name="settings_privacy_url">https://i30mb1.github.io/bondcast/en/privacy.html</string>
 
     <string name="settings_section_telemetry">Stream data</string>
     <string name="settings_telemetry_label">Send stream data</string>

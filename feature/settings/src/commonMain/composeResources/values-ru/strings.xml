@@ -83,6 +83,8 @@
     <string name="settings_feedback_open_button">Написать автору</string>
     <string name="settings_feedback_send_failed">Не вышло открыть письмо. Напиши на %1$s</string>
     <string name="settings_feedback_chooser_title">Чем отправить</string>
+    <string name="settings_privacy_button">Политика конфиденциальности</string>
+    <string name="settings_privacy_url">https://i30mb1.github.io/bondcast/privacy.html</string>
 
     <string name="settings_section_telemetry">Данные об эфире</string>
     <string name="settings_telemetry_label">Отправлять данные об эфире</string>

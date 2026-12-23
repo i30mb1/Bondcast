@@ -78,6 +78,15 @@ internal class TwitchApi(
         )
     }
 
+    /** Отзыв токена. false — Twitch его уже не знает. */
+    suspend fun revoke(accessToken: String): Boolean = http.submitForm(
+        ID_REVOKE,
+        parameters {
+            append("client_id", clientId)
+            append("token", accessToken)
+        },
+    ).status.value == 200
+
     /** Ключ трансляции канала (helix/streams/key) — нужен скоуп channel:read:stream_key. */
     suspend fun getStreamKey(accessToken: String, broadcasterId: String): String? {
         val (code, text) = helixGet(HELIX_STREAM_KEY, accessToken) { parameter("broadcaster_id", broadcasterId) }
@@ -205,6 +214,7 @@ internal class TwitchApi(
     private companion object {
         const val ID_DEVICE = "https://id.twitch.tv/oauth2/device"
         const val ID_TOKEN = "https://id.twitch.tv/oauth2/token"
+        const val ID_REVOKE = "https://id.twitch.tv/oauth2/revoke"
         const val ID_VALIDATE = "https://id.twitch.tv/oauth2/validate"
         const val HELIX_USERS = "https://api.twitch.tv/helix/users"
         const val HELIX_STREAM_KEY = "https://api.twitch.tv/helix/streams/key"

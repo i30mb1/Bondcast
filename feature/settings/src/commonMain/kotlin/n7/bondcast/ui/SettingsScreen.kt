@@ -109,6 +109,7 @@ public fun SettingsScreen(
                     NoviceSettings(form, initial.telemetryPassword, telemetry, scan, twitch)
                 }
                 FeedbackCard { showFeedback = true }
+                PrivacyLink()
                 Spacer(Modifier.height(16.dp))
             }
         }
