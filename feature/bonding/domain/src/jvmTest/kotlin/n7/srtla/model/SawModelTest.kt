@@ -67,11 +67,20 @@ class SawModelTest {
         assertTrue(now.kbps > 5_150 && now.frozenSec < 0.5, "$now")
     }
 
-    /** На iPhone очередь видно раз в секунду, и смелый шаг подъёма забивал сеть: звук 69,7 % вместо 72,4. */
+    /** Замеры раз в секунду показывают очередь поздно, и смелый шаг подъёма забивал сеть: звук 69,7 % вместо 72,4. */
     @Test
-    fun `на iPhone шаг подъёма прежний`() {
-        val now = sum("600 и 4000", encoder = "iPhone", maxKbps = 6_000)
+    fun `при редких замерах шаг подъёма прежний`() {
+        val now = sum("600 и 4000", encoder = "iPhone, замеры раз в секунду", maxKbps = 6_000)
         assertTrue(now.audio > 71 && now.frozenSec < 131, "$now")
+    }
+
+    /** Было с замерами раз в секунду: звук 95,4 %, 975 кбит/с, стоит 52,9 с, а на быстрой прогулке 2933 кбит/с и 2,1 с. */
+    @Test
+    fun `на iPhone частые замеры не дают картинке встать`() {
+        val saw = sum("прогулка с пилой", encoder = "iPhone", maxKbps = 6_000)
+        assertTrue(saw.audio > 96.5 && saw.kbps > 1_050 && saw.frozenSec < 44, "$saw")
+        val fast = sum("прогулка быстрая", encoder = "iPhone", maxKbps = 6_000)
+        assertTrue(fast.kbps > 3_100 && fast.frozenSec < 0.5, "$fast")
     }
 
     /** Было: 29, 33 и 25 снижений в минуту при 2488, 4416 и 2016 кбит/с. */

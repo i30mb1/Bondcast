@@ -61,10 +61,23 @@ class BalconyModelTest {
     /** Долгий ответ — ещё не очередь. С пределом 100 мс картинка стояла 3,7 и 9,3 с вместо 1,9 и 5,2. */
     @Test
     fun `далёкая быстрая сотовая подхватывает эфир без разгона с нуля`() {
-        val short = sum("далёкая 300 пропал 4", "iPhone")
+        val kind = "iPhone, замеры раз в секунду"
+        val short = sum("далёкая 300 пропал 4", kind)
         assertTrue(short.audio > 99.9 && short.frozenSec < 2.6, "$short")
-        val long = sum("далёкая 300 пропал 20", "iPhone")
+        val long = sum("далёкая 300 пропал 20", kind)
         assertTrue(long.audio > 99.9 && long.frozenSec < 6.5, "$long")
+    }
+
+    /**
+     * С частыми замерами до пропажи Wi-Fi везём на треть больше, 3036 кбит/с вместо 2291, и терять есть что: картинка стоит 3,4 с
+     * вместо 1,9. У Android в той же сети 4,8 с.
+     */
+    @Test
+    fun `на iPhone частые замеры на далёкой сотовой качества не отнимают`() {
+        val short = sum("далёкая 300 пропал 4", "iPhone")
+        assertTrue(short.audio > 99.9 && short.kbps > 2_850 && short.frozenSec < 3.9, "$short")
+        val long = sum("далёкая 300 пропал 20", "iPhone")
+        assertTrue(long.audio > 99.9 && long.kbps > 3_250 && long.frozenSec < 8, "$long")
     }
 
     private companion object {

@@ -38,7 +38,7 @@ internal data class VoiceRig(
     val encoder: PhoneEncoder? = PhoneEncoder.obedient,
     /** Кадр замершей картинки: почти все блоки пропущены. */
     val stillBytes: Double = 120.0,
-    /** Как часто libsrt обновляет счётчики. На iPhone — раз в секунду, а очереди линков приложение и там видит каждые 200 мс. */
+    /** Как часто приложение видит свежие счётчики libsrt. Очереди линков оно в любом случае видит каждые 200 мс. */
     val statsEveryMs: Int = 200,
     /** Темп отправки ограничиваем мы (INPUTBW). На iPhone до него не дотянуться: всё, что дал кодер, сразу уходит. */
     val paced: Boolean = true,

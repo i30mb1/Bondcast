@@ -11,6 +11,7 @@ internal class AbrControllerWithLogging(
     /** Битрейт до этого шага: без него десяток мелких шагов подъёма читается в журнале как один прыжок. */
     private var lastKbps = 0
     private var lastLoss = 0
+    private var lastSparing = Sparing.None
 
     override fun onSample(sample: AbrSample): AbrDecision {
         val decision = delegate.onSample(sample)
@@ -26,6 +27,10 @@ internal class AbrControllerWithLogging(
             )
             lastLoss = sample.pktLossTotal
         }
+        if (decision.sparing != lastSparing) {
+            lastSparing = decision.sparing
+            log("бережём звук: ${describe(decision.sparing)} (rtt=${sample.rttMs}ms sndBuf=${sample.sndBufferMs}ms)")
+        }
         return decision
     }
 
@@ -34,6 +39,7 @@ internal class AbrControllerWithLogging(
         lastLogNanos = 0L
         lastKbps = startKbps
         lastLoss = 0
+        lastSparing = Sparing.None
         delegate.reset(startKbps)
     }
 
@@ -41,6 +47,11 @@ internal class AbrControllerWithLogging(
         log("ABR limits ${config.minKbps}–${config.maxKbps} kbps, latency ${config.latencyMs}ms")
         delegate.updateConfig(config)
     }
+
+    private fun describe(sparing: Sparing): String = listOfNotNull(
+        "картинка замерла".takeIf { sparing.stillPicture },
+        "звук тонкий".takeIf { sparing.thinAudio },
+    ).joinToString().ifEmpty { "больше не нужно" }
 
     private companion object {
         const val RAISE_LOG_NANOS = 5_000_000_000L

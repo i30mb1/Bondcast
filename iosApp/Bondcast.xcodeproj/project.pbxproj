@@ -17,6 +17,7 @@
 		D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132231 /* TaskTimeout.swift */; };
 		D62D9FA93242FF90869D84DD /* StreamTurns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132234 /* StreamTurns.swift */; };
 		415BE47B3D0932D01692C054 /* OverlayStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DC376A53EA182673E97E38 /* OverlayStamp.swift */; };
+		5E7A1C0D4B9F42E8A6D3B201 /* SrtStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7A1C0D4B9F42E8A6D3B202 /* SrtStats.swift */; };
 		D62D9FA93242FF90869D84DC /* CameraParking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132233 /* CameraParking.swift */; };
 		D62D9FA93242FF90869D84DB /* StreamEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132232 /* StreamEncoder.swift */; };
 		AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */; };
@@ -40,6 +41,7 @@
 		670FA82C177FDBB574132231 /* TaskTimeout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskTimeout.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132234 /* StreamTurns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamTurns.swift; sourceTree = "<group>"; };
 		48DC376A53EA182673E97E38 /* OverlayStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayStamp.swift; sourceTree = "<group>"; };
+		5E7A1C0D4B9F42E8A6D3B202 /* SrtStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SrtStats.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132233 /* CameraParking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraParking.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132232 /* StreamEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamEncoder.swift; sourceTree = "<group>"; };
 		FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewView.swift; sourceTree = "<group>"; };
@@ -93,6 +95,7 @@
 				670FA82C177FDBB574132231 /* TaskTimeout.swift */,
 				670FA82C177FDBB574132234 /* StreamTurns.swift */,
 				48DC376A53EA182673E97E38 /* OverlayStamp.swift */,
+				5E7A1C0D4B9F42E8A6D3B202 /* SrtStats.swift */,
 				670FA82C177FDBB574132233 /* CameraParking.swift */,
 				670FA82C177FDBB574132232 /* StreamEncoder.swift */,
 				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
@@ -213,6 +216,7 @@
 				D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */,
 				D62D9FA93242FF90869D84DD /* StreamTurns.swift in Sources */,
 				415BE47B3D0932D01692C054 /* OverlayStamp.swift in Sources */,
+				5E7A1C0D4B9F42E8A6D3B201 /* SrtStats.swift in Sources */,
 				D62D9FA93242FF90869D84DC /* CameraParking.swift in Sources */,
 				D62D9FA93242FF90869D84DB /* StreamEncoder.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
