@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 public interface StepsPermission {
     public val granted: Boolean
 
+    /** Человек уже отказал. */
+    public val denied: Boolean
+
     /** Показать системный запрос; итог придёт в onResult из [rememberStepsPermission]. */
     public fun request()
 }

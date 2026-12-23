@@ -39,8 +39,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         apply: { [weak self] in try await self?.applyEncoderSettings() }
     )
     @Locked private var frameRate: Double = 30
-    /// Есть оверлеи: в эфир идут кадры, перерисованные микшером, а не прямо с камеры.
-    @Locked private var isRedrawing = false
     private var currentCamera: AVCaptureDevice?
     /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
     @MainActor
@@ -60,8 +58,13 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private var closingOnPurpose = false
     /// Соединение через сотовую — держит сотовые данные включёнными, пока идёт бондинг.
     private var cellularWake: NWConnection?
-    /// Слой оверлеев поверх камеры; живёт на ScreenActor, как всё в mixer.screen.
-    private let overlay = OverlayLayer()
+    private let overlay = OverlayOutput()
+    private let cameraParking = CameraParking()
+    private let turns = StreamTurns()
+    /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
+    /// приложение могло заснуть с невыполненным «отпустить», и на возврате оно убрало бы уже нужную камеру.
+    @Locked private var isInBackground = false
+    @Locked private var isCameraReleased = false
 
     override init() {
         super.init()
@@ -71,6 +74,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             // Без этого UIDevice.orientation всегда .unknown, а уведомление о повороте не приходит:
             // кадр так и остался бы в той ориентации, что выставлена при запуске.
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            // первым: и превью, и эфир получают кадр уже с оверлеями
+            await self.mixer.addOutput(self.overlay)
             await self.mixer.addOutput(self.preview)
             await self.applyOrientation()
         }
@@ -78,6 +83,18 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { await self?.applyOrientation() }
+        }
+        for (name, inBackground) in [
+            (UIApplication.didEnterBackgroundNotification, true),
+            (UIApplication.willEnterForegroundNotification, false),
+        ] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                isInBackground = inBackground
+                // окошко запрещено в настройках iOS — камеру вот-вот отберут
+                isCameraReleased = inBackground && pipController?.isPictureInPictureActive != true
+                Task { await self.syncCamera() }
+            }
         }
         // Звонок или будильник гасят аудиосессию, и сама она обратно не включается: HaishinKit
         // возобновляет только свой захват, а сессию поднять некому — эфир продолжался бы молча.
@@ -97,6 +114,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { await self?.applyCameraFrameRate() }
+            Task { @MainActor in self?.returnPreviewFromWindow() }
         }
     }
 
@@ -113,6 +131,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 return
             }
             do {
+                cameraParking.forget()
                 try await mixer.attachVideo(device, track: 0) { unit in
                     // стабилизация по умолчанию включена, как и на Android; экран может выключить
                     unit.preferredVideoStabilizationMode = Self.lowLatencyStabilization(for: device)
@@ -128,6 +147,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 // чужая музыка. Запрещаем один раз, до того как поднимем свою.
                 try? await mixer.configuration { session in
                     session.automaticallyConfiguresApplicationAudioSession = false
+                    // Камера и в свёрнутом приложении, пока видно окошко «картинки в картинке». Включать можно
+                    // только до запуска сессии; HaishinKit при этом сам перестаёт снимать камеру в фоне.
+                    if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+                    NSLog("[Camera] камера в фоне: %@", session.isMultitaskingCameraAccessEnabled ? "да" : "нет")
                 }
                 try await mixer.setFrameRate(frameRate)
                 await applyCameraFrameRate()
@@ -141,6 +164,25 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 done(String(describing: error))
             }
         }
+    }
+
+    /// Успеть до системы: отобрав камеру сама, она остановит и звук, а начать запись заново из фона iOS не даёт.
+    /// Без эфира беречь нечего — камера остаётся в сессии, и система вернёт её сама.
+    private func syncCamera() async {
+        var stopped: AVCaptureSession?
+        var isReturned = false
+        await mixer.configuration { session in
+            if isCameraReleased, microphoneAttached {
+                cameraParking.park(session)
+                NSLog("[Camera] свёрнуты без окошка: камера отпущена, звук идёт дальше")
+            } else if !isCameraReleased, cameraParking.isParked {
+                cameraParking.restore(session)
+                isReturned = true
+                if !session.isRunning { stopped = session }
+            }
+        }
+        stopped?.startRunning()
+        if isReturned { await applyCameraFrameRate() }
     }
 
     func previewView() -> UIView { preview }
@@ -211,11 +253,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     /// Частота кадров самой камере, в обход `mixer.setFrameRate`.
     ///
-    /// `MediaMixer.setFrameRate` доходит до устройства только в режиме `.passthrough`; с
-    /// оверлеями микшер уходит в `.offscreen` и там меняет лишь частоту своего displayLink,
-    /// а сенсор продолжает снимать на частоте формата — обычно 30 при наших 24. Лишние кадры
-    /// проходят весь тракт и выбрасываются, грея телефон впустую. Способ показан в
-    /// документации самого HaishinKit (MediaMixer.setFrameRate).
+    /// Иначе сенсор снимает на частоте формата — обычно 30 при наших 24, и лишние кадры проходят
+    /// весь тракт и выбрасываются, грея телефон впустую. Способ показан в документации самого
+    /// HaishinKit (MediaMixer.setFrameRate).
     ///
     /// Звать нужно и после смены пресета, и после возврата входа камеры в сессию: по заголовку
     /// AVCaptureDevice.h и то и другое сбрасывает `activeVideoMinFrameDuration` к значению формата.
@@ -313,8 +353,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     }
 
     func connect(target: BridgeTarget, done: @escaping (String?) -> Void) {
-        Task {
+        turns.next { [self] isCurrent in
             await closeAll()
+            // передумали, пока закрывался прошлый эфир: микрофон и окошко уже не поднимаем
+            guard isCurrent() else { return done("отменено") }
             closingOnPurpose = false
             encoderSettings.restart()
             activateAudioSession()
@@ -325,9 +367,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             await applyCameraFrameRate()
             do {
                 if target.rtmpUrl.isEmpty {
-                    try await connectSrt(target)
+                    try await connectSrt(target, isCurrent)
                 } else {
-                    try await connectRtmp(target.rtmpUrl)
+                    try await connectRtmp(target.rtmpUrl, isCurrent)
                 }
                 startWatching()
                 done(nil)
@@ -339,11 +381,15 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     }
 
     func disconnect(done: @escaping () -> Void) {
-        Task {
+        let closing = turns.next { [self] _ in
             closingOnPurpose = true
             await closeAll()
             // эфира нет — держать приложение в фоне больше незачем
             await MainActor.run { self.stopPictureInPicture() }
+        }
+        Task {
+            // прошлое подключение могло ещё не ответить; оно не выйдет в эфир, и кнопке ждать его незачем
+            _ = await closing.finishes(within: 2)
             done()
         }
     }
@@ -383,25 +429,12 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     func stats() -> BridgeStats? { cachedStats }
 
-    func setOverlay(image: UIImage?, left: Int32, top: Int32) {
-        let cgImage = image?.cgImage
-        // полный кадр, даже когда в эфир идёт уменьшенный: оверлеи нарисованы в его пикселях, уменьшает уже кодер
-        let size = encoderSettings.fullSize
-        // картинка размером с нарисованное, а не с кадр: её место в кадре приходит отдельно
-        let origin = CGPoint(x: CGFloat(left), y: CGFloat(top))
-        let mixer = self.mixer
-        let overlay = self.overlay
-        Task {
-            // Накладывать картинки умеет только режим offscreen (кадр собирается заново на GPU).
-            // Включаем его, лишь пока оверлей есть: без оверлея камера идёт в кодер напрямую, как раньше
-            let wanted: VideoMixerSettings.Mode = cgImage == nil ? .passthrough : .offscreen
-            if await overlay.mode != wanted {
-                await mixer.setVideoMixerSettings(VideoMixerSettings(mode: wanted))
-                await overlay.setMode(wanted)
-                isRedrawing = wanted == .offscreen
-            }
-            await overlay.show(cgImage, at: origin, frame: size, on: mixer)
-        }
+    func setOverlay(image: UIImage?, left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32) {
+        overlay.stamp.show(
+            image?.cgImage,
+            at: CGPoint(x: CGFloat(left), y: CGFloat(top)),
+            frame: CGSize(width: Int(frameWidth), height: Int(frameHeight))
+        )
     }
 
     func startCellularWake(host: String, port: Int32) {
@@ -457,10 +490,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         }
     }
 
-    /// «Картинка в картинке» на слое превью. Сама по себе она нам не нужна — нужен её побочный
-    /// эффект: пока PiP готова к показу, iOS не замораживает приложение в фоне, и эфир
-    /// продолжается. Видео при этом всё равно замирает последним кадром (камера в фоне
-    /// запрещена всем), но звук и соединение живут, и возвращаться к эфиру не надо.
+    /// «Картинка в картинке» на слое превью. Пока она есть, iOS не замораживает приложение в фоне и не отбирает
+    /// камеру (`isMultitaskingCameraAccessEnabled`): свернул — эфир идёт дальше, а стример видит его в окошке.
+    /// Окошко закрыли крестиком — камера останавливается, звук и соединение живут.
     ///
     /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
     private func startPictureInPicture() {
@@ -472,7 +504,16 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let controller = AVPictureInPictureController(contentSource: source)
         // окно PiP поднимается само, когда приложение уходит с экрана
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.delegate = self
         pipController = controller
+    }
+
+    /// Окошко само не закрывается, когда приложение открывают с иконки: картинка оставалась бы в нём, а на месте
+    /// превью стояла заглушка системы.
+    @MainActor
+    private func returnPreviewFromWindow() {
+        guard let pipController, pipController.isPictureInPictureActive else { return }
+        pipController.stopPictureInPicture()
     }
 
     private func stopPictureInPicture() {
@@ -509,26 +550,22 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         activateAudioSession()
     }
 
-    private func connectSrt(_ target: BridgeTarget) async throws {
-        // Запрос собираем строкой, а не URLQueryItem: тот экранирует «=» и «#» в streamid
-        // (#!::r=live/имя,m=publish → %23!::r%3Dlive/имя,m%3Dpublish), а HaishinKit режет
-        // absoluteString по «?» и «=» без раскодирования — SRS получал имя «имя,m%3Dpublish».
-        var query = "streamid=\(target.streamId)"
-        // SRTO_LATENCY у libsrt — в миллисекундах, как и в настройках
-        query += "&latency=\(target.latencyMs)"
-        if !target.passphrase.isEmpty {
-            query += "&passphrase=\(target.passphrase)"
-        }
-        guard let url = URL(string: "srt://\(target.host):\(target.port)?\(query)") else {
+    private func connectSrt(_ target: BridgeTarget, _ isCurrent: () -> Bool) async throws {
+        // Имя потока и пароль — прямо в сокет, а не в адрес: HaishinKit режет его по «?» и «&» и не раскодирует
+        // проценты. Пароль с пробелом, «&», «#» или кириллицей уходил на сервер другим.
+        guard let url = URL(string: "srt://\(target.host):\(target.port)") else {
             throw BridgeError.badSrtUrl
         }
 
         let connection = SRTConnection()
+        // SRTO_LATENCY у libsrt — в миллисекундах, как и в настройках
+        try await connection.setSocketOption(SRTSocketOption(name: .latency, value: String(target.latencyMs)))
+        try await connection.setSocketOption(SRTSocketOption(name: .streamid, value: target.streamId))
+        if !target.passphrase.isEmpty {
+            try await connection.setSocketOption(SRTSocketOption(name: .passphrase, value: target.passphrase))
+        }
         let stream = SRTStream(connection: connection)
-        let gate = FrameGate(stream, redrawnStep: { [weak self] in
-            guard let self, isRedrawing else { return nil }
-            return 1 / frameRate
-        }) { [weak self] in self?.onSoundFormat($0) }
+        let gate = FrameGate(stream) { [weak self] in self?.onSoundFormat($0) }
         try await InBandCodecFactory.register()
         InBandCodecFactory.shared.forgetPrevious()
         try await encoderSettings.apply(to: stream, codecFactory: InBandCodecFactory.shared.identifier)
@@ -538,6 +575,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         frameGate = gate
         try await connection.connect(url)
         let hasPicture = await gate.hasLivePicture()
+        guard isCurrent() else { throw BridgeError.cancelled }
         // звук publish() добавит сам, если он уже идёт, а видео впереди него придержит FrameGate
         await stream.setExpectedMedias([.video])
         gate.holdUntilSound()
@@ -591,7 +629,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         Task { try? await applyEncoderSettings() }
     }
 
-    private func connectRtmp(_ url: String) async throws {
+    private func connectRtmp(_ url: String, _ isCurrent: () -> Bool) async throws {
         // rtmp://live.twitch.tv/app/<ключ>: последний сегмент — имя потока, остальное — адрес
         guard let slash = url.lastIndex(of: "/") else { throw BridgeError.badRtmpUrl }
         let base = String(url[..<slash])
@@ -603,6 +641,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         rtmpConnection = connection
         rtmpStream = stream
         _ = try await connection.connect(base)
+        guard isCurrent() else { throw BridgeError.cancelled }
         _ = try await stream.publish(name)
     }
 
@@ -746,6 +785,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private enum BridgeError: Error {
         case badRtmpUrl
         case badSrtUrl
+        case cancelled
     }
 }
 
@@ -809,45 +849,21 @@ private final class FrameRateGuard {
     }
 }
 
-/// Картинка оверлеев на экране микшера. Экран HaishinKit живёт на своём глобальном акторе.
-@ScreenActor
-private final class OverlayLayer {
-    private(set) var mode: VideoMixerSettings.Mode = .passthrough
-    private var object: ImageScreenObject?
+/// Стоит у микшера первым и впечатывает оверлеи в кадр, пока его не получили превью и эфир.
+private final class OverlayOutput: MediaMixerOutput, @unchecked Sendable {
+    let videoTrackId: UInt8? = UInt8.max
+    let audioTrackId: UInt8? = nil
+    let stamp = OverlayStamp()
+    private var isRefusalLogged = false
 
-    /// Создаётся мостом вне ScreenActor; полей с состоянием при создании не трогает.
-    nonisolated init() {}
+    func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
 
-    func setMode(_ mode: VideoMixerSettings.Mode) {
-        self.mode = mode
-    }
+    func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
 
-    /// Слой размером с картинку и на своём месте в кадре [frame]: композиция на каждом кадре идёт
-    /// по площади бейджа, а не всего 1080p. Оверлеи нарисованы в пикселях кадра эфира, как на Android.
-    func show(_ image: CGImage?, at origin: CGPoint, frame: CGSize, on mixer: MediaMixer) {
-        if mixer.screen.size != frame { mixer.screen.size = frame }
-        guard let image else {
-            object?.isVisible = false
-            return
-        }
-        let target: ImageScreenObject
-        if let object {
-            target = object
-        } else {
-            target = ImageScreenObject()
-            target.horizontalAlignment = .left
-            target.verticalAlignment = .top
-            // камера — первый ребёнок экрана, добавленный позже рисуется поверх
-            try? mixer.screen.addChild(target)
-            object = target
-        }
-        // выравнивание слева сверху, так что место в кадре задаётся отступом от этого угла
-        target.layoutMargin = .init(top: origin.y, left: origin.x, bottom: 0, right: 0)
-        target.size = CGSize(width: image.width, height: image.height)
-        target.isVisible = true
-        target.ciImage = CIImage(cgImage: image)
-        // смена отступа сама по себе разметку устаревшей не помечает — переехавший слой застрял бы
-        target.invalidateLayout()
+    func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        guard let pixels = sampleBuffer.imageBuffer, !stamp.apply(to: pixels), !isRefusalLogged else { return }
+        isRefusalLogged = true
+        NSLog("[Overlay] формат кадра %u не поддержан, оверлеев в эфире нет", CVPixelBufferGetPixelFormatType(pixels))
     }
 }
 
@@ -876,6 +892,22 @@ private enum CameraCatalog {
         case .builtInTelephotoCamera: return russian ? "Теле" : "Tele"
         default: return russian ? "Осн" : "Main"
         }
+    }
+}
+
+extension HaishinMediaBridge: AVPictureInPictureControllerDelegate {
+    /// Свернули очень быстро: окошко открылось уже после того, как камеру отпустили.
+    func pictureInPictureControllerDidStartPictureInPicture(_: AVPictureInPictureController) {
+        guard isCameraReleased else { return }
+        isCameraReleased = false
+        Task { await syncCamera() }
+    }
+
+    /// Окошко закрывают крестиком: камеру система отберёт примерно через секунду.
+    func pictureInPictureControllerWillStopPictureInPicture(_: AVPictureInPictureController) {
+        guard isInBackground else { return }
+        isCameraReleased = true
+        Task { await syncCamera() }
     }
 }
 

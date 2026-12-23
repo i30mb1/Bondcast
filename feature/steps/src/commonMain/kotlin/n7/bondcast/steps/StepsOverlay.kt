@@ -1,5 +1,8 @@
 package n7.bondcast.steps
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import n7.bondcast.overlay.OverlayCanvas
 import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlayLayout
@@ -9,21 +12,22 @@ import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.StreamOverlay
 import n7.bondcast.overlay.WHITE
 import n7.bondcast.overlay.argb
-import kotlin.concurrent.Volatile
 
 /**
  * Рамка со счётчиком шагов, запекаемая в кадр.
  *
- * Рисуется на потоке камеры, а число и позицию меняет UI-поток — отсюда `@Volatile`:
- * кадром позже, чем случился шаг, но без синхронизации на каждом кадре.
+ * Рисуется на потоке камеры, а число и позицию меняет UI-поток — отсюда
+ * `StateFlow`: кадром позже, чем случился шаг, но без синхронизации на каждом кадре.
  */
 public class StepsOverlay : StreamOverlay {
 
-    @Volatile
-    public var steps: Int = 0
+    private val shownSteps = MutableStateFlow(0)
+    private val shownPosition = MutableStateFlow(OverlayPoint(StepsBadge.DEFAULT_X, StepsBadge.DEFAULT_Y))
 
-    @Volatile
-    public var position: OverlayPoint = OverlayPoint(StepsBadge.DEFAULT_X, StepsBadge.DEFAULT_Y)
+    public var steps: Int by shownSteps::value
+    public var position: OverlayPoint by shownPosition::value
+
+    override val changes: Flow<Unit> = combine(shownSteps, shownPosition) { _, _ -> }
 
     override fun draw(frame: OverlayFrame) {
         val scale = OverlayLayout.scale(frame.uprightSize.height)

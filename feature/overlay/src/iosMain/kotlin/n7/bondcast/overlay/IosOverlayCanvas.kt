@@ -116,7 +116,9 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         val cf = CFBridgingRetain(attributed)?.reinterpret<cnames.structs.__CFAttributedString>() as CFAttributedStringRef?
             ?: return InkBounds(0f, 0f)
         val line = CTLineCreateWithAttributedString(cf)
-        val bounds: CValue<CGRect> = CTLineGetImageBounds(line, context)
+        // без контекста: с ним рамка сдвинута на место прошлой надписи, а оно переживает кадры — и со второго кадра число
+        // уезжало за край рамки
+        val bounds: CValue<CGRect> = CTLineGetImageBounds(line, null)
         CFRelease(line)
         CFRelease(cf)
         return bounds.useContents { InkBounds(top = -(origin.y + size.height).toFloat(), bottom = -origin.y.toFloat()) }

@@ -25,13 +25,16 @@ internal actual fun rememberStepsPermission(onResult: (Boolean) -> Unit): StepsP
                 PackageManager.PERMISSION_GRANTED,
         )
     }
+    var denied by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         granted = allowed
+        denied = !allowed
         onResult(allowed)
     }
-    return remember(granted, launcher) {
+    return remember(granted, denied, launcher) {
         object : StepsPermission {
             override val granted: Boolean = granted
+            override val denied: Boolean = denied
             override fun request() = launcher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
         }
     }

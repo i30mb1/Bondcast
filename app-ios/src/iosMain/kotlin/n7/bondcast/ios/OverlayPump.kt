@@ -5,7 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import n7.bondcast.logging.Log
 import n7.bondcast.overlay.OverlayCompositor
@@ -13,13 +16,13 @@ import n7.bondcast.overlay.OverlayImageRenderer
 import n7.bondcast.settings.StreamSettings
 
 /**
- * Два раза в секунду рисует оверлеи эфира в картинку и отдаёт мосту — на iOS их нельзя рисовать
- * прямо в кадр камеры, как на Android, поэтому слой идёт поверх. Чаще не нужно: шаги меняются
- * медленно, а каждая картинка — это ещё одна текстура в GPU.
+ * Рисует оверлеи эфира в картинку и отдаёт мосту — на iOS их нельзя рисовать прямо в кадр камеры, как на Android.
+ *
+ * Только по делу: сменилось число, место или размер кадра. Пока рамку тащат, она идёт за пальцем, а в покое работы нет.
  */
 internal class OverlayPump(
     private val bridge: MediaBridge,
-    compositor: OverlayCompositor,
+    private val compositor: OverlayCompositor,
     private val settings: StateFlow<StreamSettings?>,
 ) {
     // рендерер не потокобезопасен — один поток на всё
@@ -28,25 +31,20 @@ internal class OverlayPump(
 
     fun start() {
         scope.launch {
-            var shown = false
-            while (isActive) {
-                val current = settings.value
-                val layer = current?.let { runCatching { renderer.render(it.width, it.height) }.onFailure { e -> Log.w(TAG, "оверлей не нарисовался: $e") }.getOrNull() }
-                if (layer != null) {
-                    bridge.setOverlay(layer.image, layer.left, layer.top)
-                    shown = true
-                } else if (shown) {
-                    // оверлеи выключили — убираем слой один раз и дальше молчим
-                    bridge.setOverlay(null, 0, 0)
-                    shown = false
+            val size = settings.map { it?.let { s -> s.width to s.height } }.distinctUntilChanged()
+            combine(size, compositor.changes) { frame, _ -> frame }.conflate().collect { frame ->
+                val layer = frame?.let { (width, height) ->
+                    runCatching { renderer.render(width, height) }.onFailure { Log.w(TAG, "оверлей не нарисовался: $it") }.getOrNull()
                 }
-                delay(PERIOD_MS)
+                bridge.setOverlay(layer?.image, layer?.left ?: 0, layer?.top ?: 0, frame?.first ?: 0, frame?.second ?: 0)
+                // чаще кадров камеры рисовать незачем
+                delay(PAUSE_MS)
             }
         }
     }
 
     private companion object {
         const val TAG = "Overlay"
-        const val PERIOD_MS = 500L
+        const val PAUSE_MS = 30L
     }
 }

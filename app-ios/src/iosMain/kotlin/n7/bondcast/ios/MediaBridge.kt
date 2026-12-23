@@ -64,9 +64,10 @@ public interface MediaBridge {
      * Прозрачный слой оверлеев (бейдж шагов и т.п.) — запекается в эфир поверх камеры.
      *
      * Картинка размером с нарисованное, а не с кадр: [left] и [top] — её левый верхний угол в
-     * пикселях кадра эфира. null — убрать. Приходит до двух раз в секунду, с фонового потока.
+     * пикселях кадра [frameWidth]×[frameHeight]. Размер идёт вместе с картинкой: до первого эфира мост его ещё не знает.
+     * null — убрать. Приходит, только когда что-то сменилось, с фонового потока.
      */
-    public fun setOverlay(image: UIImage?, left: Int, top: Int)
+    public fun setOverlay(image: UIImage?, left: Int, top: Int, frameWidth: Int, frameHeight: Int)
 
     /**
      * Держать сотовую связь, пока идёт бондинг: UDP-соединение Network.framework к [host]:[port]

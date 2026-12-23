@@ -71,8 +71,8 @@ internal class AppContainer(bridge: MediaBridge) {
             homeSearch = homeSearch,
         ),
         mitigations = thermalMitigations,
-        // Фоновой службы, как на Android, у iOS нет: свернул приложение — камера останавливается
-        // системой. Эфир живёт, пока приложение на экране.
+        // Фоновой службы, как на Android, у iOS нет и не нужно: свёрнутый эфир держат фоновый звук
+        // и окошко «картинки в картинке», см. HaishinMediaBridge.
         foreground = object : StreamForeground {
             override fun start() = Unit
 

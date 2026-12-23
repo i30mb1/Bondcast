@@ -2,8 +2,9 @@
 <resources>
     <string name="steps_section_title">Шаги</string>
 
-    <string name="steps_no_sensor">В этом телефоне нет датчика шагов — считать нечем.</string>
+    <string name="steps_no_sensor">На этом устройстве нет датчика шагов — считать нечем. В эфире рамки не будет.</string>
     <string name="steps_permission_hint">Телефон спросит доступ к физической активности: без него шаги не посчитать.</string>
+    <string name="steps_denied">Доступ к шагам закрыт, поэтому рамки в эфире нет. Разреши его для Bondcast в настройках устройства.</string>
     <string name="steps_off_hint">Покажет зрителям, сколько ты прошёл.</string>
     <string name="steps_drag_hint">Счётчик видят зрители. Перетащи рамку пальцем, куда удобно.</string>
 

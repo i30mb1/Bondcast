@@ -15,6 +15,10 @@
 		926DA8371DD8AD7B37D6FCAD /* LiveResize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C6961B65A23A5AB597A6F8F /* LiveResize.swift */; };
 		D62D9FA93242FF90869D84D9 /* Locked.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132230 /* Locked.swift */; };
 		D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132231 /* TaskTimeout.swift */; };
+		D62D9FA93242FF90869D84DD /* StreamTurns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132234 /* StreamTurns.swift */; };
+		415BE47B3D0932D01692C054 /* OverlayStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48DC376A53EA182673E97E38 /* OverlayStamp.swift */; };
+		D62D9FA93242FF90869D84DC /* CameraParking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132233 /* CameraParking.swift */; };
+		D62D9FA93242FF90869D84DB /* StreamEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132232 /* StreamEncoder.swift */; };
 		AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */; };
 		437C57F44D909256DA27B66A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C29F6DB06F667967DF3A6186 /* Assets.xcassets */; };
 		7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */; };
@@ -34,6 +38,10 @@
 		0C6961B65A23A5AB597A6F8F /* LiveResize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveResize.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132230 /* Locked.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Locked.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132231 /* TaskTimeout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskTimeout.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132234 /* StreamTurns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamTurns.swift; sourceTree = "<group>"; };
+		48DC376A53EA182673E97E38 /* OverlayStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayStamp.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132233 /* CameraParking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraParking.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132232 /* StreamEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamEncoder.swift; sourceTree = "<group>"; };
 		FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewView.swift; sourceTree = "<group>"; };
 		C29F6DB06F667967DF3A6186 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D453E70C62F6CFEE5F51E68F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -83,6 +91,10 @@
 				0C6961B65A23A5AB597A6F8F /* LiveResize.swift */,
 				670FA82C177FDBB574132230 /* Locked.swift */,
 				670FA82C177FDBB574132231 /* TaskTimeout.swift */,
+				670FA82C177FDBB574132234 /* StreamTurns.swift */,
+				48DC376A53EA182673E97E38 /* OverlayStamp.swift */,
+				670FA82C177FDBB574132233 /* CameraParking.swift */,
+				670FA82C177FDBB574132232 /* StreamEncoder.swift */,
 				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
 				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
 				D453E70C62F6CFEE5F51E68F /* Info.plist */,
@@ -199,6 +211,10 @@
 				926DA8371DD8AD7B37D6FCAD /* LiveResize.swift in Sources */,
 				D62D9FA93242FF90869D84D9 /* Locked.swift in Sources */,
 				D62D9FA93242FF90869D84DA /* TaskTimeout.swift in Sources */,
+				D62D9FA93242FF90869D84DD /* StreamTurns.swift in Sources */,
+				415BE47B3D0932D01692C054 /* OverlayStamp.swift in Sources */,
+				D62D9FA93242FF90869D84DC /* CameraParking.swift in Sources */,
+				D62D9FA93242FF90869D84DB /* StreamEncoder.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
