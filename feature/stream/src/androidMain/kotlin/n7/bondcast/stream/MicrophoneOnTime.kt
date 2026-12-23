@@ -29,6 +29,7 @@ internal class MicrophoneOnTime : IAudioSourceInternal {
     private var frameBytes = 0
     private var sampleRate = 0
     private var exact = false
+    private var chunks = 0
 
     /** Счёт отсчётов у системы начинается с каждого запуска записи, поэтому и часы каждый раз новые. */
     @Volatile
@@ -78,6 +79,7 @@ internal class MicrophoneOnTime : IAudioSourceInternal {
         effects.forEach { it.enabled = true }
         clock = SoundClock(sampleRate)
         exact = false
+        chunks = 0
         record.startRecording()
         _isStreamingFlow.value = true
     }
@@ -103,12 +105,14 @@ internal class MicrophoneOnTime : IAudioSourceInternal {
         check(isRecording) { "microphone is not recording" }
         val bytes = record.read(buffer, buffer.remaining())
         require(bytes > 0) { "microphone read failed: $bytes" }
+        chunks++
         return clock.next(bytes / frameBytes, mark(record), System.nanoTime())
     }
 
     private fun mark(record: AudioRecord): SoundMark? {
         if (record.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) != AudioRecord.SUCCESS) return null
-        if (!exact) Log.i(TAG, "время звука от микрофона, а не от часов")
+        // кодер держится за самую позднюю метку: чем позже первый ответ, тем меньше выигрыш
+        if (!exact) Log.i(TAG, "время звука от микрофона, а не от часов, с куска $chunks")
         exact = true
         return SoundMark(timestamp.framePosition, timestamp.nanoTime)
     }
