@@ -19,6 +19,8 @@ const { createReceiver } = require('./receiver');
 const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-check');
 const { createObsPicture, mountObsPicture } = require('./obs-picture');
 const { createEncoderFile } = require('./obs-encoder-file');
+const { createObsLink, mountObsLink, mountObsLinkReport } = require('./obs-link');
+const { createObsCamera, mountObsCamera } = require('./obs-camera');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
@@ -472,6 +474,7 @@ app.post('/api/netcheck/report', async (req, res) => {
   return res.status(409).json({ error: 'отчёт не по порядку' });
 });
 
+mountObsLinkReport(app, { report: (...args) => obsLink.report(...args) }); // создаётся ниже
 app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
@@ -1556,37 +1559,23 @@ const streamFirstSeenAt = new Map();
 // его первым через api.ipify.org). Соединение из контейнера на собственный
 // публичный IP требует NAT hairpin/loopback на роутере — на практике роутер
 // его не поддерживает и молча рубит соединение (ECONNREFUSED), даже когда OBS
-// реально слушает локально и порт 4455 подтверждённо проброшен снаружи. Без
-// пароля — тот же принцип, что и везде в панели: авторизация нужна только
-// когда управляешь OBS не из локальной сети, а это соединение всегда локальное.
-const obs = new OBSWebSocket();
-let obsConnected = false;
-obs.on('ConnectionOpened', () => { obsConnected = true; });
-obs.on('ConnectionClosed', () => { obsConnected = false; });
-
+// реально слушает локально и порт 4455 подтверждённо проброшен снаружи.
+//
 // host.docker.internal — спецхост Docker Desktop для связи контейнер → хост,
 // не зависит от роутера/порт-форвардинга/HOST_IPS. 127.0.0.1 — фолбэк на случай
 // локального запуска `node server.js` прямо на Windows без контейнера (см.
-// CLAUDE.md, цикл разработки панели). obsHost запоминает, какой вариант
-// сработал, чтобы не перебирать оба на каждом реконнекте.
-const OBS_HOST_CANDIDATES = ['host.docker.internal', '127.0.0.1'];
-let obsHost = null;
-
-async function ensureObsConnected() {
-  if (obsConnected) return obs;
-  const candidates = obsHost ? [obsHost, ...OBS_HOST_CANDIDATES.filter((h) => h !== obsHost)] : OBS_HOST_CANDIDATES;
-  let lastErr;
-  for (const host of candidates) {
-    try {
-      await obs.connect(`ws://${host}:4455`);
-      obsHost = host;
-      return obs;
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr;
-}
+// CLAUDE.md, цикл разработки панели). OBS_HOSTS/OBS_PORT — для проверок рядом с
+// настоящим OBS. Пароль и состояние связи — obs-link.js.
+const obs = new OBSWebSocket();
+const obsLink = createObsLink({
+  obs,
+  logger,
+  dataDir: process.env.DATA_DIR || '/data',
+  hosts: (process.env.OBS_HOSTS || 'host.docker.internal,127.0.0.1').split(','),
+  port: Number(process.env.OBS_PORT) || 4455,
+});
+const ensureObsConnected = () => obsLink.ensure();
+mountObsLink(app, obsLink);
 
 // obs-websocket-js не ограничивает время ответа: на «зависшем» сокете вызов
 // не завершится никогда, и возврат сцены молча пропадёт. Рвём соединение по
@@ -1616,7 +1605,7 @@ const sceneSwitcher = createSceneSwitcher({ obsCall, logger });
 
 // «Картинка для зрителей» (obs-picture.js): проверка OBS и правки по кнопке. Запас прежних
 // настроек — в /data, папка профилей OBS — в /obs-profiles (docker-compose.yml).
-mountObsPicture(app, createObsPicture({
+const obsPicture = createObsPicture({
   obsCall,
   logger,
   statePath: path.join(process.env.DATA_DIR || '/data', 'obs-picture.json'),
@@ -1625,7 +1614,8 @@ mountObsPicture(app, createObsPicture({
   getFallbackScene: () => sceneSwitcher.state.fallbackScene,
   measureFps: (name) => measureFps(`http://srs:8080/live/${name}.flv`),
   measureUplink,
-}));
+});
+mountObsPicture(app, obsPicture);
 
 // Общий поллинг раз в 2с: обновляет streamFirstSeenAt (аптайм для сайдбара) и,
 // если включён переключатель сцен, следит за пропаданием/появлением именно того
@@ -2239,6 +2229,22 @@ const enhanceBuildEmitter = new EventEmitter();
 // перезапуска панели (и потом раз в 10 с) находит медиаисточники, которые смотрят
 // <стрим>_enh, по их ссылкам в OBS, а выключение возвращает все такие источники.
 const enhanceObs = createEnhanceObs({ obsCall, logger });
+
+// «Добавить камеру в OBS» (obs-camera.js). Очередь — через «Картинку» и «Улучшение»: все трое
+// правят одни и те же источники.
+const envList = (name) => (process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
+mountObsCamera(app, createObsCamera({
+  obsCall,
+  link: obsLink,
+  logger,
+  statePath: path.join(process.env.DATA_DIR || '/data', 'obs-camera.json'),
+  getStreams: () => getActiveSrsStreams(),
+  getFallbackScene: () => sceneSwitcher.state.fallbackScene,
+  playBase: process.env.OBS_PLAY_BASE || undefined, // для проверок без настоящего SRS
+  ownHosts: [...envList('LAN_IPS'), ...envList('HOST_IPS')],
+  exclusive: (fn) => obsPicture.exclusive(() => enhanceObs.withLock(fn)),
+  dropTraces: obsPicture.dropTraces,
+}));
 
 // Потоки в SRS сейчас; undefined — SRS не ответил (тогда мост строим как обычно).
 async function srsLiveNames() {

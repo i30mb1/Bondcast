@@ -452,6 +452,6 @@ function createEnhanceObs({ obsCall, logger = { log() {} }, sleep = (ms) => new 
 
 module.exports = {
   ENHANCE_SUFFIX, ENHANCE_TARGETS, FALLBACK_AFTER_MS,
-  enhancedName, isEnhancedName, enhanceOptions, enhanceEnv, parseWorkerLog, obsTarget, workerSummary, streamUrlRe,
+  enhancedName, isEnhancedName, isBridgeName, enhanceOptions, enhanceEnv, parseWorkerLog, obsTarget, workerSummary, streamUrlRe,
   createEnhanceObs,
 };

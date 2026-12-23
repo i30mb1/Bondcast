@@ -6,6 +6,9 @@
 // Источник по умолчанию ждёт после обрыва 10 с; больше двух — уже заметно дольше, чем надо.
 const RECONNECT_SEC = 1;
 const RECONNECT_OK_SEC = 2;
+// Как источнику камеры вести себя после обрыва и на скрытой сцене (правило «Источник камеры» ниже);
+// с ними же камеру добавляет obs-camera.js.
+const CAMERA_SETTINGS = { reconnect_delay_sec: RECONNECT_SEC, restart_on_activate: false, close_when_inactive: false };
 const KEYINT_SEC = 2;
 // OBS с нулём в «Интервале ключевых кадров» ставит их раз в 250 кадров.
 const AUTO_KEYINT_FRAMES = 250;
@@ -419,15 +422,15 @@ function assess(s) {
     const set = {};
     if (src.settings.reconnect_delay_sec > RECONNECT_OK_SEC) {
       wrong.push(`после обрыва ждёт ${src.settings.reconnect_delay_sec} с`);
-      set.reconnect_delay_sec = RECONNECT_SEC;
+      set.reconnect_delay_sec = CAMERA_SETTINGS.reconnect_delay_sec;
     }
     if (src.settings.restart_on_activate) {
       wrong.push('перезапускается при каждом показе сцены');
-      set.restart_on_activate = false;
+      set.restart_on_activate = CAMERA_SETTINGS.restart_on_activate;
     }
     if (src.settings.close_when_inactive) {
       wrong.push('отключается на скрытой сцене');
-      set.close_when_inactive = false;
+      set.close_when_inactive = CAMERA_SETTINGS.close_when_inactive;
     }
     if (wrong.length) {
       items.push({
@@ -523,4 +526,4 @@ function assess(s) {
   };
 }
 
-module.exports = { assess, placeFix, coverRect, contains, cameraOpening, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
+module.exports = { CAMERA_SETTINGS, assess, placeFix, coverRect, contains, cameraOpening, PLACEHOLDER_SCENE, PLACEHOLDER_TEXT, parseStreamUrl, pickKbps, hostOf, isLanHost, fpsFits, framesText, readOutput, AUDIO_KINDS, STILL_KINDS, WIDGET_URL };
