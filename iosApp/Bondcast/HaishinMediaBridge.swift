@@ -615,13 +615,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         _ = try await stream.publish(name)
     }
 
-    /// Снимок статистики для Kotlin и проверка, что соединение живо.
-    ///
-    /// Пять раз в секунду: HaishinKit обновляет счётчики раз в секунду своим таймером, а опрос
-    /// чаще лишь сокращает задержку, с которой свежее значение попадёт в автобитрейт (до 200 мс
-    /// вместо 500). Сами данные от этого не свежее — читается тот же кэш.
+    /// Снимок статистики для Kotlin и проверка, что соединение живо. Пять раз в секунду — так же часто, как её ждёт автобитрейт.
     private func startWatching() {
         watcher?.cancel()
+        let fresh = srtConnection.flatMap(SrtStats.init)
+        if srtConnection != nil, fresh == nil { NSLog("[Srt] свежей статистики нет, остаётся раз в секунду") }
         watcher = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 200_000_000)
@@ -629,7 +627,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 let alive: Bool
                 if let connection = srtConnection {
                     alive = await connection.connected
-                    if let data = await connection.performanceData {
+                    let cached = await connection.performanceData
+                    if let data: any SrtCounters = fresh?.read() ?? cached {
                         cachedStats = BridgeStats(
                             sendRateKbps: Int32(data.mbpsSendRate * 1000),
                             rttMs: Int32(data.msRTT),
