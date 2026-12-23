@@ -1383,7 +1383,14 @@ function animateHeight(el, renderFn) {
   animateHeightGen.set(el, gen);
 
   const fromHeight = el.getBoundingClientRect().height;
+  const settle = () => {
+    el.style.height = '';
+    el.style.overflow = '';
+    el.style.transition = '';
+  };
   renderFn();
+  // Прошлая анимация могла не доиграть. Её высота осталась бы навсегда: снизу пустота, а раскрытое «Вручную» обрезано.
+  settle();
   const toHeight = el.scrollHeight;
   if (Math.abs(fromHeight - toHeight) < 1) return;
   el.style.height = `${fromHeight}px`;
@@ -1394,12 +1401,15 @@ function animateHeight(el, renderFn) {
   const onDone = (e) => {
     if (e.target !== el || e.propertyName !== 'height') return;
     if (animateHeightGen.get(el) !== gen) return; // элемент уже подхватил более новый вызов — не наш выход
-    el.style.height = '';
-    el.style.overflow = '';
-    el.style.transition = '';
+    settle();
     el.removeEventListener('transitionend', onDone);
   };
   el.addEventListener('transitionend', onDone);
+  // Блок спрятали посреди анимации — transitionend не придёт.
+  setTimeout(() => {
+    if (animateHeightGen.get(el) === gen) settle();
+    el.removeEventListener('transitionend', onDone);
+  }, 500);
 }
 
 function setActiveFlow(id) {

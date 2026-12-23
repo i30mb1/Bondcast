@@ -388,7 +388,7 @@
   details.nested summary:hover { color: var(--text); }
   details.nested summary::-webkit-details-marker { display: none; }
   details.nested summary::before { content: "▸ "; }
-  details.nested[open] summary::before { content: "▾ "; }
+  details.nested[open] > summary::before { content: "▾ "; }
   details.nested .body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 0 4px; color: var(--text-secondary); }
   details.nested .body > * { align-self: stretch; }
   details.nested .body > button, details.nested .body > a.btn { align-self: flex-start; }
