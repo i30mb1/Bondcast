@@ -9,13 +9,16 @@ import kotlinx.io.files.Path
  */
 public interface FeedbackActions {
 
-    public enum class Result { SENT, NO_MAIL_APP, FAILED }
+    public enum class Result { SENT, CANCELLED, NO_MAIL_APP, FAILED }
 
     /** Шапка вложенного лога: версия, устройство, настройки эфира. В тело письма не идёт. */
     public fun diagnostics(settings: StreamSettings): String
 
-    /** Открыть письмо в почтовике: адрес, тема, [message] и вложение [log] уже подставлены. */
-    public fun sendMail(message: String, log: Path?): Result
+    /**
+     * Открыть письмо в почтовике: адрес, тема, [message] и вложение [log] уже подставлены.
+     * На iOS ждёт, чем кончилось; Android этого не сообщает и отвечает SENT сразу.
+     */
+    public suspend fun sendMail(message: String, log: Path?): Result
 
     /** Адрес для пожеланий — в буфер обмена, с подтверждением. */
     public fun copyEmail()

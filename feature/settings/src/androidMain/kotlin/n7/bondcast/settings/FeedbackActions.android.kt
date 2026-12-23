@@ -29,7 +29,7 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
         object : FeedbackActions {
             override fun diagnostics(settings: StreamSettings): String = diagnostics(context, settings)
 
-            override fun sendMail(message: String, log: Path?): FeedbackActions.Result {
+            override suspend fun sendMail(message: String, log: Path?): FeedbackActions.Result {
                 // сборку и запуск держим врозь: раньше общий runCatching выдавал «нет почтовика»
                 // на любую ошибку и прятал настоящую причину
                 val built = runCatching { feedbackIntent(context, message, log, subject, chooserTitle) }

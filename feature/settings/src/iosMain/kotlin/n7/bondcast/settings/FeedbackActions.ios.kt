@@ -2,6 +2,8 @@ package n7.bondcast.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.io.files.Path
 import n7.bondcast.feature.settings.generated.resources.Res
 import n7.bondcast.feature.settings.generated.resources.settings_feedback_copied
@@ -35,10 +37,11 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
                 append(settings.summaryForMail())
             }
 
-            override fun sendMail(message: String, log: Path?): FeedbackActions.Result {
+            override suspend fun sendMail(message: String, log: Path?): FeedbackActions.Result {
                 // без настроенной почты в системном «Почта» окно письма не открыть
                 if (!MFMailComposeViewController.canSendMail()) return FeedbackActions.Result.NO_MAIL_APP
                 val host = topViewController() ?: return FeedbackActions.Result.FAILED
+                val outcome = mailDismisser.await()
                 val composer = MFMailComposeViewController().apply {
                     mailComposeDelegate = mailDismisser
                     setToRecipients(listOf(FEEDBACK_EMAIL))
@@ -51,7 +54,7 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
                     }
                 }
                 host.presentViewController(composer, animated = true, completion = null)
-                return FeedbackActions.Result.SENT
+                return outcome.await()
             }
 
             override fun copyEmail() {
@@ -68,14 +71,26 @@ public actual fun rememberFeedbackActions(): FeedbackActions {
  */
 private val mailDismisser = MailDismisser()
 
-/** Закрывает окно письма, чем бы оно ни кончилось. */
+/** Закрывает окно письма и сообщает, чем оно кончилось. */
 private class MailDismisser : NSObject(), MFMailComposeViewControllerDelegateProtocol {
+    private var outcome = CompletableDeferred<FeedbackActions.Result>()
+
+    fun await(): Deferred<FeedbackActions.Result> = CompletableDeferred<FeedbackActions.Result>().also { outcome = it }
+
     override fun mailComposeController(
         controller: MFMailComposeViewController,
         didFinishWithResult: MFMailComposeResult,
         error: NSError?,
     ) {
         controller.dismissViewControllerAnimated(true, completion = null)
+        outcome.complete(
+            when (didFinishWithResult) {
+                MFMailComposeResult.MFMailComposeResultCancelled -> FeedbackActions.Result.CANCELLED
+                MFMailComposeResult.MFMailComposeResultFailed -> FeedbackActions.Result.FAILED
+                // черновик текст тоже сохранил
+                else -> FeedbackActions.Result.SENT
+            },
+        )
     }
 }
 
