@@ -1,0 +1,14 @@
+diff --git a/trunk/src/app/srs_app_srt_conn.cpp b/trunk/src/app/srs_app_srt_conn.cpp
+index 7e19352..a587e0f 100644
+--- a/trunk/src/app/srs_app_srt_conn.cpp
++++ b/trunk/src/app/srs_app_srt_conn.cpp
+@@ -473,6 +473,9 @@ srs_error_t SrsMpegtsSrtConn::do_publishing()
+ 
+     SrsSrtlaTuner tuner(srt_fd_);
+ 
++    // SRS 6 has 5s hardcoded here, whatever peer_idle_timeout is. The same as in v7.0.134, see #4600.
++    srt_conn_->set_recv_timeout(_srs_config->get_srto_peeridletimeout());
++
+     // Max udp packet size equal to 1500.
+     char buf[1500];
+     while (true) {
