@@ -32,7 +32,7 @@ internal class BridgeStreamEngine(
 
     override val voiceFirst: BridgeVoiceFirstTract? = (bridge as? BridgeVoiceFirst)?.let(::BridgeVoiceFirstTract)
 
-    // мост без BridgeLiveResize — лестница разрешений на iOS выключена
+    // HaishinMediaBridge умеет и то и другое; мост без этих протоколов (в тестах) — лестница и «голос вперёд» выключены
     override val liveResize: BridgeLiveResizeTract? =
         (bridge as? BridgeLiveResize)?.let { resize -> BridgeLiveResizeTract(resize, full = { appliedConfig?.let { VideoSize(it.width, it.height) } }) }
 

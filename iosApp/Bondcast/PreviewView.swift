@@ -45,10 +45,19 @@ final class PreviewView: UIView, MediaMixerOutput {
         layer.setAffineTransform(mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
     }
 
+    /// Свернули приложение — система отбирает у слоя отрисовку, и сам он не оживает: молча выбрасывает кадры,
+    /// и превью чёрное до перезапуска. Возвращает его только сброс.
+    private func reviveLayer() {
+        guard layer.status == .failed || layer.requiresFlushToResumeDecoding else { return }
+        NSLog("[Preview] слой остановился, сбрасываем: %@", String(describing: layer.error))
+        layer.flush()
+    }
+
     nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
         Task { @MainActor in
             guard self.isFeeding else { return }
             sampleBuffer.displayImmediately()
+            self.reviveLayer()
             self.layer.enqueue(sampleBuffer)
         }
     }
