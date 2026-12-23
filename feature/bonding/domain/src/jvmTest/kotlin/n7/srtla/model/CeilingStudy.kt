@@ -89,7 +89,7 @@ internal object CeilingStudy {
         "прогулка слабая" to VoiceStudy.nets.getValue("прогулка слабая"),
         "прогулка быстрая" to VoiceStudy.nets.getValue("прогулка быстрая"),
         "прогулка камера" to VoiceStudy.nets.getValue("прогулка камера"),
-        "прогулка с пилой" to walk(WalkTrace.saw), "прогулка застрявшая" to walk(WalkTrace.stuck),
+        "прогулка с пилой" to walk(WalkTrace.saw), "прогулка застрявшая" to walk(WalkTrace.stuck), "прогулка 3G" to walk(WalkTrace.threeG),
         "сотовая 300" to flat(300), "сотовая 400" to flat(400), "сотовая 800" to flat(800), "скачет 120-480" to VoiceStudy.nets.getValue("скачет 120-480"),
         "окно WiFi умер" to VoiceStudy.nets.getValue("окно WiFi умер"), "улица 800" to street(800), "сотовая 1000" to flat(1_000), "сотовая 2500" to flat(2_500),
         "сотовая 600" to flat(600), "сотовая 1500" to flat(1_500),
