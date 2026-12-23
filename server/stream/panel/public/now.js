@@ -186,7 +186,7 @@ function nowScrollTo(key, unfold) {
 function nowOpenConnect(key, unfold) {
   setSection('connect');
   // Код для Bondcast есть только в своей ветке. «Другое приложение» человек выбрал сам — его и показываем.
-  if (!activeFlowId || activeFlowId === 'invite') setActiveFlow('bondcast');
+  if (activeFlowId === 'invite') setActiveFlow('bondcast');
   setupOpen = true;
   renderFlowList();
   nowScrollTo(key, unfold);

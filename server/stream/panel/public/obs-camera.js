@@ -114,7 +114,7 @@ async function pollObsCamera(force = false) {
   const name = obsCameraStream();
   const wait = obsLinkBusy() ? OBS_CAMERA_FAST_MS : OBS_CAMERA_POLL_MS;
   const due = force || obsCameraName !== name || Date.now() - obsCameraPolledAt >= wait;
-  if (!due || obsCameraPolling || document.hidden || !name || !activeFlowId) return;
+  if (!due || obsCameraPolling || document.hidden || !name) return;
   obsCameraPolling = true;
   obsCameraPolledAt = Date.now();
   try {

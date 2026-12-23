@@ -379,7 +379,7 @@ const PORTS_TO_CHECK = [
 ];
 
 // Результаты последней проверки хранятся здесь (не только рендерятся) — чек-лист
-// шагов внутри каждого раскрытого сценария (см. «Три сценария начала стрима» ниже)
+// шагов внутри выбранного способа (см. source.js)
 // читает их отсюда вместо отдельной общей карточки со списком портов.
 let latestPortResults = [];
 
@@ -1343,25 +1343,7 @@ function regenerateInvite() {
   refreshInviteConnections();
 }
 
-// --- Три сценария начала стрима (переключатель + одна панель) ----------------
-// Одна активная ветка за раз — открытие другой сворачивает предыдущую, чтобы
-// страница не превращалась в простыню из всех трёх сразу.
-// Заголовки держим короткими: три плашки стоят в ряд, и перенос у одной делает
-// весь ряд разной высоты — читается как поломка вёрстки, а не как текст.
-const FLOWS = [
-  { id: 'bondcast', icon: 'phone', title: 'Через Bondcast', hint: 'Проще всего' },
-  { id: 'other-app', icon: 'swap', title: 'Другое приложение', hint: 'Moblin, Larix, PRISM' },
-  { id: 'invite', icon: 'users', title: 'Компьютер друга', hint: 'Друг стримит из OBS' },
-];
-
-// Ветка «Через Bondcast» открыта сразу: три закрытые плашки и пустота под ними —
-// это экран, на котором непонятно, что делать дальше. Выбор запоминаем, чтобы
-// человек, который стримит из Moblin, не открывал свою ветку каждый раз заново.
-const FLOW_KEY = 'bondcast_flow';
-let activeFlowId = FLOWS.some((f) => f.id === localStorage.getItem(FLOW_KEY))
-  ? localStorage.getItem(FLOW_KEY)
-  : 'bondcast';
-const flowSelectorEl = document.getElementById('flowSelector');
+// Шаги подключения выбранного способа (какой выбран — source.js).
 const flowPanelEl = document.getElementById('flowPanel');
 
 // Плавно "доезжаем" контейнер до новой высоты вместо мгновенного скачка. Открытие
@@ -1410,13 +1392,6 @@ function animateHeight(el, renderFn) {
     if (animateHeightGen.get(el) === gen) settle();
     el.removeEventListener('transitionend', onDone);
   }, 500);
-}
-
-function setActiveFlow(id) {
-  activeFlowId = activeFlowId === id ? null : id;
-  if (activeFlowId) localStorage.setItem(FLOW_KEY, activeFlowId);
-  else localStorage.removeItem(FLOW_KEY);
-  renderFlowList();
 }
 
 // --- Куда подключаться: домашний адрес или внешний ---------------------------
@@ -1523,7 +1498,7 @@ function ipStepHtml(host) {
 // Что сломано в подключении прямо сейчас — парой слов для меню слева: ошибку
 // должно быть видно из любого раздела, а не только из раскрытого чек-листа.
 function connectProblem() {
-  if (!hostsLoaded || !activeFlowId) return '';
+  if (!hostsLoaded) return '';
   if (!latestHosts.length) return 'адрес неизвестен';
   if (activeFlowId === 'bondcast' && receiverProblem()) return receiverProblem();
   const viaInternet = activeFlowId === 'invite' || effectiveNetMode() === 'internet';
@@ -1765,51 +1740,20 @@ function renderFlowBody(id) {
   return [];
 }
 
-// Переключатель сам не меняет высоту (все три варианта — фиксированного размера),
-// поэтому рендерится напрямую, без animateHeight — только цвет/рамка активной
-// плашки, что уже плавно меняется через CSS transition на .flow-pill.
-//
-// Плашки создаём один раз, дальше обновляем на месте (класс .open) — раньше на
-// любое изменение перезаписывался innerHTML всего селектора разом, и все три
-// узла пересоздавались: у открытой плашки заново стартовал infinite ringPulse,
-// у соседних сбрасывались transition'ы — моргали все, хотя менялась одна.
-// Теперь трогаем ровно ту плашку, чей статус реально изменился.
-let flowPillEls = null;
-
-function renderFlowSelector() {
-  if (!flowPillEls) {
-    flowSelectorEl.innerHTML = FLOWS.map((f) => `
-    <button type="button" class="flow-pill" data-flow="${f.id}">
-      <span class="flow-pill-badge">${icon(f.icon)}</span>
-      <span class="flow-pill-title"><b>${escapeHtml(f.title)}</b><span class="flow-hint">${escapeHtml(f.hint)}</span></span>
-    </button>`).join('');
-    flowPillEls = {};
-    flowSelectorEl.querySelectorAll('.flow-pill').forEach((btn) => {
-      flowPillEls[btn.dataset.flow] = btn;
-      btn.onclick = () => setActiveFlow(btn.dataset.flow);
-    });
-  }
-  FLOWS.forEach((f) => {
-    const btn = flowPillEls[f.id];
-    btn.classList.toggle('open', activeFlowId === f.id);
-  });
-}
-
 // Единственная общая панель контента — её высоту анимирует animateHeight() в
 // renderFlowList() ниже. Вызывается и на опрос раз в 5с (refreshStreams/checkPort),
 // и на каждую напечатанную букву в поле имени — но теперь дальше идёт не единая
 // перезапись innerHTML, а reconcileSteps() по ключам (см. выше): трогаем DOM только
 // у тех шагов, что реально изменились. lastRenderedFlowId — когда сценарий
-// сменился (или закрылся) целиком, точечная реконсиляция между РАЗНЫМИ сценариями
+// сменился целиком, точечная реконсиляция между РАЗНЫМИ сценариями
 // не имеет смысла, тут по-прежнему просто пересоздаём контейнер с нуля.
 let lastRenderedFlowId;
 
 function renderFlowPanelContent() {
   if (activeFlowId !== lastRenderedFlowId) {
     lastRenderedFlowId = activeFlowId;
-    flowPanelEl.innerHTML = activeFlowId ? '<div class="flow-panel-content"></div>' : '';
+    flowPanelEl.innerHTML = '<div class="flow-panel-content"></div>';
   }
-  if (!activeFlowId) return;
   const contentEl = flowPanelEl.querySelector('.flow-panel-content');
 
   // Без сохранения фокуса поле #streamName могло бы пересоздаться под курсором
@@ -1855,7 +1799,7 @@ function renderFlowPanelContent() {
 }
 
 function renderFlowList() {
-  renderFlowSelector();
+  renderFlowSource();
   animateHeight(flowPanelEl, renderFlowPanelContent);
   renderSectionNav(); // точка и подпись у «Подключить телефон» зависят от тех же проверок
 }
@@ -1902,7 +1846,7 @@ function formatLiveSince(liveSinceMs) {
 }
 
 // Панель знает только два "своих" имени стрима (currentStreamName — общий для
-// сценариев "Через Bondcast"/"Стороннее приложение", inviteStreamName — для
+// Bondcast и другого приложения, inviteStreamName — для
 // "Пригласить друга") — что угодно ещё, реально пришедшее в SRS, подписываем нейтрально.
 function labelForServerStream(name) {
   if (name === currentStreamName) return 'с телефона';
