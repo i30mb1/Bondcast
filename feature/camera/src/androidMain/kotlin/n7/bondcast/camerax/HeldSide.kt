@@ -33,9 +33,13 @@ internal class HeldSide {
     /**
      * Каким боком снимать, если экран стоит как [display]; null — он погашен или вертикальный, оставить прежний.
      *
-     * Экран повернулся туда же, куда показывает датчик, — ждать уверенности незачем.
+     * Экран повернулся туда же, куда показывает датчик, — ждать уверенности незачем. И запомнить этот бок надо сразу: 23.12.2026
+     * телефон чуть наклоняли, датчик замолкал раньше, чем набиралась секунда, и кадр прыгал на прежний бок, вверх ногами.
      */
-    fun with(display: Int?): Int? = if (display != null && display == seen) display else steady ?: display
+    fun with(display: Int?): Int? {
+        if (display != null && display == seen) steady = display
+        return steady ?: display
+    }
 
     fun reset() {
         seen = null

@@ -30,7 +30,10 @@ internal class LandscapeSide(
         override fun onOrientationChanged(orientation: Int) {
             if (!started) return
             val side = heldRotation(orientation)?.takeIf { it in landscapeSides(naturalPortrait()) }
-            if (held.see(side, SystemClock.uptimeMillis())) handler.postDelayed(settle, HeldSide.STEADY_MS)
+            if (!held.see(side, SystemClock.uptimeMillis())) return
+            handler.postDelayed(settle, HeldSide.STEADY_MS)
+            // экран мог повернуться раньше, пока датчик молчал
+            turn()
         }
     }
 

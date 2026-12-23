@@ -49,6 +49,17 @@ class HeldSideTest {
         assertEquals(RIGHT, held.with(display = RIGHT))
     }
 
+    /** 23.12.2026 17:37:29: телефон наклонили раньше, чем датчик продержался секунду, и кадр прыгнул вверх ногами. */
+    @Test
+    fun `экран и датчик сошлись и наклон бок уже не меняет`() {
+        hold(LEFT, atMs = 0)
+        held.see(RIGHT, 5_000)
+        held.with(display = RIGHT)
+        held.see(null, 5_400)
+        held.settle(6_000)
+        assertEquals(RIGHT, held.with(display = RIGHT))
+    }
+
     @Test
     fun `вертикально и плашмя остаётся прежний бок`() {
         hold(RIGHT, atMs = 0)
