@@ -13,14 +13,10 @@ import n7.srtla.scheduler.SrtlaScheduler
 import kotlin.concurrent.Volatile
 
 /**
- * @param cellularWaker держать сотовую связь, пока идёт бондинг; null — не трогать.
  * @param homeSearch чем искать сервер по домашнему адресу; null — только внешний.
  */
-public fun srtlaClient(cellularWaker: CellularWaker? = null, homeSearch: HomeSearch? = null): SrtlaClient {
-    val impl: SrtlaClient = SrtlaClientImpl(homeSearch)
-    val woken = cellularWaker?.let { SrtlaClientWithCellularWake(impl, it) } ?: impl
-    return SrtlaClientWithLogging(SrtlaClientWithMutex(woken))
-}
+public fun srtlaClient(homeSearch: HomeSearch? = null): SrtlaClient =
+    SrtlaClientWithLogging(SrtlaClientWithMutex(SrtlaClientWithCellularWake(SrtlaClientImpl(homeSearch), cellularWaker())))
 
 /** Бондинг на iOS: тот же шедулер из domain, io — на BSD-сокетах ([IosLinkIoLoop]). */
 internal class SrtlaClientImpl(private val homeSearch: HomeSearch?) : SrtlaClient {

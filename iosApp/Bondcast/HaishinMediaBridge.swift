@@ -2,7 +2,6 @@ import AVFoundation
 import AVKit
 import CoreImage
 import HaishinKit
-import Network
 import RTMPHaishinKit
 import Shared
 import SRTHaishinKit
@@ -56,8 +55,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private var onDisconnected: ((String?) -> Void)?
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
     private var closingOnPurpose = false
-    /// Соединение через сотовую — держит сотовые данные включёнными, пока идёт бондинг.
-    private var cellularWake: NWConnection?
     private let overlay = OverlayOutput()
     private let cameraParking = CameraParking()
     private let turns = StreamTurns()
@@ -435,27 +432,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             at: CGPoint(x: CGFloat(left), y: CGFloat(top)),
             frame: CGSize(width: Int(frameWidth), height: Int(frameHeight))
         )
-    }
-
-    func startCellularWake(host: String, port: Int32) {
-        stopCellularWake()
-        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return }
-        // Обязательный сотовый интерфейс: ради такого соединения iOS поднимает сотовые данные
-        // даже при Wi-Fi, и у pdp_ip0 появляется адрес — его подхватит IO бондинга (IP_BOUND_IF).
-        // Само соединение ничего не шлёт: srtla_rec получает пакеты только от каналов бондинга.
-        let params = NWParameters.udp
-        params.requiredInterfaceType = .cellular
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
-        connection.stateUpdateHandler = { state in
-            NSLog("[CellularWake] %@", String(describing: state))
-        }
-        connection.start(queue: .global(qos: .utility))
-        cellularWake = connection
-    }
-
-    func stopCellularWake() {
-        cellularWake?.cancel()
-        cellularWake = nil
     }
 
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
