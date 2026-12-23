@@ -61,6 +61,16 @@ class HeldSideTest {
     }
 
     @Test
+    fun `датчик мигнул в сторону застрявшего экрана и через секунду поправился`() {
+        hold(RIGHT, atMs = 0)
+        held.see(LEFT, 5_000)
+        assertEquals(LEFT, held.with(display = LEFT))
+        assertTrue(held.see(RIGHT, 5_300))
+        held.settle(6_300)
+        assertEquals(RIGHT, held.with(display = LEFT))
+    }
+
+    @Test
     fun `вертикально и плашмя остаётся прежний бок`() {
         hold(RIGHT, atMs = 0)
         assertFalse(held.see(null, 5_000))
