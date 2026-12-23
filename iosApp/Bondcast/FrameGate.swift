@@ -27,7 +27,6 @@ final class FrameGate: MediaMixerOutput, @unchecked Sendable {
 
     private let target: any MediaMixerOutput
     private let onSoundFormat: (AVAudioFormat) -> Void
-    private let redrawnStep: () -> Double?
     private let lock = NSLock()
 
     private var isStill = false
@@ -46,15 +45,9 @@ final class FrameGate: MediaMixerOutput, @unchecked Sendable {
 
     private var soundFormat: AVAudioFormat?
 
-    /// @param redrawnStep шаг кадров камеры, если картинку перерисовывает экран микшера; nil — кадры идут прямо с камеры
     /// @param onSoundFormat формат звука на входе кодера стал известен или сменился (подключили гарнитуру)
-    init(
-        _ target: any MediaMixerOutput,
-        redrawnStep: @escaping () -> Double? = { nil },
-        onSoundFormat: @escaping (AVAudioFormat) -> Void
-    ) {
+    init(_ target: any MediaMixerOutput, onSoundFormat: @escaping (AVAudioFormat) -> Void) {
         self.target = target
-        self.redrawnStep = redrawnStep
         self.onSoundFormat = onSoundFormat
     }
 
@@ -114,10 +107,9 @@ final class FrameGate: MediaMixerOutput, @unchecked Sendable {
     }
 
     func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        let step = redrawnStep()
         let picture = lock.withLock {
             arrived += 1
-            let picture = isHeld(sampleBuffer) || isRedrawn(sampleBuffer, step) || isLate(sampleBuffer) ? nil
+            let picture = isHeld(sampleBuffer) || isLate(sampleBuffer) ? nil
                 : isStill ? repeated(at: sampleBuffer) : sampleBuffer
             if picture != nil {
                 passed += 1
@@ -135,18 +127,6 @@ final class FrameGate: MediaMixerOutput, @unchecked Sendable {
         waitingSince = since
         isWaitingForSound = soundSamples < Self.soundBeforePicture && now - since < Self.maxWaitForSound
         return isWaitingForSound
-    }
-
-    /// Прошлый кадр камеры, нарисованный ещё раз.
-    ///
-    /// С оверлеями микшер рисует в такт экрану, а на 60 Гц ровно 24 к/с не бывает: выходит 30, и каждый пятый кадр —
-    /// повтор. Следующий, настоящий, приходил через 8 мс вместо 42, и движение дёргалось. Время кадра микшер считает
-    /// от кадра камеры, поэтому повтор виден по шагу: он короче камерного.
-    private func isRedrawn(_ sampleBuffer: CMSampleBuffer, _ step: Double?) -> Bool {
-        let now = sampleBuffer.presentationTimeStamp.seconds
-        // часы могли шагнуть назад — картинка из-за этого не должна встать
-        guard let step, let lastPassedAt, now >= lastPassedAt else { return false }
-        return now - lastPassedAt < step * 0.9
     }
 
     /// Кодер не успевает: телефон перегрет или экран пишет другая программа.

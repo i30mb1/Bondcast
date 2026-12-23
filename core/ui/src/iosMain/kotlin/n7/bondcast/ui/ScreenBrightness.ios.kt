@@ -1,19 +1,17 @@
 package n7.bondcast.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import platform.UIKit.UIScreen
 
-/** На iOS яркость общесистемная: запоминаем ту, что была, и возвращаем при уходе с экрана. */
 @Composable
 public actual fun ScreenBrightness(brightness: Float?) {
-    val original = remember { UIScreen.mainScreen.brightness }
-    LaunchedEffect(brightness) {
-        UIScreen.mainScreen.brightness = brightness?.toDouble() ?: original
-    }
-    DisposableEffect(Unit) {
-        onDispose { UIScreen.mainScreen.brightness = original }
+    val keeper = remember { BrightnessKeeper(read = { UIScreen.mainScreen.brightness }, write = { UIScreen.mainScreen.brightness = it }) }
+    LaunchedEffect(brightness) { keeper.want(brightness) }
+    LifecycleResumeEffect(keeper) {
+        keeper.show()
+        onPauseOrDispose { keeper.hide() }
     }
 }

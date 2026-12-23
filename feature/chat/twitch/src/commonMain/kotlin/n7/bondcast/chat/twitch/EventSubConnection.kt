@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -16,13 +17,16 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeout
 import n7.bondcast.logging.Log
-import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.math.min
 
 /** Фаза мультиплекс-соединения EventSub. */
@@ -37,6 +41,8 @@ public sealed interface EventSubState {
  * Один WebSocket EventSub на все фичи (чат сейчас, channel points потом). Держит
  * декларативный реестр подписок и идемпотентно переигрывает их при обрыве, крутит
  * реконнект с backoff (как ObsController). Плавный session_reconnect — без пере-создания.
+ * Соединение принадлежит одному пользователю: чужих подписок Twitch в нём не принимает, поэтому
+ * при выходе или входе под другим аккаунтом оно закрывается.
  *
  * [http] — с установленным плагином WebSockets (и ping, чтобы полумёртвый линк всплыл обрывом).
  * Снаружи создаётся платформенной фабрикой: на Android — `EventSubConnection(session, okHttp)`.
@@ -51,8 +57,7 @@ public class EventSubConnection internal constructor(
     private val api = TwitchApi(http, clientId)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    // register() зовут из корутин чата, а читает runSession — список меняется целиком заменой
-    private val registry = AtomicReference<List<EventSubSubscription>>(emptyList())
+    private val registry = MutableStateFlow<List<EventSubSubscription>>(emptyList())
 
     private val _notifications = MutableSharedFlow<EventSubNotification>(extraBufferCapacity = 256)
     internal val notifications: SharedFlow<EventSubNotification> = _notifications.asSharedFlow()
@@ -60,14 +65,11 @@ public class EventSubConnection internal constructor(
     private val _state = MutableStateFlow<EventSubState>(EventSubState.Idle)
     public val state: StateFlow<EventSubState> = _state.asStateFlow()
 
-    @Volatile
-    private var currentSessionId: String? = null
-
     private var sessionJob: Job? = null
 
     public fun start() {
         if (sessionJob?.isActive == true) return
-        sessionJob = scope.launch { runSession() }
+        sessionJob = scope.launch { followUser() }
     }
 
     public fun stop() {
@@ -80,48 +82,56 @@ public class EventSubConnection internal constructor(
         scope.cancel()
     }
 
-    /** Добавить подписку в реестр; если сессия жива — создать сразу. Идемпотентно по key. */
+    /** Добавить подписку в реестр; если сессия жива — создастся сразу. Идемпотентно по key. */
     internal fun register(subscription: EventSubSubscription) {
-        while (true) {
-            val current = registry.load()
-            if (current.any { it.key == subscription.key }) return
-            if (registry.compareAndSet(current, current + subscription)) break
-        }
-        val sessionId = currentSessionId ?: return
-        scope.launch { create(subscription, sessionId) }
+        registry.update { current -> if (current.any { it.key == subscription.key }) current else current + subscription }
     }
 
-    private suspend fun runSession() = coroutineScope {
+    private suspend fun followUser() {
+        session.authState.map { session.userId }.distinctUntilChanged().collectLatest { userId ->
+            registry.update { all -> all.filter { it.userId == userId } }
+            _state.value = EventSubState.Idle
+            if (userId == null) return@collectLatest
+            // пустое соединение Twitch закрывает сам — ждём, пока кому-то понадобится
+            registry.first { all -> all.any { it.userId == userId } }
+            runSession(EventSubSubscriber(api, session, registry, userId))
+        }
+    }
+
+    private suspend fun runSession(subscriber: EventSubSubscriber): Unit = coroutineScope {
         var url = initialUrl
-        var recreate = true
         var attempt = 0
-        while (currentCoroutineContext().isActive) {
+        // прежнее соединение при переезде: Twitch шлёт в него, пока новое не поздоровалось
+        var old: Line? = null
+        while (true) {
             _state.value = EventSubState.Connecting
             val socket = EventSubSocket(http, this, url)
-            var graceful = false
+            var next: String? = null
             var failure: Throwable? = null
             try {
                 withTimeout(CONNECT_TIMEOUT_MS) { socket.open() }
                 val sessionId = withTimeout(WELCOME_TIMEOUT_MS) { socket.sessionId.await() }
-                currentSessionId = sessionId
-                if (recreate) createAll(sessionId)
-                attempt = 0
-                _state.value = EventSubState.Live
-                coroutineScope {
-                    val pump = launch { socket.notifications.collect { _notifications.tryEmit(it) } }
-                    val outcome = select<Outcome> {
-                        socket.reconnectUrl.onAwait { Outcome.Reconnect(it) }
-                        socket.closed.onAwait { Outcome.Closed(it) }
+                old?.finish()
+                old = null
+                val pump = launch { socket.notifications.collect { _notifications.tryEmit(it) } }
+                val subscribing = launch {
+                    subscriber.run(sessionId) {
+                        attempt = 0
+                        _state.value = EventSubState.Live
                     }
-                    pump.cancel()
-                    when (outcome) {
-                        is Outcome.Reconnect -> {
-                            url = outcome.url
-                            graceful = true
-                        }
+                }
+                val outcome = select<Outcome> {
+                    socket.reconnectUrl.onAwait { Outcome.Reconnect(it) }
+                    socket.closed.onAwait { Outcome.Closed(it) }
+                }
+                subscribing.cancelAndJoin()
+                when (outcome) {
+                    is Outcome.Reconnect -> {
+                        next = outcome.url
+                        old = Line(socket, pump)
+                    }
 
-                        is Outcome.Closed -> failure = outcome.cause
-                    }
+                    is Outcome.Closed -> failure = outcome.cause
                 }
             } catch (cancellation: CancellationException) {
                 // таймаут рукопожатия — тоже CancellationException, но сессию не отменяли
@@ -132,14 +142,17 @@ public class EventSubConnection internal constructor(
                 failure = e
                 Log.w(TAG, "сессия EventSub оборвалась: $e")
             } finally {
-                currentSessionId = null
-                socket.close()
+                if (next == null) {
+                    socket.close()
+                    old?.socket?.close()
+                    old = null
+                }
             }
-            if (graceful) {
-                recreate = false // подписки сохраняются на новой сессии
+            if (next != null) {
+                url = next
                 continue
             }
-            recreate = true
+            subscriber.reset()
             url = initialUrl
             attempt++
             val backoff = min(MAX_BACKOFF, 1 shl min(attempt, BACKOFF_SHIFT_CAP))
@@ -148,19 +161,12 @@ public class EventSubConnection internal constructor(
         }
     }
 
-    private suspend fun createAll(sessionId: String) {
-        registry.load().forEach { create(it, sessionId) }
-    }
-
-    private suspend fun create(subscription: EventSubSubscription, sessionId: String) {
-        val token = session.accessToken() ?: run {
-            Log.w(TAG, "нет токена — подписка ${subscription.type} не создана")
-            return
+    /** Сокет и корутина, которая раздаёт его уведомления. */
+    private class Line(val socket: EventSubSocket, private val pump: Job) {
+        suspend fun finish() {
+            socket.close()
+            pump.join()
         }
-        val ok = runCatching {
-            api.createEventSubSubscription(token, subscription.type, subscription.version, subscription.condition, sessionId)
-        }.getOrDefault(false)
-        Log.i(TAG, "подписка ${subscription.type}: ${if (ok) "создана" else "не создана"}")
     }
 
     private sealed interface Outcome {

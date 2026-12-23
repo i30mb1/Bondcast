@@ -60,8 +60,7 @@ final class InBandCodecFactory: VideoCodecFactory, @unchecked Sendable {
     fileprivate func accepts(_ encoded: CMSampleBuffer) -> Bool {
         lock.withLock {
             guard let since = soundOnlySince else { return true }
-            // запас на переставленные кадры: их метки бывают чуть раньше ключевого
-            guard encoded.isKeyFrame, encoded.presentationTimeStamp.seconds > since + 0.1 else { return false }
+            guard encoded.isKeyFrame, encoded.presentationTimeStamp.seconds > since else { return false }
             soundOnlySince = nil
             return true
         }
@@ -99,7 +98,8 @@ final class InBandCodecFactory: VideoCodecFactory, @unchecked Sendable {
         operation: VideoCodecOperation,
         configuration: VideoCodecConfiguration
     ) throws -> any VideoCodecConvertible {
-        let base = try VideoToolboxCodecFactory().make(codec, operation: operation, configuration: configuration)
+        guard operation == .encode, capabilities.supports(codec, operation: operation) else { throw VideoCodecError.unsupportedCodec }
+        let base = StreamEncoder(codec, configuration)
         let next = try InBandCodec(base, codec: codec) { [weak self] in
             guard let self else { return }
             let listener = lock.withLock {
@@ -119,14 +119,11 @@ final class InBandCodecFactory: VideoCodecFactory, @unchecked Sendable {
     }
 }
 
-/// Штатный кодер VideoToolbox, у которого описание потока уезжает внутри ключевых кадров.
+/// Кодер [StreamEncoder], у которого описание потока уезжает внутри ключевых кадров.
 ///
 /// Работает на своей очереди. Аппаратный кодер один на всё устройство, и если его занял кто-то ещё (запись экрана),
 /// вызов может не возвращаться десятки секунд. На акторе потока вместе с картинкой вставали бы звук и остановка эфира.
 private final class InBandCodec: VideoCodecConvertible, @unchecked Sendable {
-    /// Кадр опоздал: картинка стоит, см. [FrameGate], или микшер с оверлеями пропустил один. Обычный шаг — 42 мс, а
-    /// перестановка через два шага укладывается в запас HaishinKit, 100 мс, пока каждый не длиннее 50.
-    private static let rareGap = 0.06
     /// Столько ждём последние кадры при смене размера. Обычно хватает 30 мс.
     private static let maxDrain = 0.3
 
@@ -137,7 +134,6 @@ private final class InBandCodec: VideoCodecConvertible, @unchecked Sendable {
     private let onFirstKey: () -> Void
     private let lock = NSLock()
     private var firstKeySeen = false
-    private var lastInput: Double?
 
     init(_ base: any VideoCodecConvertible, codec: VideoCodecType, onFirstKey: @escaping () -> Void) throws {
         guard let format = InBandCodecFactory.blankFormat(codec) else { throw VideoCodecError.invalidConfiguration }
@@ -176,14 +172,7 @@ private final class InBandCodec: VideoCodecConvertible, @unchecked Sendable {
 
     private func encode(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
         guard !isOver else { return }
-        let now = sampleBuffer.presentationTimeStamp.seconds
-        InBandCodecFactory.shared.encoding(at: now)
-        let isRare = lastInput.map { now - $0 > Self.rareGap } ?? false
-        lastInput = now
-        // HEVC переставляет кадры и держит их у себя: на редких показ обгонял бы декодирование, а на восьми в секунду
-        // картинка опаздывала бы на полсекунды — поэтому такие выталкиваем по одному
-        if isRare { try? base.finish { _ in } }
-        defer { if isRare { try? base.finish { _ in } } }
+        InBandCodecFactory.shared.encoding(at: sampleBuffer.presentationTimeStamp.seconds)
         try base.convert(sampleBuffer) { [self] encoded in
             guard let packed = encoded.withParameterSetsInside(as: blankFormat) else {
                 NSLog("[Codec] сжатый кадр не переупакован и пропущен")

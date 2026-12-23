@@ -1,6 +1,12 @@
 package n7.bondcast.overlay
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
 public interface StreamOverlay {
+    /** Пора перерисовать: сменилось содержимое или место. Android рисует на каждом кадре и сюда не смотрит. */
+    public val changes: Flow<Unit> get() = emptyFlow()
+
     public fun draw(frame: OverlayFrame)
 
     /**

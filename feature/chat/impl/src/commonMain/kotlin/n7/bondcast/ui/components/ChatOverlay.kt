@@ -8,8 +8,11 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +26,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -95,7 +99,11 @@ private fun ChatMessageRow(
     fontSizeSp: Int,
     opacityPercent: Int,
 ) {
-    val line = remember(message, showNicknames, showBadges) { chatLine(message, showNicknames, showBadges) }
+    // у каждой строки свой список: сеть вернулась — в новых сообщениях картинки снова пробуем загрузить
+    var broken by remember(message) { mutableStateOf(emptySet<String>()) }
+    val line = remember(message, showNicknames, showBadges, broken) {
+        chatLine(message, showNicknames, showBadges, broken) { url -> broken = broken + url }
+    }
     Text(
         text = line.text,
         inlineContent = line.images,
@@ -112,18 +120,25 @@ private fun ChatMessageRow(
     )
 }
 
-private class ChatLine(val text: AnnotatedString, val images: Map<String, InlineTextContent>)
+internal class ChatLine(val text: AnnotatedString, val images: Map<String, InlineTextContent>)
 
-private fun chatLine(message: ChatEvent.Message, showNicknames: Boolean, showBadges: Boolean): ChatLine {
+/** [broken] — адреса картинок, которые не загрузились: вместо них пишем словом, а не оставляем пустое место. */
+internal fun chatLine(
+    message: ChatEvent.Message,
+    showNicknames: Boolean,
+    showBadges: Boolean,
+    broken: Set<String>,
+    onBroken: (String) -> Unit,
+): ChatLine {
     val images = HashMap<String, InlineTextContent>()
     val bold = SpanStyle(fontWeight = FontWeight.Bold)
     val text = buildAnnotatedString {
         if (showBadges) {
             var anyImage = false
             message.author.badges.forEach { badge ->
-                val url = badge.imageUrl ?: return@forEach
+                val url = badge.imageUrl?.takeIf { it !in broken } ?: return@forEach
                 val key = "badge_${badge.setId}_${badge.version}"
-                images[key] = badgeInline(url, badge.setId)
+                images[key] = badgeInline(url, badge.setId, onBroken)
                 appendInlineContent(key, badge.setId)
                 append(" ")
                 anyImage = true
@@ -135,21 +150,24 @@ private fun chatLine(message: ChatEvent.Message, showNicknames: Boolean, showBad
             withStyle(bold.copy(color = message.author.color?.let { Color(it) } ?: DiscordColors.link)) {
                 append(message.author.displayName)
             }
-            append(": ")
+            // действие /me — продолжение ника, как на Twitch: «Ник машет рукой» курсивом
+            append(if (message.action) " " else ": ")
         }
-        message.fragments.forEach { fragment ->
-            when (fragment) {
-                is MessageFragment.Emote -> {
-                    val url = fragment.imageUrl
-                    if (url != null) {
-                        images[fragment.id] = emoteInline(url, fragment.name)
-                        appendInlineContent(fragment.id, fragment.name)
-                    } else {
-                        append(fragment.name)
+        withStyle(if (message.action) SpanStyle(fontStyle = FontStyle.Italic) else SpanStyle()) {
+            message.fragments.forEach { fragment ->
+                when (fragment) {
+                    is MessageFragment.Emote -> {
+                        val url = fragment.imageUrl?.takeIf { it !in broken }
+                        if (url != null) {
+                            images[fragment.id] = emoteInline(url, fragment.name, onBroken)
+                            appendInlineContent(fragment.id, fragment.name)
+                        } else {
+                            append(fragment.name)
+                        }
                     }
+                    is MessageFragment.Mention -> withStyle(bold) { append("@${fragment.name}") }
+                    is MessageFragment.Text -> append(fragment.rawText)
                 }
-                is MessageFragment.Mention -> withStyle(bold) { append("@${fragment.name}") }
-                is MessageFragment.Text -> append(fragment.rawText)
             }
         }
     }
@@ -163,17 +181,17 @@ private const val FADE_MIN_ALPHA = 0.15f
 private const val SHADOW_BELOW_PERCENT = 60
 
 // эмоут как inline-картинка размером ~1.5 строки, тянется Coil'ом с CDN Twitch
-private fun emoteInline(url: String, name: String): InlineTextContent = InlineTextContent(
+private fun emoteInline(url: String, name: String, onBroken: (String) -> Unit): InlineTextContent = InlineTextContent(
     Placeholder(width = 1.6.em, height = 1.6.em, placeholderVerticalAlign = PlaceholderVerticalAlign.Center),
 ) {
-    AsyncImage(model = url, contentDescription = name, modifier = Modifier.fillMaxSize())
+    AsyncImage(model = url, contentDescription = name, modifier = Modifier.fillMaxSize(), onError = { onBroken(url) })
 }
 
 // значок перед ником — маленькая квадратная картинка
-private fun badgeInline(url: String, alt: String): InlineTextContent = InlineTextContent(
+private fun badgeInline(url: String, alt: String, onBroken: (String) -> Unit): InlineTextContent = InlineTextContent(
     Placeholder(width = 1.3.em, height = 1.3.em, placeholderVerticalAlign = PlaceholderVerticalAlign.Center),
 ) {
-    AsyncImage(model = url, contentDescription = alt, modifier = Modifier.fillMaxSize())
+    AsyncImage(model = url, contentDescription = alt, modifier = Modifier.fillMaxSize(), onError = { onBroken(url) })
 }
 
 private fun roleTag(role: ChatRole): String = when (role) {

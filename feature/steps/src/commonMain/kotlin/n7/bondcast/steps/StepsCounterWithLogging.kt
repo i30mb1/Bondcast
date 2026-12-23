@@ -12,7 +12,7 @@ internal class StepsCounterWithLogging(
     }
 
     override fun stop() {
-        Log.i(TAG, "stop raw=${origin.rawSteps.value}")
+        Log.i(TAG, "stop raw=${origin.rawSteps.value} status=${origin.status.value}")
         origin.stop()
     }
 

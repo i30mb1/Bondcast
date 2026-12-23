@@ -7,8 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 public sealed interface TwitchAuthState {
     public data object LoggedOut : TwitchAuthState
 
-    /** Показать пользователю код и ссылку (twitch.tv/activate). */
-    public data class AwaitingCode(val userCode: String, val verificationUri: String) : TwitchAuthState
+    /**
+     * Показать пользователю код и ссылку (twitch.tv/activate).
+     *
+     * @param attempt растёт с каждым повторным «Войти»: страницу пора открыть снова, код прежний.
+     */
+    public data class AwaitingCode(val userCode: String, val verificationUri: String, val attempt: Int = 0) : TwitchAuthState
 
     public data class LoggedIn(val login: String) : TwitchAuthState
 

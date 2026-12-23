@@ -22,6 +22,7 @@ import n7.bondcast.settings.TelemetryCheck
 import n7.bondcast.settings.TelemetryControl
 import n7.bondcast.settings.TelemetryStatus
 import n7.bondcast.steps.StepsCounter
+import n7.bondcast.steps.StepsStatus
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.thermal.ThermalState
 import kotlin.time.Duration.Companion.seconds
@@ -48,6 +49,7 @@ internal class DemoThermal(private val scene: DemoScene) : ThermalMonitor {
 
 internal class DemoSteps(steps: Int, override val available: Boolean) : StepsCounter {
     override val rawSteps: StateFlow<Int> = MutableStateFlow(steps.coerceAtLeast(0))
+    override val status: StateFlow<StepsStatus> = MutableStateFlow(if (available) StepsStatus.READY else StepsStatus.NO_SENSOR)
     override fun start(): Unit = Unit
     override fun stop(): Unit = Unit
 }

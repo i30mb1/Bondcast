@@ -8,9 +8,12 @@ public interface StepsCounter {
     /** Сырое число с датчика: копится с последней перезагрузки телефона. */
     public val rawSteps: StateFlow<Int>
 
-    /** Есть ли в телефоне шагомер вообще — без него оверлей нечем кормить. */
+    /** Обещает ли система шагомер вообще. Окончательный ответ — в [status]. */
     public val available: Boolean
 
+    public val status: StateFlow<StepsStatus>
+
+    /** Повторный вызов безвреден: если в прошлый раз не пустили, пробует снова. */
     public fun start()
 
     public fun stop()

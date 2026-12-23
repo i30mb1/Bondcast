@@ -112,7 +112,7 @@ private fun OwnServer(form: SettingsForm, telemetry: TelemetryControl?, onScan: 
                 label = stringResource(Res.string.settings_host_short_label),
                 value = form.host,
                 onValueChange = { form.host = it },
-                keyboardType = KeyboardType.Decimal,
+                keyboardType = KeyboardType.Uri,
                 isError = form.hostErased,
                 placeholder = HOST_EXAMPLE,
                 modifier = Modifier.weight(2f),

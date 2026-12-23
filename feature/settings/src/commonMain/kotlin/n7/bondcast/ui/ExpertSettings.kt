@@ -96,8 +96,8 @@ private fun ServerFields(form: SettingsForm, onScan: () -> Unit) {
             label = stringResource(Res.string.settings_host_label),
             value = form.host,
             onValueChange = { form.host = it },
-            // хост — это IP: Decimal даёт цифровую панель с точкой
-            keyboardType = KeyboardType.Decimal,
+            // не цифровая панель: у облака адрес — имя, а в русском регионе iOS вместо точки даёт запятую
+            keyboardType = KeyboardType.Uri,
             isError = form.hostErased,
             placeholder = HOST_EXAMPLE,
             modifier = Modifier.weight(2f),

@@ -22,6 +22,7 @@ internal actual fun rememberStepsPermission(onResult: (Boolean) -> Unit): StepsP
     return remember(status) {
         object : StepsPermission {
             override val granted: Boolean = status == CMAuthorizationStatusAuthorized
+            override val denied: Boolean = !granted && status != CMAuthorizationStatusNotDetermined
 
             override fun request() {
                 if (status != CMAuthorizationStatusNotDetermined) {
@@ -32,7 +33,8 @@ internal actual fun rememberStepsPermission(onResult: (Boolean) -> Unit): StepsP
                 CMPedometer().queryPedometerDataFromDate(NSDate(now.timeIntervalSinceReferenceDate - 1.0), now) { _, _ ->
                     dispatch_async(dispatch_get_main_queue()) {
                         status = CMPedometer.authorizationStatus()
-                        onResult(status == CMAuthorizationStatusAuthorized)
+                        // вопроса так и не было — значит, спрашивать не о чем: датчика нет, и об этом скажет сам шагомер
+                        onResult(status == CMAuthorizationStatusAuthorized || status == CMAuthorizationStatusNotDetermined)
                     }
                 }
             }

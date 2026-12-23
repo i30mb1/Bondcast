@@ -28,11 +28,13 @@ kotlin {
             // Helix и id.twitch.tv без сети: ответы подставляет MockEngine
             implementation(libs.ktor.client.mock)
             implementation(libs.kotlinx.coroutines.test)
-        }
-        getByName("androidHostTest").dependencies {
-            // живой WebSocket-сервер вместо EventSub: сокет проверяется по-настоящему
+            // живой WebSocket-сервер вместо EventSub: сокет проверяется по-настоящему, и на iOS тоже
             implementation(libs.ktor.server.cio)
             implementation(libs.ktor.server.websockets)
+            // путь целиком — до списка сообщений, который рисует экран
+            implementation(project(":feature:chat:impl"))
+            implementation(project(":feature:settings"))
+            implementation(libs.datastore.preferences)
         }
     }
 }

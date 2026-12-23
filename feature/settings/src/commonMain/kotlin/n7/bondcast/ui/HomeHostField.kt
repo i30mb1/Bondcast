@@ -18,7 +18,7 @@ internal fun HomeHostField(value: String, onValueChange: (String) -> Unit) {
         label = stringResource(Res.string.settings_home_host_label),
         value = value,
         onValueChange = onValueChange,
-        keyboardType = KeyboardType.Decimal,
+        keyboardType = KeyboardType.Uri,
         // адрес из интернета домашним не бывает, и телефон его молча пропустит
         isError = value.isNotBlank() && homeAddresses(value).isEmpty(),
         modifier = Modifier.fillMaxWidth(),

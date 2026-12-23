@@ -13,7 +13,7 @@ final class EncoderSettings: @unchecked Sendable {
     private var video = VideoCodecSettings()
     private var audio = AudioCodecSettings()
     private var isStill = false
-    /// Кадр из настроек. Оверлеи нарисованы в его пикселях, и экран микшера при смене размера остаётся таким же.
+    /// Кадр из настроек: с него начинается эфир и к нему возвращается лестница разрешений.
     private var full = VideoCodecSettings().videoSize
     /// Битрейт звука, с которым начинается каждое соединение.
     private var fullAudioBitRate = AudioCodecSettings.defaultBitRate

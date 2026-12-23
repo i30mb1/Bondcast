@@ -17,7 +17,7 @@ internal fun ObsHostField(value: String, onValueChange: (String) -> Unit) {
         label = stringResource(Res.string.settings_obs_host_label),
         value = value,
         onValueChange = onValueChange,
-        keyboardType = KeyboardType.Decimal,
+        keyboardType = KeyboardType.Uri,
         modifier = Modifier.fillMaxWidth(),
         info = stringResource(Res.string.settings_obs_host_info),
     )

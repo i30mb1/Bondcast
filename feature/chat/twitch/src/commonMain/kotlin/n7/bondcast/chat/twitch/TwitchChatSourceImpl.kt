@@ -3,6 +3,7 @@ package n7.bondcast.chat.twitch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
+import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -13,6 +14,7 @@ import n7.bondcast.chat.ChatSource
 import n7.bondcast.chat.ChatTarget
 import n7.bondcast.chat.ConnectionState
 import n7.bondcast.chat.ModerationKind
+import n7.bondcast.logging.Log
 
 internal class TwitchChatSourceImpl(
     private val session: TwitchSession,
@@ -35,6 +37,8 @@ internal class TwitchChatSourceImpl(
         emit(connection(ConnectionState.Connecting))
         val self = session.userId ?: session.resolveUserId(null)
         val token = session.accessToken()
+        // вход есть, а токен не обновился — это нет сети, а не выход из аккаунта
+        if (token == null && session.userId != null) throw IOException("токен Twitch не обновился")
         if (self == null || token == null) {
             emit(connection(ConnectionState.Unavailable("нужен вход в Twitch")))
             return@flow
@@ -45,15 +49,21 @@ internal class TwitchChatSourceImpl(
 
         connection.start()
         CHAT_SUBSCRIPTIONS.forEach { (type, version) ->
-            connection.register(EventSubSubscription(type, version, condition(broadcasterId, self)))
+            connection.register(EventSubSubscription(type, version, condition(broadcasterId, self), self))
         }
         emit(connection(ConnectionState.Live))
 
         val seen = LinkedHashSet<String>()
         connection.notifications
             .filter { it.event.optString("broadcaster_user_id") == broadcasterId }
-            .collect { note -> map(note, seen, badgeUrls)?.let { emit(it) } }
+            .collect { note -> parse(note, seen, badgeUrls)?.let { emit(it) } }
     }
+
+    // одно непонятное уведомление пропускаем: из-за него не должен вставать весь чат
+    private fun parse(note: EventSubNotification, seen: LinkedHashSet<String>, badgeUrls: Map<String, String>): ChatEvent? =
+        runCatching { map(note, seen, badgeUrls) }
+            .onFailure { Log.w(TAG, "не разобрали ${note.type}: $it") }
+            .getOrNull()
 
     private fun map(note: EventSubNotification, seen: LinkedHashSet<String>, badgeUrls: Map<String, String>): ChatEvent? = when (note.type) {
         "channel.chat.message" -> {
@@ -92,6 +102,7 @@ internal class TwitchChatSourceImpl(
     private fun moderation(kind: ModerationKind): ChatEvent = ChatEvent.Moderation(ChatPlatform.TWITCH, kind)
 
     private companion object {
+        const val TAG = "TwitchChatSource"
         const val DEDUP_LIMIT = 512
         val CHAT_SUBSCRIPTIONS = listOf(
             "channel.chat.message" to "1",

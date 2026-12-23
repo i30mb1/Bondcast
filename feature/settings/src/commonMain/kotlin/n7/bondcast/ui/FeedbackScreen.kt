@@ -91,6 +91,8 @@ internal fun FeedbackScreen(
                     message = ""
                     SendFailure.NONE
                 }
+                // передумал — набранный текст остаётся
+                FeedbackActions.Result.CANCELLED -> SendFailure.NONE
                 FeedbackActions.Result.NO_MAIL_APP -> SendFailure.NO_MAIL_APP
                 FeedbackActions.Result.FAILED -> SendFailure.OTHER
             }

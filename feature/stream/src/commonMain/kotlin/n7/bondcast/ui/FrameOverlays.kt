@@ -1,6 +1,8 @@
 package n7.bondcast.ui
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,9 +21,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
 import n7.bondcast.overlay.OverlayCompositor
@@ -34,7 +38,21 @@ import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
 import kotlin.math.roundToInt
 
-/** Шагомер в кадре. Датчик крутится, только пока счётчик включён: пробуждения стоят батареи. */
+/**
+ * Датчик крутится, только пока счётчик включён: пробуждения стоят батареи.
+ *
+ * Запуск — на каждом возврате на экран: доступ могли выдать в системном окне или в настройках.
+ */
+@Composable
+internal fun StepsSensor(counter: StepsCounter) {
+    LifecycleResumeEffect(counter) {
+        counter.start()
+        onPauseOrDispose { }
+    }
+    DisposableEffect(counter) { onDispose { counter.stop() } }
+}
+
+/** Шагомер в кадре. */
 @Composable
 internal fun StepsOnAir(
     settings: StreamSettings,
@@ -45,10 +63,6 @@ internal fun StepsOnAir(
 ) {
     val current by rememberUpdatedState(settings)
     val update by rememberUpdatedState(onUpdateSettings)
-    DisposableEffect(counter) {
-        counter.start()
-        onDispose { counter.stop() }
-    }
     DisposableEffect(compositor, overlay) {
         compositor.register(overlay)
         onDispose { compositor.unregister(overlay) }
@@ -94,7 +108,7 @@ internal fun FrameHandles(
                         position = moved
                         steps.position = moved
                     },
-                    onDragEnd = { moved -> onUpdateSettings(settings.copy(stepsOverlayX = moved.x, stepsOverlayY = moved.y)) },
+                    onDragEnd = { onUpdateSettings(settings.copy(stepsOverlayX = position.x, stepsOverlayY = position.y)) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -125,7 +139,6 @@ private fun PipDragTarget(
         if (frameWidth <= 0f || frameHeight <= 0f) return@BoxWithConstraints
 
         val density = LocalDensity.current
-        val current by rememberUpdatedState(layout)
         Box(
             modifier = Modifier
                 .offset {
@@ -138,21 +151,12 @@ private fun PipDragTarget(
                     width = with(density) { (layout.scale * frameWidth).toDp() },
                     height = with(density) { (layout.scale * frameHeight).toDp() },
                 )
-                .pointerInput(frameWidth, frameHeight) {
-                    // current, а не layout: pointerInput перезапускается только по своим ключам, и
-                    // захваченный layout остался бы позицией на момент начала жеста — врезка
-                    // дёргалась бы обратно на каждом событии вместо накопления сдвига
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        val now = current
-                        onLayoutChange(
-                            now.copy(
-                                offsetX = now.offsetX + drag.x / frameWidth,
-                                offsetY = now.offsetY + drag.y / frameHeight,
-                            ).coerced(),
-                        )
-                    }
-                },
+                .dragged(
+                    frameWidth,
+                    frameHeight,
+                    from = OverlayPoint(layout.offsetX, layout.offsetY),
+                    onMove = { to -> onLayoutChange(layout.copy(offsetX = to.x, offsetY = to.y).coerced()) },
+                ),
             // без .border: обводку врезки рисует сам CameraX (setBorderWidthRatio/setBorderColor
             // в CompositionSettings), поэтому её видят и зрители. Свою рамку рисовать нельзя —
             // она была бы только на экране стримера и разъезжалась бы с эфиром.
@@ -171,7 +175,7 @@ private fun PipDragTarget(
 private fun StepsDragTarget(
     position: OverlayPoint,
     onPositionChange: (OverlayPoint) -> Unit,
-    onDragEnd: (OverlayPoint) -> Unit,
+    onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -181,10 +185,9 @@ private fun StepsDragTarget(
 
         val density = LocalDensity.current
         val scale = OverlayLayout.scale(frameHeight.roundToInt())
-        val current by rememberUpdatedState(position)
-        // хват не меньше 48dp: сама рамка ниже этого, а в неё ещё надо попасть пальцем на ходу.
+        // хват не меньше 64dp: сама рамка ниже этого, а в неё ещё надо попасть пальцем на ходу.
         // Лишнее раздаём поровну на обе стороны, чтобы хват остался по центру рамки
-        val minTouch = with(density) { 48.dp.toPx() }
+        val minTouch = with(density) { 64.dp.toPx() }
         val touchWidth = (StepsBadge.WIDTH * scale).coerceAtLeast(minTouch)
         val touchHeight = (StepsBadge.HEIGHT * scale).coerceAtLeast(minTouch)
         val padX = (touchWidth - StepsBadge.WIDTH * scale) / 2f
@@ -201,28 +204,54 @@ private fun StepsDragTarget(
                     width = with(density) { touchWidth.toDp() },
                     height = with(density) { touchHeight.toDp() },
                 )
-                .pointerInput(frameWidth, frameHeight) {
-                    // current, а не position: pointerInput перезапускается только по своим ключам,
-                    // и захваченная позиция осталась бы той, что была в начале жеста
-                    detectDragGestures(
-                        // в настройки пишем только на отпускании: DataStore отвечает медленнее, чем
-                        // идут события жеста, и сдвиг считался бы от последней записанной позиции
-                        onDragEnd = { onDragEnd(current) },
-                        onDragCancel = { onDragEnd(current) },
-                    ) { change, drag ->
-                        change.consume()
-                        val now = current
-                        onPositionChange(
-                            StepsBadge.coerce(
-                                OverlayPoint(now.x + drag.x / frameWidth, now.y + drag.y / frameHeight),
-                                frameWidth,
-                                frameHeight,
-                            ),
-                        )
-                    }
-                },
+                // в настройки пишем только на отпускании: DataStore отвечает медленнее, чем идут события жеста
+                .dragged(
+                    frameWidth,
+                    frameHeight,
+                    from = position,
+                    onMove = { to -> onPositionChange(StepsBadge.coerce(to, frameWidth, frameHeight)) },
+                    onEnd = onDragEnd,
+                ),
             // без .border: рамку рисует сам оверлей, и её видят зрители. Своя обводка была бы
             // только на экране стримера и разъезжалась бы с эфиром — та же логика, что у врезки PiP
         )
+    }
+}
+
+/**
+ * Ведёт прямоугольник за пальцем; места — в долях кадра.
+ *
+ * Сдвиг копится здесь, а не от места с экрана: событий за кадр бывает несколько, экран успевает лишь за последним, и
+ * рамка отставала бы от пальца. А обработчики берутся свежие: жест живёт дольше одной композиции, и со старыми второе
+ * перетаскивание писало бы в уже выброшенное состояние.
+ */
+@Composable
+private fun Modifier.dragged(
+    frameWidth: Float,
+    frameHeight: Float,
+    from: OverlayPoint,
+    onMove: (OverlayPoint) -> Unit,
+    onEnd: () -> Unit = {},
+): Modifier {
+    val start by rememberUpdatedState(from)
+    val move by rememberUpdatedState(onMove)
+    val end by rememberUpdatedState(onEnd)
+    return pointerInput(frameWidth, frameHeight) {
+        awaitEachGesture {
+            // без порога жеста: здесь нечего путать с нажатием, а с ним рамка трогалась рывком и короткий сдвиг не замечала
+            val finger = awaitFirstDown().id
+            var x = start.x
+            var y = start.y
+            var moved = false
+            drag(finger) { change ->
+                val shift = change.positionChange()
+                change.consume()
+                moved = true
+                x += shift.x / frameWidth
+                y += shift.y / frameHeight
+                move(OverlayPoint(x, y))
+            }
+            if (moved) end()
+        }
     }
 }

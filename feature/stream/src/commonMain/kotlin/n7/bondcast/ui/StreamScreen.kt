@@ -112,8 +112,9 @@ public fun StreamScreen(
     val phase by controller.phase.collectAsState()
     val onAir = phase != StreamPhase.Idle
     val expert = settings?.expertMode == true
-    // без датчика кнопки нет, и выключить счётчик было бы негде
-    val stepsOn = settings?.stepsOverlayEnabled == true && stepsCounter.available
+    val stepsWanted = settings?.stepsOverlayEnabled == true
+    val stepsStatus by stepsCounter.status.collectAsState()
+    val stepsOn = stepsStatus.onAir(stepsWanted)
     // с этими настройками эфир и пойдёт: у новичка числа «Эксперта» не действуют
     val air = settings?.forAir()
 
@@ -128,6 +129,7 @@ public fun StreamScreen(
     KeepScreenOn(true)
     val brightness by mitigations.screenBrightness.collectAsState()
     ScreenBrightness(brightness)
+    if (stepsWanted) StepsSensor(stepsCounter)
     if (settings != null && stepsOn) StepsOnAir(settings, onUpdateSettings, stepsCounter, stepsOverlay, overlayCompositor)
     PanelsBack(panels)
 
@@ -181,7 +183,8 @@ public fun StreamScreen(
             HeatRailButton(heat, mitigations, expert, panels)
             if (settings?.usesObs == true) ObsRailButton(obsController, panels)
             RailButton(stringResource(Res.string.rail_chat), panels.isOpen(Panel.CHAT), { panels.toggle(Panel.CHAT) }) { ChatIcon(color = it) }
-            if (stepsCounter.available) {
+            // без датчика кнопки нет — кроме тех, кто шаги включал: в окне написано, почему их не видно
+            if (stepsCounter.available || stepsWanted) {
                 RailButton(stringResource(Res.string.rail_overlays), panels.isOpen(Panel.OVERLAYS), { panels.toggle(Panel.OVERLAYS) }) {
                     OverlaysIcon(color = it)
                 }
@@ -197,8 +200,8 @@ public fun StreamScreen(
         PanelSlot(panels, Panel.OVERLAYS) {
             OverlaysPanel(expert, panels::close) {
                 StepsOverlaySection(
-                    enabled = stepsOn,
-                    sensorAvailable = stepsCounter.available,
+                    wanted = stepsWanted,
+                    status = stepsStatus,
                     onEnabled = { on -> settings?.let { onUpdateSettings(it.copy(stepsOverlayEnabled = on)) } },
                     // база — сырое показание датчика на момент нажатия, дальше вычитаем её
                     onReset = { settings?.let { onUpdateSettings(it.copy(stepsBaseline = stepsCounter.rawSteps.value)) } },

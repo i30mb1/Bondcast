@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.steps.generated.resources.*
+import n7.bondcast.steps.StepsStatus
 import n7.bondcast.ui.street.ChipShape
 import n7.bondcast.ui.street.StreetOutlineButton
 import n7.bondcast.ui.street.StreetSwitchRow
@@ -32,12 +33,16 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 public fun StepsOverlaySection(
-    enabled: Boolean,
-    sensorAvailable: Boolean,
+    wanted: Boolean,
+    status: StepsStatus,
     onEnabled: (Boolean) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sensorAvailable = status != StepsStatus.NO_SENSOR
+    val enabled = status.switchedOn(wanted)
+    // раз считает, доступ есть: выдать его могли в настройках, мимо нашего запроса
+    val counting = status == StepsStatus.READY
     // включаем, только если человек согласился — иначе рамка висела бы с нулём
     val permission = rememberStepsPermission { allowed -> if (allowed) onEnabled(true) }
 
@@ -67,8 +72,9 @@ public fun StepsOverlaySection(
             text = stringResource(
                 when {
                     !sensorAvailable -> Res.string.steps_no_sensor
+                    status == StepsStatus.NO_ACCESS || (permission.denied && !counting) -> Res.string.steps_denied
                     confirming -> Res.string.steps_reset_confirm
-                    !permission.granted -> Res.string.steps_permission_hint
+                    !permission.granted && !counting -> Res.string.steps_permission_hint
                     enabled -> Res.string.steps_drag_hint
                     else -> Res.string.steps_off_hint
                 },

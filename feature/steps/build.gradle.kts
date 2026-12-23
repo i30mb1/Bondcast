@@ -10,6 +10,9 @@ kotlin {
             implementation(project(":core:logging"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         androidMain.dependencies {
             implementation(libs.core.ktx)
             implementation(libs.activity.compose)

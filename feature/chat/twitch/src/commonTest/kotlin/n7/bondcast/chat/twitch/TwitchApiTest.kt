@@ -109,9 +109,9 @@ class TwitchApiTest {
             put("user_id", "42")
         }
 
-        val ok = api.createEventSubSubscription("tok", "channel.chat.message", "1", condition, "sess")
+        val code = api.createEventSubSubscription("tok", "channel.chat.message", "1", condition, "sess")
 
-        assertEquals(true, ok)
+        assertEquals(202, code)
         val request = requests.single()
         assertEquals("https://api.twitch.tv/helix/eventsub/subscriptions", request.url.toString())
         assertEquals("Bearer tok", request.headers[HttpHeaders.Authorization])
