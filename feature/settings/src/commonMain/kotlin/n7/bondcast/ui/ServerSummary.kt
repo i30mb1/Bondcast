@@ -12,6 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +85,7 @@ internal fun ServerSummaryRow(settings: StreamSettings, telemetry: TelemetryCont
         delay(TYPING_PAUSE_MS)
         result = telemetry.check(settings)
     }
-    LaunchedEffect(summary) {
+    SideEffect(summary) {
         onRetryVisible(if (summary.failed) ({ attempt++ }) else null)
     }
 

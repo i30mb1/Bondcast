@@ -22,7 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +93,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         requiredPermissions
     }
 
-    LaunchedEffect(Unit) {
+    SideEffect(Unit) {
         if (!granted) launcher.launch(allPermissions)
     }
 
@@ -111,7 +111,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     // настройки удобнее крутить в портрете, стрим живёт в ландшафте (манифест: sensorLandscape).
     // Единственное место, которое просит поворот — экран сам его больше не лочит, иначе при переходе
     // между режимами был виден рывок туда-сюда.
-    LaunchedEffect(showSettings, onboarding) {
+    SideEffect(showSettings, onboarding) {
         (context as? Activity)?.requestedOrientation = if (showSettings || onboarding) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
@@ -119,7 +119,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         }
     }
 
-    LaunchedEffect(autostart) {
+    SideEffect(autostart) {
         if (autostart && !graph.streamController.isSessionActive) {
             graph.streamController.start()
         }
@@ -133,7 +133,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         TwitchAuthState.LoggedOut -> stringResource(R.string.app_twitch_logged_out)
     }
     // на этапе кода откроем страницу активации в браузере
-    LaunchedEffect(twitchAuth) {
+    SideEffect(twitchAuth) {
         val auth = twitchAuth
         if (auth is TwitchAuthState.AwaitingCode) {
             runCatching {
@@ -147,7 +147,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
 
     // опрос «кто в чате» живёт, пока залогинены — канал берём из настроек, как и сам чат
     val twitchViewers by graph.twitchChat.viewers.state.collectAsState()
-    LaunchedEffect(twitchAuth, settings?.chatChannel) {
+    SideEffect(twitchAuth, settings?.chatChannel) {
         graph.twitchChat.viewers.setActive(twitchAuth is TwitchAuthState.LoggedIn, settings?.chatChannel.orEmpty())
     }
 

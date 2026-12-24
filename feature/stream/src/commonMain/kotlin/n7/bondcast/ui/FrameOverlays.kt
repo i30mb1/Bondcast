@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -76,7 +79,7 @@ internal fun StepsOnAir(
             if (raw > 0 && StepsMath.baselineStale(raw, current.stepsBaseline)) update(current.copy(stepsBaseline = 0))
         }
     }
-    LaunchedEffect(settings.stepsOverlayX, settings.stepsOverlayY) { overlay.position = settings.stepsPosition }
+    SideEffect(settings.stepsOverlayX, settings.stepsOverlayY) { overlay.position = settings.stepsPosition }
 }
 
 private val StreamSettings.stepsPosition: OverlayPoint
@@ -101,20 +104,20 @@ internal fun FrameHandles(
             if (steps != null && settings != null) {
                 // пока палец ведёт рамку, место живёт в памяти, а в настройки уходит один раз — на отпускании: они отвечают
                 // медленнее, чем идут события жеста
-                var position by remember(settings.stepsOverlayX, settings.stepsOverlayY) { mutableStateOf(settings.stepsPosition) }
+                val position = remember(settings.stepsOverlayX, settings.stepsOverlayY) { mutableStateOf(settings.stepsPosition) }
                 StepsDragTarget(
-                    position = position,
+                    position = { position.value },
                     onPositionChange = { moved ->
-                        position = moved
+                        position.value = moved
                         steps.position = moved
                     },
-                    onDragEnd = { onUpdateSettings(settings.copy(stepsOverlayX = position.x, stepsOverlayY = position.y)) },
+                    onDragEnd = { onUpdateSettings(settings.copy(stepsOverlayX = position.value.x, stepsOverlayY = position.value.y)) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
             if (pip) {
-                val layout by host.pipLayout.collectAsState()
-                PipDragTarget(layout, host::setPipLayout, Modifier.fillMaxSize())
+                val layout = host.pipLayout.collectAsState()
+                PipDragTarget({ layout.value }, host::setPipLayout, Modifier.fillMaxSize())
             }
         }
     }
@@ -126,10 +129,12 @@ internal fun FrameHandles(
  * Саму картинку врезки рисует CameraX (композиция двух камер идёт в один поток), поэтому здесь
  * только рамка-хват и жест. Координаты — доли кадра: превью вписано в соотношение эфира, так что
  * доля на экране равна доле в эфире, и врезка встаёт у зрителей ровно туда же.
+ *
+ * @param layout лямбдой: место меняется на каждое движение пальца, и читать его надо при раскладке, а не в композиции
  */
 @Composable
 private fun PipDragTarget(
-    layout: PipLayout,
+    layout: () -> PipLayout,
     onLayoutChange: (PipLayout) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -138,24 +143,22 @@ private fun PipDragTarget(
         val frameHeight = constraints.maxHeight.toFloat()
         if (frameWidth <= 0f || frameHeight <= 0f) return@BoxWithConstraints
 
-        val density = LocalDensity.current
         Box(
             modifier = Modifier
                 .offset {
-                    IntOffset(
-                        (layout.offsetX * frameWidth).roundToInt(),
-                        (layout.offsetY * frameHeight).roundToInt(),
-                    )
+                    val place = layout()
+                    IntOffset((place.offsetX * frameWidth).roundToInt(), (place.offsetY * frameHeight).roundToInt())
                 }
-                .size(
-                    width = with(density) { (layout.scale * frameWidth).toDp() },
-                    height = with(density) { (layout.scale * frameHeight).toDp() },
-                )
+                .layout { measurable, _ ->
+                    val scale = layout().scale
+                    val area = measurable.measure(Constraints.fixed((scale * frameWidth).roundToInt(), (scale * frameHeight).roundToInt()))
+                    layout(area.width, area.height) { area.place(0, 0) }
+                }
                 .dragged(
                     frameWidth,
                     frameHeight,
-                    from = OverlayPoint(layout.offsetX, layout.offsetY),
-                    onMove = { to -> onLayoutChange(layout.copy(offsetX = to.x, offsetY = to.y).coerced()) },
+                    from = { layout().let { OverlayPoint(it.offsetX, it.offsetY) } },
+                    onMove = { to -> onLayoutChange(layout().copy(offsetX = to.x, offsetY = to.y).coerced()) },
                 ),
             // без .border: обводку врезки рисует сам CameraX (setBorderWidthRatio/setBorderColor
             // в CompositionSettings), поэтому её видят и зрители. Свою рамку рисовать нельзя —
@@ -170,10 +173,12 @@ private fun PipDragTarget(
  * Саму рамку рисует [StepsOverlay] в кадр (её видно и в превью, потому что оверлей-эффект
  * стоит на обоих выходах CameraX), здесь только хват под палец. Размер хвата считается по высоте
  * кадра — тем же способом, что и размер рамки в эфире, иначе они разъехались бы на не-1080p.
+ *
+ * @param position лямбдой — по той же причине, что и место врезки в [PipDragTarget]
  */
 @Composable
 private fun StepsDragTarget(
-    position: OverlayPoint,
+    position: () -> OverlayPoint,
     onPositionChange: (OverlayPoint) -> Unit,
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
@@ -195,10 +200,8 @@ private fun StepsDragTarget(
         Box(
             modifier = Modifier
                 .offset {
-                    IntOffset(
-                        (position.x * frameWidth - padX).roundToInt(),
-                        (position.y * frameHeight - padY).roundToInt(),
-                    )
+                    val place = position()
+                    IntOffset((place.x * frameWidth - padX).roundToInt(), (place.y * frameHeight - padY).roundToInt())
                 }
                 .size(
                     width = with(density) { touchWidth.toDp() },
@@ -229,7 +232,7 @@ private fun StepsDragTarget(
 private fun Modifier.dragged(
     frameWidth: Float,
     frameHeight: Float,
-    from: OverlayPoint,
+    from: () -> OverlayPoint,
     onMove: (OverlayPoint) -> Unit,
     onEnd: () -> Unit = {},
 ): Modifier {
@@ -240,8 +243,9 @@ private fun Modifier.dragged(
         awaitEachGesture {
             // без порога жеста: здесь нечего путать с нажатием, а с ним рамка трогалась рывком и короткий сдвиг не замечала
             val finger = awaitFirstDown().id
-            var x = start.x
-            var y = start.y
+            val place = start()
+            var x = place.x
+            var y = place.y
             var moved = false
             drag(finger) { change ->
                 val shift = change.positionChange()

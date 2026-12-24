@@ -44,7 +44,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -174,10 +175,8 @@ public fun StreetStatCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    // если подсказке некуда встать снизу — она уедет вправо, и указывать должна не на «i»,
-    // а на строку значения (оно и меняется) — для этого запоминаем обе точки в координатах окна
-    var iconCenterY by remember { mutableFloatStateOf(0f) }
-    var valueCenterY by remember { mutableFloatStateOf(0f) }
+    val anchors = remember { StatAnchors() }
+    var valueOffsetPx by remember { mutableFloatStateOf(0f) }
     Column(
         modifier = modifier
             .clip(StreetShape)
@@ -187,7 +186,10 @@ public fun StreetStatCard(
                     Modifier.clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = { expanded = !expanded },
+                        onClick = {
+                            valueOffsetPx = anchors.valueBelowIconPx()
+                            expanded = !expanded
+                        },
                     )
                 } else {
                     Modifier
@@ -199,17 +201,13 @@ public fun StreetStatCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = label.upper(), style = streetLabel, color = labelColor, modifier = Modifier.weight(1f))
             if (info != null) {
-                Box(
-                    modifier = Modifier.onGloballyPositioned {
-                        iconCenterY = it.positionInRoot().y + it.size.height / 2f
-                    },
-                ) {
+                Box(modifier = Modifier.onPlaced { anchors.icon = it }) {
                     InfoIcon(color = labelColor, modifier = Modifier.size(InfoIconSize))
                     if (expanded) {
                         StreetTooltip(
                             text = info,
                             onDismissRequest = { expanded = false },
-                            valueAnchorOffsetPx = valueCenterY - iconCenterY,
+                            valueAnchorOffsetPx = valueOffsetPx,
                         )
                     }
                 }
@@ -217,13 +215,7 @@ public fun StreetStatCard(
         }
         Row(
             verticalAlignment = Alignment.Bottom,
-            modifier = if (info != null) {
-                Modifier.onGloballyPositioned {
-                    valueCenterY = it.positionInRoot().y + it.size.height / 2f
-                }
-            } else {
-                Modifier
-            },
+            modifier = if (info != null) Modifier.onPlaced { anchors.value = it } else Modifier,
         ) {
             Text(text = value, style = streetValue.copy(fontSize = valueFontSize), color = DiscordColors.textPrimary)
             if (unit != null) {
@@ -240,6 +232,26 @@ public fun StreetStatCard(
             Text(text = sub, style = streetUnit, color = DiscordColors.textMuted)
         }
     }
+}
+
+/**
+ * Где в карточке значок «i» и строка значения. Если подсказке некуда встать снизу, она уедет вправо, и указывать должна не на
+ * «i», а на значение: оно и меняется.
+ *
+ * Места спрашиваем в момент нажатия, а не следим за ними: карточек в окне десяток, и при прокрутке каждая отвечала бы на
+ * каждый кадр.
+ */
+private class StatAnchors {
+    var icon: LayoutCoordinates? = null
+    var value: LayoutCoordinates? = null
+
+    fun valueBelowIconPx(): Float {
+        val from = icon?.takeIf { it.isAttached } ?: return 0f
+        val to = value?.takeIf { it.isAttached } ?: return 0f
+        return to.centerY() - from.centerY()
+    }
+
+    private fun LayoutCoordinates.centerY(): Float = positionInRoot().y + size.height / 2f
 }
 
 /** Заголовок секции панели с опциональной подсказкой. */
@@ -426,7 +438,11 @@ public fun StreetTooltip(
     }
 }
 
-/** Окно настроек поверх эфира: по высоте содержимого, длинное прокручивается. */
+/**
+ * Окно настроек поверх эфира: по высоте содержимого, длинное прокручивается.
+ *
+ * @param scrollable false — прокрутка у содержимого своя: ленивый список внутри прокручиваемой колонки не живёт.
+ */
 @Composable
 public fun StreetPanelScaffold(
     title: String,
@@ -434,6 +450,7 @@ public fun StreetPanelScaffold(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     info: String? = null,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -468,7 +485,7 @@ public fun StreetPanelScaffold(
             // weight ограничивает высоту, иначе verticalScroll не прокручивает, а обрезает
             modifier = Modifier
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             content()

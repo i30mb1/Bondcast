@@ -13,6 +13,7 @@ import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +75,7 @@ internal actual fun QrCamera(
             .onFailure { currentOnFailed(true) }
     }
 
-    LaunchedEffect(camera, torchOn) {
+    SideEffect(camera, torchOn) {
         runCatching { camera?.cameraControl?.enableTorch(torchOn) }
     }
 

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -138,6 +139,8 @@ private fun DemoApp(graph: DemoGraph) {
     val settings by graph.settings.settings.collectAsState(initial = null)
     val scene = graph.scene
     val scope = rememberCoroutineScope()
+    // Twitch отдаёт до тысячи имён: с --ei viewers 1000 видно, как открывается окно на большом канале
+    val viewerNames = remember { List(scene.viewers.coerceIn(0, MAX_NAMES)) { "viewer_$it" } }
     var showSettings by rememberSaveable { mutableStateOf(scene.openSettings) }
     if (scene.trace) {
         LaunchedEffect(Unit) {
@@ -180,7 +183,7 @@ private fun DemoApp(graph: DemoGraph) {
             onTwitchLogin = {},
             onTwitchLogout = {},
             twitchViewerCount = scene.viewers.takeIf { it > 0 },
-            twitchViewerNames = listOf("kvadrat", "lena_k", "toxa99"),
+            twitchViewerNames = viewerNames,
             cameraHost = graph.camera,
             serverTrouble = scene.trouble?.let { ServerTrouble.valueOf(it) },
         )
@@ -188,3 +191,4 @@ private fun DemoApp(graph: DemoGraph) {
 }
 
 private const val WARM_UP_MS = 20_000L
+private const val MAX_NAMES = 1_000

@@ -12,7 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +59,7 @@ internal fun TwitchAccount(
     }
 
     // ключ тянем сам, как только человек вошёл — ручная кнопка нужна только если это не сработало
-    LaunchedEffect(loggedIn) {
+    SideEffect(loggedIn) {
         if (loggedIn && form.twitchStreamKey.isBlank()) fetchKey()
     }
 

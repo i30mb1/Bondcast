@@ -59,7 +59,8 @@ public fun ChatOverlay(
     Layout(
         modifier = modifier.clipToBounds(),
         content = {
-            messages.forEach { message ->
+            // эксперт хранит до двухсот сообщений, а на кадр влезает полтора десятка: остальные не создаём
+            messages.takeLast(MAX_ON_FRAME).forEach { message ->
                 key(message.id) { ChatMessageRow(message, showNicknames, showBadges, fontSizeSp, opacityPercent) }
             }
         },
@@ -175,6 +176,9 @@ internal fun chatLine(
 }
 
 private val GAP = 4.dp
+
+/** С запасом: самым мелким шрифтом в полосу чата влезает 15 однострочных сообщений. */
+private const val MAX_ON_FRAME = 30
 
 // ниже неё сообщения не гаснут совсем — остаются читаемыми у самого верха
 private const val FADE_MIN_ALPHA = 0.15f

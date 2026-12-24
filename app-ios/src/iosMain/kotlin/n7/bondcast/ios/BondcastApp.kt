@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,13 +112,13 @@ private fun App(graph: AppContainer) {
     }
     // вход в Twitch — по коду устройства: страницу активации открываем в Safari, код на экране
     val uriHandler = LocalUriHandler.current
-    LaunchedEffect(twitchAuth) {
+    SideEffect(twitchAuth) {
         val auth = twitchAuth
         if (auth is TwitchAuthState.AwaitingCode) runCatching { uriHandler.openUri(auth.verificationUri) }
     }
 
     val twitchViewers by graph.twitchChat.viewers.state.collectAsState()
-    LaunchedEffect(twitchAuth, settings?.chatChannel) {
+    SideEffect(twitchAuth, settings?.chatChannel) {
         graph.twitchChat.viewers.setActive(twitchAuth is TwitchAuthState.LoggedIn, settings?.chatChannel.orEmpty())
     }
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.shareIn
 import n7.bondcast.DiscordColors
@@ -140,32 +141,38 @@ public fun StreamScreen(
             FrameHandles(aspect, cameraHost, stepsOverlay.takeIf { stepsOn }, settings, onUpdateSettings)
         }
 
-        var goLiveWidth by remember { mutableIntStateOf(0) }
-        if (settings?.chatEnabled == true) ChatOnAir(chatController, settings.forChat(), with(LocalDensity.current) { goLiveWidth.toDp() })
-
         val missing = settings?.missingDestination
         var refused by rememberSaveable { mutableStateOf(false) }
         val airSince by controller.airSinceEpochMs.collectAsState()
-        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
-
-        GoLiveButton(
-            streaming = onAir,
-            onClick = {
-                when {
-                    onAir -> controller.stop()
-                    missing == null -> controller.start()
-                    else -> {
-                        refused = true
-                        panels.close()
+        Box(Modifier.fillMaxSize()) {
+            // Кнопка первой, хотя лежит выше всех: чат встаёт сбоку от неё, и к его раскладке ширина уже известна. Иначе первый
+            // кадр чат рисовал бы не на своём месте.
+            var goLiveWidth by remember { mutableIntStateOf(0) }
+            GoLiveButton(
+                streaming = onAir,
+                onClick = {
+                    when {
+                        onAir -> controller.stop()
+                        missing == null -> controller.start()
+                        else -> {
+                            refused = true
+                            panels.close()
+                        }
                     }
-                }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom = 20.dp)
-                .onSizeChanged { goLiveWidth = it.width },
-        )
+                },
+                modifier = Modifier
+                    .zIndex(1f)
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(bottom = 20.dp)
+                    .onSizeChanged { goLiveWidth = it.width },
+            )
+            if (settings?.chatEnabled == true) {
+                val density = LocalDensity.current
+                ChatOnAir(chatController, settings.forChat(), goLiveWidth = { with(density) { goLiveWidth.toDp() } })
+            }
+            Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
+        }
 
         Rail(
             Modifier

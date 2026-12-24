@@ -26,9 +26,11 @@ import n7.bondcast.ui.components.ChatOverlay
  * Чат на кадре: под наклейкой статуса и сбоку от кнопки эфира. На узком экране сбоку места нет — тогда над кнопкой.
  *
  * Сообщения собираем здесь: каждое новое касается только этого куска экрана.
+ *
+ * @param goLiveWidth ширина кнопки эфира; читается при раскладке, когда кнопка уже измерена
  */
 @Composable
-internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWidth: Dp) {
+internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWidth: () -> Dp) {
     DisposableEffect(chat) {
         chat.setActive(true)
         onDispose { chat.setActive(false) }
@@ -38,7 +40,7 @@ internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWid
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, top = 66.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
-        val beside = (maxWidth + 16.dp - goLiveWidth) / 2 - 16.dp - GAP
+        val beside = (maxWidth + 16.dp - goLiveWidth()) / 2 - 16.dp - GAP
         val fits = beside >= MIN_WIDTH
         ChatOverlay(
             messages = messages,

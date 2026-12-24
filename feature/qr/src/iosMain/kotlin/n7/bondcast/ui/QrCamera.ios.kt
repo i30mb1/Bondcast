@@ -3,6 +3,7 @@ package n7.bondcast.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,7 +71,7 @@ internal actual fun QrCamera(
     LaunchedEffect(scanner) {
         scanner.open(onReady = { currentOnReady(it) }, onFailed = { currentOnFailed(it) })
     }
-    LaunchedEffect(scanner, torchOn) { scanner.setTorch(torchOn) }
+    SideEffect(scanner, torchOn) { scanner.setTorch(torchOn) }
     DisposableEffect(scanner) { onDispose { scanner.close() } }
 
     if (visible) {

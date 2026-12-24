@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,7 +89,7 @@ internal fun LocalNetworkGate(access: LocalNetworkAccess, wanted: Boolean, neede
     var denied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(wanted, needed) { denied = wanted && !access.request() && needed }
     var later by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(onAir) { if (!onAir) later = false }
+    SideEffect(onAir) { if (!onAir) later = false }
     val close = {
         denied = false
         if (onAir) later = true

@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -62,6 +63,18 @@ internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
     override fun Preview(cameraId: String?, aspectRatio: Float, gesturesEnabled: Boolean, modifier: Modifier) {
         Box(modifier, contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.aspectRatio(aspectRatio).street()) {
+                val pip by pipWanted.collectAsState()
+                if (pip) {
+                    // настоящую врезку тоже рисует камера: здесь только место, чтобы было видно, идёт ли она за пальцем
+                    val place by pipLayout.collectAsState()
+                    Box(
+                        Modifier
+                            .offset(maxWidth * place.offsetX, maxHeight * place.offsetY)
+                            .size(maxWidth * place.scale, maxHeight * place.scale)
+                            .background(Color(0xFF2F3A4E))
+                            .border(2.dp, Color.White),
+                    )
+                }
                 if (overlay != null) {
                     // настоящую рамку рисует камера прямо в кадр, здесь — такая же поверх картинки
                     val badge by produceState(overlay.steps to overlay.position, overlay) {

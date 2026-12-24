@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,8 +43,8 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 internal fun HeatRailButton(states: Flow<ThermalState>, mitigations: ThermalMitigations, expert: Boolean, panels: PanelManager) {
-    // датчик отвечает каждую секунду, а кнопке важна только граница
-    val alert by remember(states) { states.map { it.alert }.distinctUntilChanged() }.collectAsState(HeatAlert.NONE)
+    // датчик отвечает раз в несколько секунд, а кнопке важна только граница; в свёрнутом приложении не спрашиваем вовсе
+    val alert by remember(states) { states.map { it.alert }.distinctUntilChanged() }.collectAsStateWithLifecycle(HeatAlert.NONE)
     val brightness by mitigations.screenBrightness.collectAsState()
     var recent by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(alert) {
@@ -80,7 +81,7 @@ internal fun HeatRailButton(states: Flow<ThermalState>, mitigations: ThermalMiti
 
 @Composable
 internal fun HeatPanelHost(states: Flow<ThermalState>, mitigations: ThermalMitigations, expert: Boolean, panels: PanelManager) {
-    val state by states.collectAsState(ThermalState.UNKNOWN)
+    val state by states.collectAsStateWithLifecycle(ThermalState.UNKNOWN)
     val brightness by mitigations.screenBrightness.collectAsState()
     val preview by mitigations.previewEnabled.collectAsState()
     ThermalPanel(

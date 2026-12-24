@@ -6,7 +6,7 @@ import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
@@ -14,8 +14,8 @@ import androidx.compose.ui.platform.LocalContext
 public actual fun ScreenBrightness(brightness: Float?) {
     val context = LocalContext.current
     val window = remember(context) { context.findActivity()?.window }
-    LaunchedEffect(brightness, window) {
-        val target = window ?: return@LaunchedEffect
+    SideEffect(brightness, window) {
+        val target = window ?: return@SideEffect
         target.attributes = target.attributes.apply {
             screenBrightness = brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }

@@ -1,7 +1,7 @@
 package n7.bondcast.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,9 +42,9 @@ internal fun rememberCameraTuning(): CameraTuning = rememberSaveable(
 internal fun CameraTuningEffects(host: CameraHost, tuning: CameraTuning) {
     val capabilities by host.capabilities.collectAsState()
     if (!capabilities.ready) return
-    LaunchedEffect(capabilities.generation, tuning.locked) { host.setAeAwbLock(tuning.locked) }
-    LaunchedEffect(capabilities.generation, tuning.night) { host.setLowLightBoost(tuning.night) }
-    LaunchedEffect(capabilities.generation, tuning.exposure) {
+    SideEffect(capabilities.generation, tuning.locked) { host.setAeAwbLock(tuning.locked) }
+    SideEffect(capabilities.generation, tuning.night) { host.setLowLightBoost(tuning.night) }
+    SideEffect(capabilities.generation, tuning.exposure) {
         host.setExposureIndex(tuning.exposure.coerceIn(capabilities.exposureRange))
     }
 }
