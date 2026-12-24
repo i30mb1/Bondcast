@@ -34,12 +34,14 @@ public fun stage(context: Context): Stage {
     )
 }
 
+/** @param messages кто показывает и читает то, что зритель написал к заказу. */
 public fun memeController(
     context: Context,
     settings: SettingsRepository,
     homeRoute: HomeRoute,
     overlays: OverlayCompositor,
     stage: Stage,
+    messages: ViewerMessages,
     faces: FaceStage? = null,
 ): MemeController {
     val app = context.applicationContext
@@ -66,6 +68,7 @@ public fun memeController(
         library = { rewards -> MemeLibrary(scope, files, api, Dispatchers.IO, { settings.settings.first().memeServer() }, rewards) },
         queue = { volume, tell -> MemeQueue(stage.line, player, volume, tell = tell) },
         player = player,
+        messages = messages,
     )
 }
 

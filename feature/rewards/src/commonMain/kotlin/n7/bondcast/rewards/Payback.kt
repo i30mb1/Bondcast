@@ -19,7 +19,7 @@ import kotlin.time.Duration.Companion.seconds
  * Меняет заказы на Twitch: возвращает баллы, закрывает сыгранное и находит пропущенное. Возврат сначала записан на диск и
  * только потом отправлен: убей систему приложение посередине, при запуске он продолжится, а мем не сыграет.
  *
- * @param play отдать заказ мемам.
+ * @param play отдать мемам заказ и то, что зритель к нему написал.
  */
 internal class Payback(
     private val journal: OrderJournal,
@@ -27,7 +27,7 @@ internal class Payback(
     private val twitch: TwitchRewards,
     private val memes: MemeController,
     private val now: () -> Long,
-    private val play: (Order) -> Unit,
+    private val play: (Order, text: String) -> Unit,
 ) {
     /** Команда панели и само приложение не должны взяться за один заказ разом. */
     private val turn = Mutex()
@@ -121,7 +121,7 @@ internal class Payback(
             when (val reply = twitch.openOrders(reward.id)) {
                 is TwitchReply.Done -> {
                     if (twitch.channel.value?.id != channel) return true
-                    reply.value.forEach { missed(it.toOrder(reward, channel)) }
+                    reply.value.forEach { missed(it.toOrder(reward, channel), it.text) }
                     // ждали мема, а у Twitch уже закрыты: кто-то решил это без нас
                     val gone = waited - reply.value.mapTo(HashSet()) { it.id }
                     if (gone.isNotEmpty()) isFine = askStatus(reward.id, gone) && isFine
@@ -136,12 +136,12 @@ internal class Payback(
     /** Ждёт с прошлого запуска: мемы о нём уже не помнят. */
     private val Order.isForgotten get() = state == OrderState.WAITING && plan == Plan.NONE && !journal.isGiven(id)
 
-    private fun missed(order: Order) {
+    private fun missed(order: Order, text: String) {
         val known = journal[order.id]
         // пришёл, когда мема у награды не было: его ждёт сам стример
         if (known != null && !(known.isForgotten && known.isMeme)) return
         Log.i(TAG, "«${order.title}»: заказ пропустили, ему ${(now() - order.at) / 1000} с")
-        if (now() - order.at <= FRESH_MS) play(known ?: order) else journal.late(order)
+        if (now() - order.at <= FRESH_MS) play(known ?: order, text) else journal.late(order)
     }
 
     private fun TwitchRedemption.toOrder(reward: TwitchReward, channel: String) = Order(

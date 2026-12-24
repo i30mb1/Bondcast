@@ -18,6 +18,7 @@ import n7.bondcast.settings.StreamSettings
  * Сводит библиотеку, очередь и настройки. Всё состояние живёт в одном потоке [scope], поэтому замков нет.
  *
  * @param scope с SupervisorJob и диспетчером, который выполняет по одной задаче за раз и по порядку.
+ * @param messages кто показывает и читает то, что зритель написал к заказу.
  */
 internal class MemeControllerImpl(
     private val scope: CoroutineScope,
@@ -25,6 +26,7 @@ internal class MemeControllerImpl(
     private val library: (rewards: () -> List<RewardInfo>?) -> MemeLibrary,
     private val queue: (volume: () -> Float, tell: (RewardOrder, MemeFate) -> Unit) -> MemeQueue,
     private val player: MemePlayer,
+    private val messages: ViewerMessages,
 ) : MemeController {
 
     private val current = MutableStateFlow(MemesState())
@@ -37,6 +39,9 @@ internal class MemeControllerImpl(
     private var known = StreamSettings()
     private var rewards: List<RewardInfo>? = null
     private var air = AirState.OFF
+
+    /** Кого читать вслух, по последним словам панели; null — она об этом ещё не говорила, верим списку мемов. */
+    private var spoken: Set<String>? = null
     private val memes = library { rewards }
     private val line = queue({ known.memesVolume }, ::tell)
 
@@ -60,7 +65,9 @@ internal class MemeControllerImpl(
     }
 
     override fun order(order: RewardOrder) = act {
-        if (known.memesEnabled) line.order(order, find(order.rewardId)) else tell(order, MemeFate.STOPPED)
+        val meme = find(order.rewardId, order.rewardTitle)
+        val message = if (meme?.speak == true) messages.of(order.userName, order.text) else null
+        if (known.memesEnabled) line.order(order, meme, message) else tell(order, MemeFate.STOPPED)
     }
 
     override suspend fun withdraw(orderId: String): Boolean = scope.async { line.withdraw(orderId) }.await()
@@ -80,10 +87,18 @@ internal class MemeControllerImpl(
 
     override fun refresh(allowMetered: Boolean) = act { update(allowMetered) }
 
-    override fun tryOut(rewardId: String) = act { find(rewardId)?.let(line::probe) }
+    override fun speak(rewardIds: Set<String>) = act { spoken = rewardIds }
 
+    override fun tryOut(rewardId: String) {
+        scope.launch {
+            val meme = find(rewardId) ?: return@launch
+            line.probe(meme, if (meme.speak) messages.sample() else null)
+        }
+    }
+
+    /** Выбирают общее место, поэтому лучше тот мем, который на нём и встанет. */
     override suspend fun sample(): ByteArray? =
-        memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full }?.let { player.firstFrame(it) }
+        memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full || it.place != null }?.let { player.firstFrame(it) }
 
     override fun skip() = act { line.skip() }
 
@@ -109,7 +124,15 @@ internal class MemeControllerImpl(
 
     private fun warmUp() = player.keepReady(known.memesEnabled && air != AirState.OFF && memes.content.value.memes.isNotEmpty())
 
-    private fun find(rewardId: String): Meme? = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+    private fun find(rewardId: String, title: String = ""): Meme? {
+        val meme = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+        val isAloud = rewardId in (spoken ?: return meme)
+        return when {
+            meme == null -> if (isAloud) Meme(rewardId, title, durationMs = 0, gainDb = 0f, sound = null, frames = null, speak = true) else null
+            meme.isOnlySpeech && !isAloud -> null
+            else -> meme.copy(speak = isAloud)
+        }
+    }
 
     private fun tell(order: RewardOrder, fate: MemeFate) {
         fates.tryEmit(MemeOutcome(order.id, order.rewardId, fate))

@@ -13,6 +13,7 @@ const MAX_RESULTS = 200;
 const MAX_TITLE = 200;
 const MAX_PROMPT = 500;
 const MAX_NAME = 100;
+const MIN_SIZE = 0.1; // MemePlace.MIN_SIZE на телефоне
 
 const isId = (s) => typeof s === 'string' && ID_RE.test(s);
 
@@ -45,9 +46,17 @@ function parseChannel(raw) {
   return isObject(raw) && isId(raw.id) && isText(raw.login, MAX_NAME) ? { id: raw.id, login: raw.login } : undefined;
 }
 
+// Общее место мемов в кадре. Прежние версии приложения его не присылают.
+function parsePlace(raw) {
+  if (raw === undefined || raw === null) return null;
+  const isWithin = (n, min) => typeof n === 'number' && n >= min && n <= 1;
+  return isObject(raw) && isWithin(raw.x, 0) && isWithin(raw.y, 0) && isWithin(raw.size, MIN_SIZE) ? { x: raw.x, y: raw.y, size: raw.size } : undefined;
+}
+
 const parseTold = (raw) => ({
   access: ACCESS.includes(raw.access) ? raw.access : undefined,
   channel: parseChannel(raw.channel),
+  place: parsePlace(raw.place),
   rewards: raw.rewards === null ? null : parseAll(raw.rewards, MAX_REWARDS, parseReward),
   orders: parseAll(raw.orders, MAX_ORDERS, parseOrder),
   results: parseAll(raw.results, MAX_RESULTS, parseResult(parseMade)),

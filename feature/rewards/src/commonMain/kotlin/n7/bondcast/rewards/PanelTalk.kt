@@ -20,8 +20,9 @@ import n7.bondcast.memes.MemeServer
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
+import n7.bondcast.settings.MemePlace
 
-/** Что телефон рассказывает панели. @param rewards null — список неизвестен. */
+/** Что телефон рассказывает панели. @param rewards null — список неизвестен. @param place общее место мемов в кадре. */
 internal data class Told(
     val device: String,
     val air: Boolean,
@@ -29,14 +30,22 @@ internal data class Told(
     val channel: TwitchChannel?,
     val rewards: List<TwitchReward>?,
     val orders: List<Order>,
+    val place: MemePlace,
 )
 
 internal sealed interface PanelReply {
     /**
      * @param bound награды с мемом. @param played заказы, сыгранные другими телефонами.
      * @param library какая библиотека мемов готова; null — ещё готовится.
+     * @param speak у каких наград читать сообщение вслух; null — панель этого ещё не умеет.
      */
-    data class Ready(val commands: List<JsonObject>, val bound: Set<String>, val played: Set<String>, val library: String? = null) : PanelReply
+    data class Ready(
+        val commands: List<JsonObject>,
+        val bound: Set<String>,
+        val played: Set<String>,
+        val library: String? = null,
+        val speak: Set<String>? = null,
+    ) : PanelReply
     data class Trouble(val cause: String) : PanelReply
 }
 
@@ -109,6 +118,12 @@ internal object PanelJson {
                 TwitchAccess.LOGGED_OUT -> "logged_out"
             },
         )
+        val place = told.place
+        if (listOf(place.x, place.y, place.size).all { it.isFinite() }) putJsonObject("place") {
+            put("x", place.x.coerceIn(0f, 1f))
+            put("y", place.y.coerceIn(0f, 1f))
+            put("size", place.size.coerceIn(MemePlace.MIN_SIZE, 1f))
+        }
         val channel = told.channel
         if (channel == null) put("channel", JsonNull) else putJsonObject("channel") {
             put("id", channel.id)
@@ -158,6 +173,7 @@ internal object PanelJson {
                 bound = json.strings("bound"),
                 played = json.strings("played"),
                 library = json.text("library"),
+                speak = if ("speak" in json) json.strings("speak") else null,
             )
             "panel" -> PanelReply.Trouble("за сервером молчит")
             else -> PanelReply.Trouble("состояние $state")

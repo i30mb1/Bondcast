@@ -94,7 +94,8 @@ https://claude.ai/artifact/5HJ7E61WWUSKhwKVJred63. Как устроены ме�
 
 ### Озвучить текст (просьба друга, 24.12.2026)
 
-**Голос готов** — модуль `feature/voice` на телефоне и `voice-worker` на компьютере ([voice.md](voice.md)). Осталась сама награда.
+**Голос готов** — модуль `feature/voice` на телефоне и `voice-worker` на компьютере ([voice.md](voice.md)). **Награда сделана** 24.12.2026:
+[memes.md](memes.md#озвучить-текст), осталась живая проверка.
 
 Голос самого телефона: Android `TextToSpeech.synthesizeToFile`, iPhone `AVSpeechSynthesizer.write` (образец — Moblin, MIT). Дальше та же очередь и динамик.
 Текст зрителя Twitch присылает в `user_input`, сейчас `TwitchRewardsImpl` его не читает.

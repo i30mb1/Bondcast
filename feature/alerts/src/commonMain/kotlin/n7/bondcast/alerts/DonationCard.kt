@@ -5,7 +5,7 @@ import n7.bondcast.overlay.WHITE
 import n7.bondcast.overlay.argb
 import kotlin.math.ceil
 
-/** Что написано на карточке: всё уже очищено и переведено. @param note вместо сообщения, приглушённо: донат голосовой. */
+/** Что написано на карточке: всё уже очищено и переведено. @param amount пусто — сообщение за баллы. @param note вместо сообщения, приглушённо: донат голосовой. */
 internal data class CardText(val name: String, val amount: String, val message: String, val note: String = "")
 
 /** Строка на карточке. [center] — середина по горизонтали, [baseline] — на чём стоят буквы. */
@@ -82,7 +82,8 @@ internal class DonationCard private constructor(private val scale: Float, val wi
             val sheet = Sheet(scale, measure)
             val isOneRow = sheet.widthOf(text.name, TITLE, true) + sheet.widthOf(text.amount, TITLE, true) + NAME_GAP * scale <= sheet.inner
             if (isOneRow) {
-                sheet.row(TITLE, true, text.name to WHITE, text.amount to AMOUNT_COLOR)
+                val amount = (text.amount to AMOUNT_COLOR).takeIf { text.amount.isNotEmpty() }
+                sheet.row(TITLE, true, *listOfNotNull(text.name to WHITE, amount).toTypedArray())
             } else {
                 sheet.wrap(text.name, TITLE, true).take(2).forEach { sheet.row(TITLE, true, it to WHITE) }
                 sheet.wrap(text.amount, TITLE, true).take(1).forEach { sheet.row(TITLE, true, it to AMOUNT_COLOR) }

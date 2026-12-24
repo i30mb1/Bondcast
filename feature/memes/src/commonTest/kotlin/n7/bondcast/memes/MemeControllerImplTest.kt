@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -37,10 +38,30 @@ class MemeControllerImplTest {
     private var isReady = false
     private var place: MemePlace? = null
 
+    private var list = listOf(meme("r1", sound = bytes.asMemeFile()))
+
+    /** Что показали и прочли. */
+    private val read = ArrayList<String>()
+    private val messages = object : ViewerMessages {
+        override fun of(userName: String, text: String) = if (text.isEmpty()) null else message("$userName: $text")
+        override suspend fun sample() = message("образец")
+
+        private fun message(what: String) = object : ViewerMessage {
+            override val durationMs = 1_000L
+            override val isDelivered = true
+            override fun prepare() = Unit
+            override fun close() = Unit
+            override suspend fun play(volume: Float, withCard: Boolean, withChime: Boolean) {
+                read += "$what $volume"
+                delay(durationMs)
+            }
+        }
+    }
+
     private val api = object : MemeApi {
         override suspend fun list(server: MemeServer, rewards: List<RewardInfo>?, have: Int): ListReply {
             asked += rewards
-            return ListReply.Known(MemeList("v", listOf(meme("r1", sound = bytes.asMemeFile()))))
+            return ListReply.Known(MemeList("v", list))
         }
 
         override suspend fun file(server: MemeServer, file: MemeFile, offset: Long, sink: FileSink): FileReply {
@@ -88,6 +109,7 @@ class MemeControllerImplTest {
             },
             queue = { volume, tell -> MemeQueue(scope, player, volume, testScheduler.timeSource, tell) },
             player = player,
+            messages = messages,
         )
         after(0)
         block(controller)
@@ -122,6 +144,60 @@ class MemeControllerImplTest {
     }
 
     @Test
+    fun `награда без файла читает заказ и образец для пробы`() = controllerTest { memes ->
+        list = listOf(meme("r1", 0, sound = null).copy(speak = true), meme("r2", sound = bytes.asMemeFile()))
+        memes.refresh()
+        after(100)
+        assertEquals(LibraryState.Ready(2), memes.state.value.library)
+        assertEquals(listOf("r1", "r2"), memes.state.value.items.map { it.rewardId })
+        memes.tryOut("r1")
+        after(2_000)
+        assertEquals(listOf("образец 0.4"), read)
+        memes.air(AirState.LIVE)
+        memes.order(order("o1").copy(text = "Привет"))
+        after(100)
+        assertEquals(MemeOnAir("Мем r1", "Вася", hasSound = true), memes.state.value.playing)
+        after(2_000)
+        // награде без чтения текст зрителя не нужен
+        memes.order(order("o2").copy(rewardId = "r2", text = "Не читать"))
+        after(2_000)
+        assertEquals(listOf("образец 0.4", "Вася: Привет 0.4"), read)
+        settings.value = settings.value.copy(memesEnabled = false)
+        after(10)
+        memes.order(order("o3").copy(text = "Мемы выключены"))
+        after(2_000)
+        assertEquals(2, read.size)
+    }
+
+    @Test
+    fun `чтение вслух переключают и посреди эфира`() = controllerTest { memes ->
+        list = listOf(meme("r1", sound = bytes.asMemeFile()), meme("r2", 0, sound = null).copy(speak = true))
+        memes.refresh()
+        after(100)
+        memes.air(AirState.LIVE)
+        val fates = ArrayList<MemeOutcome>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { memes.outcomes.collect(fates::add) }
+        var number = 0
+        fun say(reward: String) {
+            memes.order(order("o${number++}").copy(rewardId = reward, text = reward))
+            after(3_000)
+        }
+        // r3 на телефоне ещё нет: файла у неё тоже нет, и ждать конца эфира незачем
+        memes.speak(setOf("r1", "r3"))
+        say("r1")
+        say("r2")
+        say("r3")
+        assertEquals(listOf("Вася: r1 0.4", "Вася: r3 0.4"), read)
+        assertEquals(listOf(MemeFate.NO_MEME), fates.filter { it.rewardId == "r2" }.map { it.fate })
+        memes.speak(emptySet())
+        say("r1")
+        say("r3")
+        assertEquals(2, read.size)
+        assertEquals(2, volumes.size)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
     fun `новое место сразу у плеера`() = controllerTest { memes ->
         assertEquals(MemePlace(), place)
         val corner = MemePlace(1f, 1f, 0.3f)
@@ -130,6 +206,15 @@ class MemeControllerImplTest {
         assertEquals(corner, place)
         // мемов с картинкой нет — и примера нет
         assertNull(memes.sample())
+    }
+
+    @Test
+    fun `пример для общего места — мем который на нём и встанет`() = controllerTest { memes ->
+        fun picture(reward: String) = meme(reward, sound = null, frames = bytes.asMemeFile())
+        list = listOf(picture("r1").copy(full = true), picture("r2").copy(place = MemePlace(1f, 1f, 0.3f)), picture("r3"))
+        memes.refresh()
+        after(100)
+        assertEquals("r3", memes.sample()?.decodeToString())
     }
 
     @Test

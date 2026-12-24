@@ -48,6 +48,30 @@ test('награды с мемом и без мема — в разных гру
   assert.deepEqual(ids(sort(null, memes)), { on: ['4', '2'], off: [] });
 });
 
+test('награда, которая читает вслух, — среди играющих и без файла', () => {
+  const p = page();
+  const told = [{ id: '1', title: 'Озвучить текст', managed: false, input: true }, { id: '2', title: 'Роспись', managed: false }];
+  const { on, off } = plain(p.run('rewardsSort')(told, [{ id: '1', title: 'Озвучить текст', meme: null, speak: true }, { id: '2', title: 'Роспись', meme: null, speak: false }]));
+  assert.deepEqual([on.map((r) => [r.id, r.speak, r.input]), off.map((r) => r.id)], [[['1', true, true]], ['2']]);
+  const said = p.run('rewardsPlaysText');
+  assert.equal(said({ meme: null, speak: true }), 'Читает сообщение вслух');
+  assert.equal(said({ meme: { hasSound: true, files: [file('audio')] }, speak: true }), 'Картинки нет, есть звук. Читает сообщение вслух');
+  // Что просят у зрителя, знает только Twitch: пока он не рассказал, не пугаем.
+  assert.deepEqual([{ speak: true, input: false }, { speak: true, input: true }, { speak: true }, { speak: false, input: false }].map(p.run('rewardsNoText')), [true, false, false, false]);
+});
+
+test('новое телефон заберёт после эфира — сказано почему', () => {
+  const p = page();
+  const said = (air, tone) => {
+    p.view({ state: 'online', access: 'ready', channel: 'kto_to', air });
+    p.run(`rewardsView.rewards = null; memesView = { rewards: [{ id: '1', speak: true }], status: { tone: '${tone}', text: 'Телефон ещё не забрал новое' } }`);
+    return plain(p.run('rewardsLines()')).at(-1)[1];
+  };
+  assert.equal(said(false, 'wait'), 'Телефон ещё не забрал новое');
+  assert.match(said(true, 'wait'), /^Телефон в эфире/);
+  assert.equal(said(true, 'ok'), 'Все мемы уже на телефоне');
+});
+
 test('файл на награду: на свободное место — к ней, на занятое — вместо прежнего', async () => {
   const p = page();
   p.answers['/api/memes'] = {};
@@ -154,4 +178,162 @@ test('раздел закрыт — страница не спрашивает',
   p.run('uiState.section = "logs"');
   await p.run('memesPoll(true)');
   assert.deepEqual(p.asked, []);
+});
+
+// Те же числа, что в MemePlacingTest.kt: панель и телефон обязаны ставить картинку одинаково.
+const FRAME = { width: 1920, height: 1080 };
+const SHAPES = [[480, 480], [640, 360], [200, 640], [640, 80], [1, 1]].map(([width, height]) => ({ width, height }));
+const placing = () => { const p = page(); return Object.fromEntries(['rewardsRect', 'rewardsPlaceAt', 'rewardsLargest'].map((name) => [name, p.run(name)])); };
+
+test('мем любой формы не выходит за край и не искажён', () => {
+  const { rewardsRect } = placing();
+  for (const shape of SHAPES) for (const x of [0, 0.3, 1]) for (const y of [0, 1]) for (const size of [0.1, 0.45, 1]) {
+    const rect = rewardsRect({ x, y, size }, shape, FRAME);
+    assert.ok(rect.left > -0.1 && rect.top > -0.1 && rect.right < 1920.1 && rect.bottom < 1080.1);
+    assert.ok(Math.abs((rect.right - rect.left) / (rect.bottom - rect.top) - shape.width / shape.height) < 0.01);
+  }
+});
+
+test('середина картинки там, где её отпустили, у края она останавливается', () => {
+  const { rewardsRect, rewardsPlaceAt } = placing();
+  for (const shape of SHAPES) {
+    const rect = rewardsRect(rewardsPlaceAt(1000, 500, 0.3, shape, FRAME), shape, FRAME);
+    assert.ok(Math.abs((rect.left + rect.right) / 2 - 1000) < 0.1 && Math.abs((rect.top + rect.bottom) / 2 - 500) < 0.1);
+  }
+  assert.deepEqual(plain(rewardsPlaceAt(-300, 5000, 0.45, SHAPES[0], FRAME)), { x: 0, y: 1, size: 0.45 });
+  assert.deepEqual(plain(rewardsPlaceAt(100, 100, 3, SHAPES[1], FRAME)), { x: 0.5, y: 0.5, size: 1 });
+  assert.equal(rewardsPlaceAt(100, 100, 0, SHAPES[0], FRAME).size, 0.1);
+});
+
+test('до предела картинка растёт, дальше — нет', () => {
+  const { rewardsRect, rewardsLargest } = placing();
+  for (const shape of SHAPES) {
+    const most = rewardsLargest(shape, FRAME);
+    const width = (size) => { const rect = rewardsRect({ x: 0.5, y: 0.5, size }, shape, FRAME); return rect.right - rect.left; };
+    assert.ok(Math.abs(width(most) - width(1)) < 0.1);
+    assert.ok(width(most * 0.95) < width(most) - 0.01);
+  }
+});
+
+test('место уходит одним запросом и только когда его поменяли', () => {
+  const sends = page().run('rewardsSpotSends');
+  const a = { x: 0.1, y: 0.2, size: 0.3 };
+  const b = { x: 0.9, y: 0.2, size: 0.3 };
+  const [all, own, full] = ['all', 'own', 'full'].map((mode) => ({ mode, place: a }));
+  for (const same of [all, own, full]) assert.deepEqual(plain(sends(same, { ...same })), []);
+  assert.deepEqual(plain(sends(own, { mode: 'own', place: b })), [['place', { place: b }]]);
+  // Сервер сам снимает «во весь кадр», когда назначают место, и наоборот: второй запрос стёр бы первый.
+  assert.deepEqual(plain(sends(full, own)), [['place', { place: a }]]);
+  assert.deepEqual(plain(sends(own, full)), [['full', { full: true }]]);
+  assert.deepEqual(plain(sends(all, full)), [['full', { full: true }]]);
+  assert.deepEqual(plain(sends(own, all)), [['place', { place: null }]]);
+  assert.deepEqual(plain(sends(full, all)), [['full', { full: false }]]);
+});
+
+test('кадр просят, когда идёт эфир или кадра ещё не было', async () => {
+  const p = page();
+  p.view({ state: 'online', access: 'ready', air: false });
+  const asked = async (frame, air = false) => {
+    p.posts.length = 0;
+    p.answers['/api/memes/frame'] = { frame: { at: 9, width: 960, height: 540, live: true } };
+    p.run(`rewardsView.phone.air = ${air}; memesView = { frame: ${JSON.stringify(frame)} }`);
+    await p.run('rewardsFresh()');
+    return [p.posts.length, p.run('memesView.frame && memesView.frame.at')];
+  };
+  assert.deepEqual(await asked({ at: 1, live: false }), [0, 1]);
+  assert.deepEqual(await asked({ at: 1, live: true }), [1, 9]);
+  assert.deepEqual(await asked({ at: 1, live: false }, true), [1, 9]);
+  assert.deepEqual(await asked(null), [1, 9]);
+  p.answers['/api/memes/frame'] = { error: 'нет' };
+  p.run('memesView = { frame: { at: 1, live: true } }');
+  await p.run('rewardsFresh()');
+  assert.equal(p.run('memesView.frame.at'), 1);
+});
+
+// Окно награды целиком, на узлах, которые умеют ровно то, что ему нужно. Вид проверяют в браузере, здесь — что уходит на сервер.
+class Node {
+  constructor(tag) {
+    const names = new Set();
+    Object.assign(this, { tagName: tag.toUpperCase(), children: [], attrs: {}, style: { setProperty() {} }, dataset: {}, hidden: false, disabled: false, value: '', className: '', textContent: '', onclick: null, onload: null, onerror: null });
+    this.classList = { add: (n) => names.add(n), remove: (...all) => all.forEach((n) => names.delete(n)), toggle: (n, on) => (on ? names.add(n) : names.delete(n)), contains: (n) => names.has(n) };
+  }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return this.attrs[name]; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  append(...all) { for (const n of all) { if (n instanceof Node) n.parent = this; this.children.push(n); } }
+  replaceChildren(...all) { this.children = []; this.append(...all); }
+  replaceWith(n) { n.parent = this.parent; this.parent.children.splice(this.parent.children.indexOf(this), 1, n); }
+  insertBefore(n, next) { this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, n); }
+  remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+  contains(n) { return n === this || this.all().includes(n); }
+  all() { return this.children.filter((n) => n instanceof Node).flatMap((n) => [n, ...n.all()]); }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+  addEventListener() {}
+  focus() {}
+  showModal() {}
+  close() {}
+  click() { return this.onclick(); }
+}
+
+function editor(meme, frame = null) {
+  const p = page();
+  const box = new Node('dialog');
+  const images = [];
+  const createElement = (tag) => { const n = new Node(tag); if (tag === 'img') images.push(n); return n; };
+  p.run('((o) => { Object.assign(globalThis, o); })')({
+    URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, innerHeight: 900, CSS: { escape: (x) => x }, document: { hidden: false, createElement, querySelector: () => null, getElementById: (id) => (id === 'rewardsEditor' ? box : new Node('div')) },
+  });
+  p.view({ state: 'online', access: 'ready', channel: 'kto_to', air: false });
+  const r = { id: 'r1', title: 'Вжух', cost: 100, enabled: true, managed: true, color: '#3B82F6', input: false, ...meme };
+  p.answers['/api/memes'] = { rewards: [r], frame, status: { tone: 'ok', text: '' } };
+  p.answers['/api/memes/frame'] = { frame };
+  p.run(`memesView = ${JSON.stringify(p.answers['/api/memes'])}; rewardsEdit(${JSON.stringify(r)})`);
+  const find = (name) => box.all().filter((n) => n.className.split(' ').includes(name));
+  // Сервер отвечает на всё, кроме fail; возвращает, что ушло.
+  const save = async (fail = '') => {
+    p.posts.length = 0;
+    for (const what of ['gain', 'place', 'full', 'speak', 'assign']) p.answers[`/api/memes/${what}`] = what === fail ? { error: 'сбой' } : {};
+    await box.all().find((n) => n.textContent === 'Сохранить').click();
+    for (let i = 0; i < 100 && p.run("memesJobs.has('editor')"); i++) await new Promise((done) => { setTimeout(done, 1); });
+    return p.posts.filter(([url]) => url !== '/api/memes/frame').map(([url, body]) => [url.replace('/api/memes/', ''), typeof body === 'string' ? JSON.parse(body) : body.name]);
+  };
+  return { p, box, images, find, save, isOpen: () => p.run('Boolean(rewardsEditing)') };
+}
+const mp3 = { id: 'a', name: 'а.mp3', look: 'audio', status: 'ready' };
+const film = (status) => ({ id: 'v', name: 'в.webm', look: 'video', status });
+
+test('громкость не сохранилась — второе «Сохранить» отправит её, хотя файл уже загружен', async () => {
+  const s = editor({ meme: { files: [mp3], gainDb: -6, hasSound: true } });
+  s.p.answers['/api/memes/files?name=%D0%BA.png&reward=r1'] = { id: 'b' };
+  s.p.run('(list) => rewardsEditing.drop(list)')([new File(['x'], 'к.png', { type: 'image/png' })]);
+  const gain = ['gain', { files: ['a', 'b'], gainDb: -6 }];
+  assert.deepEqual(plain(await s.save('gain')), [['files?name=%D0%BA.png&reward=r1', 'к.png'], gain]);
+  assert.equal(s.isOpen(), true);
+  assert.deepEqual(plain(await s.save()), [gain]);
+  assert.equal(s.isOpen(), false);
+});
+
+test('место не сохранилось — второе «Сохранить» отправит только его', async () => {
+  const s = editor({ meme: { files: [{ ...film('ready'), look: 'image' }], gainDb: 0, hasSound: false } });
+  s.box.all().find((n) => n.textContent === 'Во весь кадр').click();
+  const full = ['full', { reward: 'r1', full: true }];
+  assert.deepEqual(plain(await s.save('full')), [full]);
+  assert.deepEqual([plain(await s.save()), s.isOpen()], [[full], false]);
+});
+
+test('видео ещё готовится — громкость уже можно менять', () => {
+  const isLoud = (meme) => !editor({ meme: { gainDb: 0, hasSound: false, ...meme } }).find('meme-editor-volume')[0].hidden;
+  assert.deepEqual([isLoud({ files: [film('queued')] }), isLoud({ files: [film('ready')] }), isLoud({ files: [film('ready')], hasSound: true })], [true, false, true]);
+});
+
+test('первый кадр не загрузился, а следующий пришёл — ждать его больше не просим', () => {
+  const s = editor({ meme: null }, { at: 1, width: 960, height: 540, live: false });
+  const [later] = s.find('meme-later');
+  const loading = () => s.images.filter((n) => String(n.attrs.src).startsWith('/api/memes/frame')).at(-1);
+  assert.equal(later.hidden, true);
+  loading().onerror();
+  assert.equal(later.hidden, false);
+  s.p.run('memesView.frame = { at: 2, width: 960, height: 540, live: false }; rewardsEditing.refresh()');
+  loading().onload();
+  assert.equal(later.hidden, true);
 });

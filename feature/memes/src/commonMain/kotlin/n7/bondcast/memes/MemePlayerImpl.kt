@@ -177,7 +177,7 @@ internal class MemePlayerImpl(
                 val feeder = FrameFeeder(file, pack, ring, decoder)
                 while (true) {
                     val wait = feeder.feed(clock.positionMs())
-                    if (!ready.isCompleted) ready.complete(MemeOverlay(ring, clock, time) { if (meme.full) MemePlace.FULL else place })
+                    if (!ready.isCompleted) ready.complete(MemeOverlay(ring, clock, time) { if (meme.full) MemePlace.FULL else meme.place ?: place })
                     when {
                         wait == FrameFeeder.NEVER -> awaitCancellation()
                         wait == 0L -> yield()

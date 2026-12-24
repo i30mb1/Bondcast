@@ -228,7 +228,6 @@ const memesPutOn = (r, list) => memesPutTo(r.id, list, (file) => {
   const old = now.meme && now.meme.files.find((f) => (f.look === 'audio') === memesIsSound(file.name));
   return old ? { replace: old.id } : { reward: r.id };
 }, () => `Мем теперь на награде «${r.title}»`, (text) => { if (text) rewardsErrors.set(r.id, text); else rewardsErrors.delete(r.id); });
-const memesPickFor = (r) => memesPickOne(`${MEMES_SOUNDS},${MEMES_PICTURES}`, (file) => memesPutOn(r, [file]));
 
 // --- Действия ---
 

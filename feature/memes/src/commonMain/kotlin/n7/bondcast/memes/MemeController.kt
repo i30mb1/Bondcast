@@ -11,6 +11,7 @@ public data class RewardInfo(val id: String, val title: String, val cost: Int, v
  *
  * @param redeemedAtMs когда потратил, @param sentAtMs когда Twitch отправил событие — по часам Twitch.
  * @param receivedAtMs когда событие пришло — по часам телефона.
+ * @param text что зритель написал к заказу, как есть: чистит его [ViewerMessages].
  */
 public data class RewardOrder(
     val id: String,
@@ -20,6 +21,7 @@ public data class RewardOrder(
     val redeemedAtMs: Long,
     val sentAtMs: Long,
     val receivedAtMs: Long,
+    val text: String = "",
 )
 
 /**
@@ -92,12 +94,12 @@ public enum class MemeFate {
     /** Файлов этой награды на телефоне нет. */
     NO_MEME,
 
-    /** Эфира нет или он так и не вернулся. */
+    /** Эфира нет или он так и не вернулся. После [STARTED] — связь оборвалась, и сообщение зрителя осталось непрочитанным. */
     NO_AIR,
     TOO_OLD,
     QUEUE_FULL,
 
-    /** Мем сломан или завис, и зритель от него ничего не получил. */
+    /** Мем сломан или завис, и зритель от него ничего не получил. Или играть надо было только сообщение, а читать в нём нечего. */
     FAILED,
 }
 
@@ -127,6 +129,12 @@ public interface MemeController {
 
     /** Обновить библиотеку. Идёт эфир — обновится после него. */
     public fun refresh(allowMetered: Boolean = false)
+
+    /**
+     * У каких наград читать сообщение вслух: действует сразу, на новые заказы. Список мемов берут только вне эфира, а перестать
+     * читать чужие слова может понадобиться посреди него.
+     */
+    public fun speak(rewardIds: Set<String>)
 
     /** Проиграть мем для пробы, можно и вне эфира. */
     public fun tryOut(rewardId: String)

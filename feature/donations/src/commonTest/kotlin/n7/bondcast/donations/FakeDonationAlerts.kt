@@ -18,6 +18,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -41,6 +42,10 @@ internal class FakeDonationAlerts {
     /** Соединение живо, но ни на что не отвечает. */
     var isMute = false
     var pings = 0
+
+    /** Оборвать соединение, пока телефон просит пропуск в канал: сам пропуск он получит. Один раз. */
+    var breaksOnPass = false
+    private var newest: DefaultWebSocketServerSession? = null
     private var clients = 0
 
     private val server = embeddedServer(CIO, port = 0) {
@@ -56,9 +61,16 @@ internal class FakeDonationAlerts {
             }
             post("/centrifuge/subscribe") {
                 val asked = call.receiveText()
+                if (breaksOnPass) {
+                    breaksOnPass = false
+                    newest?.close()
+                    // телефон должен успеть узнать об обрыве
+                    delay(200)
+                }
                 call.answer { """{"channels":[{"channel":"$CHANNEL","token":"${if ("\"c$clients\"" in asked) "пропуск" else "чужой"}"}]}""" }
             }
             webSocket("/ws") {
+                newest = this
                 for (frame in incoming) {
                     if (frame !is Frame.Text || isMute) continue
                     val text = frame.readText()

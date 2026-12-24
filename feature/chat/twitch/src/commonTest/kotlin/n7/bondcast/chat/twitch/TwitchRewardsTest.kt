@@ -59,6 +59,7 @@ class TwitchRewardsTest {
                 sentAtMs = Instant.parse("2026-12-24T10:15:30.123Z").toEpochMilliseconds(),
                 receivedAtMs = got.receivedAtMs,
                 cost = 100,
+                text = "Привет, \"друзья\"!",
             ),
             got,
         )

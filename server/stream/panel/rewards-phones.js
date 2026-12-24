@@ -14,7 +14,7 @@ const PLAYED = ['played', 'closed'];
 const FINISHED = ['played', 'closed', 'refunded'];
 const PANEL = 'panel'; // так себя зовёт сама панель, когда вошла в Twitch (rewards-desk.js)
 
-function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
+function createPhones({ files, log, now, times, bound, spoken, library, onSnapshot }) {
   const phones = new Map();
   let played = []; // { id, device, channel }, новые в конце: телефон из эфира уже спит, а другой спрашивает, что вернуть
   let mainId = null;
@@ -28,7 +28,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
   }
 
   function save() {
-    const keep = (p) => ({ device: p.device, air: false, access: p.access, channel: p.channel, list: p.list, orders: p.orders });
+    const keep = (p) => ({ device: p.device, air: false, access: p.access, channel: p.channel, place: p.place, list: p.list, orders: p.orders });
     const state = { main: mainId, played, phones: [...phones.values()].map(keep) };
     const text = JSON.stringify(state);
     if (text === saved) return;
@@ -109,7 +109,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     answer(device, work) {
       const p = phones.get(device);
       p.library = library();
-      return { state: 'ready', commands: work, bound: bound(), library: p.library, played: playedFor(p) };
+      return { state: 'ready', commands: work, bound: bound(), speak: spoken(), library: p.library, played: playedFor(p) };
     },
   });
 
@@ -125,6 +125,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     const isKnown = ask.access === 'ready' && ask.channel !== null && ask.rewards !== null;
     const p = {
       device: ask.device, air: ask.air, access: ask.access, channel: ask.channel, orders: ask.orders, at: now(), isSeen: true,
+      place: ask.place || null, // общее место мемов; прежние версии о нём не рассказывают
       library: old ? old.library : undefined,
       list: isKnown ? { channel: ask.channel.id, rewards: ask.rewards } : (old && old.list) || null,
     };

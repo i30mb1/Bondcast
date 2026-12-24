@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import n7.bondcast.alerts.donationDesk
 import n7.bondcast.alerts.donationsPanel
+import n7.bondcast.alerts.viewerMessages
 import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.camerax.CameraHeat
@@ -40,6 +41,7 @@ import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.donationWords
+import n7.bondcast.stream.messageSample
 import n7.bondcast.stream.networkArrivals
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.HeatAlert
@@ -120,7 +122,9 @@ internal class AppContainer(bridge: MediaBridge) {
     val linkWatch = LinkWatch(streamController)
     private val cameraAway = MutableStateFlow(false).also { away -> bridge.setOnCameraAway { away.value = it } }
     private val stage = stage()
-    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage)
+    private val voice = voice(settingsRepository, homeRoute)
+    private val messages = viewerMessages(stage, overlayCompositor, settingsRepository, voice, ::donationWords, ::messageSample)
+    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage, messages)
     val memes = MemesOfStream(
         memeController,
         rewardDesk(settingsRepository, homeRoute, twitchChat.rewards, memeController),
@@ -136,7 +140,7 @@ internal class AppContainer(bridge: MediaBridge) {
         overlayCompositor,
         stage,
         donationAlerts(),
-        voice(settingsRepository, homeRoute),
+        voice,
         ::donationWords,
     ).apply { start() }
     val donationsPart = DonationsPart(

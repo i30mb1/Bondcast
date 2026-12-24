@@ -5,6 +5,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import n7.bondcast.camerax.CameraPair
 import n7.bondcast.camerax.OpenedCameras
 import n7.bondcast.camerax.PipLayout
+import n7.bondcast.camerax.PreviewMirror
 import n7.bondcast.camerax.insetRect
 import n7.bondcast.logging.Log
 import n7.bondcast.stream.CameraOption
@@ -39,6 +40,9 @@ public interface BridgeSecondCamera {
     /** Место врезки в долях кадра; пиксели — [InsetRules.place]. Зовут на каждое движение пальца. */
     public fun setInsetPlace(offsetX: Float, offsetY: Float, scale: Float)
 
+    /** Эфир начали или завершили; между попытками переподключиться он не кончается. От этого зависит, зеркалить ли превью. */
+    public fun setOnAir(onAir: Boolean)
+
     /** Вторая камера пропала сама: её отобрала система или сеанс упал. Эфир идёт с одной. */
     public fun setOnInsetLost(listener: () -> Unit)
 }
@@ -51,8 +55,11 @@ public object InsetRules {
     public fun place(offsetX: Float, offsetY: Float, scale: Float, frameWidth: Int, frameHeight: Int): BridgeInsetRect =
         PipLayout(offsetX, offsetY, scale).insetRect(frameWidth, frameHeight).let { BridgeInsetRect(it.left, it.top, it.width, it.height) }
 
-    public fun mirrorsPreview(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean): Boolean =
-        n7.bondcast.camerax.mirrorsPreview(mainIsFront, insetShown, overlayShown)
+    private val mirror = PreviewMirror()
+
+    /** Зеркалить ли превью. Помнит прошлые ответы, поэтому звать из одного потока. */
+    public fun mirrorsPreview(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean, onAir: Boolean): Boolean =
+        mirror.isOn(mainIsFront, insetShown, overlayShown, onAir)
 }
 
 /** Камеры iPhone и iPad парой поверх моста. Кто с кем работает, знает система: от модели к модели это разное. */
@@ -99,6 +106,10 @@ internal class BridgeCameraPair(private val bridge: MediaBridge) : CameraPair {
 
     override fun placeInset(layout: PipLayout) {
         second?.setInsetPlace(layout.offsetX, layout.offsetY, layout.scale)
+    }
+
+    fun setOnAir(onAir: Boolean) {
+        second?.setOnAir(onAir)
     }
 
     fun setOnLost(listener: () -> Unit) {

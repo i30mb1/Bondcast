@@ -1,5 +1,6 @@
 package n7.bondcast.memes
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,13 +41,23 @@ internal class MemeQueue(
         tell: (RewardOrder, MemeFate) -> Unit = { _, _ -> },
     ) : this(StageLine(scope), player, volume, time, tell)
 
-    /** @param order null — проба. */
-    private class Entry(val meme: Meme, val order: RewardOrder?, val at: TimeMark) {
+    /** @param order null — проба. @param message прочесть после мема. */
+    private class Entry(val meme: Meme, val order: RewardOrder?, val message: ViewerMessage?, val at: TimeMark) {
         var prepared: PreparedMeme? = null
 
         /** С каких пор ждёт, что зритель снова его увидит; null — ждёт только своей очереди. */
         var heldSince: TimeMark? = null
+
+        /** Мем отыграл, или его и не было: осталось только сообщение. */
+        var isMemeOver = meme.isOnlySpeech
         val isProbe get() = order == null
+        private val memeMs = meme.durationMs + if (meme.face != null) FaceStage.SEARCH_MS else 0
+        val durationMs get() = (if (isMemeOver) 0 else memeMs) + (message?.durationMs ?: 0)
+
+        fun close() {
+            prepared?.close()
+            message?.close()
+        }
     }
 
     private val current = MutableStateFlow(QueueState())
@@ -63,22 +74,23 @@ internal class MemeQueue(
         line.join(this)
     }
 
-    /** @param meme null — к этой награде мема нет. */
-    fun order(order: RewardOrder, meme: Meme?) {
+    /** @param meme null — к этой награде мема нет. @param message null — читать не просили или нечего. */
+    fun order(order: RewardOrder, meme: Meme?, message: ViewerMessage? = null) {
         val name = "«${order.rewardTitle}»"
         if (order.id in seen) return Log.i(TAG, "$name: этот заказ уже был")
         remember(order.id)
         val age = (order.sentAtMs - order.redeemedAtMs).milliseconds
         when {
             meme == null -> drop(order, MemeFate.NO_MEME, "мема нет")
+            meme.isOnlySpeech && message == null -> drop(order, MemeFate.FAILED, "читать нечего")
             age > MAX_AGE -> drop(order, MemeFate.TOO_OLD, "заказ старый, $age")
             air == AirState.OFF -> drop(order, MemeFate.NO_AIR, "эфира нет")
-            waiting.sumOf { it.meme.durationMs } + meme.durationMs > MAX_WAITING.inWholeMilliseconds -> {
+            waiting.sumOf { it.durationMs } + meme.durationMs + (message?.durationMs ?: 0) > MAX_WAITING.inWholeMilliseconds -> {
                 drop(order, MemeFate.QUEUE_FULL, "очередь полная")
                 current.update { it.copy(dropped = it.dropped + 1) }
             }
             else -> {
-                waiting += Entry(meme, order, time.markNow()).also { if (!canPlay(it)) it.heldSince = it.at }
+                waiting += Entry(meme, order, message, time.markNow()).also { if (!canPlay(it)) it.heldSince = it.at }
                 watchHeld()
                 line.next()
             }
@@ -100,7 +112,7 @@ internal class MemeQueue(
         if (seen[orderId] == true) return false
         remember(orderId)
         waiting.firstOrNull { it.order?.id == orderId }?.let { entry ->
-            entry.prepared?.close()
+            entry.close()
             waiting -= entry
             line.next()
         }
@@ -108,12 +120,12 @@ internal class MemeQueue(
     }
 
     /** Проба идёт без очереди. Новая сменяет прежнюю: вне эфира сразу, в эфире — ту, что ещё ждёт. */
-    fun probe(meme: Meme) {
+    fun probe(meme: Meme, message: ViewerMessage? = null) {
         if (air == AirState.OFF) stop()
         // на каждую ждущую уже выделена память под кадры, а нажать «сыграть» можно и двадцать раз подряд
-        waiting.filter { it.isProbe }.forEach { it.prepared?.close() }
+        waiting.filter { it.isProbe }.forEach { it.close() }
         waiting.removeAll { it.isProbe }
-        waiting.add(0, Entry(meme, null, time.markNow()))
+        waiting.add(0, Entry(meme, null, message, time.markNow()))
         line.next()
     }
 
@@ -149,7 +161,7 @@ internal class MemeQueue(
     /** @param fate что сказать о тех, кто ждал. */
     private fun forget(fate: MemeFate) {
         waiting.forEach { entry ->
-            entry.prepared?.close()
+            entry.close()
             entry.order?.let { tell(it, fate) }
         }
         waiting.clear()
@@ -157,9 +169,17 @@ internal class MemeQueue(
         current.update { it.copy(playing = null, waiting = 0) }
     }
 
+    /** Мем сыграл, а связь оборвалась. Сообщение ждёт её первым и по тем же правилам, что и любой заказ. */
+    private fun putBack(entry: Entry) {
+        entry.order?.let { remember(it.id) }
+        entry.heldSince = if (canPlay(entry)) null else time.markNow()
+        waiting.add(0, entry)
+        watchHeld()
+    }
+
     /** Дойдёт ли мем до зрителя прямо сейчас. Пробу смотрит сам стример. */
     private fun canPlay(entry: Entry): Boolean =
-        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && entry.meme.sound != null && entry.meme.face == null
+        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && (entry.message != null || entry.meme.isHeardAlone)
 
     override fun take(): StageTurn? {
         val entry = waiting.firstOrNull(::canPlay) ?: return null
@@ -169,18 +189,25 @@ internal class MemeQueue(
 
     override fun moved() {
         // следующий готовим заранее: он начнётся без загрузки и распаковки
-        waiting.firstOrNull { canPlay(it) || air == AirState.WAITING }?.let { if (it.prepared == null) it.prepared = player.prepare(it.meme) }
+        waiting.firstOrNull { canPlay(it) || air == AirState.WAITING }?.let { next ->
+            if (next.prepared == null && !next.isMemeOver) next.prepared = player.prepare(next.meme)
+            // пока связи нет, компьютер не ответит, и сообщение досталось бы голосу телефона
+            if (air != AirState.WAITING) next.message?.prepare()
+        }
         current.update { it.copy(waiting = waiting.size) }
     }
 
     private inner class Turn(private val entry: Entry) : StageTurn {
 
         private val meme = entry.meme
-        private val prepared = entry.prepared ?: player.prepare(meme)
+        private val message = entry.message?.also { it.prepare() }
+        private val prepared = entry.prepared ?: if (entry.isMemeOver) null else player.prepare(meme)
         private val waitedMs = entry.at.elapsedNow().inWholeMilliseconds
-        private val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null)
+        private val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null || message != null)
 
-        override val durationMs: Long get() = meme.durationMs + if (meme.face != null) FaceStage.SEARCH_MS else 0
+        /** Мем кончился без связи: сообщение ушло бы в никуда. */
+        private var isCutOff = false
+        override val durationMs: Long get() = entry.durationMs
 
         override fun started() {
             current.update { it.copy(playing = onAir) }
@@ -190,37 +217,68 @@ internal class MemeQueue(
             }
         }
 
-        override suspend fun play() = prepared.play(volume())
+        override suspend fun play() {
+            // без камеры немой мем — просто тишина перед сообщением, а эффекту не найти лица
+            val isUnseen = message != null && !meme.isHeardAlone && air == AirState.NO_PICTURE
+            val isPlayed = prepared != null && !isUnseen && playMeme(prepared)
+            isCutOff = message != null && !entry.isProbe && air == AirState.WAITING
+            if (!isCutOff) message?.play(volume(), withCard = air != AirState.NO_PICTURE, withChime = !isPlayed)
+        }
+
+        /** false — мем сломан, но сообщение ещё можно прочесть. */
+        private suspend fun playMeme(prepared: PreparedMeme): Boolean = try {
+            prepared.play(volume())
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (message == null) throw e
+            Log.w(TAG, "«${meme.title}»: мем не сыграл, читаем сообщение", e)
+            false
+        } finally {
+            // сейчас, а не после речи: незакрытый мем распаковывал бы кадры и дальше
+            prepared.close()
+        }
 
         override fun ended(end: TurnEnd) {
-            prepared.close()
+            // после «Стоп» здесь может играть уже другой
+            current.update { if (it.playing === onAir) it.copy(playing = null) else it }
+            if (end == TurnEnd.Done && isCutOff) {
+                report(entry, waitedMs, prepared?.timings ?: MemeTimings(), "связи нет, сообщение ждёт")
+                entry.prepared = null
+                entry.isMemeOver = true
+                return putBack(entry)
+            }
+            entry.prepared = prepared
+            entry.close()
             val problem = when (end) {
                 TurnEnd.Done -> null
                 TurnEnd.Stopped -> "оборван"
                 TurnEnd.Hung -> "завис"
                 is TurnEnd.Failed -> "не сыграл, ${end.why?.message}"
             }
-            report(entry, waitedMs, prepared.timings, problem)
+            val timings = prepared?.timings ?: MemeTimings()
+            report(entry, waitedMs, timings, problem)
             val fate = when {
                 end == TurnEnd.Done -> MemeFate.PLAYED
                 end == TurnEnd.Stopped -> MemeFate.STOPPED
                 // сломался на полпути — зритель своё уже получил, и сами баллы за это не возвращаем
-                prepared.timings != MemeTimings() -> MemeFate.PLAYED
+                timings != MemeTimings() || message?.isDelivered == true -> MemeFate.PLAYED
                 else -> MemeFate.FAILED
             }
             entry.order?.let { tell(it, fate) }
-            // после «Стоп» здесь может играть уже другой
-            current.update { if (it.playing === onAir) it.copy(playing = null) else it }
         }
     }
 
     private fun report(entry: Entry, waitedMs: Long, timings: MemeTimings, problem: String?) {
         val order = entry.order
+        val meme = entry.meme.takeUnless { entry.isMemeOver }
         val parts = listOfNotNull(
             if (order == null) "проба" else "от Twitch ${order.receivedAtMs - order.sentAtMs} мс, в очереди $waitedMs мс",
-            entry.meme.sound?.let { "звук ${timings.soundMs?.let { ms -> "через $ms мс" } ?: "не начался"}" },
-            entry.meme.frames?.let { "кадр ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не показан"}" },
-            entry.meme.face?.let { "лицо ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не нашлось"}" },
+            meme?.sound?.let { "звук ${timings.soundMs?.let { ms -> "через $ms мс" } ?: "не начался"}" },
+            meme?.frames?.let { "кадр ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не показан"}" },
+            meme?.face?.let { "лицо ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не нашлось"}" },
+            entry.message?.let { "сообщение ${if (it.isDelivered) "дошло" else "не дошло"}" },
             problem,
         )
         Log.i(TAG, "«${entry.meme.title}»: ${parts.joinToString()}")
@@ -238,7 +296,7 @@ internal class MemeQueue(
                 if (late.isEmpty()) continue
                 Log.i(TAG, "зритель не видит эфир дольше $MAX_HELD: отброшено ${late.size}")
                 late.forEach { entry ->
-                    entry.prepared?.close()
+                    entry.close()
                     entry.order?.let { tell(it, MemeFate.NO_AIR) }
                 }
                 waiting -= late.toSet()

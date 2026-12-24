@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import n7.bondcast.alerts.donationDesk
 import n7.bondcast.alerts.donationsPanel
+import n7.bondcast.alerts.viewerMessages
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
@@ -37,6 +38,7 @@ import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.donationWords
+import n7.bondcast.stream.messageSample
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
@@ -90,7 +92,9 @@ internal class AppGraph(application: Application) {
     )
     val linkWatch = LinkWatch(streamController)
     private val stage = stage(application)
-    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor, stage, faceStage(faceShader))
+    private val voice = voice(application, settingsRepository, homeRoute)
+    private val messages = viewerMessages(stage, overlayCompositor, settingsRepository, voice, ::donationWords, ::messageSample)
+    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor, stage, messages, faceStage(faceShader))
     val memes = MemesOfStream(
         memeController,
         rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memeController),
@@ -106,7 +110,7 @@ internal class AppGraph(application: Application) {
         overlayCompositor,
         stage,
         donationAlerts(application),
-        voice(application, settingsRepository, homeRoute),
+        voice,
         ::donationWords,
     ).apply { start() }
     val donationsPart = DonationsPart(

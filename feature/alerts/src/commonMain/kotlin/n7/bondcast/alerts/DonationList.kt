@@ -28,7 +28,11 @@ internal data class SavedDonation(
     val mark: DonationMark = DonationMark.NOT_SHOWN,
 )
 
-/** Донат, каким его можно показать в эфире. @param name пусто — зритель не назвался. @param aloud сумма словами, для голоса. */
+/**
+ * Донат, каким его можно показать в эфире. Без суммы — это сообщение за баллы канала ([ViewerMessagesImpl]).
+ *
+ * @param name пусто — зритель не назвался. @param aloud сумма словами, для голоса.
+ */
 internal data class CleanDonation(
     val id: Long,
     val name: String,

@@ -138,9 +138,9 @@ internal class OrderJournal(private val now: () -> Long) {
     fun told(outcome: MemeOutcome) {
         val known = all[outcome.orderId] ?: return
         val order = known.copy(isMeme = known.isMeme || outcome.fate !in setOf(MemeFate.NO_MEME, MemeFate.STOPPED))
-        // начавшийся мем уже записан сыгранным, но мог и сломаться, ничего не показав
-        val isBroken = order.state == OrderState.PLAYED && outcome.fate == MemeFate.FAILED
-        if (order.state != OrderState.WAITING && !isBroken) return
+        // начавшийся мем уже записан сыгранным, но мог и сломаться, ничего не показав, или связь не вернулась к сообщению зрителя
+        val isLost = order.state == OrderState.PLAYED && (outcome.fate == MemeFate.FAILED || outcome.fate == MemeFate.NO_AIR)
+        if (order.state != OrderState.WAITING && !isLost) return
         when (outcome.fate) {
             MemeFate.STARTED, MemeFate.PLAYED -> put(order.copy(state = OrderState.PLAYED, plan = Plan.CLOSE))
             MemeFate.STOPPED -> if (order.isMeme) put(order.copy(state = OrderState.FAILED, plan = Plan.NONE)) else notMeme(order)

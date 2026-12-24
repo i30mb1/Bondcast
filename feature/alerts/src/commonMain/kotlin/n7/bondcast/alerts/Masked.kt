@@ -182,7 +182,7 @@ private class Root(alphabet: String, prefix: String, body: String, private val l
 
 private val MatchResult.rootStart: Int get() = range.first + groupValues[1].length
 
-private const val STARS = "***"
+internal const val STARS = "***"
 private const val MAX_PIECES = 12
 private const val MAX_GAP = 3
 private const val MIN_GLUED = 3

@@ -262,7 +262,10 @@ internal fun VoteWinner(vote: TwitchVote, isBusy: Boolean, onFinish: (optionId: 
                 }
             }
         }
-        if (!isBusy) StreetOutlineButton(stringResource(Res.string.vote_cancel), Modifier.fillMaxWidth(), onClick = onCancel)
+        // она встаёт туда, где только что была «Закончить приём» или «Другой ответ»: второе касание не должно вернуть всем баллы.
+        // Не прячем: без неё окно короче, и то же касание пришлось бы мимо и закрыло его
+        val isSettled = isAfter(SETTLE_MS)
+        StreetOutlineButton(stringResource(Res.string.vote_cancel), Modifier.fillMaxWidth(), enabled = isSettled && !isBusy, onClick = onCancel)
     } else {
         Text(stringResource(Res.string.vote_sure, picked.title), color = DiscordColors.textPrimary, style = questionText)
         Text(stringResource(Res.string.vote_sure_hint), color = DiscordColors.textSecondary, style = streetBody)
@@ -271,14 +274,21 @@ internal fun VoteWinner(vote: TwitchVote, isBusy: Boolean, onFinish: (optionId: 
             return
         }
         // кнопка встаёт туда, где только что был ответ: двойное касание не должно раздать баллы
-        var isArmed by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            delay(ARM_MS)
-            isArmed = true
-        }
+        val isArmed = isAfter(ARM_MS)
         StreetOutlineButton(stringResource(Res.string.vote_give), Modifier.fillMaxWidth(), strong = true) { if (isArmed) onFinish(picked.id) }
         StreetOutlineButton(stringResource(Res.string.vote_other), Modifier.fillMaxWidth()) { pickedId = null }
     }
+}
+
+/** Прошло ли [ms] с тех пор, как это место появилось на экране. */
+@Composable
+private fun isAfter(ms: Long): Boolean {
+    var isAfter by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(ms)
+        isAfter = true
+    }
+    return isAfter
 }
 
 @Composable
@@ -326,3 +336,6 @@ private val questionText = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontW
 private val BarColor = Color(0xFF1F4F9C)
 private const val SHORT = 12
 private const val ARM_MS = 700L
+
+/** Дольше [ARM_MS]: между касаниями ещё ждут ответа Twitch. */
+private const val SETTLE_MS = 2_000L

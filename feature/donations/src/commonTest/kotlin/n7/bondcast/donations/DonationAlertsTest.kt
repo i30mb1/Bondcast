@@ -135,6 +135,17 @@ class DonationAlertsTest {
     }
 
     @Test
+    fun `оборвалось посреди подключения - подключаемся заново`() = check {
+        service.breaksOnPass = true
+        val phone = phone()
+        phone.remember(service.goodToken)
+        phone.state.first { it == DonationsState.LIVE }
+        assertEquals(2, service.visits.value)
+        service.push(1)
+        assertEquals(listOf(1L), ids(1))
+    }
+
+    @Test
     fun `вошли другим стримером - чужие номера забыты`() = check {
         memory.write("token", service.goodToken)
         memory.write("user", "8")

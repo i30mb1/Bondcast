@@ -209,6 +209,91 @@ test('во весь кадр: помнит награда, а не файл; з�
   assert.equal((await s.post('full', { reward: 'нет', full: true })).status, 404);
 });
 
+test('своё место: помнит награда, во весь кадр — вместо него, без картинки телефону незачем', async (t) => {
+  const s = await stand(t);
+  const told = () => s.memes.forPhone({ rewards: null, have: 0 });
+  const seen = () => s.memes.view().rewards.map((r) => [r.full, r.place]);
+  const place = { x: 1, y: 0, size: 0.3 };
+  await s.send('Вжух.mp3', mp3());
+  await settled(s.memes);
+  const before = told();
+  const res = await s.post('place', { reward: 'r1', place: { ...place, лишнее: 1 } });
+  assert.deepEqual([res.status, res.data.rewards[0].place, res.data.rewards[1].place], [200, place, null]);
+  assert.deepEqual(told(), before);
+  await s.send('Вжух.gif', gif());
+  await settled(s.memes);
+  const { version, memes } = told();
+  assert.deepEqual(memes[0].place, place);
+  assert.equal('full' in memes[0], false);
+  await s.post('place', { reward: 'r1', place: { ...place, x: 0.5 } });
+  assert.notEqual(told().version, version);
+  // С эффектом на лицах картинки нет — и места тоже, но оно не забыто.
+  await s.post('face', { reward: 'r1', look: 'vomit', everyone: true });
+  assert.equal('place' in told().memes[0], false);
+  await s.post('face', { reward: 'r1', look: null });
+  await s.post('place', { reward: 'r1', place });
+  assert.deepEqual(told().memes[0].place, place);
+  // Место и «во весь кадр» вытесняют друг друга; выключить «во весь кадр» — место не вернёт и не сотрёт.
+  await s.post('full', { reward: 'r1', full: true });
+  assert.deepEqual([seen()[0], 'place' in told().memes[0], told().memes[0].full], [[true, null], false, true]);
+  await s.post('place', { reward: 'r1', place });
+  await s.post('full', { reward: 'r1', full: false });
+  assert.deepEqual([seen()[0], 'full' in told().memes[0]], [[false, place], false]);
+  assert.deepEqual(open(s.dir).view().rewards.map((r) => r.place), [place, null]);
+  // Переезд на новую награду: её прежний выбор уступает.
+  await s.post('full', { reward: 'r2', full: true });
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(seen(), [[false, null], [false, place]]);
+  s.memes.moveReward(['r1'], 'r2'); // повтор ничего не портит
+  assert.deepEqual(seen(), [[false, null], [false, place]]);
+  await s.post('full', { reward: 'r1', full: true });
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(seen(), [[false, null], [true, null]]);
+  await s.post('place', { reward: 'r2', place });
+  await s.post('place', { reward: 'r2', place: null });
+  assert.deepEqual(seen()[1], [false, null]);
+  // Награду удалили — место забыто.
+  await s.post('place', { reward: 'r2', place });
+  s.memes.forgetReward('r2');
+  s.memes.forPhone({ rewards: [reward('r2', 'Бум')], have: 0 });
+  assert.equal(open(s.dir).view().rewards[0].place, null);
+});
+
+test('место в кадре: только числа в своих пределах', async (t) => {
+  const s = await stand(t);
+  const place = { x: 0, y: 1, size: 0.1 };
+  await s.post('place', { reward: 'r1', place });
+  const bad = [undefined, 'центр', 5, true, [], {}, { x: 0, y: 0 }, { ...place, x: '0' }, { ...place, x: null }, { ...place, x: -0.01 }, { ...place, y: 1.01 }, { ...place, size: 0.09 }, { ...place, size: 1.1 }];
+  for (const where of bad) assert.equal((await s.post('place', { reward: 'r1', place: where })).status, 400, JSON.stringify(where));
+  const huge = await fetch(`${s.url}/place`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"reward":"r1","place":{"x":1e999,"y":0,"size":1}}' });
+  assert.equal(huge.status, 400);
+  assert.equal((await s.post('place', { reward: 'нет', place })).status, 404);
+  assert.deepEqual(s.memes.view().rewards[0].place, place);
+});
+
+test('читать вслух: файл не нужен, с мемом — после него, помнит награда', async (t) => {
+  const s = await stand(t);
+  const told = () => s.memes.forPhone({ rewards: null, have: 0 });
+  const before = told();
+  assert.deepEqual(before.memes, []);
+  await s.post('speak', { reward: 'r1', speak: true });
+  assert.deepEqual(told().memes, [{ reward: 'r1', title: 'Вжух', durationMs: 0, gainDb: 0, sound: null, frames: null, speak: true }]);
+  assert.notEqual(told().version, before.version);
+  assert.deepEqual([s.memes.bound(), s.memes.view().rewards[0].speak, s.memes.view().rewards[0].meme], [['r1'], true, null]);
+  await s.send('Вжух.mp3', mp3());
+  await settled(s.memes);
+  assert.deepEqual(told().memes.map((m) => [m.durationMs, m.sound.size, m.speak]), [[2300, 8, true]]);
+  assert.deepEqual(s.memes.bound(), ['r1']);
+  // Переживает перезапуск и переезд на новую награду.
+  assert.deepEqual(open(s.dir).view().rewards.map((r) => r.speak), [true, false]);
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(s.memes.view().rewards.map((r) => r.speak), [false, true]);
+  await s.post('speak', { reward: 'r2', speak: false });
+  assert.equal('speak' in told().memes[0], false);
+  for (const speak of ['да', 1, null, undefined]) assert.equal((await s.post('speak', { reward: 'r1', speak })).status, 400);
+  assert.equal((await s.post('speak', { reward: 'нет', speak: true })).status, 404);
+});
+
 test('эффект на лицах: файл не нужен, свой звук остаётся, картинка не мешает', async (t) => {
   const s = await stand(t);
   const told = () => s.memes.forPhone({ rewards: null, have: 0 }).memes;

@@ -14,6 +14,7 @@ import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
+import n7.bondcast.settings.MemePlace
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryAddress
 import okio.ByteString.Companion.encodeUtf8
@@ -117,16 +118,51 @@ class MemeApiImplTest {
             meme("", sound = good),
             meme("r1", frames = good),
             meme("r9", frames = good).dropLast(1) + ""","full":true}""",
-            meme("r10").dropLast(1) + ""","face":{"look":"vomit","everyone":true}}""",
-            meme("r11").dropLast(1) + ""","face":{"everyone":true}}""",
+            meme("r10", duration = 0).dropLast(1) + ""","speak":true}""",
+            meme("r11", sound = good).dropLast(1) + ""","speak":true}""",
+            meme("r12", duration = 0).dropLast(1) + ""","speak":"да"}""",
+            meme("r13").dropLast(1) + ""","face":{"look":"vomit","everyone":true}}""",
+            meme("r14").dropLast(1) + ""","face":{"everyone":true}}""",
             "7",
         )
         val list = assertIs<ListReply.Known>(listed("""{"state":"ready","version":"v","memes":[${memes.joinToString(",")}]}""")).list
         val file = MemeFile(hash, 5)
-        assertEquals(listOf(Meme("r1", "Вжух", 2300, -1.5f, file, null), Meme("r2", "Вжух", 2300, -1.5f, null, file), Meme("r9", "Вжух", 2300, -1.5f, null, file, full = true), Meme("r10", "Вжух", 2300, -1.5f, null, null, face = FaceMeme("vomit", true))), list.memes)
+        val expected = listOf(
+            Meme("r1", "Вжух", 2300, -1.5f, file, null),
+            Meme("r2", "Вжух", 2300, -1.5f, null, file),
+            Meme("r9", "Вжух", 2300, -1.5f, null, file, full = true),
+            Meme("r10", "Вжух", 0, -1.5f, null, null, speak = true),
+            Meme("r11", "Вжух", 2300, -1.5f, file, null, speak = true),
+            Meme("r13", "Вжух", 2300, -1.5f, null, null, face = FaceMeme("vomit", true)),
+        )
+        assertEquals(expected, list.memes)
         assertEquals(listOf(file), list.files)
         // на диск список ложится тем же видом
         assertEquals(list, MemeListJson.read(MemeListJson.write(list)))
+    }
+
+    @Test
+    fun `место мема непохожее на правду — общее а мем остаётся`() {
+        fun read(place: String) = MemeListJson.read(
+            """{"version":"v","memes":[{"reward":"r","title":"Вжух","durationMs":2300,"gainDb":0,"sound":null,
+                "frames":{"sha256":"${file.sha256}","size":10},"place":$place}]}""",
+        )!!
+        val good = mapOf(
+            """{"x":0.25,"y":1,"size":0.3}""" to MemePlace(0.25f, 1f, 0.3f),
+            """{"x":0,"y":0,"size":0.1}""" to MemePlace(0f, 0f, MemePlace.MIN_SIZE),
+            """{"x":1,"y":1,"size":1}""" to MemePlace(1f, 1f, 1f),
+        )
+        good.forEach { (json, place) ->
+            val list = read(json)
+            assertEquals(place, list.memes.single().place)
+            assertEquals(list, MemeListJson.read(MemeListJson.write(list)))
+        }
+        val bad = listOf(
+            "null", "7", "[]", "{}", """{"x":0.5,"y":0.5}""", """{"x":-0.01,"y":0.5,"size":0.3}""", """{"x":0.5,"y":1.01,"size":0.3}""",
+            """{"x":0.5,"y":0.5,"size":0.05}""", """{"x":0.5,"y":0.5,"size":1.5}""", """{"x":"0.5","y":0.5,"size":0.3}""",
+            """{"x":1e99,"y":0.5,"size":0.3}""", """{"x":null,"y":0.5,"size":0.3}""",
+        )
+        bad.forEach { assertEquals(Meme("r", "Вжух", 2300, 0f, null, file), read(it).memes.single(), it) }
     }
 
     @Test

@@ -148,8 +148,11 @@ internal class RewardDeskImpl(
 
     private suspend fun link(): PanelLink<Told, PanelReply.Ready> {
         val device = journal.saved().device
-        val told = combine(journal.version, isOnAir, twitch.access, twitch.channel, twitch.rewards) { _, air, access, channel, rewards ->
-            Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id))
+        val place = settings.map { it.memesPlace }.distinctUntilChanged()
+        // журнал и место вместе: больше пяти потоков combine по отдельности не берёт
+        val own = combine(journal.version, place) { _, place -> place }
+        val told = combine(own, isOnAir, twitch.access, twitch.channel, twitch.rewards) { place, air, access, channel, rewards ->
+            Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id), place)
         }.stateIn(scope)
         val server = combine(settings.map { it.memeServer() }, windows.map { it > 0 }.distinctUntilChanged(), isOnAir) { server, screen, air -> server.takeIf { screen || air } }
         return PanelLink(
@@ -172,6 +175,7 @@ internal class RewardDeskImpl(
 
     private fun heard(told: Told, reply: PanelReply.Ready) {
         journal.bind(reply.bound)
+        reply.speak?.let(memes::speak)
         if (reply.library != null && reply.library != library) {
             // первую приложение забирает само, когда его открывают. Не вышло — например, iPhone ещё спрашивал про домашнюю
             // сеть — значит пора теперь: панель ответила
@@ -199,6 +203,7 @@ internal class RewardDeskImpl(
                 // файл мема на телефоне бывает и тогда, когда панель о привязке ещё не говорила
                 isMeme = order.rewardId in journal.bound.orEmpty() || memes.state.value.items.any { it.rewardId == order.rewardId },
             ),
+            order.text,
             order.sentAtMs,
             order.receivedAtMs,
         )
@@ -207,11 +212,12 @@ internal class RewardDeskImpl(
     /** Награды в списке нет — он отстал от Twitch, и чья она, неизвестно. */
     private fun List<TwitchReward>.managed(rewardId: String): Boolean? = firstOrNull { it.id == rewardId }?.managed
 
-    private fun play(order: Order) = play(order, now(), now())
+    private fun play(order: Order, text: String) = play(order, text, now(), now())
 
-    private fun play(order: Order, sentAtMs: Long, receivedAtMs: Long) {
+    /** @param text в журнал не идёт: на диске слов зрителя быть не должно. */
+    private fun play(order: Order, text: String, sentAtMs: Long, receivedAtMs: Long) {
         if (!journal.take(order)) return
-        memes.order(RewardOrder(order.id, order.rewardId, order.title, order.user, order.at, sentAtMs, receivedAtMs))
+        memes.order(RewardOrder(order.id, order.rewardId, order.title, order.user, order.at, sentAtMs, receivedAtMs, text))
     }
 
     /** Дела на Twitch, которые никто не ждёт: пропущенные заказы, возврат, закрытие после эфира. */

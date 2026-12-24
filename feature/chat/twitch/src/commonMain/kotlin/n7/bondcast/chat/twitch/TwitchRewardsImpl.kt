@@ -188,6 +188,7 @@ internal class TwitchRewardsImpl(
             sentAtMs = sentAtMs,
             receivedAtMs = receivedAtMs,
             cost = reward.optInt("cost", 0),
+            text = event.optString("user_input"),
         )
     }
 
