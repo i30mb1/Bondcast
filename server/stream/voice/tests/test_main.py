@@ -16,16 +16,17 @@ from app.sound import RATE, wav
 
 class Fake:
     rate = 24_000
+    error = 'CUDA error: unknown error'
 
     def __init__(self):
-        self.said, self.hold, self.fail = [], threading.Event(), False
+        self.said, self.hold, self.fail = [], threading.Event(), ''
         self.hold.set()
 
     def say(self, text):
         self.said.append(text)
         self.hold.wait(5)
-        if self.fail:
-            raise RuntimeError('видеопамять кончилась')
+        if self.fail and self.fail in text:
+            raise RuntimeError(self.error)
         t = np.arange(self.rate) / self.rate
         return np.concatenate([np.zeros(self.rate), 0.3 * np.sin(2 * np.pi * 200 * t), np.zeros(self.rate)])
 
@@ -33,7 +34,8 @@ class Fake:
 class Main(unittest.TestCase):
     def setUp(self):
         self.engine = Fake()
-        self.voice = main.Voice(lambda: self.engine)
+        self.left = []
+        self.voice = main.Voice(lambda: self.engine, leave=lambda: self.left.append(1))
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), main.handler(self.voice))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -98,10 +100,36 @@ class Main(unittest.TestCase):
 
     def test_сбой_одной_фразы_не_ломает_следующую(self):
         self.load()
-        self.engine.fail = True
-        self.assertEqual(self.ask({'text': 'раз'})[0], 500)
-        self.engine.fail = False
+        self.engine.fail = 'раз'
+        with self.assertLogs('voice', 'ERROR'):
+            self.assertEqual(self.ask({'text': 'раз'})[0], 500)
         self.assertEqual(self.ask({'text': 'два'})[0], 200)
+        self.assertEqual(self.left, [])
+
+    def test_голос_сломался_служба_выходит(self):
+        self.load()
+        self.engine.fail = '.'
+        with self.assertLogs('voice', 'ERROR'):
+            self.engine.error = 'CUDA out of memory'
+            self.ask({'text': 'раз'})
+            self.assertEqual(self.left, [])  # память займут и отдадут, голос цел
+            self.engine.error = 'CUDA error: unknown error'
+            self.ask({'text': 'раз'})
+        self.assertEqual(self.left, [1])
+
+    def test_чужие_буквы_и_сбой_подготовки(self):
+        self.load()
+        self.assertEqual(self.ask({'name': 'Макс', 'text': '你好'})[0], 503)
+        self.assertEqual(self.ask({'text': '9' * 309 + 'р'})[0], 200)
+
+        def broken(*_):
+            raise OverflowError('тайна')
+
+        self.addCleanup(setattr, main, 'message', main.message)
+        main.message = broken
+        with self.assertLogs('voice', 'ERROR') as log:
+            self.assertEqual(self.ask({'text': 'а'})[0], 500)
+        self.assertNotIn('тайна', str(log.output))
 
     def test_занят(self):
         self.load()
@@ -130,6 +158,23 @@ class Main(unittest.TestCase):
         self.engine.hold.set()
         self.assertEqual(self.ask({'text': 'два'})[0], 200)
         self.assertEqual(broken, [])
+
+    def test_брошенные_просьбы_очередь_не_держат(self):
+        self.load()
+        self.engine.hold.clear()
+        first = threading.Thread(target=self.ask, args=({'text': 'раз'},))
+        first.start()
+        while not self.engine.said:
+            time.sleep(0.01)
+        for _ in range(2):
+            with socket.create_connection(('127.0.0.1', self.server.server_port)) as asked:
+                body = '{"text":"брошено"}'.encode()
+                asked.sendall(b'POST /say HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                time.sleep(0.1)
+        self.engine.hold.set()
+        first.join()
+        self.assertEqual(self.ask({'text': 'два'})[0], 200)
+        self.assertEqual(self.engine.said, ['раз.', 'два.'])
 
     def test_громкость_ровная_и_без_хрипа(self):
         t = np.arange(24_000) / 24_000

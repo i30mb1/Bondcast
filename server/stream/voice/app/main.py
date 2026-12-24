@@ -3,17 +3,21 @@
 (docs/voice.md).
 
 GET  /health → {"ready": true, "failed": ""}; failed: memory — не хватило памяти видеокарты, other — причина в журнале.
-POST /say    {"name": "Макс", "text": "привет"} → audio/wav; 204 — читать нечего; 503 — голос ещё грузится или занят.
+POST /say    {"name": "Макс", "text": "привет"} → audio/wav; 204 — читать нечего; 503 — голос ещё грузится, занят
+             или не знает этих букв (китайские, арабские): пусть телефон попробует своим.
 """
 import gc
 import json
 import logging
+import os
+import select
+import socket
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from app.prep import message
+from app.prep import Unreadable, message
 from app.sound import wav
 
 PORT = 8790
@@ -25,8 +29,9 @@ log = logging.getLogger('voice')
 
 
 class Voice:
-    def __init__(self, load) -> None:
+    def __init__(self, load, leave=lambda: os._exit(1)) -> None:
         self._load = load
+        self._leave = leave
         self._engine = None
         self.failed = ''
         self._one = threading.Lock()
@@ -48,23 +53,42 @@ class Voice:
                 return
             except Exception as error:
                 log.exception('голос не загрузился, попробую ещё раз через %d мин', RETRY_S // 60)
-                self.failed = 'memory' if 'out of memory' in str(error).lower() else 'other'
+                self.failed = 'memory' if _no_memory(error) else 'other'
             _release()
             time.sleep(RETRY_S)
 
-    def say(self, text: str) -> bytes | None:
-        """None — занят или не готов."""
+    def say(self, text: str, gone=lambda: False) -> bytes | None:
+        """None — занят, не готов или спросивший ушёл, пока ждал очереди."""
         engine = self._engine
         if engine is None or not self._one.acquire(timeout=WAIT_S):
             return None
         try:
+            if gone():
+                return None
             begin = time.monotonic()
             sound = wav(engine.say(text), engine.rate)
             # самого текста в журнале нет: его прикладывают к жалобам
             log.info('%d знаков за %.2f с', len(text), time.monotonic() - begin)
             return sound
+        except Exception as error:
+            if not _no_memory(error):
+                self._check(engine)
+            raise
         finally:
             self._one.release()
+
+    def _check(self, engine) -> None:
+        """Виновата фраза или сломался сам голос? После сброса видеодрайвера он в этом процессе уже не оживёт: выходим, Docker поднимет заново."""
+        try:
+            engine.say('Проверка связи.')
+        except Exception as error:
+            if not _no_memory(error):
+                log.exception('голос сломался, запускаюсь заново')
+                self._leave()
+
+
+def _no_memory(error: Exception) -> bool:
+    return 'out of memory' in str(error).lower()
 
 
 def _release() -> None:
@@ -95,19 +119,33 @@ def handler(voice: Voice):
                 return self._answer(404)
             try:
                 asked = json.loads(body)
-                text = message(str(asked.get('text') or ''), str(asked.get('name') or ''))
+                name, text = str(asked.get('name') or ''), str(asked.get('text') or '')
             except (ValueError, AttributeError):
                 return self._answer(400)
+            try:
+                text = message(text, name)
+            except Unreadable:
+                return self._answer(503)
+            except Exception as error:
+                # только вид ошибки: в её описании бывает сам текст
+                log.error('текст не подготовился: %s', type(error).__name__)
+                return self._answer(500)
             if not text:
                 return self._answer(204)
             try:
-                sound = voice.say(text)
+                sound = voice.say(text, self._gone)
             except Exception:
                 log.exception('фраза не прочиталась')
                 return self._answer(500)
             if sound is None:
                 return self._answer(503)
             self._answer(200, sound, 'audio/wav')
+
+        def _gone(self) -> bool:
+            try:
+                return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+            except OSError:
+                return True
 
         def _answer(self, code: int, body: bytes = b'', kind: str = 'text/plain') -> None:
             self.send_response(code)
