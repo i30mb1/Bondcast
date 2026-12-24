@@ -163,7 +163,7 @@
   button.primary, a.btn.primary { background: var(--accent); color: var(--on-accent); }
   button.primary:hover:not(:disabled), a.btn.primary:hover { background: var(--accent-pressed); }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn-lg { height: var(--h-l); }
+  .btn-lg, a.btn.btn-lg { height: var(--h-l); }
   .btn-icon { width: var(--h-s); padding: 0; }
   .btn-icon.btn-lg { width: var(--h-l); }
   .btn-ghost { background: transparent; border: 1px solid var(--divider); color: var(--text-muted); }
@@ -471,6 +471,10 @@
   .meme-bar { justify-content: space-between; }
   #rewardsMoveList { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 24px; }
   #rewardsMoveList > .is-wide { grid-column: 1 / -1; }
+  #rewardsMoveList .meme-name { flex-basis: 120px; }
+  #rewardsMoveList > .meme-row:only-child { grid-column: 1 / -1; padding: 0; border-top: 0; }
+  #rewardsMove > div:empty { display: none; }
+  #rewardsMove .meme-actions .btn-ghost { height: var(--h-l); }
   .meme-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .meme-name { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
   .meme-name b { display: block; font-size: var(--fs-m); }

@@ -484,7 +484,9 @@ async function rewardsMove(ids, key) {
 
 const REWARDS_STEPS = { creating: 'Старая удалена, создаю такую же…', done: 'Готово, теперь это награда Bondcast' };
 
-// one — переносится одна награда: её название и что делать уже сказаны в заголовке.
+const rewardsMoveCancel = (t) => memesButton('Не переносить', () => rewardsRun(t.id, () => rewardsPost('transfer/cancel', { id: t.id })), 'btn-ghost', { 'data-act': 'cancel', 'data-job': t.id, 'data-twitch': '', 'aria-label': `Не переносить: ${t.title}` });
+
+// one — переносится одна награда: её название уже в заголовке, а «Не переносить» — рядом с «Удалить на Twitch».
 function rewardsMoveRow({ t, one, error }) {
   const isStuck = t.step === 'needs_help';
   const title = isStuck && memesNode('input', { type: 'text', maxLength: REWARDS_MAX_TITLE, value: rewardsTitles.get(t.id) || t.title, autocomplete: 'off', 'aria-label': `Новое название для «${t.title}»`, 'data-act': 'title' });
@@ -505,7 +507,7 @@ function rewardsMoveRow({ t, one, error }) {
       ]),
       t.step === 'creating' && memesNode('span', { className: 'spinner' }),
       t.step === 'done' && t.hasImage && memesNode('a', { className: 'btn', href: `/api/rewards/transfer/${encodeURIComponent(t.id)}/image`, download: `${t.title}.png`, textContent: 'Скачать иконку', 'aria-label': `Скачать иконку: ${t.title}`, 'data-act': 'image' }),
-      t.left && t.step !== 'done' && memesButton('Не переносить', () => rewardsRun(t.id, () => rewardsPost('transfer/cancel', { id: t.id })), 'btn-ghost', { 'data-act': 'cancel', 'data-job': t.id, 'data-twitch': '', 'aria-label': `Не переносить: ${t.title}` }),
+      t.left && t.step !== 'done' && !(one && t.step === 'waiting_delete') && rewardsMoveCancel(t),
     ]),
     isStuck && memesNode('div', { className: 'meme-line' }, [memesNode('div', { className: 'meme-name' }, [title]), retry]),
   ]);
@@ -523,19 +525,21 @@ function rewardsDrawMove() {
   const name = one ? `«${all[0].title}»` : `${all.length} ${memesPlural(all.length, 'награда', 'награды', 'наград')}`;
   memesEl('rewardsMoveTitle').textContent = isDone ? `Перенос закончен: ${name}` : one ? `Перенос ${name} в Bondcast` : `Перенос в Bondcast: ${name}`;
 
+  const cancel = one && waiting && all[0].left ? { id: all[0].id, title: all[0].title } : null;
   // Зависит только от этих чисел: пока они те же, не перерисовываем — фокус может стоять на ссылке.
-  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsPhone().channel, hasImage: done.some((t) => t.hasImage) } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
+  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsPhone().channel, hasImage: done.some((t) => t.hasImage), cancel } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
     hasImage && memesNode('div', { className: 'meme-text' }, ['Осталась иконка: скачайте её здесь и поставьте ', rewardsSiteLink('на сайте Twitch', ''), '. Сами мы её поставить не можем.']),
   ] : waiting ? [
     memesNode('div', { className: 'meme-text', textContent: `${REWARDS_BIN} ${one ? 'справа от неё. Здесь сразу появится такая же с тем же мемом.' : 'справа от каждой. Здесь сразу появятся такие же с теми же мемами.'}` }),
-    memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink(one ? 'Удалить на Twitch ↗' : `Удалить на Twitch ↗ — осталось ${waiting}`, 'btn primary btn-lg')]),
+    memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink(one ? 'Удалить на Twitch ↗' : `Удалить на Twitch, осталось ${waiting} ↗`, 'btn primary btn-lg'), cancel && rewardsMoveCancel(cancel)]),
     memesNode('span', { className: 'meme-note', textContent: 'Если за неё надо вернуть кому-то баллы, верните до удаления.'.replace('неё', one ? 'неё' : 'них') }),
   ] : []));
 
   // «Телефон не на связи» уже сказано наверху раздела — не повторяем в каждой строке.
   const why = (t) => (t.step === 'needs_help' || rewardsReady() ? t.why : null);
   // Готовое видно плиткой; строка нужна, только если к нему осталась иконка.
-  memesSync(memesEl('rewardsMoveList'), all.filter((t) => t.step !== 'done' || t.hasImage).map((t) => ({ key: t.id, data: { t: { ...t, why: why(t) }, one, error: rewardsErrors.get(t.id) } })), rewardsMoveRow);
+  const isSaid = (t) => one && t.step === 'waiting_delete' && !why(t) && !rewardsErrors.get(t.id);
+  memesSync(memesEl('rewardsMoveList'), all.filter((t) => (t.step !== 'done' || t.hasImage) && !isSaid(t)).map((t) => ({ key: t.id, data: { t: { ...t, why: why(t) }, one, error: rewardsErrors.get(t.id) } })), rewardsMoveRow);
 
   memesSync(memesEl('rewardsMoveActions'), done.length ? [{ key: 'seen', data: { isDone } }] : [], () => memesButton(isDone ? 'Понятно' : 'Скрыть готовые', () => {
     // Убираем из памяти те, о которых панель уже забыла.
