@@ -3,6 +3,7 @@ package n7.bondcast.alerts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
@@ -59,6 +60,8 @@ class DonationsPanelTest {
         val commands = MutableStateFlow<List<JsonObject>>(emptyList())
         var known: String? = null
         var isDown = false
+        val isOpen = MutableStateFlow(true)
+        private var saidOpen = false
 
         /** Итоги по дороге теряются. */
         var isDeaf = false
@@ -76,8 +79,9 @@ class DonationsPanelTest {
                 this.results += results.map { it.toString() }
                 commands.update { all -> all.filterNot { command -> results.any { it["id"] == command["id"] } } }
             }
-            if (known == told.version) withTimeoutOrNull(HOLD_MS) { commands.first { it.isNotEmpty() } }
-            return DonationsReply.Ready(known, commands.value)
+            if (known == told.version) withTimeoutOrNull(HOLD_MS) { combine(commands, isOpen) { work, open -> work.isNotEmpty() || open && !saidOpen }.first { it } }
+            saidOpen = isOpen.value
+            return DonationsReply.Ready(known, isOpen.value, commands.value)
         }
     }
 
@@ -163,6 +167,31 @@ class DonationsPanelTest {
     }
 
     @Test
+    fun `в эфире без открытого раздела снимок не спешит а открыли — уходит сразу`() = world {
+        panel.isOpen.value = false
+        air.value = true
+        after(SECOND)
+        assertEquals(1, panel.snapshots.size)
+        fun arrives(id: Long) = desk.state.update { it.copy(recent = listOf(lena.copy(id = id)) + it.recent) }
+        repeat(3) {
+            arrives(10L + it)
+            after(2 * SECOND)
+        }
+        assertEquals(1, panel.snapshots.size)
+        after(15 * SECOND)
+        assertEquals(2, panel.snapshots.size)
+
+        arrives(20)
+        after(SECOND)
+        panel.isOpen.value = true
+        after(SECOND)
+        assertEquals(3, panel.snapshots.size)
+        arrives(21)
+        after(SECOND)
+        assertEquals(4, panel.snapshots.size)
+    }
+
+    @Test
     fun `панель молчит — снимок ей не шлём и спрашиваем всё реже`() = world {
         panel.isDown = true
         phone.onScreen(true)
@@ -238,7 +267,7 @@ class DonationsPanelTest {
 
     @Test
     fun `вопрос и ответ`() = runTest {
-        var reply: ServerReply = ServerReply.Own("""{"state":"ready","known":null,"commands":[{"id":"1"}],"новое":1}""".encodeToByteArray())
+        var reply: ServerReply = ServerReply.Own("""{"state":"ready","known":null,"isOpen":true,"commands":[{"id":"1"}],"новое":1}""".encodeToByteArray())
         val asked = ArrayList<ServerQuestion>()
         val talk = DonationsTalkImpl(object : ServerTalk {
             override suspend fun ask(server: MemeServer, question: ServerQuestion): ServerReply {
@@ -253,7 +282,7 @@ class DonationsPanelTest {
 
         val ready = assertIs<DonationsReply.Ready>(tell())
         assertEquals(listOf("/v1/donations", "donations", "v1-donations"), asked.single().run { listOf(path, session, stamp) })
-        assertEquals(null to 1, ready.known to ready.commands.size)
+        assertEquals(listOf(null, true, 1), listOf(ready.known, ready.isOpen, ready.commands.size))
         for (bad in listOf("""{"state":"panel"}""", "не json")) {
             reply = ServerReply.Own(bad.encodeToByteArray())
             assertIs<DonationsReply.Trouble>(tell(), bad)

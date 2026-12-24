@@ -159,8 +159,8 @@ test('телефон ушёл — список остаётся, а кнопки
   const s = await stand(t);
   const phone = s.phone([donation(1)]);
   await s.online();
-  phone.isDeaf = true; // взял и пропал
-  assert.deepEqual(await s.post('skip', { id: 1 }), { status: 504, error: 'Не дошло до телефона. Попробуй ещё раз' });
+  phone.isDeaf = true; // взял и пропал: мог и выполнить
+  assert.deepEqual(await s.post('skip', { id: 1 }), { status: 504, error: 'Телефон не ответил, но мог успеть. Проверь, прежде чем повторять' });
   phone.off();
   await until(async () => !(await s.get()).phone.isOnline);
   const seen = await s.get();
@@ -191,6 +191,26 @@ test('приложение открыли заново — слушаем нов
   old.leave();
   ms = 4000;
   assert.equal(donations.view().donations[0].id, 2);
+});
+
+test('раздел открыли — телефон узнаёт сразу, а команду, которую не взял, можно повторить', async (t) => {
+  let ms = 0;
+  const donations = createDonations({ logger: { log() {} }, now: () => ms, times: { tick: 5 } });
+  t.after(() => donations.close());
+  const ask = (more) => donations.poll({ device: 'a', air: true, version: 'в', snapshot: null, results: [], ...more });
+  assert.equal((await Promise.race([ask({ snapshot: { donations: [donation(1)] } }).answer, sleep(50)])), undefined); // раздел закрыт — держим
+  const held = ask();
+  donations.view();
+  assert.deepEqual(await held.answer, { state: 'ready', known: 'в', isOpen: true, commands: [] });
+  const next = ask();
+  assert.equal(await Promise.race([next.answer, sleep(50)]), undefined); // уже знает
+  next.leave();
+  const failed = assert.rejects(donations.skip({ id: 1 }), { status: 504, message: 'Не дошло до телефона. Попробуй ещё раз' });
+  ms += 10000;
+  await failed;
+  donations.view();
+  ms += 5000;
+  assert.equal((await ask({ version: 'г' }).answer).isOpen, false); // закрыли
 });
 
 test('чужим вход закрыт, в журнале нет ни имён, ни сумм', async (t) => {

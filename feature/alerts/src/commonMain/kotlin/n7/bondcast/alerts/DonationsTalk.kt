@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -28,8 +29,8 @@ internal data class DonationsTold(val device: String, val air: Boolean, val snap
 }
 
 internal sealed interface DonationsReply {
-    /** @param known версия снимка, который есть у панели; null — никакого. */
-    data class Ready(val known: String?, val commands: List<JsonObject>) : DonationsReply
+    /** @param known версия снимка, который есть у панели; null — никакого. @param isOpen на раздел «Донаты» сейчас смотрят. */
+    data class Ready(val known: String?, val isOpen: Boolean, val commands: List<JsonObject>) : DonationsReply
     data class Trouble(val cause: String) : DonationsReply
 }
 
@@ -133,6 +134,7 @@ internal object DonationsJson {
         return when (val state = (json["state"] as? JsonPrimitive)?.contentOrNull) {
             "ready" -> DonationsReply.Ready(
                 known = (json["known"] as? JsonPrimitive)?.contentOrNull,
+                isOpen = (json["isOpen"] as? JsonPrimitive)?.booleanOrNull == true,
                 commands = (json["commands"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>(),
             )
             "panel" -> DonationsReply.Trouble("за сервером молчит")

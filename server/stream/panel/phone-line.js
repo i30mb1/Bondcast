@@ -20,7 +20,8 @@ function createPhoneLine({ now, times, owner, hasNews, answer, left }) {
   const workOf = (device) => [...commands.values()].filter((c) => owner(c) === device);
   const isTime = (device) => hasNews(device) || workOf(device).some((c) => !c.sentAt || now() - c.sentAt >= times.resend);
 
-  // done(результат | null, …): null — телефон не взял команду или не ответил вовремя. Без ms команда ждёт сколько надо.
+  // done(результат | null, …): null — телефон не ответил вовремя, третьим тогда — отдавали ли ему команду. Без ms команда ждёт
+  // сколько надо.
   function add({ id = crypto.randomBytes(16).toString('hex'), ms = 0, device = null, ...command }) {
     commands.set(id, { ...command, id, device, sentAt: 0, until: ms ? now() + ms : Infinity });
     wake();
@@ -28,7 +29,7 @@ function createPhoneLine({ now, times, owner, hasNews, answer, left }) {
 
   function wake() {
     for (const c of [...commands.values()]) {
-      if (c.until <= now() && commands.delete(c.id)) c.done(null, null);
+      if (c.until <= now() && commands.delete(c.id)) c.done(null, null, c.sentAt > 0);
     }
     for (const [device, w] of [...waiting]) if (isTime(device)) w.reply();
   }

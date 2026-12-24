@@ -4,11 +4,12 @@ const { createPhoneLine, TIMES: LINE_TIMES } = require('./phone-line');
 const { mountPhoneRemote } = require('./phone-remote');
 const { problem } = require('./rewards-rules');
 
-const TIMES = { ...LINE_TIMES, fresh: 3 * 1000, command: 10 * 1000, tick: 1000 };
+const TIMES = { ...LINE_TIMES, fresh: 3 * 1000, command: 10 * 1000, page: 5 * 1000, tick: 1000 };
 const LABEL = 'v1-panel-donations';
 const MAX_PHONES = 10;
 const NO_PHONE = 'Телефон не на связи. Открой на нём Bondcast';
 const NO_ANSWER = 'Не дошло до телефона. Попробуй ещё раз';
+const NO_RESULT = 'Телефон не ответил, но мог успеть. Проверь, прежде чем повторять';
 const REFUSALS = { gone: 'Этого доната на телефоне уже нет' };
 const NOT_DONE = 'На телефоне не получилось. Попробуй ещё раз';
 const WORDS = { replay: 'повторить', skip: 'пропустить', set: 'настройки' };
@@ -18,14 +19,25 @@ const FIELDS = { enabled: isFlag, voice: isFlag, volume: (n) => Number.isInteger
 
 function createDonations({ logger, now = Date.now, times: given = {} }) {
   const times = { ...TIMES, ...given };
-  const phones = new Map(); // телефон -> { device, air, at, version, snapshot, wanted }
+  const phones = new Map(); // телефон -> { device, air, at, version, snapshot, wanted, knowsOpen }
   let mainId = null;
+  let pageAt = -Infinity; // когда страница спрашивала последний раз
+
+  // Раздел открыт — телефон рассказывает сразу, иначе в эфире бережёт сеть.
+  const isOpen = () => now() - pageAt < times.page;
 
   // wanted — версия, о которой телефон сказал последней: снимка нет или он старый — ответим сразу, и телефон пришлёт свой.
   const line = createPhoneLine({
     now, times, owner: (c) => c.device,
-    hasNews: (device) => phones.get(device).version !== phones.get(device).wanted,
-    answer: (device, commands) => ({ state: 'ready', known: phones.get(device).version, commands }),
+    hasNews(device) {
+      const p = phones.get(device);
+      return p.version !== p.wanted || (isOpen() && !p.knowsOpen);
+    },
+    answer(device, commands) {
+      const p = phones.get(device);
+      p.knowsOpen = isOpen();
+      return { state: 'ready', known: p.version, isOpen: p.knowsOpen, commands };
+    },
     left: (device) => { phones.get(device).at = now(); },
   });
   const timer = setInterval(line.wake, times.tick);
@@ -49,7 +61,7 @@ function createDonations({ logger, now = Date.now, times: given = {} }) {
   function poll({ device, air, version, snapshot, results }) {
     line.drop(device);
     const old = phones.get(device);
-    phones.set(device, { ...(snapshot ? { snapshot, version } : { snapshot: old && old.snapshot, version: old ? old.version : null }), device, air, at: now(), wanted: version });
+    phones.set(device, { ...(snapshot ? { snapshot, version } : { snapshot: old && old.snapshot, version: old ? old.version : null }), device, air, at: now(), wanted: version, knowsOpen: Boolean(old && old.knowsOpen) });
     if (phones.size > MAX_PHONES) {
       const oldest = [...phones.values()].filter((p) => !line.isWaiting(p.device) && p.device !== device).sort((a, b) => a.at - b.at)[0];
       if (oldest) phones.delete(oldest.device);
@@ -62,11 +74,11 @@ function createDonations({ logger, now = Date.now, times: given = {} }) {
     const phone = main();
     if (!phone || !isAlive(phone)) throw problem(NO_PHONE, 409);
     return new Promise((resolve, reject) => {
-      line.add({ body, device: phone.device, ms: times.command, done(result) {
+      line.add({ body, device: phone.device, ms: times.command, done(result, _, wasSent) {
         const isDone = Boolean(result && result.ok);
         logger.log('panel', isDone ? 'info' : 'warn', `донаты: ${WORDS[body.do]} — ${isDone ? 'готово' : result ? `отказ: ${result.code}` : 'телефон не ответил'}`);
         if (isDone) resolve({ ok: true });
-        else reject(result ? problem(REFUSALS[result.code] || NOT_DONE, 422) : problem(NO_ANSWER, 504));
+        else reject(result ? problem(REFUSALS[result.code] || NOT_DONE, 422) : problem(wasSent ? NO_RESULT : NO_ANSWER, 504));
       } });
     });
   }
@@ -84,6 +96,7 @@ function createDonations({ logger, now = Date.now, times: given = {} }) {
   }
 
   function view() {
+    pageAt = now();
     const phone = main();
     if (!phone) return { phone: { isOnline: false, at: null }, login: null, donations: [] };
     return { phone: { isOnline: isAlive(phone), at: phone.at }, ...phone.snapshot };

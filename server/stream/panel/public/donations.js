@@ -4,14 +4,8 @@
 const DONATIONS_POLL_MS = 1500;
 const DONATIONS_VOICE_BUSY_MS = 2000; // голос ставится — человек смотрит и ждёт
 const DONATIONS_VOICE_MS = 60 * 1000;
+const DONATIONS_ERROR_MS = 60 * 1000;
 const DONATIONS_MARKS = { waiting: ['ждёт', ''], heard: ['только звук', ''], not_shown: ['не показан', 'is-warn'] };
-const DONATIONS_WHERE = '«На кадре» → «Войти в DonationAlerts»';
-const DONATIONS_LOGINS = {
-  live: ['ok', 'DonationAlerts подключён'],
-  connecting: ['wait', 'Подключаюсь к DonationAlerts…'],
-  login: ['wait', `DonationAlerts просит войти заново. На телефоне: ${DONATIONS_WHERE}`],
-  logged_out: ['wait', `Войдите на телефоне: ${DONATIONS_WHERE}`],
-};
 
 let donationsView = null;
 let donationsMisses = 0;    // столько опросов подряд без ответа; прежнее оставляем на экране
@@ -20,7 +14,8 @@ let donationsPolling = false;
 let donationsChanges = 0;   // ответ, спрошенный до нажатия, уже не нужен
 const donationsWant = {};   // что выбрали, а телефон ещё не подтвердил: на экране видно сразу
 const donationsJobs = new Set();
-const donationsErrors = new Map(); // что не вышло — там же, где нажимали
+const donationsErrors = new Map(); // что не вышло — там же, где нажимали: { text, at }
+let donationsVolumeHeld = false; // ползунок ведут: `:active` у него под пальцем нет
 
 let donationsVoice = null;  // ответ GET /api/voice/status
 let donationsVoiceAt = 0;
@@ -29,6 +24,9 @@ let donationsVoiceAsk = null; // { text, anyway } — ждём согласия 
 const donationsOnline = () => donationsMisses < 2 && Boolean(donationsView && donationsView.phone.isOnline);
 const donationsIsIn = () => Boolean(donationsView) && ['live', 'connecting'].includes(donationsView.login);
 const donationsNow = (name) => (name in donationsWant ? donationsWant[name] : donationsView[name]);
+const donationsFail = (key, text) => donationsErrors.set(key, { text, at: Date.now() });
+const donationsSaid = (key) => { const e = donationsErrors.get(key); return e && Date.now() - e.at < DONATIONS_ERROR_MS ? e.text : ''; };
+const donationsSkipKey = (d) => `skip ${d.id}`;
 const donationsName = (d) => d.name || 'Аноним';
 const donationsText = (d) => (d.isVoice ? 'Голосовое сообщение' : d.text || 'Без сообщения');
 
@@ -53,7 +51,7 @@ async function donationsRun(key, what, body) {
   donationsErrors.delete(key);
   donationsDraw();
   const error = await donationsSend(what, body);
-  if (error) donationsErrors.set(key, error);
+  if (error) donationsFail(key, error);
   donationsJobs.delete(key);
   donationsDraw();
 }
@@ -72,7 +70,7 @@ async function donationsSet(name, value) {
     sent = donationsWant[name];
     error = await donationsSend('set', { [name]: sent });
   } while (!error && donationsWant[name] !== sent);
-  if (error) donationsErrors.set('set', error);
+  if (error) donationsFail('set', error);
   delete donationsWant[name];
   donationsJobs.delete(name);
   donationsDraw();
@@ -103,9 +101,9 @@ async function donationsVoiceSend(act, body = {}) {
     const data = await res.json();
     if (res.ok) donationsVoice = data;
     else if (data.canAnyway) donationsVoiceAsk = { text: data.error, anyway: true };
-    else donationsErrors.set('voice', data.error || MEMES_SILENT);
+    else donationsFail('voice', data.error || MEMES_SILENT);
   } catch (e) {
-    donationsErrors.set('voice', MEMES_SILENT);
+    donationsFail('voice', MEMES_SILENT);
   }
   donationsVoiceAt = Date.now();
   donationsJobs.delete('voice-setup');
@@ -133,17 +131,17 @@ const donationsWho = (d) => memesNode('div', { className: 'donation-who' }, [mem
 const donationsProblem = (text) => text && memesNode('span', { className: 'meme-note is-bad', role: 'alert', textContent: text });
 const donationsLocked = (button, isBusy) => { button.setAttribute('aria-disabled', String(isBusy)); return button; };
 
-const donationsCard = ({ d, isBusy, error }) => memesNode('div', { className: 'meme-line' }, [
+const donationsCard = ({ d, isBusy, error }) => memesNode('div', { className: 'meme-line', 'data-donation': d.id }, [
   memesNode('div', { className: 'meme-name' }, [
     memesNode('div', { className: 'donation-muted', textContent: 'Играет на телефоне' }),
     donationsWho(d), memesNode('div', { textContent: donationsText(d) }), donationsProblem(error),
   ]),
-  donationsLocked(memesButton('Пропустить', () => donationsRun('skip', 'skip', { id: d.id }), 'primary', { 'data-act': 'skip' }), isBusy),
+  donationsLocked(memesButton('Пропустить', () => donationsRun(donationsSkipKey(d), 'skip', { id: d.id }), 'primary', { 'data-act': 'skip' }), isBusy),
 ]);
 
 function donationsRow({ d, canReplay, isBusy, error }) {
   const [mark, tone] = DONATIONS_MARKS[d.state] || [];
-  return memesNode('div', { className: 'donation-row' }, [
+  return memesNode('div', { className: 'donation-row', tabIndex: -1, 'data-donation': d.id }, [
     memesNode('time', { textContent: rewardsTime(d.at) }),
     memesNode('div', { className: 'donation-text' }, [
       donationsWho(d),
@@ -157,16 +155,33 @@ function donationsRow({ d, canReplay, isBusy, error }) {
 
 // --- Страница ---
 
+// Кнопку входа телефон показывает, только пока донаты включены.
+function donationsSayLogin({ login, enabled }) {
+  if (login === 'live') return ['ok', 'DonationAlerts подключён'];
+  if (login === 'connecting') return ['wait', 'Подключаюсь к DonationAlerts…'];
+  const where = `«На кадре» → ${enabled ? '' : 'включить «Донаты» → '}«Войти в DonationAlerts»`;
+  return ['wait', login === 'login' ? `DonationAlerts просит войти заново. На телефоне: ${where}` : `Войдите на телефоне: ${where}`];
+}
+
+// Нажали с клавиатуры, а кнопка исчезла: остаёмся на том же донате, не на соседней кнопке — зажатый Enter нажал бы её.
+function donationsKeepFocus(held) {
+  if (held.isConnected || document.activeElement !== document.body) return;
+  const at = held.closest('[data-donation]');
+  const row = at && memesEl('donationsList').querySelector(`[data-donation="${at.dataset.donation}"]`);
+  (row || memesEl('donationsVoiceDo').querySelector('button') || memesEl('donationsAloud')).focus({ preventScroll: true });
+}
+
 // Состояние одной строкой: [цвет точки, слова].
 function donationsSay() {
   if (donationsMisses > 1) return ['wait', 'Панель не отвечает. Обнови страницу'];
-  const { phone, login, donations } = donationsView;
+  const { phone, donations } = donationsView;
   if (!phone.isOnline) return ['wait', `Телефон не на связи${donations.length ? `. Список на ${rewardsTime(phone.at)}` : ''}`];
-  return DONATIONS_LOGINS[login];
+  return donationsSayLogin(donationsView);
 }
 
 function donationsDraw() {
   if (!donationsView && donationsMisses < 2) return;
+  const held = document.activeElement;
   const [tone, text] = donationsSay();
   memesEl('donationsDot').className = `dot ${tone}`;
   memesEl('donationsStateText').textContent = text;
@@ -176,14 +191,13 @@ function donationsDraw() {
   const isOn = isIn && donationsNow('enabled');
   memesEl('donationsOn').hidden = !isIn;
   memesEl('donationsSet').hidden = !isOn;
-  const problem = donationsErrors.get('set') || donationsErrors.get('voice') || '';
+  const problem = donationsSaid('set') || donationsSaid('voice');
   memesEl('donationsError').textContent = problem;
   memesEl('donationsError').hidden = !problem;
   if (isIn) {
     setSwitch(memesEl('donationsOn'), isOn);
     setSwitch(memesEl('donationsAloud'), donationsNow('voice'));
-    const volume = memesEl('donationsVolume');
-    if (!volume.matches(':active')) { volume.value = donationsNow('volume'); donationsShowVolume(); }
+    donationsDrawVolume();
   }
 
   const say = isOn && donationsNow('voice') && donationsVoice && donationsVoiceSay(donationsVoice);
@@ -195,16 +209,23 @@ function donationsDraw() {
 
   const all = donationsView ? donationsView.donations : [];
   const playing = isOnline && all.find((d) => d.state === 'playing');
-  memesSync(memesEl('donationsPlaying'), playing ? [{ key: playing.id, data: { d: playing, isBusy: donationsJobs.has('skip'), error: donationsErrors.get('skip') } }] : [], donationsCard);
+  memesSync(memesEl('donationsPlaying'), playing ? [{ key: playing.id, data: { d: playing, isBusy: donationsJobs.has(donationsSkipKey(playing)), error: donationsSaid(donationsSkipKey(playing)) } }] : [], donationsCard);
   memesEl('donationsPlaying').hidden = !playing;
   memesSync(memesEl('donationsList'), all.map((d) => ({
-    key: d.id, data: { d, canReplay: isOnline && !['playing', 'waiting'].includes(d.state), isBusy: donationsJobs.has(d.id), error: donationsErrors.get(d.id) },
+    key: d.id, data: { d, canReplay: isOnline && !['playing', 'waiting'].includes(d.state), isBusy: donationsJobs.has(d.id), error: donationsSaid(d.id) },
   })), donationsRow);
   memesEl('donationsEmpty').hidden = all.length > 0;
   memesEl('donationsListCard').hidden = !isIn && !all.length;
+  donationsKeepFocus(held);
 }
 
 const donationsShowVolume = () => { memesEl('donationsVolumeOut').textContent = `${memesEl('donationsVolume').value}%`; };
+
+function donationsDrawVolume() {
+  if (donationsVolumeHeld) return;
+  memesEl('donationsVolume').value = donationsNow('volume');
+  donationsShowVolume();
+}
 
 // --- Опрос ---
 
@@ -244,8 +265,11 @@ async function donationsVoicePoll() {
   memesEl('donationsOn').onclick = () => donationsSet('enabled', !donationsNow('enabled'));
   memesEl('donationsAloud').onclick = () => donationsSet('voice', !donationsNow('voice'));
   const volume = memesEl('donationsVolume');
-  volume.oninput = donationsShowVolume;
-  volume.onchange = () => donationsSet('volume', Number(volume.value));
+  const release = () => { donationsVolumeHeld = false; };
+  volume.oninput = () => { donationsVolumeHeld = true; donationsShowVolume(); };
+  volume.onchange = () => { release(); donationsSet('volume', Number(volume.value)); };
+  volume.onpointerup = release; // вернули, где был, — change не придёт
+  volume.onpointercancel = release;
   const look = () => { donationsPolledAt = 0; donationsPoll(); };
   document.addEventListener('sectionchange', look);
   document.addEventListener('visibilitychange', look);

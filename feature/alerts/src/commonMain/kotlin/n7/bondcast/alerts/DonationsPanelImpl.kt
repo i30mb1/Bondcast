@@ -24,6 +24,7 @@ import n7.bondcast.memes.memeServer
 import n7.bondcast.settings.StreamSettings
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
@@ -45,6 +46,7 @@ internal class DonationsPanelImpl(
 
     /** Какой снимок у панели. null — она ещё не отвечала: сначала спросим, прежней версии сервера снимок ни к чему. */
     private var known: String? = null
+    private var isOpen = false
 
     /** Итоги последних команд. Панель повторяет команду, пока не узнает итог, а сыграть донат дважды нельзя. */
     private val done = LinkedHashMap<String, JsonObject>()
@@ -55,9 +57,12 @@ internal class DonationsPanelImpl(
         scope.launch {
             val told = combine(desk.state, settings, air) { state, settings, air -> DonationsTold(device, air, DonationsJson.snapshot(state, settings)) }.stateIn(scope)
             val server = combine(settings.map { it.memeServer() }.distinctUntilChanged(), isOnScreen, air) { server, screen, air -> server.takeIf { screen || air } }
-            PanelLink(server, told, unsent, ::ask, heard = { _, results, reply -> heard(results, reply) }, settle = { SETTLE }, time).run()
+            PanelLink(server, told, unsent, ::ask, heard = { _, results, reply -> heard(results, reply) }, ::settle, time).run()
         }
     }
+
+    /** В эфире сеть нужна ему: на раздел не смотрят — с рассказом не спешим. Откроют — панель ответит сразу, и снимок уйдёт. */
+    private fun settle(told: DonationsTold) = if (told.air && !isOpen) SETTLE_ON_AIR else SETTLE
 
     override fun onScreen(on: Boolean) {
         isOnScreen.value = on
@@ -68,6 +73,7 @@ internal class DonationsPanelImpl(
 
     private suspend fun heard(results: List<JsonObject>, reply: DonationsReply.Ready) {
         known = reply.known.orEmpty()
+        isOpen = reply.isOpen
         unsent.update { it - results.toSet() }
         reply.commands.forEach { command ->
             val id = command.string("id") ?: return@forEach
@@ -117,5 +123,6 @@ internal class DonationsPanelImpl(
 
         /** Донат пришёл и тут же заиграл — это один рассказ. */
         val SETTLE = 500.milliseconds
+        val SETTLE_ON_AIR = 15.seconds
     }
 }

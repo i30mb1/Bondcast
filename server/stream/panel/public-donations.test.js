@@ -13,13 +13,14 @@ const VIEW = { phone: { isOnline: true, at: 5 }, login: 'live', enabled: true, v
 function page(view = VIEW) {
   const env = { asked: [], sent: [], view, nudged: 0 };
   const ctx = vm.createContext({
-    console, uiState: { section: 'donations' }, document: { hidden: false }, memesEl: () => null, nudge: () => { env.nudged += 1; }, rewardsTime: (at) => `в ${at}`, MEMES_SILENT: 'Панель не ответила',
+    console, uiState: { section: 'donations' }, document: { hidden: false, addEventListener() {} }, setInterval() {}, memesEl: () => null, nudge: () => { env.nudged += 1; }, rewardsTime: (at) => `в ${at}`, MEMES_SILENT: 'Панель не ответила',
     memesAsk: async (url) => { env.asked.push(url); if (env.isDown) throw new Error('нет'); return url === '/api/donations' ? env.view : env.voice; },
     memesSendJson: async (url, body) => { env.sent.push([url, plain(body)]); if (env.fail) throw new Error(env.fail); await (env.wait || null); return { ok: true }; },
     fetch: async (url, { body }) => { env.sent.push([url, JSON.parse(body)]); return { ok: !env.refusal, json: async () => env.refusal || { state: 'installing' } }; },
   });
   vm.runInContext(src.slice(0, src.indexOf('\n{\n')), ctx);
   vm.runInContext('donationsDraw = () => {};', ctx);
+  env.stub = (memesEl) => { ctx.memesEl = memesEl; };
   env.run = (code) => vm.runInContext(code, ctx);
   env.run(`donationsView = ${JSON.stringify(view)}`);
   return env;
@@ -30,6 +31,8 @@ test('строка состояния', () => {
   assert.deepEqual(say({}), ['ok', 'DonationAlerts подключён']);
   assert.match(say({ login: 'logged_out' })[1], /^Войдите на телефоне: «На кадре» → «Войти в DonationAlerts»$/);
   assert.match(say({ login: 'login' })[1], /заново/);
+  // донаты выключены — кнопки входа на телефоне ещё нет
+  for (const login of ['login', 'logged_out']) assert.match(say({ login, enabled: false })[1], /: «На кадре» → включить «Донаты» → «Войти в DonationAlerts»$/);
   assert.equal(say({ phone: { isOnline: false, at: 7 } })[1], 'Телефон не на связи. Список на в 7');
   assert.equal(say({ phone: { isOnline: false, at: null }, login: null, donations: [] })[1], 'Телефон не на связи');
   assert.match(say({}, 2)[1], /Панель не отвечает/);
@@ -66,9 +69,37 @@ test('не дошло — выбранное возвращается, прич�
   const p = page();
   p.fail = 'Не дошло до телефона';
   await p.run("donationsSet('enabled', false)");
-  assert.deepEqual([p.run("donationsNow('enabled')"), p.run("donationsErrors.get('set')")], [true, 'Не дошло до телефона']);
+  assert.deepEqual([p.run("donationsNow('enabled')"), p.run("donationsSaid('set')")], [true, 'Не дошло до телефона']);
   await Promise.all([p.run("donationsRun(1, 'replay', { id: 1 })"), p.run("donationsRun(1, 'replay', { id: 1 })")]);
-  assert.deepEqual([p.sent.length, p.run('donationsErrors.get(1)')], [2, 'Не дошло до телефона']);
+  assert.deepEqual([p.sent.length, p.run('donationsSaid(1)')], [2, 'Не дошло до телефона']);
+});
+
+test('ошибка «Пропустить» остаётся у своего доната и сама уходит', async () => {
+  const p = page();
+  p.fail = 'Не дошло до телефона';
+  await p.run("donationsRun(donationsSkipKey({ id: 1 }), 'skip', { id: 1 })");
+  assert.deepEqual([p.run('donationsSaid(donationsSkipKey({ id: 1 }))'), p.run('donationsSaid(donationsSkipKey({ id: 2 }))'), p.run('donationsSaid(1)')], ['Не дошло до телефона', '', '']);
+  p.run('donationsErrors.get(donationsSkipKey({ id: 1 })).at -= DONATIONS_ERROR_MS');
+  assert.equal(p.run('donationsSaid(donationsSkipKey({ id: 1 }))'), '');
+});
+
+test('ползунок держат — ответ телефона его не двигает', () => {
+  const p = page();
+  const els = {};
+  p.stub((id) => { els[id] = els[id] || {}; return els[id]; });
+  p.run(src.slice(src.indexOf('\n{\n')));
+  const volume = els.donationsVolume;
+  const draw = () => { p.run('donationsDrawVolume()'); return volume.value; };
+  assert.equal(draw(), 100);
+  volume.value = 46;
+  volume.oninput();
+  assert.equal(draw(), 46);
+  volume.onchange();
+  assert.deepEqual([draw(), p.sent[0][1]], [46, { volume: 46 }]); // уже выбрано, ждём телефон
+  p.run('delete donationsWant.volume');
+  volume.oninput();
+  volume.onpointerup(); // вернули на место
+  assert.equal(draw(), 100);
 });
 
 test('телефон не на связи — тумблер ничего не шлёт, а показывает почему', async () => {
@@ -103,7 +134,7 @@ test('голос: мало места — спрашиваем ещё раз, д
   assert.deepEqual(plain(p.run('donationsVoiceAsk')), { text: 'На диске меньше 13 ГБ', anyway: true });
   p.refusal = { error: 'Нет карты' };
   await p.run("donationsVoiceSend('install', { anyway: true })");
-  assert.deepEqual([p.run('donationsVoiceAsk'), p.run("donationsErrors.get('voice')")], [null, 'Нет карты']);
+  assert.deepEqual([p.run('donationsVoiceAsk'), p.run("donationsSaid('voice')")], [null, 'Нет карты']);
   p.refusal = null;
   await p.run("donationsVoiceSend('install', { anyway: true })");
   assert.deepEqual([p.run('donationsVoice.state'), p.sent.at(-1)], ['installing', ['/api/voice/install', { anyway: true }]]);
