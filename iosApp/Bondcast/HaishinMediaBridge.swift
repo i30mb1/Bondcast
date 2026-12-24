@@ -420,12 +420,16 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     func stats() -> BridgeStats? { cachedStats }
 
-    func setOverlay(image: UIImage?, left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32) {
-        overlay.stamp.show(
-            image?.cgImage,
-            at: CGPoint(x: CGFloat(left), y: CGFloat(top)),
-            frame: CGSize(width: Int(frameWidth), height: Int(frameHeight))
-        )
+    func setOverlay(
+        pixels: UnsafeMutableRawPointer?, rowBytes: Int32, width: Int32, height: Int32,
+        left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32
+    ) {
+        overlay.stamp.show(pixels.map {
+            OverlayStamp.Picture(
+                pixels: UnsafeRawPointer($0), rowBytes: Int(rowBytes), width: Int(width), height: Int(height),
+                left: Int(left), top: Int(top), frameWidth: Int(frameWidth), frameHeight: Int(frameHeight)
+            )
+        })
     }
 
     func setOnDisconnected(listener: @escaping (String?) -> Void) {

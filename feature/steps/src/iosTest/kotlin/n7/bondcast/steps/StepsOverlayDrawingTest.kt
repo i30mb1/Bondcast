@@ -1,9 +1,11 @@
 package n7.bondcast.steps
 
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.reinterpret
 import n7.bondcast.overlay.OverlayImageRenderer
 import n7.bondcast.overlay.overlayCompositor
-import platform.Foundation.NSData
-import platform.UIKit.UIImagePNGRepresentation
 import platform.posix.unsetenv
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -24,22 +26,24 @@ class StepsOverlayDrawingTest {
 
     @Test
     fun `число не пропадает со второго кадра`() {
-        val first = png(steps = 0)
-        assertEquals(first, png(steps = 0))
-        assertEquals(first, png(steps = 0))
+        val first = drawn(steps = 0)
+        assertEquals(first, drawn(steps = 0))
+        assertEquals(first, drawn(steps = 0))
     }
 
     @Test
     fun `новое число видно на следующем кадре`() {
-        val zero = png(steps = 0)
-        val walked = png(steps = 4218)
+        val zero = drawn(steps = 0)
+        val walked = drawn(steps = 4218)
         assertNotEquals(zero, walked)
-        assertNotEquals(walked, png(steps = 1234567))
-        assertEquals(zero, png(steps = 0))
+        assertNotEquals(walked, drawn(steps = 1234567))
+        assertEquals(zero, drawn(steps = 0))
     }
 
-    private fun png(steps: Int): NSData {
+    @OptIn(ExperimentalForeignApi::class)
+    private fun drawn(steps: Int): List<Byte> {
         overlay.steps = steps
-        return UIImagePNGRepresentation(renderer.render(1920, 1080)!!.image)!!
+        val layer = renderer.render(1920, 1080)!!
+        return layer.pixels.reinterpret<ByteVar>().readBytes(layer.rowBytes * layer.height).asList()
     }
 }

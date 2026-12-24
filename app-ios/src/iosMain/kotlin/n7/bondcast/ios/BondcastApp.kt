@@ -25,6 +25,7 @@ import n7.bondcast.AppTheme
 import n7.bondcast.camerax.TopTo
 import n7.bondcast.ButtonShape
 import n7.bondcast.chat.twitch.TwitchAuthState
+import n7.bondcast.chat.twitch.pendingCode
 import n7.bondcast.ios.generated.resources.Res
 import n7.bondcast.ios.generated.resources.app_permission_grant_button
 import n7.bondcast.ios.generated.resources.app_permission_settings_button
@@ -35,6 +36,7 @@ import n7.bondcast.ios.generated.resources.app_twitch_logged_out
 import n7.bondcast.ios.generated.resources.app_twitch_login_failed
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
+import n7.bondcast.ui.rememberMemesPart
 import org.jetbrains.compose.resources.stringResource
 import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIViewController
@@ -104,23 +106,25 @@ private fun App(graph: AppContainer) {
 
     val twitchAuth by graph.twitchChat.session.authState.collectAsState()
     val twitchStatus = when (val auth = twitchAuth) {
-        is TwitchAuthState.LoggedIn -> stringResource(Res.string.app_twitch_logged_in, auth.login)
+        // код повторного входа важнее, чем «вошёл»: его сейчас вводят
+        is TwitchAuthState.LoggedIn -> auth.again?.let { stringResource(Res.string.app_twitch_awaiting_code, it.userCode, it.verificationUri) }
+            ?: stringResource(Res.string.app_twitch_logged_in, auth.login)
         is TwitchAuthState.AwaitingCode -> stringResource(Res.string.app_twitch_awaiting_code, auth.userCode, auth.verificationUri)
         is TwitchAuthState.Failed -> stringResource(Res.string.app_twitch_login_failed, auth.message)
         TwitchAuthState.LoggedOut -> stringResource(Res.string.app_twitch_logged_out)
     }
     // вход в Twitch — по коду устройства: страницу активации открываем в Safari, код на экране
     val uriHandler = LocalUriHandler.current
-    LaunchedEffect(twitchAuth) {
-        val auth = twitchAuth
-        if (auth is TwitchAuthState.AwaitingCode) runCatching { uriHandler.openUri(auth.verificationUri) }
-    }
+    // ждать кода можно и не выходя: мемам нужны новые права, а чат тем временем работает
+    val twitchCode = twitchAuth.pendingCode
+    LaunchedEffect(twitchCode) { twitchCode?.let { runCatching { uriHandler.openUri(it.verificationUri) } } }
 
     val twitchViewers by graph.twitchChat.viewers.state.collectAsState()
     LaunchedEffect(twitchAuth, settings?.chatChannel) {
         graph.twitchChat.viewers.setActive(twitchAuth is TwitchAuthState.LoggedIn, settings?.chatChannel.orEmpty())
     }
 
+    val memes = rememberMemesPart(graph.memes, twitchAuth)
     val current = settings
     val twitchLoggedIn = twitchAuth is TwitchAuthState.LoggedIn
     if (current != null && !current.onboardingCompleted) {
@@ -174,6 +178,7 @@ private fun App(graph: AppContainer) {
             twitchViewerNames = twitchViewers?.names ?: emptyList(),
             cameraHost = graph.cameraHost,
             serverTrouble = serverTrouble,
+            memes = memes,
         )
     }
 }

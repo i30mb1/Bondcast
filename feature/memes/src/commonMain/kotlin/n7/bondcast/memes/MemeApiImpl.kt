@@ -19,7 +19,7 @@ import kotlin.time.Clock
 /** @param unmetered сеть телефона безлимитная. */
 internal class MemeApiImpl(
     private val http: HttpClient,
-    private val unmetered: () -> Boolean,
+    private val unmetered: suspend () -> Boolean,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val nonce: () -> String = ::newNonce,
 ) : MemeApi {

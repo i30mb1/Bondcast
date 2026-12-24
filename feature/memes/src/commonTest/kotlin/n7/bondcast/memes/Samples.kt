@@ -23,8 +23,11 @@ internal fun tempDir(): Path = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "memes-${
 /** Отдельная от теста область на его виртуальных часах: закрыть в конце, иначе тест ждал бы её вечно. */
 internal fun TestScope.ownScope() = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
 
-internal fun wav(frames: Int, rate: Int = 48_000, channels: Int = 1, bits: Int = 16, format: Int = 1, extra: Boolean = false, dataSize: Int? = null): ByteArray {
-    val data = ByteArray(frames * 2) { it.toByte() }
+internal fun wav(frames: Int, rate: Int = 48_000, channels: Int = 1, bits: Int = 16, format: Int = 1, extra: Boolean = false, dataSize: Int? = null): ByteArray =
+    wav(ByteArray(frames * 2) { it.toByte() }, rate, channels, bits, format, extra, dataSize)
+
+/** @param data отсчёты как в файле. */
+internal fun wav(data: ByteArray, rate: Int = 48_000, channels: Int = 1, bits: Int = 16, format: Int = 1, extra: Boolean = false, dataSize: Int? = null): ByteArray {
     val body = Buffer().writeUtf8("WAVEfmt ").writeIntLe(16).writeShortLe(format).writeShortLe(channels)
         .writeIntLe(rate).writeIntLe(rate * channels * bits / 8).writeShortLe(channels * bits / 8).writeShortLe(bits)
     // нечётный кусок дополняется байтом, которого нет в его длине

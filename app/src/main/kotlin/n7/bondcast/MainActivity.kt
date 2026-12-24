@@ -35,20 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import n7.bondcast.camerax.AndroidCameraHost
-import n7.bondcast.chat.twitch.RewardsAccess
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.chat.twitch.pendingCode
 import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamPhase
-import n7.bondcast.ui.MemesLogin
-import n7.bondcast.ui.MemesPart
+import n7.bondcast.ui.rememberMemesPart
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 
@@ -159,16 +156,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     }
 
     val localNetwork = rememberLocalNetworkAccess()
-    // открыли приложение или только что пустили в домашнюю сеть — пора узнать, нет ли новых мемов
-    LifecycleStartEffect(graph, localNetwork.allowed) {
-        graph.refreshMemes()
-        onStopOrDispose { }
-    }
-    LifecycleStartEffect(graph) {
-        graph.rewardDesk.onScreen(true)
-        onStopOrDispose { graph.rewardDesk.onScreen(false) }
-    }
-    val memes = rememberMemesPart(graph, twitchAuth)
+    val memes = rememberMemesPart(graph.memes, twitchAuth, refreshOn = localNetwork.allowed)
     val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings
     if (currentSettings != null && !currentSettings.onboardingCompleted) {
@@ -232,27 +220,6 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             cameraHost = AndroidCameraHost,
             serverTrouble = serverTrouble,
             memes = memes,
-        )
-    }
-}
-
-@Composable
-private fun rememberMemesPart(graph: AppGraph, auth: TwitchAuthState): MemesPart {
-    val access by graph.twitchChat.rewards.access.collectAsState()
-    val code = auth.pendingCode?.userCode
-    val failed = auth is TwitchAuthState.Failed || auth is TwitchAuthState.LoggedIn && auth.againFailed
-    return remember(graph, access, code, failed) {
-        MemesPart(
-            controller = graph.memes,
-            rewards = graph.rewardDesk,
-            login = when (access) {
-                RewardsAccess.LOGGED_OUT -> MemesLogin.LOGGED_OUT
-                RewardsAccess.NEEDS_LOGIN -> MemesLogin.NEEDS_LOGIN
-                RewardsAccess.READY -> MemesLogin.READY
-            },
-            code = code,
-            loginFailed = failed,
-            onRefresh = graph::refreshMemes,
         )
     }
 }

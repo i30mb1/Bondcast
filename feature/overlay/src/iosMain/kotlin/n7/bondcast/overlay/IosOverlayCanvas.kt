@@ -7,6 +7,7 @@ import kotlinx.cinterop.useContents
 import platform.CoreFoundation.CFAttributedStringRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGContextAddPath
+import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextFillEllipseInRect
 import platform.CoreGraphics.CGContextFillPath
 import platform.CoreGraphics.CGContextFillRect
@@ -138,12 +139,13 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
     }
 
     override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+        val image = (picture as ImagePicture).image ?: return
         CGContextSaveGState(context)
         CGContextSetInterpolationQuality(context, kCGInterpolationMedium)
-        // через UIKit: он знает, что ось Y перевёрнута, а CGContextDrawImage положил бы картинку вверх ногами
-        UIGraphicsPushContext(context)
-        (picture as ImagePicture).image.drawInRect(rect(left, top, right, bottom))
-        UIGraphicsPopContext()
+        // у CGContextDrawImage ось Y смотрит вверх, а холст перевёрнут — без этого картинка легла бы вверх ногами
+        CGContextTranslateCTM(context, left.toDouble(), bottom.toDouble())
+        CGContextScaleCTM(context, 1.0, -1.0)
+        CGContextDrawImage(context, CGRectMake(0.0, 0.0, (right - left).toDouble(), (bottom - top).toDouble()), image)
         CGContextRestoreGState(context)
     }
 

@@ -1,6 +1,7 @@
 package n7.bondcast.ios
 
-import platform.UIKit.UIImage
+import kotlinx.cinterop.COpaquePointer
+import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIView
 
 /**
@@ -63,11 +64,25 @@ public interface MediaBridge {
     /**
      * Прозрачный слой оверлеев (бейдж шагов и т.п.) — запекается в эфир поверх камеры.
      *
+     * [pixels] — BGRA с предумноженной альфой, строки по [rowBytes] байт сверху вниз. Память чужая и живёт только до конца
+     * вызова: оставить себе — значит скопировать.
+     *
      * Картинка размером с нарисованное, а не с кадр: [left] и [top] — её левый верхний угол в
      * пикселях кадра [frameWidth]×[frameHeight]. Размер идёт вместе с картинкой: до первого эфира мост его ещё не знает.
-     * null — убрать. Приходит, только когда что-то сменилось, с фонового потока.
+     * null — убрать. Приходит, только когда что-то сменилось, с фонового потока, по одному вызову за раз. Пока играет мем — до
+     * двадцати раз в секунду.
      */
-    public fun setOverlay(image: UIImage?, left: Int, top: Int, frameWidth: Int, frameHeight: Int)
+    @OptIn(ExperimentalForeignApi::class)
+    public fun setOverlay(
+        pixels: COpaquePointer?,
+        rowBytes: Int,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        frameWidth: Int,
+        frameHeight: Int,
+    )
 
     /**
      * Каким боком держат телефон: верхом вправо или влево — так класть кадр, чтобы у зрителя он не был вверх ногами.

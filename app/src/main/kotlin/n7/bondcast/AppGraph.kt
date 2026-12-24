@@ -5,20 +5,15 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
-import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
-import n7.bondcast.memes.RewardInfo
 import n7.bondcast.memes.memeController
-import n7.bondcast.memes.memeServer
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.rewards.rewardDesk
@@ -28,10 +23,10 @@ import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.stream.LinkWatch
+import n7.bondcast.stream.MemesOfStream
 import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
-import n7.bondcast.stream.memesAir
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
@@ -79,34 +74,14 @@ internal class AppGraph(application: Application) {
         access = { if (application.mayUseLocalNetwork()) LocalAccess.GRANTED else LocalAccess.DENIED },
     )
     val linkWatch = LinkWatch(streamController)
-    val memes = memeController(application, settingsRepository, homeRoute, overlayCompositor)
-    val rewardDesk = rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memes)
-
-    init {
-        connectMemes()
-    }
-
-    /** Награды могли поменять на сайте, а мемы — в панели: спрашиваем и то и другое. */
-    fun refreshMemes(allowMetered: Boolean = false) {
-        twitchChat.rewards.refresh()
-        memes.refresh(allowMetered)
-    }
-
-    /** Мемы не знают ни о Twitch, ни об эфире. Заказы и состояние эфира приносит им [rewardDesk], список наград — мы. */
-    private fun connectMemes() {
-        val rewards = twitchChat.rewards
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        rewardDesk.start()
-        scope.launch { rewards.rewards.collect { all -> memes.rewards(all?.map { it.forMemes() }) } }
-        scope.launch { streamController.memesAir.collect(rewardDesk::air) }
-        scope.launch {
-            // без мемов соединение с Twitch нужно только панели: награды она меняет через телефон
-            settingsRepository.settings.first { it.memesEnabled || it.memeServer() != null }
-            rewards.start()
-        }
-    }
+    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor)
+    val memes = MemesOfStream(
+        memeController,
+        rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memeController),
+        twitchChat.rewards,
+        streamController,
+        settingsRepository,
+    ).apply { start() }
 }
-
-private fun TwitchReward.forMemes() = RewardInfo(id, title, cost, enabled)
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph
