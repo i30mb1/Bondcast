@@ -3,6 +3,9 @@ package n7.bondcast.obs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import n7.bondcast.home.HomeRoute
@@ -24,6 +27,7 @@ internal class ObsPicture(
  * Пульт через свой сервер, пока открыто окно: раз в пару секунд спрашивает, что в OBS, и передаёт команды. Просьбы идут строго
  * по одной, иначе опоздавший ответ «эфир не идёт» перекрыл бы свежий.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class ObsServerSession(
     private val server: ObsServer,
     private val route: HomeRoute,
@@ -37,12 +41,31 @@ internal class ObsServerSession(
     private var ticket = ""
     private var misses = 0
 
+    /** Последняя просьба, про которую сказали «не вышло». */
+    private var unmet: ObsCommand? = null
+
+    private val _orders = MutableStateFlow(0)
+
+    /** Сколько нажатого ещё не выполнено. */
+    val orders: StateFlow<Int> = _orders
+
     fun send(command: ObsCommand) {
+        // сразу, а не когда дойдёт очередь: пока идёт опрос, нажатие выглядело бы незамеченным
+        tell(ObsNotice.WORKING)
+        _orders.update { it + 1 }
         commands.trySend(command)
     }
 
     /** До отмены или пока в настройках не выберут другой путь к OBS. */
     suspend fun run() {
+        try {
+            serve()
+        } finally {
+            _orders.value = 0
+        }
+    }
+
+    private suspend fun serve() {
         var next: ObsCommand = ObsCommand.Look
         while (true) {
             val now = settings()
@@ -50,6 +73,7 @@ internal class ObsServerSession(
             val command = next
             val reply = if (command == ObsCommand.Look) askOnce(now, command) else order(now, command)
             val ready = apply(reply)
+            if (command != ObsCommand.Look) _orders.update { it - 1 }
             val pause = when {
                 // тут ждать нечего, нужен человек. А частые просьбы с чужим паролем сервер перестал бы и слушать
                 reply == ObsReply.WrongPassword || reply == ObsReply.OldServer -> SELDOM_MS
@@ -64,9 +88,7 @@ internal class ObsServerSession(
      * Просьба человека: на ходу запрос легко теряется, и тогда «Стоп эфир» молча не сработал бы. Повторять безопасно — просим не
      * «переключить», а «пусть будет так». Через [KEEP_TRYING_MS] сдаёмся и говорим: дальше команда застала бы врасплох.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun order(now: StreamSettings, command: ObsCommand): ObsReply {
-        tell(ObsNotice.WORKING)
         val start = time.markNow()
         var reply = ask(now, command)
         while (reply is ObsReply.Silent && start.elapsedNow().inWholeMilliseconds < KEEP_TRYING_MS) {
@@ -76,13 +98,14 @@ internal class ObsServerSession(
             reply = ask(now, command)
         }
         val seen = reply as? ObsReply.Seen
-        tell(
-            when {
-                seen == null || seen.isStale || troubleOf(seen.data.optString("state")) != null -> ObsNotice.LOST
-                seen.data.contains("failed") -> ObsNotice.NOT_DONE
-                else -> null
-            },
-        )
+        val notice = when {
+            seen == null || seen.isStale || troubleOf(seen.data.optString("state")) != null -> ObsNotice.LOST
+            seen.data.contains("failed") -> ObsNotice.NOT_DONE
+            else -> null
+        }
+        unmet = command.takeIf { notice != null }
+        // в очереди уже следующая просьба, «Выполняю…» теперь про неё
+        if (commands.isEmpty) tell(notice)
         return reply
     }
 
@@ -116,11 +139,32 @@ internal class ObsServerSession(
             is ObsReply.Seen -> {
                 keepTicket(reply)
                 val trouble = troubleOf(reply.data.optString("state"))
-                show(trouble?.let { ObsPhase.NotReady(it) } ?: ObsPhase.Connected, if (trouble == null) picture(reply.data) else null)
-                return trouble == null
+                if (trouble != null) {
+                    show(ObsPhase.NotReady(trouble), null)
+                    return false
+                }
+                // пока ехал ответ, человек нажал что-то ещё: старая картинка вернула бы выделение на прежнюю сцену
+                if (!commands.isEmpty) return true
+                val seen = picture(reply.data)
+                show(ObsPhase.Connected, seen)
+                forgiveIfDone(seen)
+                return true
             }
         }
         return false
+    }
+
+    /** Команда всё-таки сработала, а потерялся только ответ: совет «нажми ещё раз» теперь сделал бы обратное. */
+    private fun forgiveIfDone(seen: ObsPicture) {
+        val done = when (val wish = unmet) {
+            is ObsCommand.Scene -> seen.scene == wish.name
+            is ObsCommand.Stream -> seen.stream.active == wish.on
+            is ObsCommand.Record -> seen.record.active == wish.on
+            ObsCommand.Look, null -> false
+        }
+        if (!done) return
+        unmet = null
+        tell(null)
     }
 
     private val ObsReply.Seen.isStale: Boolean get() = data.contains("stale")

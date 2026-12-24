@@ -1,6 +1,7 @@
 package n7.bondcast.obs
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -40,14 +41,15 @@ class ObsServerSessionTest {
     private val asked = mutableListOf<Asked>()
     private var streaming = false
     private var bytes = 0L
-    private var reply: (ObsCommand) -> ObsReply = { ready() }
+    private var reply: suspend (ObsCommand) -> ObsReply = { ready() }
+    private var scene = "Игра"
     private val phases = mutableListOf<ObsPhase>()
     private var picture: ObsPicture? = null
     private val notices = mutableListOf<ObsNotice?>()
 
     private fun ready(extra: String = "") = ObsReply.Seen(
         parseObject(
-            """{"state":"ready","ticket":"t${asked.size}"$extra,"scenes":["Игра","Перерыв"],"scene":"Игра","stream":{"on":$streaming,"time":"00:00:05.1","bytes":$bytes},
+            """{"state":"ready","ticket":"t${asked.size}"$extra,"scenes":["Игра","Перерыв"],"scene":"$scene","stream":{"on":$streaming,"time":"00:00:05.1","bytes":$bytes},
             "record":{"on":false},"stats":{"cpu":1.5,"fps":60,"lagged":0,"rendered":10,"dropped":0,"sent":10}}""",
         ),
     )
@@ -142,6 +144,44 @@ class ObsServerSessionTest {
         session.send(ObsCommand.Stream(on = true))
         pass(0)
         assertEquals(ObsNotice.NOT_DONE, notices.last())
+    }
+
+    @Test
+    fun `потерялся только ответ и совет нажать ещё раз пропадает сам`() = runTest {
+        val session = session()
+        pass(100)
+        reply = { ObsReply.Silent("тест") }
+        session.send(ObsCommand.Stream(on = true))
+        pass(20_000)
+        reply = { ready() }
+        pass(5_000)
+        assertEquals(ObsNotice.LOST, notices.last())
+        streaming = true
+        pass(5_000)
+        assertNull(notices.last())
+    }
+
+    @Test
+    fun `нажатое посреди опроса видно сразу а старый ответ выделение не возвращает`() = runTest {
+        val session = session()
+        pass(100)
+        reply = {
+            delay(5_000)
+            ready()
+        }
+        pass(3_000)
+        val shown = phases.size
+        session.send(ObsCommand.Scene("Перерыв"))
+        assertEquals(ObsNotice.WORKING, notices.last())
+        assertEquals(1, session.orders.value)
+        pass(5_000)
+        assertEquals(ObsCommand.Scene("Перерыв"), asked.last().command)
+        assertEquals(shown, phases.size)
+        scene = "Перерыв"
+        pass(5_000)
+        assertEquals("Перерыв", picture?.scene)
+        assertEquals(0, session.orders.value)
+        assertNull(notices.last())
     }
 
     @Test

@@ -18,7 +18,7 @@ const PASSWORD = 'k7m2pqrs';
 const logger = { log() {} };
 
 async function fakeObs() {
-  const s = { calls: [], scene: 'Игра', streaming: false, recording: false, silent: false, account: true };
+  const s = { calls: [], scene: 'Игра', streaming: false, recording: false, silent: false, account: true, tail: false };
   const wss = new WebSocketServer({ port: 0, host: '127.0.0.1', handleProtocols: (set) => [...set][0] });
   await new Promise((resolve) => wss.once('listening', resolve));
   const answers = {
@@ -29,7 +29,7 @@ async function fakeObs() {
     SetCurrentProgramScene: ({ sceneName }) => { s.scene = sceneName; return {}; },
     // Настоящий OBS отвечает «ладно» сразу, а эфир начинается позже — или не начинается, если нет аккаунта
     StartStream: () => { if (s.streaming) return null; if (s.account) setTimeout(() => { s.streaming = true; }, 60); return {}; },
-    StopStream: () => { s.streaming = false; return {}; },
+    StopStream: () => { if (!s.tail) s.streaming = false; return {}; },
     StartRecord: () => { s.recording = true; return {}; },
   };
   wss.on('connection', (ws) => {
@@ -96,6 +96,14 @@ test('OBS команду принял, а эфир не начал — гово�
   s.account = false;
   const res = await ask({ do: 'stream', to: true });
   assert.deepEqual([res.failed, res.stream.on], [true, false]);
+});
+
+test('эфир с задержкой заканчивается не сразу, и это не отказ', async (t) => {
+  const { ask, s } = await stand(t);
+  Object.assign(s, { streaming: true, tail: true });
+  const seen = await ask({ do: 'stream', to: false });
+  assert.equal(seen.failed, undefined);
+  assert.equal(seen.stream.on, true);
 });
 
 test('заминка с паролем команду не теряет', async (t) => {

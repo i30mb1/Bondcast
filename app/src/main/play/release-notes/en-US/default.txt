@@ -1,9 +1,7 @@
-Streaming to your own server:
-• On a weak network your voice goes first. The picture gets smaller by itself and comes back when the network recovers
-• One QR code for home and outside, the app picks the address
-• If the stream won't start, the app tells you why
-• The panel's code turns on connection, heat and battery data. It goes only to your computer, turn it off in settings
+• OBS remote with no setup: scan the panel's QR code, then switch scenes, stream and record from your phone, even away from home
+• Quality bar: see what picture your viewers get
+• Live time no longer resets when the connection drops and comes back
+• Chat: sign in to Twitch or just enter a channel
+• Shorter Connection window and settings
 
-Simpler live screen. See how much Wi-Fi and mobile data carried.
-
-Update the server on your computer too.
+For the OBS remote, update the server on your computer too.
