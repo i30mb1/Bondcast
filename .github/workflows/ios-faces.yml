@@ -46,4 +46,6 @@ jobs:
 
       - name: Рисование эффектов
         if: always()
-        run: ./gradlew :feature:faces:iosSimulatorArm64Test --info | grep -E "на кадр|PASSED|FAILED|BUILD|e: "
+        run: |
+          set -o pipefail
+          ./gradlew :feature:faces:iosSimulatorArm64Test --info | grep -E "на кадр|PASSED|FAILED|BUILD|e: "
