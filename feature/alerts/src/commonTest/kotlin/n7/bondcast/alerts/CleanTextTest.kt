@@ -1,5 +1,6 @@
 package n7.bondcast.alerts
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,6 +146,17 @@ class CleanTextTest {
             assertTrue(longest <= 16, "$longest: $text")
         }
         assertSame("👩‍❤️‍💋‍👨", "👩🏽‍❤️‍💋‍👨🏻", "किताब कॉफ़ी")
+    }
+
+    @Test
+    fun `быстрый поиск корней находит то же что и сам образец`() {
+        val random = Random(1)
+        val signs = "хуyxйеёe6бпpnрrиi1з3дdжюяаa@оo0лтцкчгнмсcуuшщsхhfkwbtl.!, -ъь"
+        val roots = listOf("хуй", "похуй", "ебать", "заеб", "пизд", "3.14зд", "мудак", "пидор", "сука", "дроч", "fuck", "shit", "bitch", "xyi", "eba", "hui")
+        repeat(4_000) {
+            val text = List(random.nextInt(1, 14)) { if (random.nextInt(4) == 0) roots.random(random) else signs.random(random).toString() }.joinToString("")
+            for (root in ROOTS) assertEquals(root.pattern.findAll(text).map { it.range }.toList(), root.findAll(text).map { it.range }, "$text: ${root.pattern}")
+        }
     }
 
     @Test
