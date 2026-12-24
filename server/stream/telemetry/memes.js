@@ -40,21 +40,24 @@ function parseRewards(raw) {
 
 const panelKey = (password, label = 'v1-panel-memes') => crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(label).digest('hex');
 
-// Ответ панели как поток или null, если она молчит.
-function openPanel(url, password, ask, { label, idleMs = PANEL_MS, signal } = {}) {
+// Просьба соседнему контейнеру: ответ потоком или null, если он молчит.
+function openJson(url, ask, { headers, ...options } = {}) {
   return new Promise((resolve) => {
     const text = JSON.stringify(ask);
     const req = http.request(url, {
       method: 'POST',
-      timeout: idleMs,
-      signal,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), 'X-Bondcast-Key': panelKey(password, label) },
+      ...options,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), ...headers },
     }, resolve);
     req.on('timeout', () => req.destroy());
     req.on('error', () => resolve(null));
     req.end(text);
   });
 }
+
+const openPanel = (url, password, ask, { label, idleMs = PANEL_MS, signal } = {}) => openJson(url, ask, {
+  timeout: idleMs, signal, headers: { 'X-Bondcast-Key': panelKey(password, label) },
+});
 
 async function askPanel(url, password, ask, options) {
   const res = await openPanel(url, password, ask, options);
@@ -68,17 +71,21 @@ async function askPanel(url, password, ask, options) {
   }
 }
 
-// askList(просьба) — ответ панели или null; openFile(просьба) — её ответ потоком или null.
-function createMemes({ askList, openFile, idleMs = IDLE_MS, maxNonces = MAX_NONCES }) {
+// Память на просьбы: подсмотренную в сети второй раз не выполняем.
+function createRepeats(max = MAX_NONCES) {
   const nonces = new Set();
-  let active = 0;
-
-  function isRepeated(nonce) {
+  return (nonce) => {
     if (nonces.has(nonce)) return true;
     nonces.add(nonce);
-    if (nonces.size > maxNonces) nonces.delete(nonces.values().next().value);
+    if (nonces.size > max) nonces.delete(nonces.values().next().value);
     return false;
-  }
+  };
+}
+
+// askList(просьба) — ответ панели или null; openFile(просьба) — её ответ потоком или null.
+function createMemes({ askList, openFile, idleMs = IDLE_MS, maxNonces = MAX_NONCES }) {
+  const isRepeated = createRepeats(maxNonces);
+  let active = 0;
 
   // { nonce, body } или { status }.
   async function list(body) {
@@ -117,4 +124,4 @@ function createMemes({ askList, openFile, idleMs = IDLE_MS, maxNonces = MAX_NONC
   return { list, file };
 }
 
-module.exports = { createMemes, askPanel, openPanel, panelKey };
+module.exports = { createMemes, askPanel, openPanel, openJson, parse, createRepeats, panelKey };

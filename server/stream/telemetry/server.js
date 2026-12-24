@@ -7,6 +7,7 @@ const { createRecorder } = require('./recorder');
 const { createObsRemote, askPanel } = require('./obs-remote');
 const panelMemes = require('./memes');
 const { createRewards, WAIT_MS } = require('./rewards');
+const { createVoice } = require('./voice');
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const PUBLIC_PORT = Number(process.env.PUBLIC_PORT) || 5000;
@@ -38,7 +39,8 @@ async function main() {
   const rewards = createRewards({
     ask: (told, signal) => panelMemes.askPanel(rewardsUrl, store.getPassword(), told, { label: 'v1-panel-rewards', idleMs: WAIT_MS, signal }),
   });
-  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote, memes, rewards });
+  const voice = createVoice({ url: process.env.VOICE_WORKER || 'http://voice-worker:8790/say' });
+  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote, memes, rewards, voice });
   const api = createApi({ store, recorder, log });
   ingest.listen(PUBLIC_PORT);
   api.listen(INTERNAL_PORT);

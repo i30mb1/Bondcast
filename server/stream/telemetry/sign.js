@@ -3,8 +3,10 @@ const crypto = require('crypto');
 
 // Id эфира становится именем файла, поэтому проверка строгая: ни точек, ни слешей.
 const ID_RE = /^[a-z0-9-]{8,40}$/;
-// Просьба телефона, а не эфир: в имя файла это слово не попадает, поэтому и короче восьми знаков можно.
+// Просьбы телефона, а не эфиры: в имя файла эти слова не попадают, поэтому и короче восьми знаков можно.
 const REWARDS_ID = 'rewards';
+const VOICE_ID = 'voice';
+const SHORT_IDS = [REWARDS_ID, VOICE_ID];
 const NUMBER_RE = /^\d{1,15}$/;
 const SIGN_RE = /^[0-9a-f]{64}$/;
 
@@ -47,13 +49,18 @@ function rewardsSignature(password, nonce, body) {
   return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-rewards\n${nonce}\n${body}`).digest('hex');
 }
 
+// То же для озвучки: подписан сам звук, чужой из динамика не заиграет.
+function voiceSignature(password, nonce, sound) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-voice\n${nonce}\n`).update(sound).digest('hex');
+}
+
 // null — заголовки неверны. Смещение и время остаются и строкой: подписана именно она.
 function parseHeaders(headers) {
   const session = headers['x-bondcast-session'];
   const offset = headers['x-bondcast-offset'];
   const time = headers['x-bondcast-time'];
   const sign = headers['x-bondcast-sign'];
-  if ((session !== REWARDS_ID && !ID_RE.test(session || '')) || !NUMBER_RE.test(offset || '') || !NUMBER_RE.test(time || '') || !SIGN_RE.test(sign || '')) return null;
+  if ((!SHORT_IDS.includes(session) && !ID_RE.test(session || '')) || !NUMBER_RE.test(offset || '') || !NUMBER_RE.test(time || '') || !SIGN_RE.test(sign || '')) return null;
   return { session, offset, time, sign };
 }
 
@@ -68,5 +75,6 @@ function streamHash(name) {
 }
 
 module.exports = {
-  ID_RE, REWARDS_ID, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, rewardsSignature, parseHeaders, verify, streamHash,
+  ID_RE, REWARDS_ID, VOICE_ID, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, rewardsSignature, voiceSignature,
+  parseHeaders, verify, streamHash,
 };
