@@ -32,7 +32,7 @@ const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
-const { createDoor, guard, mountDoor, isOwnHost, OUTSIDE_PORT } = require('./door');
+const { createDoor, guard, mountDoor, refuseStats, OUTSIDE_PORT } = require('./door');
 const { portListening } = require('./host-dial');
 const { createOutside } = require('./outside');
 const { createMemory } = require('./memory');
@@ -2660,21 +2660,9 @@ const port = process.env.PORT || 8081;
 const server = http.createServer(app);
 
 function upgrade(req, socket, head) {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname !== '/ws-stats') {
-    socket.destroy();
-    return;
-  }
-  // Пусто (как и PANEL_USER/PANEL_PASS выше) — токен не требуется, тот же принцип
-  // "не задано - фича выключена". Задан - должен совпасть, иначе кто угодно,
-  // достучавшийся до панели, получил бы бесплатный доступ к битрейту стрима.
-  // С других устройств без пароля панели пускает только он.
-  const requiredToken = process.env.NOALBS_STATS_TOKEN;
-  const hasToken = Boolean(requiredToken) && url.searchParams.get('token') === requiredToken;
-  const isTrusted = isOutside(req) ? door.isIn(req) : !requiredToken && isOwnHost(req.headers.host);
-  if (!hasToken && !isTrusted) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
+  const refused = refuseStats(req, { door, isOutside, token: process.env.NOALBS_STATS_TOKEN });
+  if (refused) {
+    socket.end(`HTTP/1.1 ${refused} ${http.STATUS_CODES[refused]}\r\nConnection: close\r\n\r\n`);
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));

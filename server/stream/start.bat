@@ -240,7 +240,7 @@ title Bondcast Stream - checking ports...
 echo Checking that the ports we need are free...
 del /q "%~dp0ports-busy.generated.html" >nul 2>nul
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0check-ports.ps1" ^
-  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,8083:tcp,5000:tcp,8765:tcp:warn" ^
+  -Ports "5000:udp,10080:udp,1935:tcp,1985:tcp,8080:tcp,8081:tcp,8082:tcp,8791:tcp,5000:tcp,8765:tcp:warn" ^
   -FixDocker -Template "%~dp0ports-busy.html" -Out "%~dp0ports-busy.generated.html"
 if errorlevel 1 (
   echo.

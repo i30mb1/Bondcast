@@ -70,7 +70,8 @@ test('на сервер уходит только изменённое, пуст
 
 test('на плитке видно, чего у мема нет', () => {
   const p = page();
-  const said = (meme) => { const has = p.run('rewardsHas')(meme); return p.run('rewardsHasText')(has); };
+  const said = p.run('rewardsMemeText');
+  assert.equal(said({ hasSound: false, files: [file('video', { status: 'queued' })] }), 'Готовлю…');
   assert.equal(said({ hasSound: true, files: [file('audio')] }), 'Картинки нет, есть звук');
   assert.equal(said({ hasSound: true, files: [file('audio'), file('image')] }), 'Есть картинка, есть звук');
   assert.equal(said({ hasSound: false, files: [file('image')] }), 'Есть картинка, звука нет');

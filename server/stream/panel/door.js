@@ -1,5 +1,5 @@
 // Кому открыта панель. Она управляет Docker, OBS и наградами Twitch, поэтому сама видна только на своём компьютере:
-// порт 8081 docker-compose.yml публикует на 127.0.0.1. Остальным устройствам — отдельный порт 8083: он молчит, пока
+// порт 8081 docker-compose.yml публикует на 127.0.0.1. Остальным устройствам — отдельный порт 8791: он молчит, пока
 // человек не открыл его кнопкой, а открыть можно только вместе с паролем.
 //
 // Два порта, а не проверка адреса: Docker подменяет адрес того, кто пришёл, и свой компьютер от гостя не отличить.
@@ -9,10 +9,10 @@ const path = require('path');
 const { promisify } = require('util');
 const express = require('express');
 const { createJsonFiles } = require('./json-file');
-const { ownPageOnly } = require('./own-page');
+const { fromForeignSite, ownPageOnly } = require('./own-page');
 
 const scrypt = promisify(crypto.scrypt);
-const OUTSIDE_PORT = 8083;
+const OUTSIDE_PORT = 8791;
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;
 const COOKIE = 'bondcast_door';
@@ -40,6 +40,7 @@ function createDoor({ dir, log, listen = () => {}, now = Date.now }) {
   const disk = createJsonFiles({ dir, log });
   let saved = null; // { salt, hash, key } — есть, только пока вход открыт
   let tries = [];
+  let turn = 0; // пока считали пароль, вход могли закрыть или сменить: последнее слово за тем, кто нажал позже
 
   const sign = (until) => crypto.createHmac('sha256', Buffer.from(saved.key, 'hex')).update(String(until)).digest('base64url');
 
@@ -56,8 +57,10 @@ function createDoor({ dir, log, listen = () => {}, now = Date.now }) {
   async function open(password) {
     if (typeof password !== 'string' || password.length < MIN_PASSWORD) throw new Error(`Пароль короче ${MIN_PASSWORD} знаков`);
     if (password.length > MAX_PASSWORD) throw new Error('Пароль слишком длинный');
+    const mine = turn += 1;
     const salt = crypto.randomBytes(16).toString('hex');
     const next = { salt, hash: (await hash(password, salt)).toString('hex'), key: crypto.randomBytes(32).toString('hex') };
+    if (mine !== turn) throw new Error('Вход только что поменяли в другом окне');
     disk.write('door.json', next);
     saved = next;
     tries = [];
@@ -65,6 +68,7 @@ function createDoor({ dir, log, listen = () => {}, now = Date.now }) {
   }
 
   function close() {
+    turn += 1;
     disk.write('door.json', null);
     saved = null;
     listen(false);
@@ -142,4 +146,17 @@ function mountDoor(app, { door, isOutside, addresses }) {
   change('/api/door/close', () => door.close());
 }
 
-module.exports = { createDoor, guard, mountDoor, isOwnHost, OUTSIDE_PORT };
+/**
+ * Можно ли отдать /ws-stats: 0 — да, иначе код отказа. Express сюда не доходит, поэтому и имя, и чужой сайт проверяем сами.
+ * Адрес сверяем до разбора: на «//» разбор бросает исключение, и запрос без пароля уронил бы всю панель.
+ *
+ * @param token для NOALBS: с ним пускаем отовсюду. Задан — на своём компьютере он тоже нужен.
+ */
+function refuseStats(req, { door, isOutside, token }) {
+  if (!/^\/ws-stats(\?|$)/.test(req.url)) return 404;
+  if (token && new URL(req.url, 'http://localhost').searchParams.get('token') === token) return 0;
+  if (fromForeignSite(req.headers)) return 403;
+  return (isOutside(req) ? door.isIn(req) : !token && isOwnHost(req.headers.host)) ? 0 : 401;
+}
+
+module.exports = { createDoor, guard, mountDoor, refuseStats, isOwnHost, OUTSIDE_PORT };

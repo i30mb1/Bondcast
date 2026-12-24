@@ -6,7 +6,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
-const { createDoor, guard, mountDoor, isOwnHost } = require('./door');
+const { createDoor, guard, mountDoor, refuseStats, isOwnHost } = require('./door');
 
 const PASSWORD = 'крепкий пароль';
 
@@ -110,7 +110,7 @@ test('открыть, закрыть и сменить пароль можно �
   assert.equal((await open(s.inside, { origin: 'http://evil.example' })).status, 403);
   assert.equal(s.door.isOpen(), false);
   assert.equal((await open(s.inside)).status, 200);
-  assert.deepEqual(JSON.parse((await s.inside('GET', '/api/door')).text), { open: true, here: true, urls: ['http://192.168.1.5:8083'] });
+  assert.deepEqual(JSON.parse((await s.inside('GET', '/api/door')).text), { open: true, here: true, urls: ['http://192.168.1.5:8791'] });
   const cookie = await s.cookieAfter(PASSWORD);
   assert.equal((await open(s.outside, { cookie })).status, 403);
   assert.equal((await s.outside('POST', '/api/door/close', { cookie })).status, 403);
@@ -120,6 +120,34 @@ test('открыть, закрыть и сменить пароль можно �
   }
   assert.equal((await s.inside('POST', '/api/door/close', { body: '{}' })).status, 200);
   assert.equal(s.door.isOpen(), false);
+});
+
+test('закрыли, пока считался новый пароль, — остаётся закрыт', async (t) => {
+  const s = await stand(t);
+  const opening = s.door.open(PASSWORD);
+  s.door.close();
+  await assert.rejects(opening, /другом окне/);
+  assert.equal(s.door.isOpen(), false);
+  assert.deepEqual(s.heard, [false]);
+});
+
+test('/ws-stats: без права не отдаём и от кривого адреса не падаем', async (t) => {
+  const s = await stand(t);
+  await s.door.open(PASSWORD);
+  const cookie = await s.cookieAfter(PASSWORD);
+  const refused = (url, headers = {}, { outside = false, token } = {}) => refuseStats(
+    { url, headers: { host: 'localhost:8081', ...headers } }, { door: s.door, isOutside: () => outside, token },
+  );
+  for (const url of ['//', '///x', 'http://', '/ws-statsx', '/', '*', '//ws-stats', '/WS-STATS']) assert.equal(refused(url, {}, { outside: true }), 404, url);
+  assert.equal(refused('/ws-stats'), 0);
+  assert.equal(refused('/ws-stats', { origin: 'https://evil.example' }), 403);
+  assert.equal(refused('/ws-stats', { host: 'evil.example' }), 401);
+  assert.equal(refused('/ws-stats', {}, { token: 'т' }), 401);
+  assert.equal(refused('/ws-stats', {}, { outside: true }), 401);
+  assert.equal(refused('/ws-stats', { cookie }, { outside: true }), 0);
+  assert.equal(refused('/ws-stats?token=abc', { host: 'дом:8791' }, { outside: true, token: 'abc' }), 0);
+  assert.equal(refused('/ws-stats?token=', {}, { outside: true, token: '' }), 401);
+  assert.equal(refused('/ws-stats?token=no', {}, { outside: true, token: 'abc' }), 401);
 });
 
 test('перезапуск: открытый вход остаётся открытым и пускает вошедших, закрытый — закрытым, пароля на диске нет', async (t) => {

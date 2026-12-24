@@ -12,5 +12,5 @@ COPY memes.js memes-match.js memes-convert.js memes-upload.js memes-remote.js js
 COPY door.js door.html ./
 COPY rewards.js rewards-phones.js rewards-transfer.js rewards-rules.js rewards-image.js rewards-remote.js ./
 COPY public ./public
-EXPOSE 8081 8083
+EXPOSE 8081 8791
 CMD ["node", "server.js"]

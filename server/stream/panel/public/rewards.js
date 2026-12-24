@@ -47,15 +47,21 @@ function rewardsHas(meme) {
   return { picture: picture ? picture.look : null, sound: meme.hasSound };
 }
 
-const rewardsHasText = ({ picture, sound }) => [
-  picture ? (picture === 'video' ? 'Есть видео' : 'Есть картинка') : 'Картинки нет', sound ? 'есть звук' : 'звука нет',
-].join(', ');
+// Пока файл готовится, есть ли в нём звук, ещё не известно.
+const rewardsIsQueued = (meme) => meme.files.some((f) => f.status === 'queued');
+
+function rewardsMemeText(meme) {
+  if (rewardsIsQueued(meme)) return 'Готовлю…';
+  const { picture, sound } = rewardsHas(meme);
+  return [picture ? (picture === 'video' ? 'Есть видео' : 'Есть картинка') : 'Картинки нет', sound ? 'есть звук' : 'звука нет'].join(', ');
+}
 
 function rewardsBadge(meme) {
-  if (meme.files.some((f) => f.status === 'queued')) return memesNode('span', { className: 'meme-badge', textContent: 'Готовлю…' });
+  const text = rewardsMemeText(meme);
+  if (rewardsIsQueued(meme)) return memesNode('span', { className: 'meme-badge', textContent: text });
   const has = rewardsHas(meme);
   const mark = (name, isHere) => memesNode('span', { className: isHere ? '' : 'is-no' }, [memesIcon(name)]);
-  return memesNode('span', { className: 'meme-has', title: rewardsHasText(has) }, [mark(has.picture === 'video' ? 'film' : 'image', has.picture), mark('note', has.sound)]);
+  return memesNode('span', { className: 'meme-has', title: text }, [mark(has.picture === 'video' ? 'film' : 'image', has.picture), mark('note', has.sound)]);
 }
 
 // Чем кончился заказ: [слова, хорошо ли].
@@ -162,7 +168,7 @@ function rewardsTile({ r, error, isMoving }) {
   const face = rewardsFace(r);
   const troubles = r.meme ? r.meme.files.filter((f) => f.error || f.check) : [];
   const open = memesNode('button', {
-    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': r.meme ? `Изменить: ${r.title}. ${rewardsHasText(rewardsHas(r.meme))}` : `Добавить мем: ${r.title}`, onclick: () => {
+    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': r.meme ? `Изменить: ${r.title}. ${rewardsMemeText(r.meme)}` : `Добавить мем: ${r.title}`, onclick: () => {
       if (!r.meme) memesPickFor(r);
       else if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
     },
