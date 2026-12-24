@@ -39,7 +39,8 @@ import n7.bondcast.overlay.ShaderFrame
  *
  * Без шейдера — один проход: камера и слой оверлеев сразу в выход. С шейдером кадр сначала ложится в текстуру.
  *
- * @param flip доворот кадра сверх того, что сделает CameraX, 0 или 180: шейдеру кадр даём уже стоящим прямо
+ * @param turn на сколько градусов по часовой кадр ещё повернут после эффекта. `rotationDegrees` из самой CameraX не годится: это поворот
+ *   под экран телефона, каким он был при сборке камеры. Собрали при вертикальном экране — там 90, а в горизонтальный эфир кадр уходит как есть
  * @param overlay рисует слой оверлеев. Холст просит только тогда, когда слой пора менять: каждая заливка — это весь кадр в видеопамять
  */
 public class ShaderEffect private constructor(
@@ -50,10 +51,10 @@ public class ShaderEffect private constructor(
     public constructor(
         thread: Handler,
         shader: () -> FrameShader?,
-        flip: () -> Int,
+        turn: () -> Int,
         onError: (Throwable) -> Unit,
         overlay: (OverlayLayerFrame) -> Unit,
-    ) : this(ShaderStage(thread, shader, flip, overlay), onError)
+    ) : this(ShaderStage(thread, shader, turn, overlay), onError)
 
     public fun close(): Unit = stage.close()
 }
@@ -77,7 +78,7 @@ public class OverlayLayerFrame internal constructor(
 internal class ShaderStage(
     private val handler: Handler,
     private val shader: () -> FrameShader?,
-    private val flip: () -> Int,
+    private val leftTurn: () -> Int,
     private val overlay: (OverlayLayerFrame) -> Unit,
 ) : SurfaceProcessor, SurfaceTexture.OnFrameAvailableListener {
 
@@ -145,7 +146,10 @@ internal class ShaderStage(
         }
         texture.setOnFrameAvailableListener(this, handler)
         info = null
-        request.setTransformationInfoListener(executor) { info = it }
+        request.setTransformationInfoListener(executor) {
+            info = it
+            Log.i(TAG, "вход $size поворот ${it.rotationDegrees} зеркало ${it.isMirroring} вырез ${it.cropRect}")
+        }
         if (size != inputSize) {
             inputSize = size
             layerTexture.setDefaultBufferSize(size.width, size.height)
@@ -158,6 +162,7 @@ internal class ShaderStage(
             surfaceOutput.close()
             return
         }
+        Log.i(TAG, "выход ${surfaceOutput.size} для ${surfaceOutput.targets}")
         val surface = surfaceOutput.getSurface(executor) {
             surfaceOutput.close()
             if (output?.surfaceOutput === surfaceOutput) forgetOutput()
@@ -198,8 +203,8 @@ internal class ShaderStage(
     }
 
     private fun drawShaded(shader: FrameShader, size: Size, time: Long) {
-        // как и слой оверлеев: сколько довернёт сама CameraX и сколько — мы. Иначе «вниз» для эффекта — вбок экрана
-        val turn = ((info?.rotationDegrees ?: 0) + flip()) % 360
+        // иначе «вниз» для эффекта — вбок экрана
+        val turn = leftTurn()
         val work = workSize(size, turn)
         if (work.width != picture?.width || work.height != picture?.height) Log.i(TAG, "эффекту кадр $work из $size, поворот $turn")
         val picture = picture.fitting(work).also { picture = it }
@@ -222,7 +227,7 @@ internal class ShaderStage(
     private fun drawLayer(time: Long) {
         val info = info ?: return
         val size = inputSize ?: return
-        val frame = OverlayLayerFrame(size, info.rotationDegrees, info.isMirroring, time, info.sensorToBufferTransform) { layerSurface.lockCanvas(null) }
+        val frame = OverlayLayerFrame(size, leftTurn(), info.isMirroring, time, info.sensorToBufferTransform) { layerSurface.lockCanvas(null) }
         overlay(frame)
         frame.locked?.let(::upload)
     }

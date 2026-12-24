@@ -82,6 +82,10 @@ internal class CameraXVideoSource(
     @Volatile
     private var flip: Int = lastFlip
 
+    /** Сколько CameraX довернёт после эффекта: под горизонтальный эфир, а не под экран. Читает поток оверлеев. */
+    @Volatile
+    private var turn: Int = 0
+
     private var overlayThread: HandlerThread? = null
     private var overlayEffect: ShaderEffect? = null
 
@@ -264,7 +268,7 @@ internal class CameraXVideoSource(
                     // новый источник обязан очистить старую камеру (открыть две сразу нельзя) — здесь
                     // unbindAll() уместен; опасен именно teardown старого источника, см. unbind()
                     cameraProvider.unbindAll()
-                    onUnbound(landscapeRotation)
+                    onUnbound(landscapeRotation, cameraInfo)
                     lifecycleOwner.resume()
                     val camera = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, sessionConfig)
                     this.camera = camera
@@ -296,10 +300,11 @@ internal class CameraXVideoSource(
      * Прежняя камера снята, следующая соберётся сразу под [rotation]. Раньше доворот не снимать: прежняя успела бы отдать кадр
      * без него, и он, вверх ногами, стоял бы у зрителя всю пересборку.
      */
-    private fun onUnbound(rotation: Int) {
+    private fun onUnbound(rotation: Int, camera: CameraInfo?) {
         // из PiP вышли — дальше unbind() снова работает точечно
         concurrentCamera = null
         boundRotation = rotation
+        turn = camera?.getSensorRotationDegrees(rotation) ?: 0
         publishFlip(0)
     }
 
@@ -385,7 +390,7 @@ internal class CameraXVideoSource(
 
         runCatching {
             provider.unbindAll()
-            onUnbound(rotation)
+            onUnbound(rotation, combo.firstOrNull { it.lensFacing == mainLens })
             lifecycleOwner.resume()
             val concurrent = provider.bindToLifecycle(configs)
             concurrentCamera = concurrent
@@ -452,19 +457,17 @@ internal class CameraXVideoSource(
         val effect = ShaderEffect(
             thread = Handler(thread.looper),
             shader = { shaders.current },
-            flip = { flip },
+            turn = { (turn + flip) % 360 },
             onError = { Log.w(TAG, "overlay error: $it") },
         ) { frame ->
             if (!layer.needsRedraw(compositor.hasOverlays())) return@ShaderEffect
             val canvas = frame.canvas
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            // поворот/зеркало берём из самого кадра, а не из провайдера: провайдер сообщает
-            // ориентацию для StreamPack (там 0, кадр уже развёрнут), а эффекту нужна фактическая
             compositor.drawAll(
                 OverlayFrame(
                     overlayCanvas.wrap(canvas),
                     OverlaySize(frame.size.width, frame.size.height),
-                    (frame.rotationDegrees + flip) % 360,
+                    frame.rotationDegrees,
                     frame.isMirroring,
                 ),
             )

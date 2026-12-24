@@ -65,11 +65,12 @@ internal class Live(
                 screen.setDefaultBufferSize(size.width, size.height)
                 Surface(screen)
             }
-            val effect = ShaderEffect(Handler(thread.looper), { shader }, { 0 }, { Log.w(TAG, "эффект", it) }) {}
+            val lens = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            val turn = provider.getCameraInfo(lens).getSensorRotationDegrees(rotation)
+            val effect = ShaderEffect(Handler(thread.looper), { shader }, { turn }, { Log.w(TAG, "эффект", it) }) {}
             val config = SessionConfig.Builder(listOf(air, display)).addEffect(effect).setFrameRateRange(Range(fps, fps)).build()
             runCatching {
                 provider.unbindAll()
-                val lens = if (isFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 provider.bindToLifecycle(owner, lens, config)
             }.onSuccess { Log.i(TAG, "камера собрана front=$isFront fps=$fps эфир=${air.resolutionInfo?.resolution} экран=${display.resolutionInfo?.resolution}") }
                 .onFailure { Log.w(TAG, "камера не собралась", it) }
