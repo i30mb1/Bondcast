@@ -131,6 +131,22 @@ class Main(unittest.TestCase):
             self.assertEqual(self.ask({'text': 'а'})[0], 500)
         self.assertNotIn('тайна', str(log.output))
 
+    def test_без_дела_не_остывает_а_за_делом_не_мешает(self):
+        self.addCleanup(setattr, main, 'WARM_S', main.WARM_S)
+        main.WARM_S = 0.6
+        self.load()
+        for _ in range(5):
+            time.sleep(0.2)
+            self.ask({'text': 'раз'})
+        self.assertEqual(self.engine.said, ['раз.'] * 5)
+        time.sleep(1)
+        self.assertEqual(self.engine.said[5:], ['Проверка связи.'])
+        # сломался, пока никто не просил, — узнаём раньше зрителя
+        self.engine.fail = 'связи'
+        with self.assertLogs('voice', 'ERROR'):
+            time.sleep(0.8)
+        self.assertTrue(self.left)
+
     def test_занят(self):
         self.load()
         self.addCleanup(setattr, main, 'WAIT_S', main.WAIT_S)
