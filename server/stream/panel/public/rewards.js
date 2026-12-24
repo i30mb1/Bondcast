@@ -200,14 +200,13 @@ function rewardsFace(r) {
   return face;
 }
 
-// Плитка. Нажали на саму плитку: играет — всё про награду, без мема — сразу выбор файла. Файл можно и бросить сверху.
+// Плитка. Нажали на неё — окно со всем про награду: файлы, эффекты, чтение вслух. Файл можно и бросить сверху.
 function rewardsTile({ r, error, isMoving }) {
   const face = rewardsFace(r);
   const troubles = r.meme ? r.meme.files.filter((f) => f.error || f.check) : [];
   const open = memesNode('button', {
-    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': rewardsPlays(r) ? `Изменить: ${r.title}. ${rewardsPlaysText(r)}` : `Добавить мем: ${r.title}`, onclick: () => {
-      if (!rewardsPlays(r)) memesPickFor(r);
-      else if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
+    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': rewardsPlays(r) ? `Изменить: ${r.title}. ${rewardsPlaysText(r)}` : `Настроить: ${r.title}`, onclick: () => {
+      if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
     },
   }, [face, memesNode('b', { textContent: r.title }), memesNode('span', { className: 'meme-note', textContent: [rewardsPoints(r.cost), r.enabled ? '' : 'выключена', r.paused ? 'на паузе' : '', isMoving ? 'переносится' : ''].filter(Boolean).join(' · ') })]);
   if (r.face) face.append(memesNode('span', { className: 'meme-badge', title: rewardsHasText(r), textContent: REWARDS_FACES[r.face.look] }));
@@ -216,7 +215,7 @@ function rewardsTile({ r, error, isMoving }) {
   if (!rewardsPlays(r)) face.append(memesNode('span', { className: 'meme-plus' }, [memesIcon('plus')]));
   const corner = r.meme && !r.face
     ? memesIconButton('play', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })
-    : !rewardsPlays(r) && memesIconButton('pen', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
+    : null;
   return memesNode('div', { className: `meme-tile${r.enabled ? '' : ' is-off'}`, 'data-reward': r.id }, [
     open, corner,
     ...troubles.map((f) => memesNode('span', { className: `meme-note ${f.error ? 'is-bad' : 'is-warn'}`, textContent: f.error || `Файл «${f.name}» — точно сюда?` })),
