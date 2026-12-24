@@ -34,6 +34,7 @@ import n7.bondcast.stream.donationWords
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
+import n7.bondcast.ui.DonationsPart
 
 internal class AppGraph(application: Application) {
     // пишем с самого старта: когда человек дойдёт до настроек и захочет пожаловаться,
@@ -91,6 +92,7 @@ internal class AppGraph(application: Application) {
     // идёт ли эфир, донаты узнают от мемов: очередь у них общая
     val donations = donationDesk(application, settingsRepository, overlayCompositor, stage, donationAlerts(application), ::donationWords)
         .apply { start() }
+    val donationsPart = DonationsPart(donations)
 
     init {
         // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия

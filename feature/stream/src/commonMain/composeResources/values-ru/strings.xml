@@ -190,6 +190,23 @@
     <string name="donation_anonymous">Аноним</string>
     <string name="donation_voice">Голосовое сообщение</string>
 
+    <!-- DonationsOnAir.kt / DonationsSection.kt -->
+    <string name="donations_title">Донаты</string>
+    <string name="donations_voice">Читать вслух</string>
+    <string name="donations_list">Список</string>
+    <string name="donations_login">Войти в DonationAlerts</string>
+    <string name="donations_login_again">DonationAlerts просит войти заново</string>
+    <string name="donations_connecting">Подключаюсь к DonationAlerts…</string>
+    <string name="donations_logout">Выйти из DonationAlerts</string>
+    <string name="donations_skip">Пропустить</string>
+    <string name="donations_skip_spoken">Пропустить донат</string>
+    <string name="donations_replay">Показать ещё раз</string>
+    <string name="donations_empty">Донатов пока нет</string>
+    <string name="donations_no_text">Без сообщения</string>
+    <string name="donations_waiting">ждёт</string>
+    <string name="donations_not_shown">не показан</string>
+    <string name="donations_heard">только звук</string>
+
     <!-- VotingOnAir.kt / VotePages.kt -->
     <string name="vote_title">Голосование за баллы</string>
     <string name="vote_page">Голосование</string>

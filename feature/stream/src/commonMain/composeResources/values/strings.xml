@@ -190,6 +190,23 @@
     <string name="donation_anonymous">Anonymous</string>
     <string name="donation_voice">Voice message</string>
 
+    <!-- DonationsOnAir.kt / DonationsSection.kt -->
+    <string name="donations_title">Donations</string>
+    <string name="donations_voice">Read aloud</string>
+    <string name="donations_list">List</string>
+    <string name="donations_login">Sign in to DonationAlerts</string>
+    <string name="donations_login_again">DonationAlerts asks you to sign in again</string>
+    <string name="donations_connecting">Connecting to DonationAlerts…</string>
+    <string name="donations_logout">Sign out of DonationAlerts</string>
+    <string name="donations_skip">Skip</string>
+    <string name="donations_skip_spoken">Skip the donation</string>
+    <string name="donations_replay">Show again</string>
+    <string name="donations_empty">No donations yet</string>
+    <string name="donations_no_text">No message</string>
+    <string name="donations_waiting">waiting</string>
+    <string name="donations_not_shown">not shown</string>
+    <string name="donations_heard">sound only</string>
+
     <!-- VotingOnAir.kt / VotePages.kt -->
     <string name="vote_title">Channel Points vote</string>
     <string name="vote_page">Vote</string>

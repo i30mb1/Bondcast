@@ -183,6 +183,7 @@ private fun App(graph: AppContainer) {
             serverTrouble = serverTrouble,
             memes = memes,
             voting = voting,
+            donations = graph.donationsPart,
         )
     }
 }

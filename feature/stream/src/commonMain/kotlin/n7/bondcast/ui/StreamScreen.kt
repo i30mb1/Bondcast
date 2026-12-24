@@ -113,7 +113,10 @@ public fun StreamScreen(
     /** null — на этой платформе мемов нет. */
     memes: MemesPart? = null,
     voting: VotingPart? = null,
+    donations: DonationsPart? = null,
 ) {
+    // в сборке без донатов о них ни слова
+    val giving = donations?.takeIf { it.isAvailable }
     val panels = rememberPanels()
     val tuning = rememberCameraTuning()
     val phase by controller.phase.collectAsState()
@@ -190,7 +193,7 @@ public fun StreamScreen(
                 val density = LocalDensity.current
                 ChatOnAir(chatController, settings.forChat(), goLiveWidth = { with(density) { goLiveWidth.toDp() } })
             }
-            Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels, memes, voting) {
+            Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels, memes, voting, giving) {
                 page = OverlaysPage.VOTE
                 panels.toggle(Panel.OVERLAYS)
             }
@@ -213,7 +216,7 @@ public fun StreamScreen(
             HeatRailButton(heat, mitigations, expert, panels)
             if (settings?.usesObs == true) ObsRailButton(obsController, panels)
             RailButton(stringResource(Res.string.rail_chat), panels.isOpen(Panel.CHAT), { panels.toggle(Panel.CHAT) }) { ChatIcon(color = it) }
-            if (showSteps || memes != null || voting != null) {
+            if (showSteps || memes != null || voting != null || giving != null) {
                 val onOverlays = {
                     if (!panels.isOpen(Panel.OVERLAYS)) page = null
                     panels.toggle(Panel.OVERLAYS)
@@ -236,7 +239,11 @@ public fun StreamScreen(
                 VotePageHost(voting, onTwitchLogin, onBack = { page = null }, onClose = panels::close)
                 return@PanelSlot
             }
-            if (open != null && memes != null) {
+            if (open == OverlaysPage.DONATIONS && giving != null) {
+                DonationsPageHost(giving.desk, onBack = { page = null }, onClose = panels::close)
+                return@PanelSlot
+            }
+            if ((open == OverlaysPage.ORDERS || open == OverlaysPage.MINE) && memes != null) {
                 MemesPageHost(memes, open, onBack = { page = null }, onClose = panels::close)
                 return@PanelSlot
             }
@@ -253,6 +260,7 @@ public fun StreamScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (giving != null && settings != null) DonationsPanelHost(giving, settings, onUpdateSettings) { page = OverlaysPage.DONATIONS }
                 if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin, { page = it }) { placing = true }
             }
         }
@@ -266,7 +274,7 @@ public fun StreamScreen(
     }
 }
 
-/** Наклейка, а под ней — играющий мем и записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
+/** Наклейка, а под ней — играющий донат или мем и записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
 @Composable
 private fun BoxScope.Status(
     phase: StreamPhase,
@@ -279,6 +287,7 @@ private fun BoxScope.Status(
     panels: PanelManager,
     memes: MemesPart?,
     voting: VotingPart?,
+    donations: DonationsPart?,
     onVote: () -> Unit,
 ) {
     if (panels.anyOpen && !panels.isOpen(Panel.CHAT)) return
@@ -303,6 +312,7 @@ private fun BoxScope.Status(
             onViewersClick = { panels.toggle(Panel.VIEWERS) },
         )
         if (voting != null) VotePlaque(voting, onVote)
+        if (donations != null) DonationPlaque(donations.desk)
         if (memes != null) MemePlaque(memes.controller)
         // про поломку сервера важнее, чем про сети: записка подождёт или устареет
         when {

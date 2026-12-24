@@ -223,6 +223,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             serverTrouble = serverTrouble,
             memes = memes,
             voting = voting,
+            donations = graph.donationsPart,
         )
     }
 }

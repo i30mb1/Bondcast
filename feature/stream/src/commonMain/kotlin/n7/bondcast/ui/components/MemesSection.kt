@@ -58,8 +58,8 @@ import n7.bondcast.ui.street.streetClickable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Страницы внутри окна «На кадре»: голосование, заказы и свои мемы. */
-internal enum class OverlaysPage { VOTE, ORDERS, MINE }
+/** Страницы внутри окна «На кадре»: голосование, донаты, заказы и свои мемы. */
+internal enum class OverlaysPage { VOTE, DONATIONS, ORDERS, MINE }
 
 /** Мемы за баллы: включить, громкость и место, остальное — на своих страницах. Сами файлы добавляют в панели сервера. */
 @Composable
@@ -256,7 +256,7 @@ private val LibraryFailure.text: StringResource
     }
 
 @Composable
-private fun PlayGlyph(isPlaying: Boolean, color: Color) {
+internal fun PlayGlyph(isPlaying: Boolean, color: Color) {
     Canvas(Modifier.size(14.dp)) {
         if (isPlaying) {
             drawRect(color)
