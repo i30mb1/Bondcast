@@ -20,7 +20,6 @@ kotlin {
             implementation(libs.camera.core)
             implementation(libs.camera.camera2)
             implementation(libs.camera.lifecycle)
-            implementation(libs.camera.effects)
             implementation(libs.camera.compose)
             implementation(libs.cmp.lifecycle.runtime.compose)
             // нужен только ради PiP: composition-режим двух камер CameraX включает лишь для Preview + VideoCapture

@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import n7.bondcast.faces.FaceEffects
+import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceTarget
 import java.io.File
 import kotlin.concurrent.thread
@@ -27,9 +28,10 @@ import kotlin.concurrent.thread
  *
  * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es mode bench [--es only mlkit,mp-4]
  * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es mode render --es clip solo --es effect vomit,fire [--ez all true]
- * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --ez front true --ei fps 60 --ez analysis false
- * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es feed solo — модель смотрит ролик вместо камеры
- * adb shell am start -n n7.bondcast.faces/.lab.LabActivity --es play vomit [--ez all true]
+ * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es mode shader --es clip solo --es look vomit [--ez all true] — шейдер по ролику
+ * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --ez front true --ei fps 60
+ * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es feed solo — ролик вместо камеры
+ * adb shell am start -n n7.bondcast.faces/.lab.LabActivity --es play vomit [--ez all true] [--ei times 10]
  */
 internal class LabActivity : ComponentActivity() {
 
@@ -51,6 +53,12 @@ internal class LabActivity : ComponentActivity() {
                     intent.getBooleanExtra("save", true),
                 )
             }
+            "shader" -> thread {
+                ShaderRender(applicationContext).run(
+                    intent.getStringExtra("clip") ?: "solo", intent.getStringExtra("look")?.let(::look) ?: FaceLook.VOMIT, target,
+                    intent.getIntExtra("fps", 24),
+                )
+            }
             else -> showCamera(savedInstanceState?.getBoolean("front") ?: intent.getBooleanExtra("front", true))
         }
     }
@@ -62,14 +70,19 @@ internal class LabActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra("play")?.let { play(it, intent.getBooleanExtra("all", false)) }
-        if (intent.hasExtra("points")) live?.toggleBox()
+        playFrom(intent)
     }
 
-    private fun play(id: String, all: Boolean) {
-        val effect = FaceEffects.byId(id) ?: return
-        Log.i(Bench.TAG, "эффект $id все=$all")
-        live?.play(effect, if (all) FaceTarget.ALL else FaceTarget.MAIN)
+    private fun playFrom(intent: Intent) {
+        val look = intent.getStringExtra("play")?.let(::look) ?: return
+        play(look, intent.getBooleanExtra("all", false), intent.getIntExtra("times", 1))
+    }
+
+    private fun look(id: String) = FaceLook.entries.firstOrNull { it.name.equals(id, ignoreCase = true) }
+
+    private fun play(look: FaceLook, all: Boolean, times: Int = 1) {
+        Log.i(Bench.TAG, "эффект $look все=$all")
+        live?.play(look, if (all) FaceTarget.ALL else FaceTarget.MAIN, times)
     }
 
     private fun showCamera(front: Boolean) {
@@ -106,9 +119,9 @@ internal class LabActivity : ComponentActivity() {
                 if (live != null) return
                 live = Live(
                     this@LabActivity, this@LabActivity, front, intent.getIntExtra("fps", 30),
-                    intent.getBooleanExtra("analysis", true), surface, display.rotation, feed(),
+                    surface, display.rotation, feed(),
                 ).also { it.start() }
-                intent.getStringExtra("play")?.let { id -> picture.postDelayed({ play(id, intent.getBooleanExtra("all", false)) }, 3000) }
+                picture.postDelayed({ playFrom(intent) }, 3000)
             }
             override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
             override fun onSurfaceTextureDestroyed(surface: SurfaceTexture) = false
@@ -129,8 +142,8 @@ internal class LabActivity : ComponentActivity() {
                 )
                 button("Только я") { isAll = !isAll; it.text = if (isAll) "Все в кадре" else "Только я" }
                 button("Камера") { intent.putExtra("front", !isFront); isFront = !isFront; recreate() }
-                for (effect in FaceEffects.all) button(effect.title) { play(effect.id, isAll) }
-                button("Точки") { live?.toggleBox() }
+                button("Рвота") { play(FaceLook.VOMIT, isAll) }
+                button("Радуга") { play(FaceLook.RAINBOW, isAll) }
             },
         )
     }

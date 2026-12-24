@@ -23,7 +23,6 @@ import androidx.camera.core.SessionConfig
 import androidx.camera.core.UseCase
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.featuregroup.GroupableFeature
-import androidx.camera.effects.OverlayEffect
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.VideoCapture
 import androidx.core.content.ContextCompat
@@ -38,8 +37,9 @@ import io.github.thibaultbee.streampack.core.elements.utils.time.Timebase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.overlay.AndroidOverlayCanvas
+import n7.bondcast.overlay.FrameShaders
+import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlaySize
 
@@ -47,6 +47,7 @@ internal class CameraXVideoSource(
     private val context: Context,
     val cameraId: String,
     private val compositor: OverlayCompositor,
+    private val shaders: FrameShaders,
 ) : IVideoSourceInternal,
     ISurfaceSourceInternal {
 
@@ -82,7 +83,7 @@ internal class CameraXVideoSource(
     private var flip: Int = lastFlip
 
     private var overlayThread: HandlerThread? = null
-    private var overlayEffect: OverlayEffect? = null
+    private var overlayEffect: ShaderEffect? = null
 
     override val timebase: Timebase = Timebase.UPTIME
     override val infoProviderFlow: StateFlow<ISourceInfoProvider> = _infoProviderFlow.asStateFlow()
@@ -443,25 +444,19 @@ internal class CameraXVideoSource(
         camera = null
     }
 
-    private fun overlayEffect(): OverlayEffect {
+    private fun overlayEffect(): ShaderEffect {
         overlayEffect?.let { return it }
         val thread = HandlerThread("camerax-overlay").apply { start() }
-        // PREVIEW|VIDEO_CAPTURE, а не только PREVIEW: CameraX включает StreamSharing (а с ним и
-        // composition-режим двух камер) лишь когда у эффекта больше одного таргета — см.
-        // CameraUseCaseAdapter.isSharingEffect → TargetUtils.getNumberOfTargets > 1
-        val effect = OverlayEffect(
-            CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE,
-            // очередь нужна тем, кто сам решает, какой кадр рисовать (drawFrameAsync), а мы рисуем каждый. С очередью кадр
-            // лишний раз копируется и выходит на её длину позже
-            0,
-            Handler(thread.looper),
-            { Log.w(TAG, "overlay error: $it") },
-        )
         val overlayCanvas = AndroidOverlayCanvas()
         val layer = OverlayLayer()
-        effect.setOnDrawListener { frame ->
-            if (!layer.needsRedraw(compositor.hasOverlays())) return@setOnDrawListener true
-            val canvas = frame.overlayCanvas
+        val effect = ShaderEffect(
+            thread = Handler(thread.looper),
+            shader = { shaders.current },
+            flip = { flip },
+            onError = { Log.w(TAG, "overlay error: $it") },
+        ) { frame ->
+            if (!layer.needsRedraw(compositor.hasOverlays())) return@ShaderEffect
+            val canvas = frame.canvas
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             // поворот/зеркало берём из самого кадра, а не из провайдера: провайдер сообщает
             // ориентацию для StreamPack (там 0, кадр уже развёрнут), а эффекту нужна фактическая
@@ -473,7 +468,6 @@ internal class CameraXVideoSource(
                     frame.isMirroring,
                 ),
             )
-            true
         }
         overlayThread = thread
         overlayEffect = effect

@@ -66,4 +66,23 @@ class FaceTrackerTest {
         val shown = tracker.at(ms(20 * 40 + late)).single().eyesX
         assertTrue(abs(shown - truth) < 8f, "ждали $truth, вышло $shown")
     }
+
+    /** Голова рванула и встала: у придержанного кадра точки между разборами известны, угадывать нечего. */
+    @Test
+    fun held_frame_gets_the_place_where_the_face_really_was() {
+        fun truth(ms: Int) = 500f + 400f * ((ms - 400) / 200f).coerceIn(0f, 1f)
+        for (now in 0..1000 step 33) {
+            tracker.update(listOf(head(truth(now), 400f, 100f)), ms(now))
+            if (now < 100) continue
+            val held = now - 50
+            val shown = tracker.at(ms(held)).single().eyesX
+            assertTrue(abs(shown - truth(held)) < 14f, "$held мс: ждали ${truth(held)}, вышло $shown")
+        }
+    }
+
+    @Test
+    fun face_is_not_shown_before_it_was_seen() {
+        tracker.update(listOf(head(500f, 400f, 100f)), ms(100))
+        assertEquals(0, tracker.at(ms(60)).size)
+    }
 }

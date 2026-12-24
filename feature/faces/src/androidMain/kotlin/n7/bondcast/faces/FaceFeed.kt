@@ -3,22 +3,16 @@ package n7.bondcast.faces
 import android.graphics.Bitmap
 import android.opengl.GLES30
 import java.nio.ByteBuffer
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Кадр для модели — уменьшенная копия того, что рисует видеочип. Третий поток камере не нужен, кадр уже стоит прямо, и работает это при
  * любой камере, даже когда их две.
  *
- * Читать видеопамять сразу — остановить видеочип и ждать. Поэтому копия заказывается в одном кадре, а забирается в следующем; модель
- * занята — кадр пропускается. [offer] и [release] зовёт поток GL.
+ * Читать видеопамять сразу — остановить видеочип и ждать. Поэтому копия заказывается в одном кадре, а забирается в следующем. Заказываем
+ * каждый кадр, даже когда модель занята: освободится она к следующему, и лицо найдётся на каждом, а не через один. Не успела — пропустим. Живёт в одном контексте GL, [offer] и [forget] зовёт его поток.
  */
-internal class FaceFeed(
-    private val finder: () -> FaceFinder,
-    private val onFaces: (faces: List<Face>, timeNs: Long, tookMs: Float) -> Unit,
-    private val worker: ExecutorService = Executors.newSingleThreadExecutor(),
-) {
+internal class FaceFeed(private val model: FaceModel) {
+
     private var width = 0
     private var height = 0
     private var texture = 0
@@ -29,15 +23,9 @@ internal class FaceFeed(
     /** Время заказанного кадра, 0 — ничего не заказано. */
     private var orderedNs = 0L
     private var frameWidth = 0
-    private var bitmap: Bitmap? = null
-    private val isBusy = AtomicBoolean(false)
-
-    /** Живёт в потоке модели: создать её — десятки миллисекунд, а звать можно только с одного потока. */
-    private var opened: FaceFinder? = null
 
     fun offer(picture: Int, fullWidth: Int, fullHeight: Int, timeNs: Long) {
         if (orderedNs != 0L) take()
-        if (isBusy.get()) return
         resize(fullWidth, fullHeight)
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, source)
         GLES30.glFramebufferTexture2D(GLES30.GL_READ_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, picture, 0)
@@ -56,29 +44,22 @@ internal class FaceFeed(
     private fun take() {
         val time = orderedNs
         orderedNs = 0L
-        if (!isBusy.compareAndSet(false, true)) return
+        model.offer(frameWidth.toFloat() / width, time, ::read)
+    }
+
+    /** Как бы ни кончилось, буфер возвращаем: иначе следующий снимок в него не ляжет, а чужое чтение уйдёт сюда. */
+    private fun read(): Bitmap? {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, buffer)
-        val pixels = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, width * height * 4, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
-        val picture = bitmap?.takeIf { it.width == width && it.height == height }
-            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
-        if (pixels != null) {
-            picture.copyPixelsFromBuffer(pixels)
-            GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
-        }
-        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
-        if (pixels == null) {
-            isBusy.set(false)
-            return
-        }
-        val scale = frameWidth.toFloat() / width
-        worker.execute {
+        try {
+            val pixels = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, width * height * 4, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
+                ?: return null
             try {
-                val from = System.nanoTime()
-                val faces = (opened ?: finder().also { opened = it }).find(picture, time).map { it.scaled(scale) }
-                onFaces(faces, time, (System.nanoTime() - from) / 1e6f)
+                return model.picture(width, height).apply { copyPixelsFromBuffer(pixels) }
             } finally {
-                isBusy.set(false)
+                GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
             }
+        } finally {
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         }
     }
 
@@ -107,7 +88,8 @@ internal class FaceFeed(
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
     }
 
-    private fun forget() {
+    /** Контекст исчезает или кадр сменил размер. */
+    fun forget() {
         if (width == 0) return
         GLES30.glDeleteFramebuffers(2, intArrayOf(frame, source), 0)
         GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
@@ -115,15 +97,6 @@ internal class FaceFeed(
         width = 0
         height = 0
         orderedNs = 0L
-    }
-
-    fun release() {
-        forget()
-        worker.execute {
-            opened?.close()
-            opened = null
-        }
-        worker.shutdown()
     }
 
     private companion object {

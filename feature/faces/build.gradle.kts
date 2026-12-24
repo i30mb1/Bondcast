@@ -19,6 +19,9 @@ kotlin {
             api(project(":feature:overlay"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         androidMain.dependencies {
             // litertlm — движок языковых моделей, лицу не нужен
             api(libs.mediapipe.tasks.vision.get().toString()) { exclude(group = "com.google.ai.edge.litertlm") }

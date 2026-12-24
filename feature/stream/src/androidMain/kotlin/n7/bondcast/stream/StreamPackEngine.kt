@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import n7.bondcast.camerax.CameraXVideoSourceFactory
 import n7.bondcast.feature.stream.R
+import n7.bondcast.overlay.FrameShaders
 import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.VideoCodec
@@ -59,6 +60,7 @@ private const val STILL_KBPS = 150
 internal class StreamPackEngine(
     private val context: Context,
     private val overlayCompositor: OverlayCompositor,
+    private val shaders: FrameShaders,
     // стартовый источник поднимается по desired-камере контроллера, а не по «дефолтной тыловой»
     private val initialCameraId: () -> String? = { null },
 ) : StreamEngine {
@@ -359,7 +361,7 @@ internal class StreamPackEngine(
     private fun sourceFactory(cameraId: String): IVideoSourceInternal.Factory = if (cameraId == USB_CAMERA_ID) {
         UvcVideoSourceFactory()
     } else {
-        CameraXVideoSourceFactory(cameraId, overlayCompositor)
+        CameraXVideoSourceFactory(cameraId, overlayCompositor, shaders)
     }
 
     /**

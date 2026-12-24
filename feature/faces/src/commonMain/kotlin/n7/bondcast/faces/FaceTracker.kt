@@ -7,7 +7,8 @@ import kotlin.math.hypot
 
 /**
  * Лица между разборами кадра. Модель смотрит не каждый кадр и отвечает с опозданием, а эффект должен сидеть на лице ровно:
- * точки сглаживаются, доводятся до времени кадра по скорости, а пропавшее на миг лицо держится ещё [HOLD_NS].
+ * точки сглаживаются, а пропавшее на миг лицо держится ещё [HOLD_NS]. Кадр придержали до ответа модели — точки берутся между двумя
+ * разборами и сидят точно; нет — доводятся до времени кадра по скорости, и на резком повороте это промах.
  *
  * [update] зовёт поток разбора, [at] — поток рисования.
  */
@@ -17,6 +18,11 @@ public class FaceTracker {
     private var tracks: List<Track> = emptyList()
     private var nextId = 1
 
+    /** Время последнего разобранного кадра, 0 — разборов не было. */
+    @Volatile
+    public var latestNs: Long = 0L
+        private set
+
     /** @param timeNs время кадра, на котором лица нашлись, а не время ответа. */
     public fun update(faces: List<Face>, timeNs: Long) {
         val free = tracks.filter { timeNs - it.seenAt <= HOLD_NS }.toMutableList()
@@ -25,26 +31,36 @@ public class FaceTracker {
             val same = free.minByOrNull { it.distanceTo(face) }?.takeIf { it.distanceTo(face) < MAX_JUMP }
             // сетка появилась или пропала — сглаживать нечего
             if (same == null || same.points.size != face.points.size) {
-                updated += Track(nextId++, face.points.copyOf(), FloatArray(face.points.size), timeNs)
+                updated += Track(nextId++, face.points.copyOf(), FloatArray(face.points.size), timeNs, timeNs)
             } else {
                 free -= same
                 updated += same.next(face, timeNs)
             }
         }
         tracks = updated + free
+        latestNs = timeNs
     }
 
     /** Лица на момент [timeNs], крупные первыми. */
     public fun at(timeNs: Long): List<Face> = tracks
-        .filter { timeNs - it.seenAt <= HOLD_NS }
+        .filter { timeNs - it.seenAt <= HOLD_NS && timeNs >= it.bornAt }
         .map { it.at(timeNs) }
         .sortedByDescending { it.radius }
 
     public fun clear() {
         tracks = emptyList()
+        latestNs = 0L
     }
 
-    private class Track(val id: Int, val points: FloatArray, val speed: FloatArray, val seenAt: Long) {
+    private class Track(
+        val id: Int,
+        val points: FloatArray,
+        val speed: FloatArray,
+        val seenAt: Long,
+        val bornAt: Long,
+        /** Прошлые разборы, старые первыми: придержанному кадру нужны они, а не последний. */
+        val past: List<Track> = emptyList(),
+    ) {
 
         private val face = Face(id, points)
 
@@ -63,15 +79,25 @@ public class FaceTracker {
                 val cutoff = MIN_CUTOFF + BETA * abs(speed[i]) / found.radius
                 points[i] = this.points[i] + (found.points[i] - this.points[i]) * share(cutoff, dt)
             }
-            return Track(id, points, speed, timeNs)
+            return Track(id, points, speed, timeNs, bornAt, past.takeLast(PAST - 1) + Track(id, this.points, this.speed, seenAt, bornAt))
         }
 
         fun at(timeNs: Long): Face {
+            if (timeNs < seenAt && past.isNotEmpty()) return between(timeNs)
             val ahead = ((timeNs - seenAt) / 1e9f).coerceIn(0f, MAX_AHEAD_S)
             // дрожь стоящего лица в скорость тоже попадает — медленное не доводим
             val moving = hypot(speed[0], speed[1]) / face.radius
             val trust = ((moving - STILL) / STILL).coerceIn(0f, 1f) * ahead
             return if (trust == 0f) face else Face(id, FloatArray(points.size) { points[it] + speed[it] * trust })
+        }
+
+        private fun between(timeNs: Long): Face {
+            val i = past.indexOfLast { it.seenAt <= timeNs }
+            if (i < 0) return past.first().face
+            val from = past[i]
+            val to = past.getOrNull(i + 1) ?: this
+            val share = (timeNs - from.seenAt).toFloat() / (to.seenAt - from.seenAt)
+            return Face(id, FloatArray(points.size) { from.points[it] + (to.points[it] - from.points[it]) * share })
         }
 
         private fun share(cutoff: Float, dt: Float): Float {
@@ -88,7 +114,10 @@ public class FaceTracker {
         private const val SPEED_CUTOFF = 4f
 
         /** Скорость здесь — в полуширинах головы за секунду. */
-        private const val BETA = 2.5f
+        private const val BETA = 6f
         private const val STILL = 0.4f
+
+        /** Кадр придерживают не дольше трёх, разборов за это время столько же. */
+        private const val PAST = 4
     }
 }

@@ -26,12 +26,12 @@ android {
 }
 
 dependencies {
+    implementation(project(":feature:camera"))
     implementation(project(":feature:faces"))
     implementation(libs.mlkit.face.detection)
     implementation(libs.camera.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
-    implementation(libs.camera.effects)
     implementation(libs.core.ktx)
     implementation(libs.activity.asProvider())
     implementation(libs.kotlinx.coroutines.android)

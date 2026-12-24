@@ -47,3 +47,16 @@
 # ML Kit находит свои части по именам из манифеста и создаёт пустым конструктором. R8 этого не видит и конструкторы вырезал:
 # в выпускной сборке «Сканировать QR» роняло приложение, а в отладочной работало.
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+
+# Лицо на кадре ищет MediaPipe: машинный код зовёт её Java-классы по именам, а правил в самой библиотеке нет. R8 вырезал
+# PacketListCallback.process и поля SerializedMessage, и в выпускной сборке не сработал бы ни один эффект на лицах.
+-keep class com.google.mediapipe.** { *; }
+# поля сообщений protobuf читает по именам
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+# журнал MediaPipe ищет, кто его позвал, по стеку вызовов. R8 встраивает методы друг в друга, нужного вызова в стеке нет, и Graph
+# падает при загрузке: «no caller found on the stack»
+-keep class com.google.common.flogger.** { *; }
+# этих частей в библиотеке нет, и нужны они не нам: языковые модели и отладка графов
+-dontwarn com.google.ai.edge.litertlm.**
+-dontwarn com.google.mediapipe.proto.CalculatorProfileProto**
+-dontwarn com.google.mediapipe.proto.GraphTemplateProto**

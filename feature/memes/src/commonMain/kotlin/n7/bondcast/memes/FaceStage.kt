@@ -13,7 +13,7 @@ public fun interface FaceStage {
     public suspend fun play(meme: FaceMeme, onStarted: () -> Unit)
 
     public companion object {
-        /** Сколько ждать лица сверх длительности самого мема. */
-        internal const val SEARCH_MS = 2_500L
+        /** Сколько ждать сверх длительности самого мема: сборку эффекта при первом показе и лицо. */
+        internal const val SEARCH_MS = 6_500L
     }
 }

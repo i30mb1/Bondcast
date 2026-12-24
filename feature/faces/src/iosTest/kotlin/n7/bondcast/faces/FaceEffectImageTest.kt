@@ -34,7 +34,8 @@ class FaceEffectImageTest {
                     for (y in 0 until layer.height step 8) for (x in 0 until layer.width step 8) {
                         val at = y * layer.rowBytes + x * 4
                         fun channel(i: Int) = bytes[at + i].toInt() and 0xFF
-                        if (channel(3) < 200) continue
+                        // слёзы прозрачные, у них до 184
+                        if (channel(3) < 100) continue
                         painted++
                         if (channel(1) > channel(2) && channel(1) > channel(0)) green++
                     }

@@ -30,6 +30,9 @@ import n7.bondcast.overlay.ShaderFrame
  * То же, что `OverlayEffect` из CameraX, и ещё место для шейдера ([FrameShader]): штатный эффект отдаёт только холст поверх кадра,
  * а жидкости нужно преломлять сам кадр.
  *
+ * PREVIEW|VIDEO_CAPTURE, а не только PREVIEW: CameraX включает StreamSharing (а с ним и composition-режим двух камер) лишь когда у эффекта
+ * больше одного таргета — см. CameraUseCaseAdapter.isSharingEffect → TargetUtils.getNumberOfTargets > 1.
+ *
  * Без шейдера — один проход: камера и слой оверлеев сразу в выход. С шейдером кадр сначала ложится в текстуру.
  *
  * @param flip доворот кадра, который зритель получит позже, 0 или 180: шейдеру кадр даём уже стоящим прямо
@@ -167,7 +170,8 @@ internal class ShaderStage(
     override fun onFrameAvailable(texture: SurfaceTexture) {
         val screen = screen ?: return
         val output = output ?: return
-        if (isClosed) return
+        // кадр мог встать в очередь до того, как CameraX забрала поверхность: текстура уже отпущена, и обращение к ней уронило бы приложение
+        if (isClosed || texture !in inputs) return
         texture.updateTexImage()
         texture.getTransformMatrix(fromCamera)
         output.surfaceOutput.updateTransformMatrix(toOutput, fromCamera)
@@ -178,7 +182,7 @@ internal class ShaderStage(
         val size = output.surfaceOutput.size
         val shader = shader()
         if (shader !== lastShader) {
-            lastShader?.release()
+            releaseShader()
             lastShader = shader
         }
         if (shader == null || !shader.isActive) {
@@ -231,13 +235,18 @@ internal class ShaderStage(
         isClosed = true
         output?.surfaceOutput?.close()
         forgetOutput()
-        lastShader?.release()
-        lastShader = null
+        releaseShader()
         waiter.quitSafely()
         layerSurface.release()
         layerTexture.release()
         screen?.close()
         screen = null
+    }
+
+    /** Чужая ошибка не должна оставить нас с незакрытым контекстом. */
+    private fun releaseShader() {
+        runCatching { lastShader?.release() }.onFailure { Log.w(TAG, "шейдер не закрылся", it) }
+        lastShader = null
     }
 
     private fun isHere() = Thread.currentThread() === handler.looper.thread
@@ -317,6 +326,8 @@ private class Program(pick: String) {
     ) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target)
         GLES30.glViewport(0, 0, width, height)
+        // без смешивания проход закроет всё: плиточному видеочипу незачем сначала читать прошлый кадр из памяти
+        if (!keepsBlend) GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, if (target == 0) SCREEN else TEXTURE, 0)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -339,6 +350,9 @@ private class Program(pick: String) {
     }
 
     private companion object {
+        val SCREEN = intArrayOf(GLES30.GL_COLOR)
+        val TEXTURE = intArrayOf(GLES30.GL_COLOR_ATTACHMENT0)
+
         /** Один треугольник больше кадра: без шва по диагонали и без буфера вершин. */
         const val VERTEX = """#version 300 es
 uniform mat4 matrix;

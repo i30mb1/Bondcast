@@ -13,6 +13,7 @@ import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.donations.donationAlerts
+import n7.bondcast.faces.FaceShader
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
@@ -21,6 +22,7 @@ import n7.bondcast.memes.memeController
 import n7.bondcast.memes.serverTalk
 import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
+import n7.bondcast.overlay.FrameShaders
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.service.StreamService
@@ -56,6 +58,8 @@ internal class AppGraph(application: Application) {
     val thermalMitigations = ThermalMitigations()
     val obsController = ObsController(settingsRepository, homeRoute)
     val overlayCompositor = overlayCompositor()
+    private val faceShader = FaceShader(application)
+    private val frameShaders = FrameShaders().apply { current = faceShader }
     val stepsCounter = stepsCounter(application)
     val stepsOverlay = StepsOverlay()
     val twitchChat = twitchChat(application)
@@ -74,6 +78,7 @@ internal class AppGraph(application: Application) {
                 override fun stop() = StreamService.stop(application)
             },
             overlayCompositor,
+            frameShaders,
             homeRoute,
             observer = telemetry,
         )
@@ -85,7 +90,7 @@ internal class AppGraph(application: Application) {
     )
     val linkWatch = LinkWatch(streamController)
     private val stage = stage(application)
-    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor, stage)
+    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor, stage, faceStage(faceShader))
     val memes = MemesOfStream(
         memeController,
         rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memeController),
