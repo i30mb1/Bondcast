@@ -213,11 +213,12 @@ class QualityExtraTest {
 
     @Test
     fun `чем длиннее очередь тем мельче шаг подъёма`() {
-        val steps = listOf(0.0, 10.0, 20.0, 30.0).map { raiseCare(excessMs = it, highMs = 80.0) }
+        val steps = listOf(0.0, 10.0, 20.0, 30.0).map { raiseCare(excessMs = it, highMs = 80.0, targetKbps = 3_000) }
         assertEquals(steps.sortedDescending(), steps)
         assertTrue(steps.first() > 1 && steps.last() < 0.2, "$steps")
         // порог вдвое выше — сеть дрожит, и те же миллисекунды значат меньше
-        assertTrue(raiseCare(20.0, 160.0) > raiseCare(20.0, 80.0))
-        assertEquals(steps.first(), raiseCare(-5.0, 80.0))
+        assertTrue(raiseCare(20.0, 160.0, 3_000) > raiseCare(20.0, 80.0, 3_000))
+        assertEquals(steps.first(), raiseCare(-5.0, 80.0, 3_000))
+        assertEquals(1.0, raiseCare(0.0, 80.0, 900), "на узкой сети смелее обычного не растём")
     }
 }

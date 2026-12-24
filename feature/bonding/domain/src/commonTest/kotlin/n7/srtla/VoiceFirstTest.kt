@@ -176,7 +176,7 @@ class VoiceFirstTest {
         air.capacityKbps = 150
         air.run(20)
         air.capacityKbps = 10_000
-        assertTrue(air.run(8).last().targetKbps >= 1_000)
+        assertTrue(air.run(10).last().targetKbps >= 950)
         air.pause(60)
         assertTrue(air.run(1).last().sparing.thinAudio)
     }

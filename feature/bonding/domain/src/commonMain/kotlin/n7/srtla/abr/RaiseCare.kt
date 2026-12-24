@@ -6,11 +6,16 @@ package n7.srtla.abr
  * Раньше шаг был один и тот же, пока очередь не дойдёт до половины порога [highMs]. На прогулке 20.12.2026 битрейт так и влетал в
  * перегрузку с разгона: очередь за полсекунды вырастала с тридцати миллисекунд до пятисот.
  *
+ * На битрейте ниже [SLOW_KBPS] смелее не растём и по пустой очереди: сеть там узкая, и лишний шаг тут же её забивает. В модели
+ * прогулки 24.12.2026 снижений 22,1 в минуту вместо 22,9, очередь 187 мс вместо 204, а битрейт меньше на 2 %. Порог 1500 мешал
+ * подняться после коротких провалов: полный звук не возвращался.
+ *
  * [excessMs] — задержка сверх той, что у этой сети бывает всегда: дрожание очередью не считаем.
  */
-internal fun raiseCare(excessMs: Double, highMs: Double): Double =
-    (FREE * (1 - SLOWDOWN * excessMs / highMs)).coerceIn(LEAST, FREE)
+internal fun raiseCare(excessMs: Double, highMs: Double, targetKbps: Int): Double =
+    (FREE * (1 - SLOWDOWN * excessMs / highMs)).coerceIn(LEAST, if (targetKbps < SLOW_KBPS) 1.0 else FREE)
 
+private const val SLOW_KBPS = 1_000
 private const val FREE = 1.3
 private const val SLOWDOWN = 2.5
 private const val LEAST = 0.1
