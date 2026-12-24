@@ -28,6 +28,7 @@ const SAID = {
   oldDriver: `Обнови драйвер NVIDIA: голосу нужен ${NEED_DRIVER} или новее`,
   space: 'Не хватило места на диске. Голосу нужно около 13 ГБ: освободи место и нажми ещё раз',
   network: 'Не скачалось. Проверь интернет и нажми ещё раз — готовые части заново не качаются',
+  removed: 'Голос по этому адресу больше не скачать: его убрали или заменили. Интернет ни при чём, поможет новая версия Bondcast',
   build: 'Не установилось. Подробности — в журнале панели',
   start: 'Голос не запустился. Подробности — в журнале панели',
   stopped: 'Голос остановлен. Включи его ещё раз',
@@ -35,6 +36,7 @@ const SAID = {
 };
 const GPU_RE = /nvidia|device driver|gpu|adapters/i;
 const SPACE_RE = /no space left on device|input\/output error|read-only file system/i;
+const REMOVED_RE = /модель не скачалась: .*(ответ 40[134]|sha256 не сошлась)/;
 const NETWORK_RE = /модель не скачалась|time[d ]*out|connection|resolv|\btls\b|unexpected eof|no matching distribution|\b50[234]\b/i;
 
 const refuse = (message, more) => Object.assign(new Error(message), { status: 409, more });
@@ -82,6 +84,7 @@ function createVoice({ docker, memory, logger, gpuImage, ensureNetwork = async (
   let build = null; // { step, percent, lines, error } — пока идёт установка
   let failure = null; // чем кончилось последнее действие, словами для человека
   let gpu = null; // { error, at }
+  const stale = new Set(); // прежние образы, по 6 ГБ: удаляем, как только сменились
   let queue = Promise.resolve(); // контейнер меняем по одному разу: два нажатия подряд не должны встретиться
 
   const isOn = () => memory.get('on') === true;
@@ -159,26 +162,36 @@ function createVoice({ docker, memory, logger, gpuImage, ensureNetwork = async (
     }
   }
 
-  // Контейнер на свежем образе и работает. Старый образ после этого не нужен: 6 ГБ.
-  const bringUp = () => inTurn(async () => {
+  async function dropStale() {
+    const fresh = await image();
+    for (const id of stale) {
+      if (fresh && id === fresh.Id) stale.delete(id);
+      // занят контейнером — попробуем в следующий раз
+      else await docker.getImage(id).remove().then(() => stale.delete(id), (e) => { if (e.statusCode === 404) stale.delete(id); });
+    }
+  }
+
+  // Контейнер на свежем образе и работает. again: человек нажал сам, поэтому живой, но сломанный контейнер пересоздаём.
+  const bringUp = (again) => inTurn(async () => {
     const [fresh, old] = await Promise.all([image(), container()]);
     if (!isOn() || !fresh) return;
-    if (old && old.State.Running && !old.State.Restarting && old.Image === fresh.Id) return;
+    if (old && old.State.Running && !old.State.Restarting && old.Image === fresh.Id && !(again && (await running()).state === 'failed')) return;
+    if (old) stale.add(old.Image);
     await ensureNetwork();
     await remove();
     await (await docker.createContainer(spec())).start();
     say('info', 'голос для сообщений запущен');
-    if (old && old.Image !== fresh.Id) await docker.getImage(old.Image).remove().catch(() => {});
   });
 
-  async function tryBringUp() {
+  async function tryBringUp({ again = false } = {}) {
     try {
-      await bringUp();
+      await bringUp(again);
       failure = null;
     } catch (e) {
       say('error', `голос не запустился: ${e.message}`);
       failure = GPU_RE.test(e.message) ? SAID.noGpu : SAID.start;
     }
+    await dropStale().catch(() => {});
   }
 
   function readLine(line) {
@@ -211,12 +224,15 @@ function createVoice({ docker, memory, logger, gpuImage, ensureNetwork = async (
   function explain(e) {
     const text = [...build.lines, e.message].join('\n');
     if (SPACE_RE.test(text)) return SAID.space;
+    if (REMOVED_RE.test(text)) return SAID.removed;
     return NETWORK_RE.test(text) ? SAID.network : SAID.build;
   }
 
   async function finishBuild() {
     try {
+      const old = await image();
       await runBuild();
+      if (old) stale.add(old.Id);
       say('info', 'голос для сообщений установлен');
       await tryBringUp();
     } catch (e) {
@@ -250,7 +266,7 @@ function createVoice({ docker, memory, logger, gpuImage, ensureNetwork = async (
     if (build) throw refuse('Голос ещё устанавливается');
     if (!await image()) throw refuse('Сначала установи голос');
     memory.set('on', true);
-    await tryBringUp();
+    await tryBringUp({ again: true });
     if (failure) throw refuse(failure);
   }
 

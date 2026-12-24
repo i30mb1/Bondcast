@@ -32,7 +32,10 @@ function fakeDocker() {
   d.docker = {
     getImage: (name) => ({
       async inspect() { if (!d.images[name]) throw gone(); return d.images[name]; },
-      async remove() { d.removedImages.push(name); },
+      async remove() {
+        if (Object.values(d.boxes).some((b) => b.Image === name)) throw Object.assign(new Error('image is being used'), { statusCode: 409 });
+        d.removedImages.push(name);
+      },
     }),
     getContainer: box,
     async createContainer(o) {
@@ -161,6 +164,47 @@ test('новые исходники: прежний голос работает,
   assert.deepEqual([state, outdated], ['off', true]);
 });
 
+test('прежний образ не остаётся: голос выключен, новый не запустился, образ тот же', async (t) => {
+  const s = stand(t);
+  await s.ready();
+  await s.voice.turnOff();
+  fs.writeFileSync(path.join(s.context, 'app/main.py'), 'два');
+  s.startError = new Error('порт занят');
+  (await s.install()).end();
+  await until(async () => await s.state() === 'failed');
+  assert.deepEqual(s.removedImages, ['sha-1']);
+  fs.writeFileSync(path.join(s.context, 'app/main.py'), 'три');
+  (await s.install()).end();
+  await until(() => s.removedImages.length === 2);
+  assert.deepEqual(s.removedImages, ['sha-1', 'sha-2']);
+  s.startError = null;
+  await s.voice.turnOn();
+  const b = await s.install(); // ничего не изменилось: Docker отдаёт тот же образ
+  s.count -= 1;
+  b.end();
+  await until(async () => await s.state() === 'ready');
+  assert.deepEqual(s.removedImages, ['sha-1', 'sha-2']);
+});
+
+test('«включить» пересоздаёт контейнер, который жив, но сломан', async (t) => {
+  const s = stand(t);
+  await s.ready();
+  const made = () => s.made.filter((o) => o.name).length;
+  await s.voice.turnOn();
+  assert.equal(made(), 1); // работает — не трогаем
+  s.answer = { ready: false, failed: 'memory' };
+  await s.voice.start();
+  assert.equal(made(), 1); // панель сама не дёргает: голос пробует снова без неё
+  await s.voice.turnOn();
+  assert.equal(made(), 2);
+  s.answer = null;
+  await s.voice.turnOn();
+  assert.equal(made(), 2); // ещё грузится
+  s.boxes[CONTAINER].RestartCount = 9;
+  await s.voice.turnOn();
+  assert.deepEqual([made(), await s.state()], [3, 'starting']);
+});
+
 test('выключили посреди установки — сам не включится', async (t) => {
   const s = stand(t);
   const b = await s.install();
@@ -176,6 +220,8 @@ test('не собралось — причина простыми словами
     [['модель не скачалась: model.safetensors: No space left on device\n'], 'non-zero code: 1', /места на диске/],
     [["ERROR: [Errno 28] No space left on device\n"], 'non-zero code: 1', /места на диске/],
     [['модель не скачалась: config.json: ответ 503\n'], 'non-zero code: 1', /интернет/],
+    [['модель не скачалась: https://huggingface.co/a/b: ответ 404\n'], 'non-zero code: 1', /новая версия Bondcast/],
+    [['config.json: ответ 503, продолжаю\n', 'модель не скачалась: config.json: файл не тот, sha256 не сошлась дважды\n'], 'non-zero code: 1', /новая версия Bondcast/],
     [[], 'Get "https://registry-1.docker.io/v2/": net/http: TLS handshake timeout', /интернет/],
     [['Successfully installed networkx-3.4.2\n', 'SyntaxError\n'], 'non-zero code: 1', /журнале/],
   ];
