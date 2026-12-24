@@ -186,6 +186,10 @@
     <string name="memes_refund_spoken">Return points for “%1$s”, viewer %2$s</string>
     <string name="memes_twitch_queue">On Twitch</string>
 
+    <!-- DonationsOfStream.kt -->
+    <string name="donation_anonymous">Anonymous</string>
+    <string name="donation_voice">Voice message</string>
+
     <!-- VotingOnAir.kt / VotePages.kt -->
     <string name="vote_title">Channel Points vote</string>
     <string name="vote_page">Vote</string>

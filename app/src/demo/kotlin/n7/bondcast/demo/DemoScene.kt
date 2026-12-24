@@ -48,6 +48,9 @@ internal class DemoScene(intent: Intent) {
     /** Голосование за баллы: ready, login (нужен новый вход), refused, open, locked; пусто — его нет. */
     val vote: String = intent.getStringExtra("vote").orEmpty()
 
+    /** Донат в кадре: short, long (200 знаков), anonymous, voice; пусто — донатов нет. Приходит раз в двадцать секунд. */
+    val donation: String = intent.getStringExtra("donation").orEmpty()
+
     /** Считать перерисовки каждой функции и писать их в журнал раз в минуту. */
     val trace: Boolean = intent.getBooleanExtra("trace", false)
 }

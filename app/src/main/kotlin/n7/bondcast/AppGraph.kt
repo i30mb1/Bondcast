@@ -6,9 +6,11 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import n7.bondcast.alerts.donationDesk
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.donations.donationAlerts
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
@@ -22,12 +24,14 @@ import n7.bondcast.service.StreamService
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
+import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.MemesOfStream
 import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.stream.donationWords
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
@@ -83,6 +87,10 @@ internal class AppGraph(application: Application) {
         twitchChat.rewards,
         streamController,
         settingsRepository,
+    ).apply { start() }
+    val donations = DonationsOfStream(
+        donationDesk(application, settingsRepository, overlayCompositor, stage, donationAlerts(application), ::donationWords),
+        streamController,
     ).apply { start() }
 
     init {

@@ -1,5 +1,6 @@
 package n7.bondcast.demo
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -22,6 +24,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,12 +35,20 @@ import kotlinx.coroutines.flow.StateFlow
 import n7.bondcast.camerax.CameraCapabilities
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
+import n7.bondcast.overlay.AndroidOverlayCanvas
+import n7.bondcast.overlay.OverlayCompositor
+import n7.bondcast.overlay.OverlayFrame
+import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.steps.StepsMath
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.ui.components.StepsIcon
 
-/** Вместо камеры — нарисованная улица. Она неподвижна, поэтому все кадры экрана в замере — от интерфейса. */
-internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
+/**
+ * Вместо камеры — нарисованная улица. Она неподвижна, поэтому все кадры экрана в замере — от интерфейса.
+ *
+ * @param compositor наложения рисуются поверх улицы тем же кодом, что и в кадр эфира; null — их нет.
+ */
+internal class DemoCamera(private val overlay: StepsOverlay?, private val compositor: OverlayCompositor?) : CameraHost {
 
     override val capabilities: StateFlow<CameraCapabilities> =
         MutableStateFlow(CameraCapabilities(generation = 1, ready = true, lowLightBoost = true, exposureRange = -12..12, exposureStepEv = 1f / 6))
@@ -75,6 +87,7 @@ internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
                             .border(2.dp, Color.White),
                     )
                 }
+                if (compositor != null) Overlays(compositor)
                 if (overlay != null) {
                     // настоящую рамку рисует камера прямо в кадр, здесь — такая же поверх картинки
                     val badge by produceState(overlay.steps to overlay.position, overlay) {
@@ -98,6 +111,18 @@ internal class DemoCamera(private val overlay: StepsOverlay?) : CameraHost {
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun Overlays(compositor: OverlayCompositor) {
+        val change by produceState(0, compositor) { compositor.changes.collect { value++ } }
+        val overlayCanvas = remember { AndroidOverlayCanvas() }
+        Canvas(Modifier.fillMaxSize()) {
+            // прочитать здесь и значит перерисовать, когда сменится
+            change
+            val frame = OverlaySize(size.width.toInt(), size.height.toInt())
+            drawIntoCanvas { compositor.drawAll(OverlayFrame(overlayCanvas.wrap(it.nativeCanvas), frame, rotationDegrees = 0, isMirror = false)) }
         }
     }
 

@@ -5,5 +5,6 @@ import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.websocket.WebSockets
 import n7.bondcast.secrets.secretStore
 
-public fun donationAlerts(appId: String): DonationAlerts =
-    donationAlerts(HttpClient(Darwin) { install(WebSockets) }, secretStore(MEMORY_NAME), appId)
+/** null — номера приложения ещё нет, см. [DONATIONS_APP_ID]. */
+public fun donationAlerts(appId: String = DONATIONS_APP_ID): DonationAlerts? =
+    if (appId.isEmpty()) null else donationAlerts(HttpClient(Darwin) { install(WebSockets) }, secretStore(MEMORY_NAME), appId)

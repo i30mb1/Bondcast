@@ -1,5 +1,6 @@
 package n7.bondcast.demo
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,19 +23,23 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import n7.bondcast.AppTheme
+import n7.bondcast.alerts.donationDesk
 import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.home.HomeRoute
 import n7.bondcast.home.HomeServer
+import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.OverlayPoint
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.steps.StepsOverlay
+import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.stream.donationWords
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
@@ -44,6 +49,7 @@ import n7.bondcast.ui.rememberVotingPart
  * Экраны приложения с подставными сетями, чатом, шагами и нагревом: снимки всех состояний и замер нагрузки интерфейса.
  *
  * adb shell am start -S -n n7.bondcast.demo/n7.bondcast.demo.DemoActivity --es scene cafe --ei steps 4218
+ * Донат в кадре: --es donation long. Все параметры — в [DemoScene].
  */
 internal class DemoActivity : ComponentActivity() {
 
@@ -52,7 +58,7 @@ internal class DemoActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val scene = DemoScene(intent)
-        val graph = graph?.takeIf { savedInstanceState != null } ?: DemoGraph(scene).also {
+        val graph = graph?.takeIf { savedInstanceState != null } ?: DemoGraph(scene, applicationContext).also {
             graph?.close()
             graph = it
         }
@@ -66,7 +72,7 @@ internal class DemoActivity : ComponentActivity() {
     }
 }
 
-internal class DemoGraph(val scene: DemoScene) {
+internal class DemoGraph(val scene: DemoScene, context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsRepository(DemoStore())
     val mitigations = ThermalMitigations().apply { setPreviewEnabled(scene.preview) }
@@ -85,10 +91,15 @@ internal class DemoGraph(val scene: DemoScene) {
     val chat = DemoChat(scene, scope)
     val steps = DemoSteps(scene.steps, scene.stepsSensor)
     val stepsOverlay = StepsOverlay().apply { position = OverlayPoint(scene.stepsX, scene.stepsY) }
-    val camera = DemoCamera(stepsOverlay.takeIf { scene.steps >= 0 })
+    val compositor = overlayCompositor()
+    val camera = DemoCamera(stepsOverlay.takeIf { scene.steps >= 0 }, compositor.takeIf { scene.donation.isNotEmpty() })
     val telemetry = DemoTelemetry(scene)
     val voting = DemoVoting(scene, scope).takeIf { scene.vote.isNotEmpty() }?.apply { start() }
-    val compositor = overlayCompositor()
+    private val stage = (if (scene.donation.isEmpty()) null else stage(context))?.also { stage ->
+        // настоящие очередь, карточка и звук; список — в своей папке, чтобы не попасть в список стримера
+        val desk = donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder = "donations-demo")
+        DonationsOfStream(desk, controller).start()
+    }
     val obs = ObsController(
         settings,
         object : HomeRoute {
@@ -133,6 +144,7 @@ internal class DemoGraph(val scene: DemoScene) {
     fun close() {
         controller.close()
         obs.close()
+        stage?.scope?.cancel()
         scope.cancel()
     }
 }

@@ -97,6 +97,8 @@ dependencies {
     implementation(project(":feature:obs"))
     implementation(project(":feature:overlay"))
     implementation(project(":feature:memes"))
+    implementation(project(":feature:donations"))
+    implementation(project(":feature:alerts"))
     implementation(project(":feature:rewards"))
     implementation(project(":feature:steps"))
     implementation(project(":feature:stream"))

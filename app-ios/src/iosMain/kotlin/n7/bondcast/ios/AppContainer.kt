@@ -7,11 +7,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import n7.bondcast.alerts.donationDesk
 import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.camerax.CameraHeat
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
+import n7.bondcast.donations.donationAlerts
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
@@ -25,6 +27,7 @@ import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
+import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.settings.forAir
 import n7.bondcast.stream.LinkWatch
@@ -35,6 +38,7 @@ import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.stream.donationWords
 import n7.bondcast.stream.networkArrivals
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.HeatAlert
@@ -111,6 +115,7 @@ internal class AppContainer(bridge: MediaBridge) {
     )
 
     val linkWatch = LinkWatch(streamController)
+    private val cameraAway = MutableStateFlow(false).also { away -> bridge.setOnCameraAway { away.value = it } }
     private val stage = stage()
     private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage)
     val memes = MemesOfStream(
@@ -119,7 +124,12 @@ internal class AppContainer(bridge: MediaBridge) {
         twitchChat.rewards,
         streamController,
         settingsRepository,
-        cameraAway = MutableStateFlow(false).also { away -> bridge.setOnCameraAway { away.value = it } },
+        cameraAway,
+    ).apply { start() }
+    val donations = DonationsOfStream(
+        donationDesk(settingsRepository, overlayCompositor, stage, donationAlerts(), ::donationWords),
+        streamController,
+        cameraAway,
     ).apply { start() }
 
     init {
