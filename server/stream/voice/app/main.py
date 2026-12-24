@@ -5,6 +5,7 @@
 GET  /health → {"ready": true, "failed": ""}; failed: memory — не хватило памяти видеокарты, other — причина в журнале.
 POST /say    {"name": "Макс", "text": "привет"} → audio/wav; 204 — читать нечего; 503 — голос ещё грузится, занят
              или не знает этих букв (китайские, арабские): пусть телефон попробует своим.
+POST /soon   → 204: Bondcast на телефоне открыт, держи голос тёплым.
 """
 import gc
 import json
@@ -24,7 +25,11 @@ PORT = 8790
 MAX_BODY = 8_192
 WAIT_S = 5  # очередь длиннее телефону не нужна: он уже прочёл сам
 RETRY_S = 300  # память видеокарты чаще всего занята игрой: закроют — голос вернётся сам
-WARM_S = 300  # после часа простоя первая фраза шла 2,7 с вместо 0,7: читаем иногда про себя
+# Через минуту-две без дела видеокарта засыпает, и фраза идёт 3–5 с вместо 0,8: телефон столько не ждёт и читает сам.
+# Поэтому, пока он на связи, читаем про себя часто, а без него — изредка, только проверить, что голос цел.
+WARM_S = 45
+IDLE_S = 300
+NEAR_S = 150  # телефон говорит с компьютером хотя бы раз в минуту
 
 log = logging.getLogger('voice')
 
@@ -37,6 +42,8 @@ class Voice:
         self.failed = ''
         self._one = threading.Lock()
         self._used = 0.0
+        self._near = float('-inf')
+        self._came = threading.Event()
 
     @property
     def ready(self) -> bool:
@@ -48,8 +55,18 @@ class Voice:
     def _live(self) -> None:
         self._start()
         while True:
-            time.sleep(max(0.0, self._used + WARM_S - time.monotonic()))
-            self._warm()
+            # телефон появился — ждать осталось меньше, пересчитываем
+            if not self._came.wait(max(0.0, self._used + self._pause() - time.monotonic())):
+                self._warm()
+            self._came.clear()
+
+    def soon(self) -> None:
+        was, self._near = self._pause(), time.monotonic()
+        if was != WARM_S:
+            self._came.set()
+
+    def _pause(self) -> float:
+        return WARM_S if time.monotonic() - self._near < NEAR_S else IDLE_S
 
     def _start(self) -> None:
         while self._engine is None:
@@ -91,7 +108,7 @@ class Voice:
     def _warm(self) -> None:
         with self._one:
             # пока ждали, могли прочесть настоящую
-            if time.monotonic() - self._used >= WARM_S:
+            if time.monotonic() - self._used >= self._pause():
                 self._check(self._engine)
                 self._used = time.monotonic()
 
@@ -133,6 +150,9 @@ def handler(voice: Voice):
                 self.close_connection = True
                 return self._answer(413 if length else 400)
             body = self.rfile.read(length)
+            if self.path == '/soon':
+                voice.soon()
+                return self._answer(204)
             if self.path != '/say':
                 return self._answer(404)
             try:

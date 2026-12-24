@@ -13,6 +13,8 @@ const WAIT_MS = 8 * 1000; // на всё вместе: голос до пяти 
 const ABSENT_MS = 5 * 1000; // не нашёлся — пять секунд не ищем
 const IDLE_MS = 15 * 1000;
 const LOOKUP_MS = 800;
+const SOON_MS = 30 * 1000;
+const SOON_WAIT_MS = 3 * 1000;
 const NOT_FOUND = ['queryA', 'connect']; // не нашли имя или не соединились; оборвалось позже — контейнер на месте
 
 // Имени без контейнера Docker ищет пять секунд, и обычный поиск держал бы один из четырёх общих потоков Node — тех самых,
@@ -46,6 +48,7 @@ function createVoice({ url, waitMs = WAIT_MS, absentMs = ABSENT_MS, now = Date.n
   const isRepeated = createRepeats();
   let active = 0;
   let absentUntil = 0;
+  let soonAt = -Infinity;
 
   // { nonce, sound } или { status }.
   async function say(body, res) {
@@ -78,7 +81,16 @@ function createVoice({ url, waitMs = WAIT_MS, absentMs = ABSENT_MS, now = Date.n
     }
   }
 
-  return { say };
+  // Телефон на связи — скоро могут попросить прочесть. Остывший голос думает до пяти секунд, поэтому пусть греется заранее.
+  async function soon() {
+    if (now() - soonAt < SOON_MS || now() < absentUntil) return;
+    soonAt = now();
+    const failed = (e) => { if (NOT_FOUND.includes(e.syscall)) absentUntil = now() + absentMs; };
+    const from = await openJson(new URL('/soon', url).href, {}, { signal: AbortSignal.timeout(SOON_WAIT_MS), lookup, agent: false, failed });
+    if (from) from.destroy();
+  }
+
+  return { say, soon };
 }
 
 module.exports = { createVoice, MAX_SOUND };

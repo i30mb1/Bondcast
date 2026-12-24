@@ -171,6 +171,7 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
     }
     if (isRewards || isDonations) {
       if (head.session !== (isRewards ? REWARDS_ID : DONATIONS_ID) || offset !== 0) return reply(res, 400);
+      if (voice) voice.soon().catch(() => {});
       const seen = await (isRewards ? rewards : donations).poll(body, res);
       if (res.destroyed) return undefined;
       const sign = isRewards ? rewardsSignature : donationsSignature;

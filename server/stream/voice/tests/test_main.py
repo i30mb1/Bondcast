@@ -132,8 +132,8 @@ class Main(unittest.TestCase):
         self.assertNotIn('тайна', str(log.output))
 
     def test_без_дела_не_остывает_а_за_делом_не_мешает(self):
-        self.addCleanup(setattr, main, 'WARM_S', main.WARM_S)
-        main.WARM_S = 0.6
+        self.addCleanup(setattr, main, 'IDLE_S', main.IDLE_S)
+        main.IDLE_S = 0.6
         self.load()
         for _ in range(5):
             time.sleep(0.2)
@@ -146,6 +146,22 @@ class Main(unittest.TestCase):
         with self.assertLogs('voice', 'ERROR'):
             time.sleep(0.8)
         self.assertTrue(self.left)
+
+    def test_телефон_на_связи_голос_тёплый(self):
+        for name, value in (('WARM_S', 0.3), ('NEAR_S', 0.8)):
+            self.addCleanup(setattr, main, name, getattr(main, name))
+            setattr(main, name, value)
+        self.load()
+        time.sleep(0.5)
+        self.assertEqual(self.engine.said, [])
+        self.assertEqual(self.ask({}, '/soon')[0], 204)
+        time.sleep(0.15)
+        self.assertEqual(self.engine.said, ['Проверка связи.'])  # остыл — греется сразу
+        time.sleep(0.4)
+        self.assertEqual(len(self.engine.said), 2)
+        time.sleep(1.2)
+        # телефон ушёл — больше не греем
+        self.assertLessEqual(len(self.engine.said), 3)
 
     def test_занят(self):
         self.load()

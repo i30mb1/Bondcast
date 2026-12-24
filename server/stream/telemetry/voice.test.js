@@ -150,3 +150,29 @@ test('подпись ответа посчитана как в описании'
   assert.equal(voiceSignature('пароль', '0123456789abcdef0123456789abcdef', Buffer.from('RIFFзвук')), expected);
   assert.equal(expected, '6c0e5cad9a4b206bdddca38290bf0df28e8467155a8f5ee93992dd70dcb0418d');
 });
+
+test('телефон на связи — голос предупреждают, но не чаще раза в полминуты', async (t) => {
+  let clock = 1e6;
+  const asked = [];
+  const worker = http.createServer((req, res) => { asked.push(req.url); req.resume(); res.writeHead(204); res.end(); });
+  const voice = createVoice({ url: `http://127.0.0.1:${await listen(worker)}/say`, now: () => clock });
+  t.after(() => { worker.closeAllConnections(); worker.close(); });
+  await voice.soon();
+  await voice.soon();
+  assert.deepEqual(asked, ['/soon']);
+  clock += 30_000;
+  await voice.soon();
+  assert.deepEqual(asked, ['/soon', '/soon']);
+});
+
+test('рассказ о наградах доходит, даже если голос молчит', async (t) => {
+  const seen = [];
+  const store = createStore({ dir: tempDir(), freeBytes: async () => 1e12 });
+  await store.init();
+  const rewards = { poll: async () => ({ nonce: 'n', body: '{}' }) };
+  const server = createIngest({ store, rewards, voice: { soon: async () => { seen.push(1); throw new Error('нет голоса'); } } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const got = await request(port, signed(store.getPassword(), 'rewards', 0, '{}', { url: '/v1/rewards' }));
+  assert.deepEqual([got.status, seen], [200, [1]]);
+});
