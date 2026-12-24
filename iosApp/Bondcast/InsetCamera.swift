@@ -62,10 +62,16 @@ final class InsetCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
         if connection.isVideoOrientationSupported { connection.videoOrientation = orientation }
     }
 
-    /// Без пересборки сеанса: ни картинка, ни звук основной камеры не прерываются.
-    func setShown(_ shown: Bool) {
-        Self.switching.async { [connection] in
-            if connection.isEnabled != shown { connection.isEnabled = shown }
+    /// Картинка и звук основной камеры не прерываются.
+    ///
+    /// Звать по очереди с остальными правками сеанса и дожидаться: внутри система пересобирает сеанс сама, и остановка его в этот
+    /// миг роняет приложение.
+    func setShown(_ shown: Bool) async {
+        await withCheckedContinuation { done in
+            Self.switching.async { [connection] in
+                if connection.isEnabled != shown { connection.isEnabled = shown }
+                done.resume()
+            }
         }
     }
 

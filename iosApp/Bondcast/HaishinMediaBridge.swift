@@ -171,7 +171,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     func setInsetShown(shown: Bool) {
         isInsetShown = shown
         insetPicture.setShown(shown)
-        inset?.setShown(shown)
+        // зрители врезку уже не видят, а саму камеру трогаем в свою очередь и по последней просьбе
+        cameraTurns.next { [self] _ in await inset?.setShown(isInsetShown) }
         mirrorPreview()
     }
 
