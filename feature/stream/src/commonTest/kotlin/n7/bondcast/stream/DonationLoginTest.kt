@@ -38,6 +38,7 @@ class DonationLoginTest {
         }
 
         override fun start() = Unit
+        override fun onScreen(on: Boolean) = Unit
         override fun replay(id: Long) = Unit
         override fun skip() = Unit
         override fun stop() = Unit
