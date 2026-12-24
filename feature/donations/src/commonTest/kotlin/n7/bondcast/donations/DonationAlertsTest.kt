@@ -35,10 +35,10 @@ class DonationAlertsTest {
         service.stop()
     }
 
-    private suspend fun phone(quietMs: Long = 25_000, answerMs: Long = 5_000): DonationAlerts {
+    private suspend fun phone(quietMs: Long = 25_000, answerMs: Long = 5_000): DonationAlertsImpl {
         val root = service.root()
         val url = service.socketUrl()
-        val phone = DonationAlertsImpl(DonationsApi(http, root), { CentrifugoSocket.open(http, url, it, quietMs, answerMs) }, memory, firstPauseMs = 20)
+        val phone = DonationAlertsImpl(DonationsApi(http, root), { CentrifugoSocket.open(http, url, it, quietMs, answerMs) }, memory, LoginPage("1"), firstPauseMs = 20)
         scope.launch(start = CoroutineStart.UNDISPATCHED) { phone.donations.collect { donation -> got.update { it + donation } } }
         phone.start()
         return phone
@@ -49,11 +49,11 @@ class DonationAlertsTest {
     private fun check(block: suspend () -> Unit) = runBlocking { withTimeout(5_000) { block() } }
 
     @Test
-    fun `вошли впервые - старые донаты не играют, новый приходит целиком`() = check {
+    fun `вошли впервые - старые донаты не играют и новый приходит целиком`() = check {
         service.history.value = listOf(3, 2, 1)
         val phone = phone()
         assertEquals(DonationsState.LOGGED_OUT, phone.state.value)
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         phone.state.first { it == DonationsState.LIVE }
         service.push(4)
         assertEquals(listOf(4L), ids(1))
@@ -63,7 +63,7 @@ class DonationAlertsTest {
     @Test
     fun `обрыв - пропущенное догоняем по порядку и ничего не повторяем`() = check {
         val phone = phone()
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         phone.state.first { it == DonationsState.LIVE }
         service.push(1)
         ids(1)
@@ -89,7 +89,7 @@ class DonationAlertsTest {
     @Test
     fun `платежи пришли не по порядку - младший не пропал`() = check {
         val phone = phone()
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         phone.state.first { it == DonationsState.LIVE }
         service.push(10)
         service.push(9)
@@ -102,11 +102,11 @@ class DonationAlertsTest {
     @Test
     fun `ключ не подошёл - просим войти и больше не стучимся`() = check {
         val phone = phone()
-        phone.login("old")
+        phone.remember("old")
         phone.state.first { it == DonationsState.NEEDS_LOGIN }
         delay(150)
         assertEquals(1, service.visits.value)
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         phone.state.first { it == DonationsState.LIVE }
     }
 
@@ -114,7 +114,7 @@ class DonationAlertsTest {
     fun `сбой сервиса - пробуем снова и из аккаунта не выходим`() = check {
         service.refusal = 500
         val phone = phone()
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         service.visits.first { it >= 3 }
         assertEquals(DonationsState.CONNECTING, phone.state.value)
         service.refusal = null
@@ -124,7 +124,7 @@ class DonationAlertsTest {
     @Test
     fun `соединение онемело - замечаем и открываем новое`() = check {
         val phone = phone(quietMs = 60, answerMs = 400)
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         service.listener(1)
         while (service.pings < 2) delay(20)
         service.isMute = true
@@ -148,7 +148,7 @@ class DonationAlertsTest {
     @Test
     fun `вышли - ключа не осталось`() = check {
         val phone = phone()
-        phone.login(service.goodToken)
+        phone.remember(service.goodToken)
         phone.state.first { it == DonationsState.LIVE }
         phone.logout()
         phone.state.first { it == DonationsState.LOGGED_OUT }

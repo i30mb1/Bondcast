@@ -2,6 +2,7 @@ package n7.bondcast.chat.twitch
 
 import io.ktor.client.HttpClient
 import n7.bondcast.chat.ChatSource
+import n7.bondcast.secrets.SecretStore
 
 /**
  * Сборка Twitch-стороны чата на одном общем HTTP-клиенте: сессия (DCF), мультиплекс-EventSub

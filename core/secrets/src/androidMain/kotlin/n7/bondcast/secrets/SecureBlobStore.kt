@@ -1,4 +1,4 @@
-package n7.bondcast.chat.twitch
+package n7.bondcast.secrets
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -63,6 +63,7 @@ internal class SecureBlobStore(context: Context, prefsName: String) : SecretStor
 
     private companion object {
         const val KEYSTORE = "AndroidKeyStore"
+        /** Имя от первых версий, когда ключ нужен был только Twitch. Не менять: им зашифрован вход у тех, кто уже вошёл. */
         const val ALIAS = "twitch_auth_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val TAG_BITS = 128

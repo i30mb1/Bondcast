@@ -11,6 +11,7 @@ kotlin {
             // домен — часть публичного API (TwitchChat.source: ChatSource)
             api(project(":feature:chat:domain"))
             implementation(project(":core:logging"))
+            implementation(project(":core:secrets"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.ktor.client.core)

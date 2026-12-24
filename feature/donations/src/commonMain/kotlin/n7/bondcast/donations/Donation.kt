@@ -16,6 +16,16 @@ public data class Donation(
     val isLate: Boolean = false,
 )
 
+public enum class DonationsLogin {
+    DONE,
+
+    /** Человек не дал разрешения. */
+    REFUSED,
+
+    /** Страницу для возврата открыть не вышло, или за отведённое время никто не вернулся. */
+    FAILED,
+}
+
 public enum class DonationsState {
     LOGGED_OUT,
     CONNECTING,

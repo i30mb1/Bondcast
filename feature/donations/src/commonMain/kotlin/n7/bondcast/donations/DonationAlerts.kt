@@ -3,6 +3,7 @@ package n7.bondcast.donations
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import n7.bondcast.secrets.SecretStore
 
 /** Донаты стримера из DonationAlerts. Соединение держит сам телефон: компьютер в эфире не нужен. */
 public interface DonationAlerts {
@@ -15,19 +16,22 @@ public interface DonationAlerts {
     /** Дальше само, как только есть вход. Повторный вызов ничего не меняет. */
     public fun start()
 
-    /** @param token ключ, с которым DonationAlerts вернул человека после входа. */
-    public fun login(token: String)
+    /**
+     * Вход в браузере этого же телефона; ждёт, пока человек не закончит. Отмена — передумал.
+     *
+     * @param open открыть адрес. На iPhone — внутри приложения: уйди оно в фон, вернуться из браузера будет некуда.
+     */
+    public suspend fun login(open: (url: String) -> Unit): DonationsLogin
 
     public fun logout()
 }
 
-/** Что помнится между запусками. Ключ открывает донаты стримера, поэтому хранилище — только защищённое. */
-internal interface DonationsMemory {
-    fun read(key: String): String?
-    fun write(key: String, value: String)
-    fun clear(key: String)
-}
+/**
+ * @param http с плагином WebSockets. @param memory ключ открывает донаты стримера, поэтому хранилище — только защищённое.
+ * @param appId номер приложения Bondcast в DonationAlerts, не секрет.
+ */
+internal fun donationAlerts(http: HttpClient, memory: SecretStore, appId: String): DonationAlerts = DonationAlertsWithLogging(
+    DonationAlertsImpl(DonationsApi(http), { CentrifugoSocket.open(http, DonationsApi.SOCKET, it) }, memory, LoginPage(appId)),
+)
 
-/** @param http с плагином WebSockets. */
-internal fun donationAlerts(http: HttpClient, memory: DonationsMemory): DonationAlerts =
-    DonationAlertsWithLogging(DonationAlertsImpl(DonationsApi(http), { CentrifugoSocket.open(http, DonationsApi.SOCKET, it) }, memory))
+internal const val MEMORY_NAME: String = "n7.bondcast.donations"

@@ -18,6 +18,7 @@ import n7.bondcast.chat.ChatTarget
 import n7.bondcast.chat.MessageFragment
 import n7.bondcast.chat.impl.ChatPhase
 import n7.bondcast.chat.impl.chatController
+import n7.bondcast.secrets.SecretStore
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import kotlin.test.AfterTest

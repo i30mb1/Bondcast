@@ -21,6 +21,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import n7.bondcast.secrets.SecretStore
 
 /** DonationAlerts на этом же компьютере: запросы и Centrifugo с теми же ответами, что в описании сервиса. */
 internal class FakeDonationAlerts {
@@ -109,7 +110,7 @@ internal class FakeDonationAlerts {
     }
 }
 
-internal class FakeMemory : DonationsMemory {
+internal class FakeMemory : SecretStore {
     val saved = MutableStateFlow(emptyMap<String, String>())
     override fun read(key: String): String? = saved.value[key]
     override fun write(key: String, value: String) = saved.update { it + (key to value) }

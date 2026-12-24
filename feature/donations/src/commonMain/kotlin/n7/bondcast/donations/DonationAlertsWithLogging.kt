@@ -15,9 +15,9 @@ internal class DonationAlertsWithLogging(private val real: DonationAlerts) : Don
         scope.launch { real.donations.collect { Log.i(TAG, "донат ${it.id}${if (it.isLate) ", догнали" else ""}") } }
     }
 
-    override fun login(token: String) {
+    override suspend fun login(open: (url: String) -> Unit): DonationsLogin {
         Log.i(TAG, "вход")
-        real.login(token)
+        return real.login(open).also { Log.i(TAG, "вход: $it") }
     }
 
     override fun logout() {

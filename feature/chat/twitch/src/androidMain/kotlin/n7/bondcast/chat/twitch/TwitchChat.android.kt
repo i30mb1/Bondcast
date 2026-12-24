@@ -4,6 +4,8 @@ import android.content.Context
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.websocket.WebSockets
+import n7.bondcast.secrets.SecretStore
+import n7.bondcast.secrets.secretStore
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -33,7 +35,7 @@ public fun EventSubConnection(
 ): EventSubConnection = EventSubConnection(session, ktorOver(okHttp), clientId)
 
 /** Шифрованные SharedPreferences «twitch_auth» — там же, где токены лежали до KMP. */
-private fun secretStore(context: Context): SecretStore = SecureBlobStore(context, TokenStoreImpl.PREFS)
+private fun secretStore(context: Context): SecretStore = secretStore(context, TokenStoreImpl.PREFS)
 
 private fun ktorOver(okHttp: OkHttpClient): HttpClient = HttpClient(OkHttp) {
     engine {

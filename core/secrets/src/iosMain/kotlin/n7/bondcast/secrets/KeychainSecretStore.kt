@@ -1,4 +1,4 @@
-package n7.bondcast.chat.twitch
+package n7.bondcast.secrets
 
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -117,7 +117,7 @@ internal class KeychainSecretStore(private val service: String) : SecretStore {
         CFDictionaryCreateMutable(null, 0, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr)
 
     private companion object {
-        const val TAG = "TwitchKeychain"
+        const val TAG = "Keychain"
     }
 }
 

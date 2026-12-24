@@ -4,16 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-/**
- * Защищённое хранилище строк по ключу. Android — шифр AES/GCM с ключом в AndroidKeyStore
- * поверх SharedPreferences ([SecureBlobStore]), iOS — Keychain.
- */
-internal interface SecretStore {
-    fun read(key: String): String?
-    fun write(key: String, value: String)
-    fun clear(key: String)
-}
+import n7.bondcast.secrets.SecretStore
 
 /** Персист токенов Twitch в шифрованном сторе. Один инстанс на приложение. */
 internal interface TokenStore {

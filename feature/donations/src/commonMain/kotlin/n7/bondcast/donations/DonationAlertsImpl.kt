@@ -19,13 +19,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import n7.bondcast.logging.Log
+import n7.bondcast.secrets.SecretStore
 import kotlin.random.Random
 
 /** @param open открывает соединение с ключом. @param firstPauseMs пауза после первого обрыва, дальше вдвое длиннее. */
 internal class DonationAlertsImpl(
     private val api: DonationsApi,
     private val open: suspend (socketToken: String) -> CentrifugoSocket,
-    private val memory: DonationsMemory,
+    private val memory: SecretStore,
+    private val page: LoginPage,
     private val firstPauseMs: Long = 2_000,
 ) : DonationAlerts {
 
@@ -50,7 +52,13 @@ internal class DonationAlertsImpl(
         }
     }
 
-    override fun login(token: String) {
+    override suspend fun login(open: (url: String) -> Unit): DonationsLogin = when (val answer = page.ask(open)) {
+        is LoginAnswer.Key -> DonationsLogin.DONE.also { remember(answer.token) }
+        LoginAnswer.Refused -> DonationsLogin.REFUSED
+        LoginAnswer.Nothing -> DonationsLogin.FAILED
+    }
+
+    fun remember(token: String) {
         memory.write(TOKEN, token)
         this.token.value = token
     }
@@ -108,7 +116,7 @@ internal class DonationAlertsImpl(
         val all = api.donations(token, page = 1).toMutableList()
         if (memory.read(SEEN) == null) {
             // вошли впервые: всё прежнее стример уже видел
-            return remember(all.map { it.id }.sorted())
+            return keep(all.map { it.id }.sorted())
         }
         val seen = seen()
         val oldest = seen.minOrNull() ?: 0
@@ -123,13 +131,13 @@ internal class DonationAlertsImpl(
     private fun give(donation: Donation) {
         val seen = seen()
         if (donation.id in seen) return
-        remember(seen + donation.id)
+        keep(seen + donation.id)
         _donations.tryEmit(donation)
     }
 
     private fun seen(): List<Long> = memory.read(SEEN).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
-    private fun remember(ids: List<Long>) = memory.write(SEEN, ids.takeLast(REMEMBERED).joinToString(","))
+    private fun keep(ids: List<Long>) = memory.write(SEEN, ids.takeLast(REMEMBERED).joinToString(","))
 
     private companion object {
         const val TAG = "Donations"

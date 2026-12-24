@@ -12,10 +12,13 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:logging"))
+            implementation(project(":core:secrets"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.websockets)
+            // страница на самом телефоне, куда возвращает вход
+            implementation(libs.ktor.network)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

@@ -2,6 +2,7 @@ package n7.bondcast.chat.twitch
 
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.StateFlow
+import n7.bondcast.secrets.SecretStore
 
 /** Состояние авторизации Twitch для UI. */
 public sealed interface TwitchAuthState {

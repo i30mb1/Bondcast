@@ -1,5 +1,6 @@
 package n7.bondcast.chat.twitch
 
+import n7.bondcast.secrets.SecretStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
