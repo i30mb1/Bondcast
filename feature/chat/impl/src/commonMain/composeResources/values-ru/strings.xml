@@ -5,8 +5,6 @@
     <string name="chat_panel_twitch_login_button">Войти в Twitch</string>
     <string name="chat_panel_twitch_logout_button">Выйти из Twitch</string>
     <string name="chat_panel_show_chat_label">Показывать чат</string>
-    <string name="chat_panel_channel_label">Канал</string>
-    <string name="chat_panel_channel_own_label">свой</string>
     <string name="chat_panel_nicknames_label">Ники</string>
     <string name="chat_panel_badges_label">Значки</string>
     <string name="chat_panel_hide_commands_label">Прятать команды</string>
@@ -17,7 +15,7 @@
     <string name="chat_panel_auto_erase_label">Стирать старые (30с)</string>
     <string name="chat_panel_channel_clear">Стереть</string>
     <string name="chat_panel_channel_dialog_title">КАНАЛ</string>
-    <string name="chat_panel_channel_dialog_hint">свой канал</string>
+    <string name="chat_panel_channel_dialog_hint">имя канала</string>
 
     <!-- ViewersPanel -->
     <string name="viewers_panel_title">Зрители</string>
@@ -28,4 +26,7 @@
         <item quantity="many">%1$d зрителей</item>
         <item quantity="other">%1$d зрителей</item>
     </plurals>
+    <string name="chat_panel_own_button">Мой чат</string>
+    <string name="chat_panel_other_button">Другой канал</string>
+    <string name="chat_panel_channel_unknown">На Twitch нет канала «%1$s»</string>
 </resources>

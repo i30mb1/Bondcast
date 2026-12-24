@@ -60,6 +60,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             obsPassword = preferences[OBS_PASSWORD] ?: default.obsPassword,
             chatEnabled = preferences[CHAT_ENABLED] ?: default.chatEnabled,
             chatChannel = preferences[CHAT_CHANNEL] ?: default.chatChannel,
+            // до 1.1.2 чужой канал лежал только в chat_channel
+            chatOtherChannel = preferences[CHAT_OTHER_CHANNEL] ?: preferences[CHAT_CHANNEL] ?: default.chatOtherChannel,
             chatShowNicknames = preferences[CHAT_SHOW_NICKNAMES] ?: default.chatShowNicknames,
             chatShowBadges = preferences[CHAT_SHOW_BADGES] ?: default.chatShowBadges,
             chatHideCommands = preferences[CHAT_HIDE_COMMANDS] ?: default.chatHideCommands,
@@ -108,6 +110,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[OBS_PASSWORD] = settings.obsPassword
             preferences[CHAT_ENABLED] = settings.chatEnabled
             preferences[CHAT_CHANNEL] = settings.chatChannel
+            preferences[CHAT_OTHER_CHANNEL] = settings.chatOtherChannel
             preferences[CHAT_SHOW_NICKNAMES] = settings.chatShowNicknames
             preferences[CHAT_SHOW_BADGES] = settings.chatShowBadges
             preferences[CHAT_HIDE_COMMANDS] = settings.chatHideCommands
@@ -172,6 +175,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val OBS_PASSWORD = stringPreferencesKey("obs_password")
         val CHAT_ENABLED = booleanPreferencesKey("chat_enabled")
         val CHAT_CHANNEL = stringPreferencesKey("chat_channel")
+        val CHAT_OTHER_CHANNEL = stringPreferencesKey("chat_other_channel")
         val CHAT_SHOW_NICKNAMES = booleanPreferencesKey("chat_show_nicknames")
         val CHAT_SHOW_BADGES = booleanPreferencesKey("chat_show_badges")
         val CHAT_HIDE_COMMANDS = booleanPreferencesKey("chat_hide_commands")

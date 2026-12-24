@@ -22,7 +22,7 @@ internal fun ObsRailButton(obs: ObsController, panels: PanelManager) {
         onClick = { panels.toggle(Panel.OBS) },
         attention = when (phase) {
             ObsPhase.AuthFailed -> DiscordColors.danger
-            is ObsPhase.Retrying -> DiscordColors.yellow
+            is ObsPhase.Retrying, is ObsPhase.NotReady -> DiscordColors.yellow
             else -> null
         },
     ) { ObsIcon(color = it) }
@@ -41,6 +41,7 @@ internal fun ObsPanelHost(obs: ObsController, expert: Boolean, onClose: () -> Un
     val streamStatus by obs.streamStatus.collectAsState()
     val recordStatus by obs.recordStatus.collectAsState()
     val stats by obs.stats.collectAsState()
+    val notice by obs.notice.collectAsState()
     ObsPanel(
         phase = phase,
         scenes = scenes,
@@ -53,5 +54,6 @@ internal fun ObsPanelHost(obs: ObsController, expert: Boolean, onClose: () -> Un
         onToggleRecord = obs::toggleRecord,
         onClose = onClose,
         expert = expert,
+        notice = notice,
     )
 }

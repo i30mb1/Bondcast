@@ -4,10 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -31,6 +37,7 @@ import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.stream.ViewerPicture
 import n7.bondcast.ui.street.StreetShape
 import n7.bondcast.ui.street.streetButton
 import n7.bondcast.ui.street.streetClickable
@@ -46,6 +53,9 @@ internal fun StickerBadge(
     reconnecting: Boolean,
     /** Эфир в этот раз уже выходил: до этого переподключать нечего. */
     reached: Boolean,
+    /** Начало эфира. Обрывы его не сдвигают, и цифры идут дальше и во время переподключения. */
+    airSinceEpochMs: Long?,
+    picture: ViewerPicture?,
     viewerCount: Int?,
     onViewersClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -56,20 +66,41 @@ internal fun StickerBadge(
         reached && (phase is StreamPhase.Retrying || reconnecting) -> DiscordColors.live to stringResource(Res.string.stream_status_reconnecting)
         else -> DiscordColors.yellow to stringResource(Res.string.stream_status_connecting)
     }
-    Row(
+    val seen = picture?.let { stringResource(Res.string.picture_spoken, stringResource(it.word)) }
+    Column(
         modifier = modifier
             .graphicsLayer { rotationZ = -1.5f }
             .then(if (viewerCount != null) Modifier.streetClickable(StreetShape, onClick = onViewersClick) else Modifier)
             .background(DiscordColors.sticker, StreetShape)
-            .heightIn(min = 32.dp)
+            // полоска — по ширине надписи, а не экрана
+            .width(IntrinsicSize.Max)
             .padding(start = 12.dp, end = 18.dp)
             .semantics(mergeDescendants = true) {},
+    ) {
+        // в обрыве надпись длинная, а сколько людей смотрит, всё равно уже неизвестно: на узком экране место отдаём времени
+        StickerLine(dot, label, airSinceEpochMs, viewerCount.takeUnless { airSinceEpochMs != null && phase !is StreamPhase.Live })
+        if (picture != null) {
+            PictureBar(
+                picture,
+                height = 4.dp,
+                unlit = Color.Black.copy(alpha = 0.16f),
+                modifier = Modifier.fillMaxWidth().semantics { if (seen != null) contentDescription = seen },
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun StickerLine(dot: Color, label: String, airSinceEpochMs: Long?, viewerCount: Int?) {
+    Row(
+        modifier = Modifier.heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.size(8.dp).background(dot, CircleShape))
         StickerText(label.upper())
-        if (phase is StreamPhase.Live) LiveTimer(phase.sinceEpochMs)
+        if (airSinceEpochMs != null) LiveTimer(airSinceEpochMs)
         if (viewerCount != null) {
             val spoken = pluralizeViewers(viewerCount)
             Row(

@@ -49,7 +49,7 @@ internal class WeakLink {
         return weak
     }
 
-    private companion object {
+    companion object {
         /**
          * Меньше этого мыло видно уже на экране телефона. От потолка не зависит: картинка на 1500 кбит/с не стала хуже оттого, что
          * автоматике разрешили 8000.
@@ -57,8 +57,8 @@ internal class WeakLink {
         const val SQUEEZED_KBPS = 1_125
 
         /** Человек сам попросил мало: тогда беда — меньше четверти от его числа. */
-        const val SQUEEZED = 4
-        const val BAD_SECONDS = 3
-        const val CALM_SECONDS = 5
+        private const val SQUEEZED = 4
+        private const val BAD_SECONDS = 3
+        private const val CALM_SECONDS = 5
     }
 }

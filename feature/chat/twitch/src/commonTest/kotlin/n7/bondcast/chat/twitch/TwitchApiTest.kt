@@ -13,10 +13,12 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -160,6 +162,19 @@ class TwitchApiTest {
         assertEquals("streamer", requests.last().url.parameters["login"])
         assertEquals(emptyMap(), api.getGlobalBadges("tok"))
         assertNull(api.getStreamKey("tok", "1"))
+    }
+
+    @Test
+    fun `сбой Twitch не выдаём за отсутствие канала`() = runTest {
+        var code = HttpStatusCode.OK
+        val api = api { json("""{"data":[]}""", code) }
+        assertNull(api.getUser("tok", "nobody"))
+        code = HttpStatusCode.BadRequest
+        assertNull(api.getUser("tok", "с пробелом"))
+        for (failure in listOf(HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable, HttpStatusCode.Unauthorized)) {
+            code = failure
+            assertFailsWith<IOException> { api.getUser("tok", "lena") }
+        }
     }
 
     private companion object {

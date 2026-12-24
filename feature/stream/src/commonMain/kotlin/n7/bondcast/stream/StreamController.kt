@@ -61,6 +61,7 @@ import kotlin.time.TimeSource
 public sealed interface StreamPhase {
     data object Idle : StreamPhase
     data object Connecting : StreamPhase
+    /** @param sinceEpochMs начало этого соединения, а не эфира: у каждого переподключения своё. */
     data class Live(val sinceEpochMs: Long) : StreamPhase
     data class Retrying(val attempt: Int, val cause: String?) : StreamPhase
 }
@@ -100,6 +101,11 @@ public class StreamController(
 
     private val _phase = MutableStateFlow<StreamPhase>(StreamPhase.Idle)
     val phase: StateFlow<StreamPhase> = _phase.asStateFlow()
+
+    private val _airSinceEpochMs = MutableStateFlow<Long?>(null)
+
+    /** Когда эфир вышел первый раз; null — ещё не выходил или закончен. Обрывы и переподключения счёт не сбрасывают. */
+    val airSinceEpochMs: StateFlow<Long?> = _airSinceEpochMs.asStateFlow()
 
     private val _stats = MutableStateFlow<StreamStats?>(null)
     val stats: StateFlow<StreamStats?> = _stats.asStateFlow()
@@ -323,7 +329,9 @@ public class StreamController(
                     }
                     engine.startStream(effective)
                     pause.onLive()
-                    setPhase(StreamPhase.Live(Clock.System.now().toEpochMilliseconds()))
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    _airSinceEpochMs.update { it ?: now }
+                    setPhase(StreamPhase.Live(now))
                     val latencyChanged = awaitDisconnectOrLatencyChange(latency)
                     pause.onLiveEnded()
                     if (latencyChanged) {
@@ -352,6 +360,7 @@ public class StreamController(
                 // до Idle: с ним оживает кнопка, и новый эфир не должен попасть под конец старого
                 observer.onSessionEnd()
                 setPhase(StreamPhase.Idle)
+                _airSinceEpochMs.value = null
                 _stats.value = null
                 _health.value = null
                 _videoBitrateKbps.value = 0

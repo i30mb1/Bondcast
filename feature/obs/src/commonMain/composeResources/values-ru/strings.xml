@@ -6,7 +6,7 @@
     <string name="obs_phase_auth_failed">OBS: другой пароль</string>
     <string name="obs_phase_retrying">OBS не отвечает</string>
 
-    <string name="obs_panel_info">Пульт от OBS на компе — прямо из телефона 🎬\n\nЧто умеет:\n• тапнуть сцену — она уйдёт в программу\n• запустить/остановить эфир OBS\n• включить/выключить запись\n\nНе подключается? Проверь: OBS запущен, WebSocket включён, фаервол пускает.</string>
+    <string name="obs_panel_info">Пульт от OBS на компе — прямо из телефона 🎬\n\nЧто умеет:\n• тапнуть сцену — она уйдёт в программу\n• запустить/остановить эфир OBS\n• включить/выключить запись</string>
 
     <string name="obs_auth_failed_error">OBS не принял пароль. Проверь его в настройках и открой это окно снова.</string>
     <string name="obs_retrying_error">Проверь компьютер с OBS: запущен ли он и включён ли в нём WebSocket. Телефон пробует снова сам.</string>
@@ -21,4 +21,20 @@
     <string name="obs_stats_stream_label">Эфир %1$s%2$s</string>
     <string name="obs_stats_stream_bitrate_suffix"> · ↑ %1$d kbps</string>
     <string name="obs_stats_record_label">Запись %1$s</string>
+
+    <string name="obs_stream_stop_sure">Точно стоп?</string>
+    <string name="obs_trouble_closed_title">OBS закрыт</string>
+    <string name="obs_trouble_closed_text">Открой OBS на компьютере.</string>
+    <string name="obs_trouble_not_linked_title">OBS не подключён</string>
+    <string name="obs_trouble_not_linked_text">Нажми «Подключить OBS» в панели на компьютере. Это один раз.</string>
+    <string name="obs_trouble_silent_text">Похоже, OBS завис. Закрой его и открой снова.</string>
+    <string name="obs_trouble_server_title">Сервер не отвечает</string>
+    <string name="obs_trouble_server_text">Проверь, что компьютер включён и на нём запущен ярлык «Запустить трансляцию».</string>
+    <string name="obs_trouble_old_server_title">Обнови сервер</string>
+    <string name="obs_trouble_old_server_text">Этот сервер ещё не умеет управлять OBS. Обнови его в панели на компьютере.</string>
+    <string name="obs_trouble_password_title">Нужен новый код</string>
+    <string name="obs_trouble_password_text">Отсканируй QR-код из панели ещё раз: настройки → «Сканировать QR».</string>
+    <string name="obs_notice_working">Выполняю…</string>
+    <string name="obs_notice_lost">Команда не дошла. Нажми ещё раз.</string>
+    <string name="obs_notice_not_done">OBS не послушался. Посмотри на компьютер: в OBS может быть не подключён аккаунт.</string>
 </resources>

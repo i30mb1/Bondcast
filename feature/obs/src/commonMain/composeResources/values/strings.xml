@@ -6,7 +6,7 @@
     <string name="obs_phase_auth_failed">OBS: wrong password</string>
     <string name="obs_phase_retrying">OBS is not answering</string>
 
-    <string name="obs_panel_info">A remote control for OBS running on your other computer — straight from your phone 🎬\n\nWhat it can do:\n• tap a scene — it goes live in the program\n• start/stop the OBS stream\n• turn recording on/off\n\nNot connecting? Check: OBS is running, WebSocket is enabled, and the firewall isn't blocking it.</string>
+    <string name="obs_panel_info">A remote control for OBS running on your other computer — straight from your phone 🎬\n\nWhat it can do:\n• tap a scene — it goes live in the program\n• start/stop the OBS stream\n• turn recording on/off</string>
 
     <string name="obs_auth_failed_error">OBS didn't accept the password. Check it in settings and open this window again.</string>
     <string name="obs_retrying_error">Check the computer with OBS: is it running and is WebSocket turned on in it. The phone keeps trying on its own.</string>
@@ -21,4 +21,20 @@
     <string name="obs_stats_stream_label">Stream %1$s%2$s</string>
     <string name="obs_stats_stream_bitrate_suffix"> · ↑ %1$d kbps</string>
     <string name="obs_stats_record_label">Recording %1$s</string>
+
+    <string name="obs_stream_stop_sure">Really stop?</string>
+    <string name="obs_trouble_closed_title">OBS is closed</string>
+    <string name="obs_trouble_closed_text">Open OBS on the computer.</string>
+    <string name="obs_trouble_not_linked_title">OBS is not linked</string>
+    <string name="obs_trouble_not_linked_text">Press “Подключить OBS” (Connect OBS) in the panel on the computer. You only do it once.</string>
+    <string name="obs_trouble_silent_text">OBS seems frozen. Close it and open it again.</string>
+    <string name="obs_trouble_server_title">Server is not answering</string>
+    <string name="obs_trouble_server_text">Check that the computer is on and the server is started on it (start.bat).</string>
+    <string name="obs_trouble_old_server_title">Update the server</string>
+    <string name="obs_trouble_old_server_text">This server can't control OBS yet. Update it in the panel on the computer.</string>
+    <string name="obs_trouble_password_title">New code needed</string>
+    <string name="obs_trouble_password_text">Scan the QR code from the panel again: settings → Scan QR.</string>
+    <string name="obs_notice_working">Working on it…</string>
+    <string name="obs_notice_lost">The command didn't get through. Tap again.</string>
+    <string name="obs_notice_not_done">OBS didn't do it. Check the computer: OBS may have no account connected.</string>
 </resources>

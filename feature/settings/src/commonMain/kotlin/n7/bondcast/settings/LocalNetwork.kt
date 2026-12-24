@@ -19,7 +19,7 @@ public val StreamSettings.needsLocalNetwork: Boolean
             bondingEnabled -> srtlaHost
             else -> host
         }
-        return isLocalNetworkHost(server) || usesObs && isLocalNetworkHost(obsHost)
+        return isLocalNetworkHost(server) || usesObsDirectly && isLocalNetworkHost(obsHost)
     }
 
 /** Список адресов — из определения домашней сети в Android, сам телефон (127.0.0.1) к ней не относится. */

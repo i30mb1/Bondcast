@@ -8,6 +8,8 @@ import n7.bondcast.settings.forAir
 import n7.bondcast.settings.missingDestination
 import n7.bondcast.settings.usesBonding
 import n7.bondcast.settings.usesObs
+import n7.bondcast.settings.usesObsDirectly
+import n7.bondcast.settings.usesObsServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -77,6 +79,22 @@ class SettingsFormTest {
         assertEquals(own.copy(twitchStreamKey = "key"), back)
         assertTrue(back.usesBonding)
         assertTrue(back.usesObs)
+    }
+
+    @Test
+    fun `пульт идёт через сервер а на другой компьютер напрямую`() {
+        val auto = saved.copy(telemetryPassword = "k7m2pqrs", homeHost = "192.168.31.133", expertMode = false)
+        assertTrue(auto.usesObsServer)
+        // код из OBS на том же компьютере ничего не меняет
+        val same = SettingsForm(auto).apply { apply(QrPayload.ObsConnect("192.168.31.133", 4455, "p")) }.build()
+        assertTrue(same.usesObsServer)
+        val other = SettingsForm(auto).apply { apply(QrPayload.ObsConnect("192.168.31.77", 4455, "p")) }.build()
+        assertFalse(other.usesObsServer)
+        assertTrue(other.usesObsDirectly)
+        assertEquals("192.168.31.77", other.obsHost)
+        // «Вручную» прямое подключение включают сами
+        assertTrue(same.copy(expertMode = true).usesObsDirectly)
+        assertTrue(auto.copy(expertMode = true).usesObsServer)
     }
 
     @Test

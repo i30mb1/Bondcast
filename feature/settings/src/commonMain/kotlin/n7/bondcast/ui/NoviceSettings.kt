@@ -30,9 +30,7 @@ import androidx.compose.ui.unit.sp
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.settings.generated.resources.*
 import n7.bondcast.settings.TelemetryControl
-import n7.bondcast.settings.hasExpertNumbers
 import n7.bondcast.ui.components.DiscordField
-import n7.bondcast.ui.components.DiscordHint
 import n7.bondcast.ui.components.DiscordSegment
 import n7.bondcast.ui.components.SectionLabel
 import n7.bondcast.ui.components.SettingsCard
@@ -43,7 +41,7 @@ import n7.bondcast.ui.street.upper
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Настройки новичка: куда стримить, под каким именем и отправлять ли данные. Числа решает приложение. */
+/** Настройки новичка: куда стримить и отправлять ли данные. Числа решает приложение, имя стрима и пульт OBS приносит QR-код. */
 @Composable
 internal fun NoviceSettings(
     form: SettingsForm,
@@ -61,25 +59,10 @@ internal fun NoviceSettings(
     }
 
     if (!form.twitchDirect) {
-        SectionLabel(stringResource(Res.string.settings_stream_name_label))
-        SettingsCard {
-            DiscordField(
-                label = stringResource(Res.string.settings_stream_name_text),
-                value = form.streamName,
-                onValueChange = { form.streamName = it },
-                isError = form.streamName.isBlank(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         if (telemetry != null) {
             SectionLabel(stringResource(Res.string.settings_section_telemetry))
             NoviceTelemetryCard(telemetry, form, savedPassword)
         }
-    }
-    // числа «Эксперта» целы, но эфир идёт не с ними: молчать об этом нельзя
-    if (form.build().hasExpertNumbers) {
-        Spacer(Modifier.padding(top = 8.dp))
-        DiscordHint(stringResource(Res.string.settings_novice_auto_hint))
     }
 }
 
@@ -126,10 +109,15 @@ private fun OwnServer(form: SettingsForm, telemetry: TelemetryControl?, onScan: 
                 modifier = Modifier.weight(1f),
             )
         }
+        // имя нужно только тому, кто вписывает сервер сам: QR-код приносит и его
+        DiscordField(
+            label = stringResource(Res.string.settings_stream_name_label),
+            value = form.streamName,
+            onValueChange = { form.streamName = it },
+            isError = form.streamName.isBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
-    // вторую сеть включает код из панели: у чужого сервера по голому адресу бондинга может и не быть, и включать его вслепую
-    // нельзя — эфир не выйдет вовсе
-    if (!form.bonding && (manual || form.host.isNotBlank())) DiscordHint(stringResource(Res.string.settings_one_network_hint))
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         retry?.let { Link(stringResource(Res.string.server_check_again), it) }
         if (!manual) Link(stringResource(Res.string.settings_manual_address)) { manual = true }

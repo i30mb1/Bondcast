@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.shareIn
 import n7.bondcast.DiscordColors
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.chat.impl.ChatController
+import n7.bondcast.chat.impl.ChatPhase
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.OverlayCompositor
@@ -145,7 +146,8 @@ public fun StreamScreen(
 
         val missing = settings?.missingDestination
         var refused by rememberSaveable { mutableStateOf(false) }
-        Status(phase, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
+        val airSince by controller.airSinceEpochMs.collectAsState()
+        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
 
         GoLiveButton(
             streaming = onAir,
@@ -211,7 +213,9 @@ public fun StreamScreen(
         }
         if (settings != null) {
             PanelSlot(panels, Panel.CHAT) {
-                ChatPanel(settings, onUpdateSettings, twitchStatus, twitchLoggedIn, onTwitchLogin, onTwitchLogout, panels::close)
+                val chatPhase by chatController.phase.collectAsState()
+                val unknown = twitchLoggedIn && settings.chatChannel.isNotBlank() && chatPhase == ChatPhase.UNAVAILABLE
+                ChatPanel(settings, onUpdateSettings, twitchStatus, twitchLoggedIn, unknown, onTwitchLogin, onTwitchLogout, panels::close)
             }
         }
     }
@@ -221,6 +225,7 @@ public fun StreamScreen(
 @Composable
 private fun BoxScope.Status(
     phase: StreamPhase,
+    airSinceEpochMs: Long?,
     viewers: Int?,
     watch: LinkWatch,
     trouble: ServerTrouble?,
@@ -239,7 +244,16 @@ private fun BoxScope.Status(
         // значок связи краснеет на весь обрыв: попытки внутри него — всё ещё то же переподключение
         val signal by watch.signal.collectAsState()
         val reached by watch.reached.collectAsState()
-        StickerBadge(phase, reconnecting = signal == LinkSignal.BAD, reached, viewers, onViewersClick = { panels.toggle(Panel.VIEWERS) })
+        val picture by watch.picture.collectAsState()
+        StickerBadge(
+            phase = phase,
+            reconnecting = signal == LinkSignal.BAD,
+            reached = reached,
+            airSinceEpochMs = airSinceEpochMs,
+            picture = picture,
+            viewerCount = viewers,
+            onViewersClick = { panels.toggle(Panel.VIEWERS) },
+        )
         // про поломку сервера важнее, чем про сети: записка подождёт или устареет
         when {
             missing != null && phase == StreamPhase.Idle -> DestinationCard(missing, onOpenSettings)

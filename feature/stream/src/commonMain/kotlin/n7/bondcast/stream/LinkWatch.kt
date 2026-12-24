@@ -38,6 +38,8 @@ public class LinkWatch internal constructor(
     confirmed: () -> Long?,
     scope: CoroutineScope,
     time: TimeSource,
+    /** Битрейт видео, который тянет сеть; 0 — картинка стоит, чтобы дошёл голос; null — замеров нет. */
+    videoKbps: () -> Int? = { null },
 ) {
     public constructor(
         controller: StreamController,
@@ -49,6 +51,16 @@ public class LinkWatch internal constructor(
         { controller.stats.value?.confirmedBytesTotal },
         scope,
         TimeSource.Monotonic,
+        // у Twitch напрямую замеров сети нет: битрейт там стоит на месте, даже когда до зрителя ничего не доходит
+        {
+            val kbps = controller.videoBitrateKbps.value
+            when {
+                kbps <= 0 || controller.health.value == null -> null
+                // битрейт при этом числится прежним: он ждёт, когда картинка оживёт
+                controller.stats.value?.stillPicture == true -> 0
+                else -> kbps
+            }
+        },
     )
 
     private val _networks = MutableStateFlow<Map<Transport, NetworkState>>(emptyMap())
@@ -71,6 +83,11 @@ public class LinkWatch internal constructor(
     /** Связь не тянет эфир уже несколько секунд подряд. */
     public val weak: StateFlow<Boolean> = _weak.asStateFlow()
 
+    private val _picture = MutableStateFlow<ViewerPicture?>(null)
+
+    /** Какой картинку получают зрители; null — эфира нет или судить не по чему. */
+    public val picture: StateFlow<ViewerPicture?> = _picture.asStateFlow()
+
     private val _notice = MutableStateFlow<ShownNotice?>(null)
     public val notice: StateFlow<ShownNotice?> = _notice.asStateFlow()
 
@@ -87,7 +104,7 @@ public class LinkWatch internal constructor(
     }.stateIn(scope, SharingStarted.Eagerly, LinkSignal.OFF)
 
     init {
-        scope.launchWatch(phase, links, load, confirmed, time)
+        scope.launchWatch(phase, links, load, confirmed, time, videoKbps)
     }
 
     private fun CoroutineScope.launchWatch(
@@ -96,10 +113,12 @@ public class LinkWatch internal constructor(
         load: (WeakLink) -> Boolean,
         confirmed: () -> Long?,
         time: TimeSource,
+        videoKbps: () -> Int?,
     ) = launch {
         phase.map { it != StreamPhase.Idle }.distinctUntilChanged().collectLatest { onAir ->
             _networks.value = emptyMap()
             _weak.value = false
+            _picture.value = null
             _notice.value = null
             if (!onAir) return@collectLatest
             _bonded.value = false
@@ -108,12 +127,27 @@ public class LinkWatch internal constructor(
             val states = NetworkStates()
             val notices = NetworkNotices()
             val weakLink = WeakLink()
+            val steady = SteadyPicture()
+            var measured = false
             while (true) {
                 val now = start.elapsedNow()
                 _networks.value = states.update(now, links.value)
                 if (_networks.value.values.any { it.connected }) _bonded.value = true
                 val live = phase.value as? StreamPhase.Live
                 _weak.value = load(weakLink) && live != null
+                val kbps = if (live != null) videoKbps() else null
+                if (kbps != null) measured = true
+                // соединение ещё числится живым, а везти его уже некому: тоннель, лифт
+                val cutOff = _bonded.value && _networks.value.values.none { it.connected }
+                _picture.value = steady.update(
+                    when {
+                        cutOff && measured -> ViewerPicture.NONE
+                        kbps != null -> viewerPicture(kbps, _weak.value)
+                        // эфир шёл и оборвался — у зрителей картинки нет; первые секунды нового соединения замеров тоже ещё нет
+                        measured -> ViewerPicture.NONE
+                        else -> null
+                    },
+                )
                 single.update(live, confirmed())
                 notices.update(now, live != null, _networks.value)?.let { _notice.value = ShownNotice(it, time.markNow()) }
                 delay(1.seconds)

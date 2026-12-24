@@ -56,13 +56,13 @@
     <string name="settings_fps_label">Frame rate</string>
 
     <string name="settings_section_obs">OBS remote</string>
-    <string name="settings_obs_toggle_label">OBS remote</string>
-    <string name="settings_obs_info">A panel on the stream screen that bosses OBS around on your computer: scenes, going live, recording.\n\nHow to enable it in OBS:\n• Tools → WebSocket Server Settings\n• tick "Enable WebSocket server"\n• port and password are right there, under "Show Connect Info"\n\nIt uses the server's address: the home one at home, the main one outside. OBS on another computer? Put its address into "OBS address". Turned off, there's no icon and no settings to worry about.</string>
+    <string name="settings_obs_toggle_label">Connect to OBS directly</string>
+    <string name="settings_obs_info">You usually don't need this: the OBS remote already works through your server, no password or setup.\n\nTurn it on if OBS runs on another computer or the server isn't Bondcast.\n\nHow to enable it in OBS:\n• Tools → WebSocket Server Settings\n• tick "Enable WebSocket server"\n• port and password are right there, under "Show Connect Info"</string>
     <string name="settings_obs_port_label">OBS port</string>
     <string name="settings_obs_host_label">OBS address</string>
     <string name="settings_obs_host_info">Leave it empty if OBS runs on the same computer as the server.\n\nOn another computer, enter its address: in OBS, go to Tools → WebSocket Server Settings → "Show Connect Info".</string>
     <string name="settings_obs_password_label">WebSocket password</string>
-    <string name="settings_obs_password_info">The same password OBS is using.\n\nWhere to find it:\n• Tools → WebSocket Server Settings → "Server Password"\n• or the "Show Connect Info" button\n\n"Enable Authentication" unchecked in OBS? Leave this blank.</string>
+    <string name="settings_obs_password_info">The same password as in OBS.\n\nWhere to find it: Tools → WebSocket Server Settings. Tick “Enable WebSocket server” and press “Show Connect Info”.\n\nThere is also a QR code there: scan it with the “Scan QR” button above, and the password fills in by itself.\n\nIf “Enable Authentication” is off, leave this empty.</string>
 
     <string name="onboarding_section_destination">Where to stream</string>
 
@@ -107,10 +107,7 @@ The attachment is visible in your mail app before you send — look it over or d
     <string name="settings_scan_qr_button">Scan QR</string>
     <string name="settings_manual_address">Enter the address by hand</string>
     <string name="settings_host_short_label">Server address</string>
-    <string name="settings_stream_name_text">The stream is shown under this name in the panel</string>
     <string name="settings_telemetry_novice_text">Connection and heat charts, in your panel</string>
-    <string name="settings_novice_auto_hint">The app picks the picture quality itself. Your own numbers are kept and come back in Manual.</string>
-    <string name="settings_one_network_hint">This way the stream uses one network. To use Wi-Fi and cellular together, scan the QR code in the server panel.</string>
     <string name="settings_twitch_login_needed">Sign in to your account to stream to Twitch</string>
     <string name="server_not_set">No server connected yet</string>
     <string name="server_not_set_text">Scan the QR code in the server panel, the rest fills in by itself.</string>

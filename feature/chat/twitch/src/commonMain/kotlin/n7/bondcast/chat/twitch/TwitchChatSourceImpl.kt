@@ -1,5 +1,6 @@
 package n7.bondcast.chat.twitch
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
@@ -43,7 +44,14 @@ internal class TwitchChatSourceImpl(
             emit(connection(ConnectionState.Unavailable("нужен вход в Twitch")))
             return@flow
         }
-        val broadcasterId = session.resolveUserId(target.channel.ifBlank { null }) ?: self
+        var found = session.resolveUserId(target.channel.ifBlank { null })
+        while (found == null) {
+            // чужой канал не нашёлся: показать вместо него свой чат под чужим именем нельзя
+            emit(connection(ConnectionState.Unavailable("нет такого канала")))
+            delay(UNKNOWN_CHANNEL_PAUSE_MS)
+            found = session.resolveUserId(target.channel)
+        }
+        val broadcasterId = found
         // значки канала (меч мода, саб/VIP и т.д.) — резолвим id в картинки один раз на подключение
         val badgeUrls = session.chatBadges(broadcasterId)
 
@@ -104,6 +112,9 @@ internal class TwitchChatSourceImpl(
     private companion object {
         const val TAG = "TwitchChatSource"
         const val DEDUP_LIMIT = 512
+
+        /** Имя могли и не дать из-за сбоя у Twitch: изредка спрашиваем снова. */
+        const val UNKNOWN_CHANNEL_PAUSE_MS = 30_000L
         val CHAT_SUBSCRIPTIONS = listOf(
             "channel.chat.message" to "1",
             "channel.chat.message_delete" to "1",

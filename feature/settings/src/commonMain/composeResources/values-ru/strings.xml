@@ -56,13 +56,13 @@
     <string name="settings_fps_label">Частота кадров</string>
 
     <string name="settings_section_obs">Пульт OBS</string>
-    <string name="settings_obs_toggle_label">Пульт OBS</string>
-    <string name="settings_obs_info">Панель на стрим-экране, которая командует OBS на компе: сцены, эфир, запись.\n\nКак включить в OBS:\n• Сервис → Настройка сервера WebSocket\n• галочка «Включить сервер WebSocket»\n• порт и пароль — там же, кнопка «Показать сведения о подключении»\n\nАдрес — тот же, что у сервера: дома домашний, на улице основной. OBS на другом компьютере — впиши его в поле «Адрес OBS». Выключен — ни настроек, ни иконки.</string>
+    <string name="settings_obs_toggle_label">OBS напрямую</string>
+    <string name="settings_obs_info">Обычно это не нужно: пульт OBS и так работает через твой сервер, без пароля и настроек.\n\nВключай, если OBS на другом компьютере или сервер не из Bondcast.\n\nКак включить в OBS:\n• Сервис → Настройка сервера WebSocket\n• галочка «Включить сервер WebSocket»\n• порт и пароль — там же, кнопка «Показать сведения о подключении»</string>
     <string name="settings_obs_port_label">Порт OBS</string>
     <string name="settings_obs_host_label">Адрес OBS</string>
     <string name="settings_obs_host_info">Оставь пустым, если OBS на том же компьютере, что и сервер.\n\nНа другом компьютере — впиши его адрес: в OBS это Сервис → Настройка сервера WebSocket → «Показать сведения о подключении».</string>
     <string name="settings_obs_password_label">Пароль WebSocket</string>
-    <string name="settings_obs_password_info">Тот же пароль, что в OBS.\n\nГде взять:\n• Сервис → Настройка сервера WebSocket → «Пароль сервера»\n• или кнопка «Показать сведения о подключении»\n\nГалочка «Включить аутентификацию» снята — оставь пустым.</string>
+    <string name="settings_obs_password_info">Тот же пароль, что в OBS.\n\nГде взять: Сервис → Настройка сервера WebSocket. Поставь галочку «Включить сервер WebSocket» и нажми «Показать сведения о подключении».\n\nТам же есть QR-код: отсканируй его кнопкой «Сканировать QR» выше, и пароль подставится сам.\n\nГалочка «Включить аутентификацию» снята — оставь пустым.</string>
 
     <string name="onboarding_section_destination">Куда стримить</string>
 
@@ -107,10 +107,7 @@
     <string name="settings_scan_qr_button">Сканировать QR</string>
     <string name="settings_manual_address">Ввести адрес вручную</string>
     <string name="settings_host_short_label">Адрес сервера</string>
-    <string name="settings_stream_name_text">Под этим именем эфир виден в панели</string>
     <string name="settings_telemetry_novice_text">Графики связи и нагрева — у тебя в панели</string>
-    <string name="settings_novice_auto_hint">Качество картинки приложение выбирает само. Твои числа сохранены и вернутся в режиме «Вручную».</string>
-    <string name="settings_one_network_hint">Так эфир идёт через одну сеть. Чтобы Wi-Fi и сотовая работали вместе, отсканируй QR-код в панели сервера.</string>
     <string name="settings_twitch_login_needed">Чтобы стримить в Twitch, войди в аккаунт</string>
     <string name="server_not_set">Сервер ещё не подключён</string>
     <string name="server_not_set_text">Отсканируй QR-код в панели сервера — остальное подставится само.</string>

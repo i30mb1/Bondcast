@@ -27,6 +27,8 @@ internal fun JsonObject.optObj(key: String): JsonObject? = (get(key) as? JsonObj
 
 internal fun JsonObject.array(key: String): JsonArray = getValue(key).jsonArray
 
+internal fun JsonArray.strings(): List<String> = map { it.jsonPrimitive.content }
+
 internal fun JsonObject.string(key: String): String = getValue(key).jsonPrimitive.content
 
 internal fun JsonObject.optString(key: String, fallback: String = ""): String =

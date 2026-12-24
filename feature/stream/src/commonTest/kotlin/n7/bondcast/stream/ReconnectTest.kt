@@ -25,6 +25,8 @@ import n7.srtla.scheduler.Transport
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Настоящий контроллер против придуманного сервера; время виртуальное, отсчёт в мс. */
@@ -149,6 +151,27 @@ class ReconnectTest {
         server = Server.UP
         pass(1_000)
         assertIs<StreamPhase.Live>(controller.phase.value)
+    }
+
+    @Test
+    fun `обрыв не обнуляет время эфира`() = stand {
+        assertNull(controller.airSinceEpochMs.value)
+        controller.start()
+        pass(60_000)
+        val since = assertNotNull(controller.airSinceEpochMs.value)
+        repeat(3) {
+            server = Server.REJECTS
+            drop()
+            pass(2_000)
+            assertEquals(since, controller.airSinceEpochMs.value)
+            server = Server.UP
+            pass(10_000)
+            assertIs<StreamPhase.Live>(controller.phase.value)
+            assertEquals(since, controller.airSinceEpochMs.value)
+        }
+        controller.stop()
+        pass(100)
+        assertNull(controller.airSinceEpochMs.value)
     }
 
     @Test

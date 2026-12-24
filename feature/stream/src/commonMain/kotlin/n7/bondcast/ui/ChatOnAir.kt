@@ -35,7 +35,7 @@ internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWid
     }
     val messages by chat.messages.collectAsState()
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, top = 56.dp),
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, top = 66.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
         val beside = (maxWidth + 16.dp - goLiveWidth) / 2 - 16.dp - GAP

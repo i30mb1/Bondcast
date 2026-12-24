@@ -17,8 +17,9 @@ import kotlin.test.assertTrue
 class LinkWatchTest {
 
     private var confirmed: Long? = null
+    private var videoKbps: Int? = null
 
-    private fun TestScope.watch() = LinkWatch(phase, links, load = { false }, { confirmed }, backgroundScope, testTimeSource)
+    private fun TestScope.watch() = LinkWatch(phase, links, load = { false }, { confirmed }, backgroundScope, testTimeSource, { videoKbps })
 
     private fun TestScope.pass(seconds: Int) {
         testScheduler.advanceTimeBy(seconds * 1_000L)
@@ -76,6 +77,25 @@ class LinkWatchTest {
         pass(1)
         assertEquals(LinkSignal.WARN, watch.signal.value)
         assertEquals(LinkHeadline.NO_NETWORK, watch.headline())
+    }
+
+    @Test
+    fun `сети пропали и полоска не показывает прежнюю картинку`() = runTest {
+        val watch = watch()
+        links.value = listOf(link(Transport.CELLULAR))
+        phase.value = StreamPhase.Live(0)
+        videoKbps = 6_000
+        pass(2)
+        assertEquals(ViewerPicture.GREAT, watch.picture.value)
+        // тоннель: соединение ещё числится живым, битрейт прежний
+        links.value = emptyList()
+        pass(1)
+        assertEquals(ViewerPicture.NONE, watch.picture.value)
+        // вышли, но картинка пока стоит, чтобы дошёл голос
+        links.value = listOf(link(Transport.CELLULAR))
+        videoKbps = 0
+        pass(3)
+        assertEquals(ViewerPicture.AWFUL, watch.picture.value)
     }
 
     @Test

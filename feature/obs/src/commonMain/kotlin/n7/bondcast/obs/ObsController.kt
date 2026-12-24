@@ -29,6 +29,7 @@ import n7.bondcast.home.HomeRoute
 import n7.bondcast.logging.Log
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.usesObs
+import n7.bondcast.settings.usesObsServer
 import kotlin.concurrent.Volatile
 import kotlin.math.min
 import kotlin.time.TimeSource
@@ -36,10 +37,13 @@ import kotlin.time.TimeSource
 /**
  * Пульт OBS: держит соединение, пока открыта панель, крутит реконнект с backoff
  * (как StreamController) и раздаёт состояние сцен/стрима/записи/статистики.
+ *
+ * Путей два: через свой сервер ([ObsServerSession], настраивать нечего) и напрямую по WebSocket ([ObsClient]) — для тех, у кого
+ * OBS отдельно от сервера.
  */
 public class ObsController(
     private val settingsRepository: SettingsRepository,
-    homeRoute: HomeRoute,
+    private val homeRoute: HomeRoute,
 ) {
     private val route = ObsRoute(homeRoute)
 
@@ -53,6 +57,12 @@ public class ObsController(
             // полумёртвый Wi-Fi всплывёт обрывом сокета, а не вечным ожиданием
             install(WebSockets) { pingIntervalMillis = 15_000 }
         }
+    }
+
+    private var serverHttpCreated = false
+    private val serverHttp by lazy {
+        serverHttpCreated = true
+        HttpClient { obsServerDefaults() }
     }
 
     private val _phase = MutableStateFlow<ObsPhase>(ObsPhase.Disconnected)
@@ -73,10 +83,16 @@ public class ObsController(
     private val _stats = MutableStateFlow<ObsStats?>(null)
     val stats: StateFlow<ObsStats?> = _stats.asStateFlow()
 
+    private val _notice = MutableStateFlow<ObsNotice?>(null)
+    val notice: StateFlow<ObsNotice?> = _notice.asStateFlow()
+
     private var sessionJob: Job? = null
 
     @Volatile
     private var client: ObsClient? = null
+
+    @Volatile
+    private var serverSession: ObsServerSession? = null
 
     /** Панель открыта — соединяемся, закрыта — отпускаем OBS. Идемпотентно. */
     fun setPanelVisible(visible: Boolean) {
@@ -92,20 +108,26 @@ public class ObsController(
     fun selectScene(name: String) {
         // оптимистично: событие CurrentProgramSceneChanged подтвердит или поправит
         _currentScene.value = name
-        send("SetCurrentProgramScene", buildJsonObject { put("sceneName", name) })
+        val server = serverSession ?: return send("SetCurrentProgramScene", buildJsonObject { put("sceneName", name) })
+        server.send(ObsCommand.Scene(name))
     }
 
     fun toggleStream() {
-        send(if (_streamStatus.value?.active == true) "StopStream" else "StartStream")
+        val on = _streamStatus.value?.active != true
+        val server = serverSession ?: return send(if (on) "StartStream" else "StopStream")
+        server.send(ObsCommand.Stream(on))
     }
 
     fun toggleRecord() {
-        send(if (_recordStatus.value?.active == true) "StopRecord" else "StartRecord")
+        val on = _recordStatus.value?.active != true
+        val server = serverSession ?: return send(if (on) "StartRecord" else "StopRecord")
+        server.send(ObsCommand.Record(on))
     }
 
     fun close() {
         scope.cancel()
         if (httpCreated) http.close()
+        if (serverHttpCreated) serverHttp.close()
     }
 
     private fun send(type: String, data: JsonObject? = null) {
@@ -122,6 +144,10 @@ public class ObsController(
             while (currentCoroutineContext().isActive) {
                 val settings = settingsRepository.settings.first()
                 setPhase(ObsPhase.Connecting)
+                if (settings.usesObsServer) {
+                    runThroughServer()
+                    continue
+                }
                 val host = if (settings.usesObs) route.hostFor(settings) else ""
                 if (host.isBlank()) {
                     setPhase(ObsPhase.Disconnected)
@@ -178,6 +204,30 @@ public class ObsController(
                 resetData()
                 setPhase(ObsPhase.Disconnected)
             }
+        }
+    }
+
+    private suspend fun runThroughServer() {
+        val session = ObsServerSession(
+            ObsServerWithLogging(ObsServerImpl(serverHttp)),
+            homeRoute,
+            settings = { settingsRepository.settings.first() },
+            show = { phase, picture ->
+                _scenes.value = picture?.scenes.orEmpty()
+                _currentScene.value = picture?.scene
+                _streamStatus.value = picture?.stream
+                _recordStatus.value = picture?.record
+                _stats.value = picture?.stats
+                if (_phase.value != phase) setPhase(phase)
+            },
+            tell = { _notice.value = it },
+        )
+        serverSession = session
+        try {
+            session.run()
+        } finally {
+            serverSession = null
+            resetData()
         }
     }
 
@@ -248,6 +298,7 @@ public class ObsController(
         _streamStatus.value = null
         _recordStatus.value = null
         _stats.value = null
+        _notice.value = null
     }
 
     private companion object {

@@ -101,9 +101,11 @@ internal class DemoGraph(val scene: DemoScene) {
                 StreamSettings(
                     streamName = "livestream",
                     bondingEnabled = scene.bonding,
-                    srtlaHost = if (scene.server) "203.0.113.7" else "",
+                    srtlaHost = scene.obsHost.ifEmpty { if (scene.server) "203.0.113.7" else "" },
+                    // пульт идёт через сервер: здесь он ненастоящий, поэтому и порт не 5000
+                    srtlaPort = if (scene.obsHost.isEmpty()) 5000 else 45_455,
                     host = if (scene.server) "203.0.113.7" else "",
-                    homeHost = if (scene.server) "192.168.1.10" else "",
+                    homeHost = if (scene.server && scene.obsHost.isEmpty()) "192.168.1.10" else "",
                     telemetryEnabled = true,
                     telemetryPassword = if (scene.server) "demo" else "",
                     expertMode = scene.expert,
@@ -112,13 +114,11 @@ internal class DemoGraph(val scene: DemoScene) {
                     onboardingCompleted = true,
                     chatEnabled = scene.chatPerSecond >= 0,
                     chatShowNicknames = scene.nicknames,
+                    chatChannel = scene.channel,
+                    chatOtherChannel = scene.channel,
                     stepsOverlayEnabled = scene.steps >= 0,
                     stepsOverlayX = scene.stepsX,
                     stepsOverlayY = scene.stepsY,
-                    obsEnabled = scene.obsHost.isNotEmpty(),
-                    obsHost = scene.obsHost,
-                    // не 4455: на нём у разработчика обычно работает настоящий OBS
-                    obsPort = 45_455,
                     twitchDirectEnabled = scene.twitch,
                 ),
             )

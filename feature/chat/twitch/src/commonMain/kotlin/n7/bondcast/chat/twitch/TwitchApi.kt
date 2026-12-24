@@ -96,12 +96,14 @@ internal class TwitchApi(
         return data.objects().first().optString("stream_key").ifBlank { null }
     }
 
-    /** id+login пользователя. login == null — сам залогиненный пользователь. */
+    /** id+login пользователя. login == null — сам залогиненный пользователь. null — такого нет, а сбой Twitch — исключение. */
     suspend fun getUser(accessToken: String, login: String?): Pair<String, String>? {
         val (code, text) = helixGet(HELIX_USERS, accessToken) {
             if (!login.isNullOrBlank()) parameter("login", login)
         }
-        if (code != 200) return null
+        // 400 — такого имени и быть не может: пробел, кириллица
+        if (code == 400) return null
+        if (code != 200) throw IOException("Twitch не назвал канал: $code")
         val data = parseObject(text).optArray("data") ?: return null
         if (data.isEmpty()) return null
         val user = data.objects().first()

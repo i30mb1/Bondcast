@@ -46,6 +46,8 @@ public data class StreamSettings(
     /** Чат Twitch поверх экрана. channel пустой — свой канал залогиненного. */
     val chatEnabled: Boolean = false,
     val chatChannel: String = "",
+    /** Последний чужой канал: между своим чатом и чужим переключаются, не набирая имя заново. */
+    val chatOtherChannel: String = "",
     val chatShowNicknames: Boolean = true,
     val chatShowBadges: Boolean = true,
     /** Прятать сообщения-команды ботов (начинаются с «!»). */

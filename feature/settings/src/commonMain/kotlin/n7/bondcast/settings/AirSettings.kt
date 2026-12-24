@@ -43,11 +43,6 @@ public val StreamSettings.hardLimitKbps: Int?
 public val StreamSettings.resolutionByApp: Boolean
     get() = width == Auto.width && height == Auto.height
 
-/** У «Эксперта» свои числа картинки или задержки, и новичку о них стоит напомнить. */
-public val StreamSettings.hasExpertNumbers: Boolean
-    get() = hasOwnBitrate || width != Auto.width || height != Auto.height || fps != Auto.fps || abrEnabled != Auto.abrEnabled ||
-        minVideoBitrateKbps != Auto.minVideoBitrateKbps || latencyMs != Auto.latencyMs
-
 /**
  * С какими настройками показывать чат. У новичка в окне «Чат» есть только вход, канал и размер: выключенные «Экспертом» ники
  * вернуть ему было бы негде. Сохранённое, как и в [forAir], не меняется.

@@ -8,16 +8,16 @@ import kotlin.test.assertTrue
 class LinkSummaryTest {
 
     @Test
-    fun `общая скорость равна сумме написанного в строках`() {
+    fun `доли сетей складываются ровно в сто`() {
         val summary = linkSummary(
             links = listOf(link(Transport.WIFI).copy(sendRateKbps = 4_060), link(Transport.CELLULAR).copy(sendRateKbps = 1_060)),
             states = mapOf(Transport.WIFI to NetworkState.WORKS, Transport.CELLULAR to NetworkState.WORKS),
             traffic = emptyMap(),
         )
         assertEquals(listOf(41, 11), summary.rows.map { it.tenths })
-        assertEquals(52, summary.tenths)
         assertEquals(2, summary.carrying)
-        assertEquals(1f, summary.rows.map { it.share }.sum(), 0.001f)
+        // 78,8 и 21,2: остаток округления достаётся самой быстрой
+        assertEquals(listOf(79, 21), summary.rows.map { it.percent })
     }
 
     @Test
@@ -28,7 +28,7 @@ class LinkSummaryTest {
             traffic = mapOf(Transport.WIFI to 10L),
         )
         assertEquals(15, summary.rows.single().tenths)
-        assertEquals(1f, summary.rows.single().share)
+        assertEquals(100, summary.rows.single().percent)
     }
 
     @Test

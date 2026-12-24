@@ -10,16 +10,13 @@ internal data class NetworkRow(
     val state: NetworkState?,
     /** Десятые доли Мбит/с. */
     val tenths: Int,
-    /** Какую часть эфира несёт сейчас, 0..1. */
-    val share: Float,
+    /** Сколько процентов эфира несёт сейчас. */
+    val percent: Int,
     val bytes: Long,
 )
 
 /** Что показать в окне «Связь». */
 internal data class LinkSummary(val rows: List<NetworkRow>) {
-
-    /** Сумма того, что написано в строках, а не отдельный замер: иначе человек сложит сам, и у него не сойдётся. */
-    val tenths: Int get() = rows.sumOf { it.tenths }
 
     /** Сколько сетей несёт эфир прямо сейчас. */
     val carrying: Int get() = rows.count { it.tenths > 0 }
@@ -37,13 +34,21 @@ internal fun linkSummary(
         // запасная и молчащая сеть шлёт только служебное: эфира в этом нет, и скоростью это не назвать
         if (states[network] != NetworkState.WORKS) 0 else (links.filter { it.transport == network }.sumOf { it.sendRateKbps } + 50) / 100
     }
-    val total = speeds.values.sum().coerceAtLeast(1)
+    val percents = percents(speeds)
     return LinkSummary(
         NETWORK_ORDER.mapNotNull { network ->
             val bytes = traffic[network] ?: 0
             if (network !in states && bytes == 0L) return@mapNotNull null
-            val speed = speeds.getValue(network)
-            NetworkRow(network, states[network], speed, speed.toFloat() / total, bytes)
+            NetworkRow(network, states[network], speeds.getValue(network), percents.getValue(network), bytes)
         },
     )
+}
+
+/** Доли в процентах. Остаток округления — самой быстрой: иначе человек сложит сам, и у него не выйдет сто. */
+private fun percents(speeds: Map<Transport, Int>): Map<Transport, Int> {
+    val total = speeds.values.sum()
+    if (total == 0) return speeds.mapValues { 0 }
+    val whole = speeds.mapValues { (_, speed) -> speed * 100 / total }
+    val fastest = speeds.maxBy { it.value }.key
+    return whole + (fastest to whole.getValue(fastest) + 100 - whole.values.sum())
 }

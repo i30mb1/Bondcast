@@ -7,7 +7,7 @@ import n7.bondcast.steps.StepsBadge
 internal class DemoScene(intent: Intent) {
     /**
      * idle, live, spare, cafe, cell, wifi, lost, reconnect, joining, joined, tunnel (обе сети пропали, обрыв ещё не замечен), silent
-     * (сервер молчит), never (эфир ни разу не вышел).
+     * (сервер молчит), never (эфир ни разу не вышел), weak (сеть не успевает, картинка мутная).
      */
     val name: String = intent.getStringExtra("scene") ?: "live"
     val expert: Boolean = intent.getBooleanExtra("expert", false)
@@ -41,6 +41,9 @@ internal class DemoScene(intent: Intent) {
     /** Ники в чате выключены ещё «Экспертом». */
     val nicknames: Boolean = intent.getBooleanExtra("nicknames", true)
     val viewers: Int = intent.getIntExtra("viewers", 25)
+
+    /** Чужой канал, чей чат показан; пусто — свой. */
+    val channel: String = intent.getStringExtra("channel").orEmpty()
 
     /** Считать перерисовки каждой функции и писать их в журнал раз в минуту. */
     val trace: Boolean = intent.getBooleanExtra("trace", false)

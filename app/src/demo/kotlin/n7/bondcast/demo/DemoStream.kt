@@ -115,7 +115,7 @@ internal class DemoEngine(private val scene: DemoScene) : StreamEngine {
             pktLossTotal = losses,
             pktRetransTotal = losses,
             pktDropTotal = 0,
-            sndBufferMs = 80,
+            sndBufferMs = if (scene.name == "weak") 700 else 80,
             bandwidthKbps = 9_300,
             confirmedBytesTotal = ms * 620,
             encoderLagMs = 12,

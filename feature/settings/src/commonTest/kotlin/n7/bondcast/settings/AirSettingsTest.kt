@@ -103,17 +103,6 @@ class AirSettingsTest {
     }
 
     @Test
-    fun `про числа эксперта напоминаем только если они есть`() {
-        assertFalse(StreamSettings().hasExpertNumbers)
-        assertFalse(StreamSettings(host = "203.0.113.7", bondingEnabled = true, telemetryPassword = "p").hasExpertNumbers)
-        assertFalse(StreamSettings(twitchDirectEnabled = true).hasExpertNumbers)
-        assertTrue(StreamSettings(bitrateChosen = true).hasExpertNumbers)
-        assertTrue(StreamSettings(videoBitrateKbps = 8_000).hasExpertNumbers)
-        assertTrue(StreamSettings(latencyMs = 2_000).hasExpertNumbers)
-        assertTrue(tuned.copy(expertMode = false).hasExpertNumbers)
-    }
-
-    @Test
     fun `размер кадра решает приложение пока эксперт его не выбрал`() {
         assertTrue(StreamSettings().forAir().resolutionByApp)
         assertTrue(StreamSettings(expertMode = true).forAir().resolutionByApp)

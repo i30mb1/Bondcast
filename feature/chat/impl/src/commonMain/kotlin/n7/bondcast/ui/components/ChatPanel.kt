@@ -40,7 +40,6 @@ import n7.bondcast.settings.StreamSettings
 import n7.bondcast.ui.fullScreenDialogProperties
 import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
-import n7.bondcast.ui.street.StreetRowLabel
 import n7.bondcast.ui.street.StreetShape
 import n7.bondcast.ui.street.StreetStepperRow
 import n7.bondcast.ui.street.StreetSwitchRow
@@ -50,7 +49,7 @@ import n7.bondcast.ui.street.streetLabel
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Чат: меняется сразу, прямо в эфире. Новичку — вход, показывать ли, чей и какого размера; остальное эксперту.
+ * Чат: меняется сразу, прямо в эфире. Новичку — вход, чей чат, показывать ли и какого размера; остальное эксперту.
  *
  * Пишет в [StreamSettings] через [onUpdate]. Ввод канала — окошком над клавиатурой.
  */
@@ -60,6 +59,8 @@ public fun ChatPanel(
     onUpdate: (StreamSettings) -> Unit,
     twitchStatus: String,
     twitchLoggedIn: Boolean,
+    /** Twitch не знает выбранного канала: в имени опечатка. */
+    channelUnknown: Boolean,
     onTwitchLogin: () -> Unit,
     onTwitchLogout: () -> Unit,
     onClose: () -> Unit,
@@ -69,16 +70,11 @@ public fun ChatPanel(
 
     StreetPanelScaffold(title = stringResource(Res.string.chat_panel_title), onClose = onClose, modifier = modifier) {
         Text(text = twitchStatus, color = DiscordColors.textSecondary, style = streetBody)
-        if (!twitchLoggedIn) {
-            StreetChip(
-                text = stringResource(Res.string.chat_panel_twitch_login_button),
-                selected = true,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onTwitchLogin,
-            )
+        ChatSourceRow(settings, onUpdate, twitchLoggedIn, onTwitchLogin, onType = { channelDialog = true })
+        if (channelUnknown) {
+            Text(stringResource(Res.string.chat_panel_channel_unknown, settings.chatChannel), color = DiscordColors.yellow, style = streetBody)
         }
         StreetSwitchRow(stringResource(Res.string.chat_panel_show_chat_label), settings.chatEnabled, { onUpdate(settings.copy(chatEnabled = it)) })
-        ChannelRow(settings.chatChannel) { channelDialog = true }
         StreetStepperRow(
             label = stringResource(Res.string.chat_panel_font_size_label),
             value = settings.chatFontSizeSp.toString(),
@@ -100,9 +96,9 @@ public fun ChatPanel(
 
     if (channelDialog) {
         ChannelDialog(
-            initial = settings.chatChannel,
+            initial = settings.chatOtherChannel,
             onConfirm = {
-                onUpdate(settings.copy(chatChannel = it))
+                onUpdate(settings.withOtherChat(it))
                 channelDialog = false
             },
             onDismiss = { channelDialog = false },
@@ -129,25 +125,6 @@ private fun ExpertRows(settings: StreamSettings, onUpdate: (StreamSettings) -> U
     )
     StreetSwitchRow(stringResource(Res.string.chat_panel_fade_top_label), settings.chatFadeTopEnabled, { onUpdate(settings.copy(chatFadeTopEnabled = it)) })
     StreetSwitchRow(stringResource(Res.string.chat_panel_auto_erase_label), settings.chatAutoEraseEnabled, { onUpdate(settings.copy(chatAutoEraseEnabled = it)) })
-}
-
-@Composable
-private fun ChannelRow(channel: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .streetClickable(StreetShape, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        StreetRowLabel(stringResource(Res.string.chat_panel_channel_label), Modifier.weight(1f))
-        Text(
-            text = channel.ifBlank { stringResource(Res.string.chat_panel_channel_own_label) },
-            color = DiscordColors.textSecondary,
-            style = streetBody,
-        )
-    }
 }
 
 // компактное окошко ввода: одна строка «Канал» + поле, поднято над клавиатурой (imePadding)
