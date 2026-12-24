@@ -43,6 +43,29 @@ class LinkSummaryTest {
     }
 
     @Test
+    fun `полосу делят только сети с эфиром`() {
+        val rows = listOf(row(Transport.WIFI, NetworkState.SILENT, 0), row(Transport.CELLULAR, NetworkState.WORKS, 100))
+        assertEquals(mapOf(Transport.CELLULAR to 100), networkShares(rows, onAir = true))
+    }
+
+    @Test
+    fun `делить ещё нечего и полоса поровну`() {
+        val rows = listOf(row(Transport.WIFI, NetworkState.WORKS, 0), row(Transport.CELLULAR, NetworkState.WORKS, 0))
+        assertEquals(mapOf(Transport.WIFI to 50, Transport.CELLULAR to 50), networkShares(rows, onAir = true))
+        assertEquals(emptyMap(), networkShares(emptyList(), onAir = true))
+    }
+
+    @Test
+    fun `после эфира полоса по унесённому и на многих гигабайтах`() {
+        val rows = listOf(row(Transport.WIFI, null, 0, 60_000_000_000L), row(Transport.CELLULAR, null, 0, 20_000_000_000L))
+        assertEquals(mapOf(Transport.WIFI to 75, Transport.CELLULAR to 25), networkShares(rows, onAir = false))
+        assertEquals(emptyMap(), networkShares(listOf(row(Transport.WIFI, null, 0)), onAir = false))
+    }
+
+    private fun row(network: Transport, state: NetworkState?, percent: Int, bytes: Long = 0) =
+        NetworkRow(network, state, tenths = percent, percent = percent, bytes = bytes)
+
+    @Test
     fun `ушедшая сеть остаётся со своим итогом`() {
         val summary = linkSummary(
             links = listOf(link(Transport.CELLULAR)),

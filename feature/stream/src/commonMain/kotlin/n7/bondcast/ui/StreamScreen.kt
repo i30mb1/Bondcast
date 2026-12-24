@@ -48,7 +48,6 @@ import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.forAir
 import n7.bondcast.settings.forChat
 import n7.bondcast.settings.missingDestination
-import n7.bondcast.settings.usesBonding
 import n7.bondcast.settings.usesObs
 import n7.bondcast.steps.StepsCounter
 import n7.bondcast.steps.StepsOverlay
@@ -194,7 +193,7 @@ public fun StreamScreen(
             RailButton(stringResource(Res.string.rail_settings), active = false, onClick = onOpenSettings, enabled = !onAir) { GearIcon(color = it) }
         }
 
-        PanelSlot(panels, Panel.LINK) { LinkPanel(controller, linkWatch, serverTrouble, settings.qrAddsNetwork, expert, panels::close) }
+        PanelSlot(panels, Panel.LINK) { LinkPanel(controller, linkWatch, serverTrouble, expert, panels::close) }
         PanelSlot(panels, Panel.HEAT) { HeatPanelHost(heat, mitigations, expert, panels) }
         PanelSlot(panels, Panel.CAMERA) { CameraPanelHost(controller, cameraHost, tuning, mitigations, expert, panels::close) }
         PanelSlot(panels, Panel.OBS) { ObsPanelHost(obsController, expert, panels::close) }
@@ -320,9 +319,6 @@ private fun LinkRailButton(watch: LinkWatch, panels: PanelManager) {
         },
     ) { LinkIcon(color = it, bars = signal.bars) }
 }
-
-/** Свой сервер без бондинга: вторую сеть добавит код из его панели. С Twitch напрямую сеть всегда одна. */
-private val StreamSettings?.qrAddsNetwork: Boolean get() = this != null && !usesBonding && !twitchDirectEnabled
 
 /** Соотношение кадра эфира, пока настройки не загрузились. */
 private const val DEFAULT_ASPECT = 16f / 9f

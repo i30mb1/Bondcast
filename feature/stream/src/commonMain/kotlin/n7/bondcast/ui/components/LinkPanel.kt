@@ -1,13 +1,10 @@
 package n7.bondcast.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,11 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
@@ -27,29 +20,25 @@ import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.stream.LinkHeadline
 import n7.bondcast.stream.LinkSummary
 import n7.bondcast.stream.LinkWatch
-import n7.bondcast.stream.NetworkRow
 import n7.bondcast.stream.NetworkState
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.ViewerPicture
-import n7.bondcast.stream.connected
 import n7.bondcast.stream.linkHeadline
 import n7.bondcast.stream.linkSummary
 import n7.bondcast.stream.onlyWifi
-import n7.bondcast.ui.NetworkIcon
 import n7.bondcast.ui.formatDecimal
-import n7.bondcast.ui.street.ChipShape
 import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.streetBody
 import n7.bondcast.ui.street.streetRow
 import n7.bondcast.ui.street.upper
 import n7.bondcast.ui.words
-import n7.srtla.scheduler.Transport
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Окно «Связь»: какую картинку видят зрители, не пора ли отойти и какие сети несут эфир.
+ * Окно «Связь»: какую картинку видят зрители и какие сети несут эфир. Советов тут нет (просьба владельца): всё говорят
+ * заголовок и цвет полоски.
  *
  * Числа собирает само раз в секунду и только пока открыто: закрытое окно не стоит ничего.
  */
@@ -58,8 +47,6 @@ internal fun LinkPanel(
     controller: StreamController,
     watch: LinkWatch,
     trouble: ServerTrouble?,
-    /** Сеть у эфира одна, но код из панели сервера добавит вторую. */
-    qrAddsNetwork: Boolean,
     expert: Boolean,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -81,7 +68,7 @@ internal fun LinkPanel(
     val headline = linkHeadline(phase, signal, reached, view.bonded, states, weak, onlyWifi(networks))
     StreetPanelScaffold(
         title = when (headline) {
-            LinkHeadline.IDLE -> stringResource(Res.string.link_title)
+            LinkHeadline.IDLE -> stringResource(if (reached) Res.string.link_title_after else Res.string.link_title)
             LinkHeadline.CONNECTING -> stringResource(Res.string.link_title_connecting)
             LinkHeadline.NO_CONNECTION -> stringResource(Res.string.link_title_no_connection)
             LinkHeadline.BROKEN -> stringResource(Res.string.link_title_broken)
@@ -99,22 +86,17 @@ internal fun LinkPanel(
     ) {
         when (headline) {
             LinkHeadline.IDLE -> Finished(view, reached)
-            LinkHeadline.CONNECTING -> Note(stringResource(Res.string.link_connecting))
-            // карточка с причиной лежит на кадре под этим же окном, и прочесть её там нельзя
-            LinkHeadline.NO_CONNECTION -> Reason(trouble, stringResource(Res.string.link_no_connection))
-            LinkHeadline.BROKEN -> Reason(trouble, stringResource(Res.string.link_broken))
-            LinkHeadline.NO_NETWORK -> Note(stringResource(Res.string.link_no_network))
-            LinkHeadline.SERVER_SILENT -> Note(stringResource(Res.string.link_server_silent))
+            LinkHeadline.CONNECTING -> Unit
+            // причина — одной строкой: что с ней делать, написано на карточке, она лежит на кадре под этим окном
+            LinkHeadline.NO_CONNECTION, LinkHeadline.BROKEN ->
+                Note(stringResource(trouble?.words?.first ?: Res.string.link_retrying))
+            LinkHeadline.NO_NETWORK, LinkHeadline.SERVER_SILENT -> Note(stringResource(Res.string.link_retrying))
             LinkHeadline.WEAK, LinkHeadline.NO_USE, LinkHeadline.ONLY_WIFI, LinkHeadline.GOOD -> {
                 picture?.let { Picture(it) }
-                if (headline == LinkHeadline.WEAK) Note(stringResource(Res.string.link_weak))
-                if (!view.bonded) OneNetwork(view.singleBytes)
-                if (headline == LinkHeadline.ONLY_WIFI) Note(stringResource(Res.string.notice_no_cellular))
+                if (!view.bonded && view.singleBytes > 0) Note(stringResource(Res.string.network_carried, bytes(view.singleBytes)))
             }
         }
-        if (qrAddsNetwork && rows.isEmpty() && reached) Note(stringResource(Res.string.link_add_network))
-        val held = states.any { it.connected }
-        if (rows.isNotEmpty()) Networks(rows, held, onAir = phase != StreamPhase.Idle, expert)
+        if (rows.isNotEmpty()) NetworksBar(rows, onAir = phase != StreamPhase.Idle, expert)
         if (expert) ExpertStats(controller)
     }
 }
@@ -143,102 +125,23 @@ private fun Picture(picture: ViewerPicture) {
     }
 }
 
-@Composable
-private fun OneNetwork(carried: Long) {
-    Note(stringResource(Res.string.link_one_network))
-    if (carried > 0) Note(stringResource(Res.string.network_carried, bytes(carried)))
-}
-
-/** Эфира нет: итог прошедшего, а до первого — что тут будет. */
+/** Эфира нет: итог прошедшего, а до первого — что тут будет. Сети по отдельности покажет полоса. */
 @Composable
 private fun Finished(view: LinkView, reached: Boolean) {
-    Note(
-        when {
-            view.summary.rows.isNotEmpty() -> stringResource(Res.string.link_after)
-            !reached -> stringResource(Res.string.link_idle)
-            view.singleBytes > 0 -> stringResource(Res.string.link_after_one, bytes(view.singleBytes))
-            else -> stringResource(Res.string.link_after_unknown)
-        },
-    )
-}
-
-@Composable
-private fun Reason(trouble: ServerTrouble?, unknown: String) {
-    if (trouble == null) {
-        Note(unknown)
-        return
-    }
-    val (title, text) = trouble.words
-    Text(stringResource(title), color = Color.White, style = streetBody, fontWeight = FontWeight.Bold)
-    Note(stringResource(text))
-}
-
-/** @param held эфир держит хотя бы одна сеть. Не держит никакая — виноват сервер, и советы про кафе под каждой сетью лишние. */
-@Composable
-private fun Networks(rows: List<NetworkRow>, held: Boolean, onAir: Boolean, expert: Boolean) {
-    Column(
-        Modifier.fillMaxWidth().background(DiscordColors.plate, ChipShape).padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        for (row in rows) NetworkLine(row, held, onAir, expert)
-    }
-}
-
-/** Одна сеть — одна строка: какую часть эфира она несёт. Мегабайты новичку — только мобильные: за них платят. */
-@Composable
-private fun NetworkLine(row: NetworkRow, held: Boolean, onAir: Boolean, expert: Boolean) {
-    val name = stringResource(row.network.words.name)
-    val carried = if (row.bytes == 0L || onAir && !expert && row.network != Transport.CELLULAR) null else bytes(row.bytes)
-    val status = when (row.state) {
-        NetworkState.WORKS -> stringResource(Res.string.network_percent, row.percent)
-        NetworkState.SPARE -> stringResource(Res.string.network_state_spare)
-        NetworkState.CONNECTING -> stringResource(Res.string.network_state_connecting)
-        NetworkState.SILENT -> stringResource(Res.string.network_state_silent)
-        null -> if (onAir) stringResource(Res.string.network_state_gone) else null
-    }
-    val speed = if (expert && row.state == NetworkState.WORKS) stringResource(Res.string.unit_mbps, formatDecimal(row.tenths / 10.0, 1)) else null
-    val why = if (row.state != NetworkState.SILENT || !held) {
-        null
-    } else {
-        stringResource(if (row.network == Transport.WIFI) Res.string.network_why_silent_wifi else Res.string.network_why_silent)
-    }
-    val color = when (row.state) {
-        NetworkState.WORKS -> Color.White
-        NetworkState.SILENT -> DiscordColors.yellow
-        else -> DiscordColors.textSecondary
-    }
-    val spoken = listOfNotNull(
-        name,
-        if (row.state == NetworkState.WORKS) stringResource(Res.string.network_percent_spoken, row.percent) else status,
-        speed,
-        carried,
-        why,
-    ).joinToString()
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clearAndSetSemantics { contentDescription = spoken },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        // при крупном шрифте состояние уходит под имя: вдвоём в строке они не помещаются
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.padding(end = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                NetworkIcon(row.network, if (row.state == NetworkState.SILENT) DiscordColors.yellow else Color.White, Modifier.size(18.dp))
-                Text(name, color = Color.White, style = streetBody, fontWeight = FontWeight.Bold)
-                if (carried != null && status != null) Note(carried)
-            }
-            // и скорость, и проценты в строку не влезут: эксперту нужнее скорость
-            Text(speed ?: status ?: carried.orEmpty(), color = color, style = streetBody, fontWeight = if (row.state == NetworkState.WORKS) FontWeight.Bold else null)
-        }
-        if (why != null) Note(why)
+    when {
+        !reached -> Note(stringResource(Res.string.link_idle))
+        view.summary.rows.isEmpty() && view.singleBytes > 0 -> Note(stringResource(Res.string.network_carried, bytes(view.singleBytes)))
     }
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, color = DiscordColors.textSecondary, style = streetBody)
 }
 
 /** Десятичные мегабайты — в них же считает трафик и сам телефон, и оператор. */
 @Composable
-private fun bytes(count: Long): String = when {
+internal fun bytes(count: Long): String = when {
     count < MB -> stringResource(Res.string.unit_mb_less)
     count < GB -> stringResource(Res.string.unit_mb, (count / MB).toInt())
     else -> stringResource(Res.string.unit_gb, formatDecimal(count.toDouble() / GB, 1))
