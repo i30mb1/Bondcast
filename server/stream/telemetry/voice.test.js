@@ -102,6 +102,13 @@ test('голоса нет — отвечаем сразу и пять секун
   assert.equal((await s.say({})).status, 200);
 });
 
+test('голос оборвал связь — он на месте, следующую фразу спрашиваем сразу', async (t) => {
+  const s = await setup(t, { answer: (asked, res) => res.destroy() });
+  assert.equal((await s.say({})).status, 503);
+  s.answer = wav;
+  assert.equal((await s.say({})).status, 200);
+});
+
 test('имени контейнера нет в сети — ждём меньше двух секунд', async (t) => {
   const s = await setup(t);
   const voice = createVoice({ url: 'http://voice-worker.invalid:8790/say' });

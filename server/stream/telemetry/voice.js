@@ -13,6 +13,7 @@ const WAIT_MS = 8 * 1000; // на всё вместе: голос до пяти 
 const ABSENT_MS = 5 * 1000; // не нашёлся — пять секунд не ищем
 const IDLE_MS = 15 * 1000;
 const LOOKUP_MS = 800;
+const NOT_FOUND = ['queryA', 'connect']; // не нашли имя или не соединились; оборвалось позже — контейнер на месте
 
 // Имени без контейнера Docker ищет пять секунд, и обычный поиск держал бы один из четырёх общих потоков Node — тех самых,
 // что пишут на диск данные эфира. Свой резолвер потоков не занимает (так же в panel/telemetry.js).
@@ -57,15 +58,13 @@ function createVoice({ url, waitMs = WAIT_MS, absentMs = ABSENT_MS, now = Date.n
     active += 1;
     const stop = new AbortController();
     const gone = () => stop.abort();
+    const failed = (e) => { if (NOT_FOUND.includes(e.syscall)) absentUntil = now() + absentMs; };
     const timer = setTimeout(gone, waitMs);
     res.on('close', gone); // телефон отвалился — место свободно
     res.setTimeout(IDLE_MS, () => res.destroy());
     try {
-      const from = await openJson(url, { name: raw.name, text: raw.text }, { signal: stop.signal, lookup, agent: false });
-      if (!from) {
-        if (!stop.signal.aborted) absentUntil = now() + absentMs;
-        return { status: 503 };
-      }
+      const from = await openJson(url, { name: raw.name, text: raw.text }, { signal: stop.signal, lookup, agent: false, failed });
+      if (!from) return { status: 503 };
       if (from.statusCode !== 200) {
         from.destroy();
         return { status: from.statusCode === 204 ? 204 : 503 };

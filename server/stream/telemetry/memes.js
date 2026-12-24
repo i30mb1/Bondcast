@@ -41,7 +41,8 @@ function parseRewards(raw) {
 const panelKey = (password, label = 'v1-panel-memes') => crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(label).digest('hex');
 
 // Просьба соседнему контейнеру: ответ потоком или null, если он молчит.
-function openJson(url, ask, { headers, ...options } = {}) {
+// null — не ответили; почему, узнаёт failed(ошибка).
+function openJson(url, ask, { headers, failed = () => {}, ...options } = {}) {
   return new Promise((resolve) => {
     const text = JSON.stringify(ask);
     const req = http.request(url, {
@@ -50,7 +51,7 @@ function openJson(url, ask, { headers, ...options } = {}) {
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), ...headers },
     }, resolve);
     req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(null));
+    req.on('error', (e) => { failed(e); resolve(null); });
     req.end(text);
   });
 }
