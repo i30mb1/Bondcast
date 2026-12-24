@@ -76,8 +76,12 @@ public class AndroidOverlayCanvas : OverlayCanvas {
         canvas.drawText(text, centerX, y, paint)
     }
 
-    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float): Unit =
+        drawPicture(picture, left, top, right, bottom, alpha = 1f)
+
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float, alpha: Float) {
         pictureBounds.set(left, top, right, bottom)
+        this.picture.alpha = (alpha * 255).toInt().coerceIn(0, 255)
         canvas.drawBitmap((picture as BitmapPicture).bitmap, null, pictureBounds, this.picture)
     }
 

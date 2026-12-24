@@ -9,6 +9,10 @@ import platform.CoreGraphics.CGContextClearRect
 import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextRef
 import platform.CoreGraphics.CGContextRelease
+import platform.CoreGraphics.CGContextRestoreGState
+import platform.CoreGraphics.CGContextSaveGState
+import platform.CoreGraphics.CGContextScaleCTM
+import platform.CoreGraphics.CGContextTranslateCTM
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGImageRef
 import platform.CoreGraphics.CGImageRelease
@@ -42,6 +46,18 @@ public class ImagePicture(override val width: Int, override val height: Int) : O
         val area = CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble())
         CGContextClearRect(memory.context, area)
         CGContextDrawImage(memory.context, area, from)
+        memory.image = CGBitmapContextCreateImage(memory.context)
+    }
+
+    /** Нарисовать заново. Холст — с нулём сверху слева, как у оверлеев. */
+    internal fun draw(block: (OverlayCanvas) -> Unit) {
+        memory.dropImage()
+        CGContextClearRect(memory.context, CGRectMake(0.0, 0.0, width.toDouble(), height.toDouble()))
+        CGContextSaveGState(memory.context)
+        CGContextTranslateCTM(memory.context, 0.0, height.toDouble())
+        CGContextScaleCTM(memory.context, 1.0, -1.0)
+        block(IosOverlayCanvas(memory.context))
+        CGContextRestoreGState(memory.context)
         memory.image = CGBitmapContextCreateImage(memory.context)
     }
 

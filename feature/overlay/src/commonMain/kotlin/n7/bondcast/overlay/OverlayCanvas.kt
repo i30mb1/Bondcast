@@ -50,7 +50,22 @@ public interface OverlayCanvas {
 
     /** Картинка целиком, растянутая в прямоугольник со сглаживанием. */
     public fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float)
+
+    /** То же, но полупрозрачно. @param alpha 0 — не видно, 1 — как есть. */
+    public fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float, alpha: Float): Unit =
+        drawPicture(picture, left, top, right, bottom)
 }
+
+/** Рисует картинку заранее, чтобы на каждом кадре эфира её оставалось только наложить. Зовите с одного потока. */
+public interface OverlayPainter {
+    /** Ширина строки — та же, что будет у [OverlayCanvas] в [paint]. */
+    public fun measureText(text: String, sizePx: Float, bold: Boolean): Float
+
+    /** Прозрачный холст, ноль сверху слева. */
+    public fun paint(width: Int, height: Int, draw: (OverlayCanvas) -> Unit): OverlayPicture
+}
+
+public expect fun overlayPainter(): OverlayPainter
 
 /** Готовая к рисованию картинка своей платформы: Android — `BitmapPicture`, iOS — `ImagePicture`. */
 public interface OverlayPicture {

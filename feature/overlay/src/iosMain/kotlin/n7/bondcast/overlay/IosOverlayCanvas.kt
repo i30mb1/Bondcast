@@ -16,6 +16,7 @@ import platform.CoreGraphics.CGContextRestoreGState
 import platform.CoreGraphics.CGContextRotateCTM
 import platform.CoreGraphics.CGContextSaveGState
 import platform.CoreGraphics.CGContextScaleCTM
+import platform.CoreGraphics.CGContextSetAlpha
 import platform.CoreGraphics.CGContextSetInterpolationQuality
 import platform.CoreGraphics.CGContextSetLineWidth
 import platform.CoreGraphics.CGContextSetRGBFillColor
@@ -110,8 +111,7 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         CGContextFillEllipseInRect(context, rect(left, top, right, bottom))
     }
 
-    override fun measureText(text: String, sizePx: Float, bold: Boolean): Float =
-        NSString.create(string = text).sizeWithAttributes(attributes(sizePx, bold, WHITE)).useContents { width.toFloat() }
+    override fun measureText(text: String, sizePx: Float, bold: Boolean): Float = textWidth(text, sizePx, bold)
 
     override fun inkVerticalBounds(text: String, sizePx: Float, bold: Boolean): InkBounds {
         // CoreText отдаёт чернильную рамку от базовой линии с осью Y вверх; у Android верх отрицательный
@@ -138,10 +138,14 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         UIGraphicsPopContext()
     }
 
-    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float): Unit =
+        drawPicture(picture, left, top, right, bottom, alpha = 1f)
+
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float, alpha: Float) {
         val image = (picture as ImagePicture).image ?: return
         CGContextSaveGState(context)
         CGContextSetInterpolationQuality(context, kCGInterpolationMedium)
+        CGContextSetAlpha(context, alpha.toDouble())
         // у CGContextDrawImage ось Y смотрит вверх, а холст перевёрнут — без этого картинка легла бы вверх ногами
         CGContextTranslateCTM(context, left.toDouble(), bottom.toDouble())
         CGContextScaleCTM(context, 1.0, -1.0)
@@ -161,19 +165,24 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         CGContextSetRGBFillColor(context, red(color), green(color), blue(color), alpha(color))
     }
 
-    private fun attributes(sizePx: Float, bold: Boolean, color: Int): Map<Any?, Any?> = mapOf(
-        NSFontAttributeName to font(sizePx, bold),
-        NSForegroundColorAttributeName to UIColor(red = red(color), green = green(color), blue = blue(color), alpha = alpha(color)),
-    )
-
-    private fun font(sizePx: Float, bold: Boolean): UIFont =
-        if (bold) UIFont.boldSystemFontOfSize(sizePx.toDouble()) else UIFont.systemFontOfSize(sizePx.toDouble())
-
     private fun rect(left: Float, top: Float, right: Float, bottom: Float) =
         CGRectMake(left.toDouble(), top.toDouble(), (right - left).toDouble(), (bottom - top).toDouble())
-
-    private fun alpha(color: Int) = (color ushr 24 and 0xFF) / 255.0
-    private fun red(color: Int) = (color shr 16 and 0xFF) / 255.0
-    private fun green(color: Int) = (color shr 8 and 0xFF) / 255.0
-    private fun blue(color: Int) = (color and 0xFF) / 255.0
 }
+
+/** Холст для этого не нужен: ширину спрашивают ещё до того, как известен его размер. */
+@OptIn(ExperimentalForeignApi::class)
+internal fun textWidth(text: String, sizePx: Float, bold: Boolean): Float =
+    NSString.create(string = text).sizeWithAttributes(attributes(sizePx, bold, WHITE)).useContents { width.toFloat() }
+
+private fun attributes(sizePx: Float, bold: Boolean, color: Int): Map<Any?, Any?> = mapOf(
+    NSFontAttributeName to font(sizePx, bold),
+    NSForegroundColorAttributeName to UIColor(red = red(color), green = green(color), blue = blue(color), alpha = alpha(color)),
+)
+
+private fun font(sizePx: Float, bold: Boolean): UIFont =
+    if (bold) UIFont.boldSystemFontOfSize(sizePx.toDouble()) else UIFont.systemFontOfSize(sizePx.toDouble())
+
+private fun alpha(color: Int) = (color ushr 24 and 0xFF) / 255.0
+private fun red(color: Int) = (color shr 16 and 0xFF) / 255.0
+private fun green(color: Int) = (color shr 8 and 0xFF) / 255.0
+private fun blue(color: Int) = (color and 0xFF) / 255.0

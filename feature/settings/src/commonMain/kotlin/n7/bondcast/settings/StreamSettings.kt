@@ -72,10 +72,12 @@ public data class StreamSettings(
     val stepsBaseline: Int = 0,
     /** Мемы за баллы канала Twitch. */
     val memesEnabled: Boolean = true,
-    /** Громкость мемов из динамика, 0..1. */
+    /** Громкость мемов и донатов из динамика, 0..1. */
     val memesVolume: Float = 1f,
     /** Где в кадре показывать мемы: одно место на все. */
     val memesPlace: MemePlace = MemePlace(),
+    /** Показывать донаты в эфире. Выключены — копятся в списке. */
+    val donationsEnabled: Boolean = true,
     val onboardingCompleted: Boolean = false,
     /** Переключатель «Новичок/Эксперт» в настройках — показывать ли продвинутые поля. */
     val expertMode: Boolean = false,

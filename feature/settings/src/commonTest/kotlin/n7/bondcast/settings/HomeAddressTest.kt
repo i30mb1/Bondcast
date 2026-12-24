@@ -94,6 +94,14 @@ class HomeAddressTest {
     }
 
     @Test
+    fun `донаты выключаются отдельно от мемов`() = runTest {
+        repository.save(both.copy(donationsEnabled = false))
+        assertEquals(false to true, saved().let { it.donationsEnabled to it.memesEnabled })
+        repository.save(both.copy(memesEnabled = false))
+        assertEquals(true to false, saved().let { it.donationsEnabled to it.memesEnabled })
+    }
+
+    @Test
     fun `место мемов запоминается`() = runTest {
         assertEquals(MemePlace(), saved().memesPlace)
         repository.save(both.copy(memesPlace = MemePlace(1f, 0.25f, 0.3f)))
