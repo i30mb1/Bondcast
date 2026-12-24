@@ -265,8 +265,9 @@ class DonationDeskTest {
         repeat(30) { give(it.toLong()) }
         after(600_000)
         assertEquals(emptyList(), log)
-        assertEquals(30, state.waiting)
+        assertEquals(0, state.waiting)
         air(AirState.WAITING)
+        assertEquals(30, state.waiting)
         air(AirState.LIVE)
         after(30 * 5_300)
         assertEquals(30, marks.values.count { it == S })
@@ -484,6 +485,75 @@ class DonationDeskTest {
         after(10_000)
         assertEquals(mapOf(1L to S), marks)
         assertEquals(2, log.size)
+    }
+
+    @Test
+    fun `эфира нет а приложение открыто - донат играет сразу и ещё раз зрителю`() = deskTest(AirState.OFF) {
+        desk.onScreen(true)
+        after(0)
+        give(1)
+        after(500)
+        assertEquals("Лена", onFrame().first())
+        after(60_000)
+        assertEquals(listOf("звук@0"), log)
+        assertEquals(mapOf(1L to N), marks)
+        air(AirState.LIVE)
+        after(6_000)
+        assertEquals(2, log.size)
+        assertEquals(mapOf(1L to S), marks)
+        after(60_000)
+        assertEquals(2, log.size)
+    }
+
+    @Test
+    fun `эфира нет - ждущего можно послушать и он всё равно дождётся зрителя`() = deskTest(AirState.OFF) {
+        give(1)
+        give(2)
+        after(10_000)
+        assertEquals(emptyList(), log)
+        desk.replay(2)
+        after(10_000)
+        assertEquals(listOf("звук@10000"), log)
+        air(AirState.LIVE)
+        after(12_000)
+        assertEquals(3, log.size)
+        assertEquals(mapOf(1L to S, 2L to S), marks)
+    }
+
+    @Test
+    fun `эфир начался посреди показа стримеру - зритель увидит донат целиком`() = deskTest(AirState.OFF) {
+        desk.onScreen(true)
+        give(1)
+        after(4_000)
+        air(AirState.LIVE)
+        after(10_000)
+        assertEquals(2, log.size)
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
+    fun `пропущенный вне эфира в эфир не лезет`() = deskTest(AirState.OFF) {
+        desk.onScreen(true)
+        give(1)
+        after(1_000)
+        desk.skip()
+        air(AirState.LIVE)
+        after(10_000)
+        assertEquals(1, log.size)
+    }
+
+    @Test
+    fun `пришедшие без нас и при свёрнутом приложении вне эфира молчат`() = deskTest(AirState.OFF) {
+        desk.onScreen(true)
+        after(0)
+        alerts.donations.tryEmit(Donation(1, "Лена", "", 500.0, "RUB", isLate = true))
+        after(0)
+        desk.onScreen(false)
+        after(0)
+        give(2)
+        after(20_000)
+        assertEquals(emptyList(), log)
+        assertEquals(mapOf(1L to N, 2L to N), marks)
     }
 
     @Test

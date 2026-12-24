@@ -58,12 +58,16 @@ public class DonationsPart(internal val desk: DonationDesk, internal val panel: 
     internal val isAvailable = desk.state.value.isAvailable
 }
 
-/** Звать, пока приложение открыто, на любом экране: без эфира панель видит донаты через открытое приложение. */
+/** Звать, пока приложение открыто, на любом экране: без эфира донаты играют и панель их видит, только пока на него смотрят. */
 @Composable
-public fun ShowDonationsToPanel(donations: DonationsPart) {
+public fun DonationsOnScreen(donations: DonationsPart) {
     LifecycleStartEffect(donations) {
+        donations.desk.onScreen(true)
         donations.panel?.onScreen(true)
-        onStopOrDispose { donations.panel?.onScreen(false) }
+        onStopOrDispose {
+            donations.desk.onScreen(false)
+            donations.panel?.onScreen(false)
+        }
     }
 }
 

@@ -37,6 +37,7 @@ class DonationsPanelTest {
         val done = ArrayList<String>()
 
         override fun start() = Unit
+        override fun onScreen(on: Boolean) = Unit
         override fun replay(id: Long) {
             done += "replay $id"
             state.update { it.copy(playing = lena) }

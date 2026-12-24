@@ -24,6 +24,7 @@ PORT = 8790
 MAX_BODY = 8_192
 WAIT_S = 5  # очередь длиннее телефону не нужна: он уже прочёл сам
 RETRY_S = 300  # память видеокарты чаще всего занята игрой: закроют — голос вернётся сам
+WARM_S = 300  # после часа простоя первая фраза шла 2,7 с вместо 0,7: читаем иногда про себя
 
 log = logging.getLogger('voice')
 
@@ -35,19 +36,28 @@ class Voice:
         self._engine = None
         self.failed = ''
         self._one = threading.Lock()
+        self._used = 0.0
 
     @property
     def ready(self) -> bool:
         return self._engine is not None
 
     def start(self) -> None:
-        threading.Thread(target=self._start, daemon=True).start()
+        threading.Thread(target=self._live, daemon=True).start()
+
+    def _live(self) -> None:
+        self._start()
+        while True:
+            time.sleep(max(0.0, self._used + WARM_S - time.monotonic()))
+            self._warm()
 
     def _start(self) -> None:
         while self._engine is None:
             begin = time.monotonic()
             try:
-                self._engine = self._load()
+                engine = self._load()
+                self._used = time.monotonic()
+                self._engine = engine
                 self.failed = ''
                 log.info('голос готов за %.0f с', time.monotonic() - begin)
                 return
@@ -75,7 +85,15 @@ class Voice:
                 self._check(engine)
             raise
         finally:
+            self._used = time.monotonic()
             self._one.release()
+
+    def _warm(self) -> None:
+        with self._one:
+            # пока ждали, могли прочесть настоящую
+            if time.monotonic() - self._used >= WARM_S:
+                self._check(self._engine)
+                self._used = time.monotonic()
 
     def _check(self, engine) -> None:
         """Виновата фраза или сломался сам голос? После сброса видеодрайвера он в этом процессе уже не оживёт: выходим, Docker поднимет заново."""

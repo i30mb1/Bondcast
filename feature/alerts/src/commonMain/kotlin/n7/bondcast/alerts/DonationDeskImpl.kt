@@ -38,6 +38,8 @@ internal class DonationDeskImpl(
     private val known = MutableStateFlow(StreamSettings())
     private val queue = queue(known)
 
+    private var isOnScreen = false
+
     private val loading = scope.launch(start = CoroutineStart.LAZY) {
         list.load(files.load())
         settings.first().let(::changed)
@@ -50,7 +52,8 @@ internal class DonationDeskImpl(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             alerts.donations.collect { donation ->
                 loading.join()
-                list.add(donation, queue::isBusy)?.let { queue.add(it.clean) }
+                // пропущенные приходят разом: вне эфира они остаются в списке
+                list.add(donation, queue::isBusy)?.let { queue.add(it.clean, isOnScreen && !donation.isLate) }
             }
         }
         scope.launch {
@@ -61,6 +64,8 @@ internal class DonationDeskImpl(
         }
         alerts.start()
     }
+
+    override fun onScreen(on: Boolean) = act { isOnScreen = on }
 
     override fun replay(id: Long) = act { list[id]?.let { queue.replay(it.clean) } }
 
