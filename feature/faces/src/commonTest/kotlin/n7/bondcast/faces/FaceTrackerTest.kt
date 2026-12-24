@@ -81,6 +81,37 @@ class FaceTrackerTest {
     }
 
     @Test
+    fun held_frame_of_a_still_face_does_not_tremble() {
+        val random = Random(1)
+        var raw = 0f
+        var smooth = 0f
+        var lastRaw = 500f
+        var lastSmooth = 500f
+        for (i in 0..100) {
+            val x = 500f + random.nextFloat() - .5f
+            tracker.update(listOf(head(x, 400f, 100f)), ms(i * 33))
+            if (i < 2) continue
+            val shown = tracker.at(ms(i * 33 - 33)).single().eyesX
+            raw += abs(x - lastRaw)
+            smooth += abs(shown - lastSmooth)
+            lastRaw = x
+            lastSmooth = shown
+        }
+        assertTrue(smooth < raw * .6f, "дрожь: было $raw, стало $smooth")
+    }
+
+    @Test
+    fun held_frame_does_not_trail_behind_a_turn() {
+        fun truth(i: Int) = 500f + 60f * minOf(i % 20, 20 - i % 20)
+        for (i in 0..60) {
+            tracker.update(listOf(head(truth(i), 400f, 100f)), ms(i * 33))
+            if (i < 3) continue
+            val shown = tracker.at(ms(i * 33 - 66)).single().eyesX
+            assertTrue(abs(shown - truth(i - 2)) < 1f, "кадр $i: ждали ${truth(i - 2)}, вышло $shown")
+        }
+    }
+
+    @Test
     fun face_is_not_shown_before_it_was_seen() {
         tracker.update(listOf(head(500f, 400f, 100f)), ms(100))
         assertEquals(0, tracker.at(ms(60)).size)

@@ -24,16 +24,16 @@ class FrameDelayTest {
         val steps = shown.zipWithNext { a, b -> b - a }
         assertTrue(steps.all { it in 0..2 }, "шаги $steps")
         assertTrue(steps.zipWithNext().none { (a, b) -> a != 1 && b != 1 }, "подряд $steps")
-        assertEquals(16, shown[19])
+        assertEquals(15, shown[19])
         assertEquals(39, shown.last())
     }
 
     @Test
-    fun holds_as_long_as_the_model_usually_needs() {
+    fun holds_one_frame_longer_than_the_model_usually_needs() {
         listOf(1, 2, 2, 2, 9, 2, 1, 2).forEach(delay::notice)
         delay.hold()
         repeat(10) { delay.next() }
-        assertEquals(2, delay.lag)
+        assertEquals(3, delay.lag)
     }
 
     @Test

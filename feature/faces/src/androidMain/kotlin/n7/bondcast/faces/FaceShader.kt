@@ -130,17 +130,19 @@ public class FaceShader internal constructor(
                 show.started(frame.timeNs)
             }
             val passed = frame.timeNs - show.startedNs
-            if (passed >= art.lengthNs) {
-                show.finish()
-                return false
-            }
-            if (passed >= art.lengthNs - LET_GO_NS) delay.letGo()
+            // отпускаем придержанные кадры уже без эффекта: раньше последние капли поехали бы за лицом наугад
+            val isPlayed = passed >= art.lengthNs
+            if (isPlayed) delay.letGo()
             dropGlErrors()
             held.put(frame.picture, frame.timeNs)
             val back = delay.next()
+            if (isPlayed && back == 0) {
+                show.finish()
+                return false
+            }
             // часы эффекта идут по камере, а лицо и картинка — с придержанного кадра
             val shown = ShaderFrame(held.texture(back), frame.target, frame.width, frame.height, held.time(back))
-            art.draw(shown, chosen(show.target, tracker.at(shown.timeNs)), passed)
+            if (isPlayed) copy.draw(shown) else art.draw(shown, chosen(show.target, tracker.at(shown.timeNs)), passed)
             // сломанное не выздоровеет: лучше чистый кадр, чем чёрный до конца показа
             checkGl()
             pace.mark(from)
@@ -197,9 +199,6 @@ public class FaceShader internal constructor(
         const val TAG = "FaceShader"
         const val MAX_FACES = 4
         const val RECENT = 8
-
-        /** За столько до конца отпускаем придержанные кадры: на экране уже только последние капли. */
-        const val LET_GO_NS = 250_000_000L
     }
 }
 

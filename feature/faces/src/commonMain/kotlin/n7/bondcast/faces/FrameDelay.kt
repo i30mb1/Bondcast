@@ -26,7 +26,7 @@ internal class FrameDelay(private val most: Int = MOST) {
         val count = minOf(seen, SEEN)
         // с кадра, на котором начали: раньше него придержанных ещё нет
         isRest = true
-        goal = if (count == 0) USUAL else waits.copyOf(count).also { it.sort() }[count * 3 / 4].coerceIn(1, most)
+        goal = if (count == 0) USUAL else waits.copyOf(count).also { it.sort() }[count * 3 / 4].plus(SPARE).coerceIn(USUAL, most)
     }
 
     fun letGo() {
@@ -52,8 +52,11 @@ internal class FrameDelay(private val most: Int = MOST) {
     }
 
     companion object {
-        const val MOST = 3
+        const val MOST = 4
         private const val USUAL = 2
+
+        /** Голова рванулась — модель ищет её заново и думает дольше обычного. */
+        private const val SPARE = 1
         private const val SEEN = 8
     }
 }
