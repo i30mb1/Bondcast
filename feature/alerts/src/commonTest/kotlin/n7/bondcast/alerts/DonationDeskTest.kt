@@ -1,0 +1,497 @@
+package n7.bondcast.alerts
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import n7.bondcast.donations.Donation
+import n7.bondcast.donations.DonationAlerts
+import n7.bondcast.donations.DonationsLogin
+import n7.bondcast.donations.DonationsState
+import n7.bondcast.memes.AirState
+import n7.bondcast.memes.StageLine
+import n7.bondcast.memes.StageSource
+import n7.bondcast.memes.StageTurn
+import n7.bondcast.memes.TurnEnd
+import n7.bondcast.overlay.OverlayFrame
+import n7.bondcast.overlay.OverlaySize
+import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.settings.StreamSettings
+import okio.FileSystem
+import okio.SYSTEM
+import kotlin.random.Random
+import kotlin.random.nextULong
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Путь доната целиком: пришёл, встал в общую с мемами очередь, показан и записан. */
+class DonationDeskTest {
+
+    private val dir = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "donations-${Random.nextULong()}"
+
+    @AfterTest
+    fun clean() = FileSystem.SYSTEM.deleteRecursively(dir)
+
+    private class FakeAlerts : DonationAlerts {
+        override val state = MutableStateFlow(DonationsState.LIVE)
+        override val donations = MutableSharedFlow<Donation>(extraBufferCapacity = Int.MAX_VALUE)
+        var hadListener = false
+
+        override fun start() {
+            hadListener = donations.subscriptionCount.value > 0
+        }
+
+        override suspend fun login(open: (url: String) -> Unit) = DonationsLogin.DONE
+        override fun logout() = Unit
+    }
+
+    /** Мемы: каждый по секунде. */
+    private class Memes(private val test: TestScope, private val line: StageLine, private val log: MutableList<String>) : StageSource {
+        private val waiting = ArrayList<String>()
+
+        init {
+            line.join(this)
+        }
+
+        fun add(name: String) {
+            waiting += name
+            line.next()
+        }
+
+        override fun take(): StageTurn? = waiting.removeFirstOrNull()?.let { name ->
+            object : StageTurn {
+                override val durationMs = 1_000L
+                override fun started() {
+                    log += "$name@${test.currentTime}"
+                }
+
+                override suspend fun play() = delay(durationMs)
+                override fun ended(end: TurnEnd) {
+                    if (end != TurnEnd.Done) log += "$name оборван"
+                }
+            }
+        }
+
+        override fun clear() = waiting.clear()
+    }
+
+    /** Одна жизнь приложения. */
+    private inner class App(val test: TestScope, val settings: MutableStateFlow<StreamSettings>) {
+        val scope: CoroutineScope = test.ownScope()
+        val alerts = FakeAlerts()
+        val overlays = overlayCompositor()
+        val painter = FakePainter()
+
+        /** Мемы и звуки донатов: когда начались. */
+        val log = ArrayList<String>()
+        val volumes = ArrayList<Float>()
+        var sound: suspend () -> Unit = { delay(CHIME_MS) }
+        val line = StageLine(scope)
+        val memes = Memes(test, line, log)
+        val desk: DonationDesk = StandardTestDispatcher(test.testScheduler).let { io ->
+            val list = DonationList { 1_000 + test.currentTime }
+            val time = test.testScheduler.timeSource
+            val player = DonationPlayer(
+                overlays, painter,
+                sound = { _, volume ->
+                    log += "звук@${test.currentTime}"
+                    volumes += volume
+                    sound()
+                },
+                words = { DonationWords("Аноним", "Голосовое сообщение") }, shortSide = { 1080 }, time, drawing = io,
+            )
+            DonationDeskImpl(
+                scope, line, alerts, settings, DonationFiles(FileSystem.SYSTEM, dir, io), list,
+                queue = { volume -> DonationQueue(line, list, player::show, volume, time) },
+            )
+        }
+
+        val state get() = desk.state.value
+
+        /** Кто в списке и что с ним, старые первыми. */
+        val marks get() = state.recent.reversed().associate { it.id to it.status }
+
+        fun start(air: AirState = AirState.LIVE) {
+            desk.start()
+            desk.air(air)
+            after(0)
+        }
+
+        fun give(id: Long, text: String = "", name: String = "Лена") {
+            alerts.donations.tryEmit(Donation(id, name, text, 500.0, "RUB"))
+            after(0)
+        }
+
+        fun air(state: AirState) {
+            desk.air(state)
+            after(0)
+        }
+
+        fun after(ms: Long) {
+            test.advanceTimeBy(ms)
+            test.runCurrent()
+        }
+
+        /** Что сейчас написано в кадре. */
+        fun onFrame(): List<String> =
+            FakeCanvas().also { overlays.drawAll(OverlayFrame(it, OverlaySize(1920, 1080), rotationDegrees = 0, isMirror = false)) }.texts
+    }
+
+    private val settings = MutableStateFlow(StreamSettings(memesVolume = 0.4f))
+
+    private fun deskTest(air: AirState = AirState.LIVE, block: App.() -> Unit) = runTest {
+        val app = App(this, settings)
+        app.start(air)
+        app.block()
+        app.scope.cancel()
+    }
+
+    private val S = DonationStatus.SHOWN
+    private val N = DonationStatus.NOT_SHOWN
+    private val W = DonationStatus.WAITING
+    private val P = DonationStatus.PLAYING
+
+    @Test
+    fun `донат показан целиком и записан`() = deskTest {
+        assertTrue(alerts.hadListener)
+        alerts.donations.tryEmit(Donation(1, "Лена", "Привет", 1500.0, "RUB"))
+        after(300)
+        assertEquals(listOf("Лена", "1\u2009500\u2009₽", "Привет"), onFrame())
+        assertEquals(DonationItem(1, "Лена", "1\u2009500\u2009₽", "Привет", false, 1_000, P), state.playing)
+        assertEquals(listOf(0.4f), volumes)
+        after(4_990)
+        assertTrue(overlays.hasOverlays())
+        after(20)
+        assertFalse(overlays.hasOverlays())
+        assertNull(state.playing)
+        assertEquals(mapOf(1L to S), marks)
+        assertEquals(1, painter.painted)
+    }
+
+    @Test
+    fun `без имени и голосом`() = deskTest {
+        alerts.donations.tryEmit(Donation(1, "", "", 5.0, "USD", voiceUrl = "https://x/1.mp3"))
+        after(500)
+        assertEquals(listOf("Аноним", "5\u2009$", "Голосовое сообщение"), onFrame())
+        assertEquals("" to true, state.playing?.let { it.name to it.isVoice })
+    }
+
+    @Test
+    fun `мат и ссылки не попадают ни в кадр ни в список`() = deskTest {
+        give(1, "зайди на evil.com, пиздец", name = "хуй.рф")
+        after(500)
+        assertEquals(listOf("Аноним", "500\u2009₽", "зайди на, ***ец"), onFrame())
+        assertEquals("зайди на, ***ец", state.recent.single().text)
+    }
+
+    @Test
+    fun `донат ждёт конца мема и идёт вперёд остальных`() = deskTest {
+        memes.add("a")
+        memes.add("b")
+        after(500)
+        give(1)
+        give(2)
+        assertEquals(mapOf(1L to W, 2L to W), marks)
+        assertEquals(2, state.waiting)
+        after(20_000)
+        assertEquals(listOf("a@0", "звук@1300", "звук@6600", "b@11900"), log)
+        assertEquals(mapOf(1L to S, 2L to S), marks)
+    }
+
+    @Test
+    fun `связи нет - донат ждёт сколько надо`() = deskTest(AirState.WAITING) {
+        give(1)
+        after(3_600_000)
+        assertEquals(mapOf(1L to W), marks)
+        air(AirState.LIVE)
+        after(6_000)
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
+    fun `эфира ещё нет - донат ждёт его`() = deskTest(AirState.OFF) {
+        repeat(30) { give(it.toLong()) }
+        after(600_000)
+        assertEquals(emptyList(), log)
+        assertEquals(30, state.waiting)
+        air(AirState.WAITING)
+        air(AirState.LIVE)
+        after(30 * 5_300)
+        assertEquals(30, marks.values.count { it == S })
+    }
+
+    @Test
+    fun `связь оборвалась в начале показа - сыграет заново первым`() = deskTest {
+        give(1)
+        give(2)
+        after(1_000)
+        air(AirState.WAITING)
+        after(1_000)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to W, 2L to W), marks)
+        air(AirState.LIVE)
+        after(6_000)
+        assertEquals(mapOf(1L to S, 2L to P), marks)
+        assertEquals(listOf("звук@0", "звук@2000", "звук@7300"), log)
+    }
+
+    @Test
+    fun `связь оборвалась в конце показа - не повторяем`() = deskTest {
+        give(1)
+        after(3_000)
+        air(AirState.WAITING)
+        after(1_000)
+        assertTrue(overlays.hasOverlays())
+        after(5_000)
+        assertEquals(mapOf(1L to S), marks)
+        air(AirState.LIVE)
+        after(10_000)
+        assertEquals(1, log.size)
+    }
+
+    @Test
+    fun `конец эфира - остальные в списке как не показанные`() = deskTest {
+        give(1)
+        give(2)
+        after(1_000)
+        air(AirState.OFF)
+        after(100)
+        assertEquals(mapOf(1L to N, 2L to N), marks)
+        assertEquals(0, state.waiting)
+        assertFalse(overlays.hasOverlays())
+        // и в следующий эфир сами не лезут
+        air(AirState.LIVE)
+        after(10_000)
+        assertEquals(1, log.size)
+    }
+
+    @Test
+    fun `обрыв и сразу конец эфира - повторять уже нечего`() = deskTest {
+        give(1)
+        after(1_000)
+        desk.air(AirState.WAITING)
+        desk.air(AirState.OFF)
+        desk.air(AirState.LIVE)
+        after(10_000)
+        assertEquals(mapOf(1L to N), marks)
+        assertEquals(1, log.size)
+    }
+
+    @Test
+    fun `камеры в эфире нет - звук играет а карточки нет`() = deskTest(AirState.NO_PICTURE) {
+        give(1)
+        give(2)
+        after(1_000)
+        assertFalse(overlays.hasOverlays())
+        // молчать положенное карточке время незачем
+        after(6_000)
+        assertEquals(mapOf(1L to DonationStatus.HEARD, 2L to DonationStatus.HEARD), marks)
+        // с картинкой его можно показать ещё раз
+        air(AirState.LIVE)
+        desk.replay(1)
+        after(6_000)
+        assertEquals(S, marks[1])
+    }
+
+    @Test
+    fun `пропуск обрывает только этот донат`() = deskTest {
+        give(1)
+        give(2)
+        after(500)
+        desk.skip()
+        after(400)
+        assertEquals(mapOf(1L to N, 2L to P), marks)
+        after(10_000)
+        assertEquals(mapOf(1L to N, 2L to S), marks)
+        // мем пропуском доната не задеть
+        memes.add("a")
+        desk.skip()
+        after(5_000)
+        assertFalse("a оборван" in log)
+    }
+
+    @Test
+    fun `общий стоп не теряет ждущих`() = deskTest {
+        give(1)
+        give(2)
+        memes.add("a")
+        after(500)
+        desk.stop()
+        after(10_000)
+        assertEquals(mapOf(1L to N, 2L to N), marks)
+        assertEquals(listOf("звук@0"), log)
+        // «Стоп» — не выключатель
+        give(3)
+        after(6_000)
+        assertEquals(S, marks[3])
+    }
+
+    @Test
+    fun `выключенные донаты копятся в списке а мемы играют`() = deskTest {
+        give(1)
+        give(2)
+        after(500)
+        settings.value = settings.value.copy(donationsEnabled = false)
+        after(100)
+        give(3)
+        memes.add("a")
+        after(10_000)
+        assertEquals(mapOf(1L to N, 2L to N, 3L to N), marks)
+        assertEquals(listOf("звук@0", "a@600"), log)
+        // просьба стримера важнее выключателя
+        desk.replay(3)
+        after(6_000)
+        assertEquals(S, marks[3])
+        settings.value = settings.value.copy(donationsEnabled = true, memesEnabled = false)
+        after(0)
+        give(4)
+        after(6_000)
+        assertEquals(mapOf(1L to N, 2L to N, 3L to S, 4L to S), marks)
+    }
+
+    @Test
+    fun `повтор из списка`() = deskTest {
+        give(1)
+        after(6_000)
+        repeat(5) { desk.replay(1) }
+        desk.replay(77)
+        after(1_000)
+        assertEquals(mapOf(1L to P), marks)
+        assertEquals(0, state.waiting)
+        // оборванный повтор показанного не отменяет
+        desk.skip()
+        after(10_000)
+        assertEquals(mapOf(1L to S), marks)
+        assertEquals(2, log.size)
+    }
+
+    @Test
+    fun `повтор вне эфира видит только стример`() = deskTest(AirState.OFF) {
+        give(1)
+        air(AirState.LIVE)
+        air(AirState.OFF)
+        after(100)
+        desk.replay(1)
+        after(500)
+        assertEquals("Лена", onFrame().first())
+        after(6_000)
+        assertEquals(mapOf(1L to N), marks)
+    }
+
+    @Test
+    fun `перезапуск - список цел а начатый донат не показан`() = runTest {
+        val first = App(this, settings)
+        first.start()
+        first.give(1, "раз")
+        first.after(6_000)
+        first.give(2, "два")
+        first.give(3, "три")
+        first.after(500)
+        assertEquals(mapOf(1L to S, 2L to P, 3L to W), first.marks)
+        first.scope.cancel()
+
+        val second = App(this, settings)
+        second.start()
+        assertEquals(mapOf(1L to S, 2L to N, 3L to N), second.marks)
+        assertEquals(listOf("три", "два", "раз"), second.state.recent.map { it.text })
+        // уже известный номер второй раз не донат
+        second.give(1)
+        second.after(5_000)
+        assertEquals(emptyList(), second.log)
+        assertFalse(FileSystem.SYSTEM.exists(dir / "donations.json.part"))
+        second.scope.cancel()
+    }
+
+    @Test
+    fun `битый список не мешает новым донатам`() = runTest {
+        FileSystem.SYSTEM.createDirectories(dir)
+        FileSystem.SYSTEM.write(dir / "donations.json") { writeUtf8("[{\"id\":") }
+        val app = App(this, settings)
+        app.start()
+        app.give(1)
+        app.after(6_000)
+        assertEquals(mapOf(1L to S), app.marks)
+        app.scope.cancel()
+    }
+
+    @Test
+    fun `помним сто последних но ждущих не забываем`() = deskTest(AirState.WAITING) {
+        repeat(130) { give(it.toLong()) }
+        assertEquals(130, state.recent.size)
+        air(AirState.OFF)
+        after(10)
+        give(500)
+        assertEquals(100, state.recent.size)
+        assertEquals(500, state.recent.first().id)
+        assertEquals(31, state.recent.last().id)
+    }
+
+    @Test
+    fun `динамик молчит - карточка всё равно видна`() = deskTest {
+        sound = { error("занят") }
+        give(1)
+        after(500)
+        assertTrue(overlays.hasOverlays())
+        after(5_000)
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
+    fun `карточка не нарисовалась - зритель хотя бы услышал`() = deskTest {
+        painter.breaks = true
+        give(1)
+        after(6_000)
+        assertEquals(mapOf(1L to DonationStatus.HEARD), marks)
+    }
+
+    @Test
+    fun `ни звука ни карточки - очередь идёт дальше а донат не показан`() = deskTest {
+        painter.breaks = true
+        sound = { error("занят") }
+        give(1)
+        memes.add("a")
+        after(5_000)
+        assertEquals(mapOf(1L to N), marks)
+        assertEquals("a@300", log.last())
+    }
+
+    @Test
+    fun `динамик завис - карточка снята и следующий играет`() = deskTest {
+        sound = { awaitCancellation() }
+        give(1)
+        memes.add("a")
+        after(8_400)
+        assertEquals("a@8300", log.last())
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
+    fun `нет приложения в сервисе - ничего нет`() = runTest {
+        val scope = ownScope()
+        val line = StageLine(scope)
+        val list = DonationList { 0 }
+        val files = DonationFiles(FileSystem.SYSTEM, dir, StandardTestDispatcher(testScheduler))
+        FileSystem.SYSTEM.createDirectories(dir)
+        val desk = DonationDeskImpl(scope, line, null, settings, files, list) { DonationQueue(line, list, { _, _ -> error("нечего") }, it, testScheduler.timeSource) }
+        desk.start()
+        desk.air(AirState.LIVE)
+        desk.replay(1)
+        advanceTimeBy(1_000)
+        assertEquals(DonationDeskState(), desk.state.value)
+        assertEquals(DonationsLogin.FAILED, desk.login { })
+        scope.cancel()
+    }
+}
