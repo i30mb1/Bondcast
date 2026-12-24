@@ -41,9 +41,11 @@ import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.donationWords
 import n7.bondcast.stream.memesAir
 import n7.bondcast.thermal.ThermalMitigations
+import n7.bondcast.ui.DonationsPart
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 import n7.bondcast.ui.rememberVotingPart
+import java.io.File
 
 /**
  * Экраны приложения с подставными сетями, чатом, шагами и нагревом: снимки всех состояний и замер нагрузки интерфейса.
@@ -95,12 +97,20 @@ internal class DemoGraph(val scene: DemoScene, context: Context) {
     val camera = DemoCamera(stepsOverlay.takeIf { scene.steps >= 0 }, compositor.takeIf { scene.donation.isNotEmpty() })
     val telemetry = DemoTelemetry(scene)
     val voting = DemoVoting(scene, scope).takeIf { scene.vote.isNotEmpty() }?.apply { start() }
-    private val stage = (if (scene.donation.isEmpty()) null else stage(context))?.also { stage ->
-        // настоящие очередь, карточка и звук; список — в своей папке, чтобы не попасть в список стримера
-        donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder = "donations-demo").start()
-        // мемов в демо нет, а в приложении об эфире очереди говорят они
-        scope.launch { controller.memesAir().collect { stage.air(it.state, it.unseenMs) } }
+    val donations: DonationsPart?
+    private val stage = (if (scene.donation.isEmpty()) null else stage(context))
+
+    init {
+        donations = stage?.let { stage ->
+            // мемов в демо нет, а в приложении об эфире очереди говорят они
+            scope.launch { controller.memesAir().collect { stage.air(it.state, it.unseenMs) } }
+            // настоящие очередь, карточка и звук; список — в своей папке, чтобы не попасть в список стримера
+            val folder = "donations-demo"
+            DemoDonationList(File(context.noBackupFilesDir, folder)).prepare(scene.donation)
+            DonationsPart(donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder).apply { start() })
+        }
     }
+
     val obs = ObsController(
         settings,
         object : HomeRoute {
@@ -203,6 +213,7 @@ private fun DemoApp(graph: DemoGraph) {
             cameraHost = graph.camera,
             serverTrouble = scene.trouble?.let { ServerTrouble.valueOf(it) },
             voting = graph.voting?.let { rememberVotingPart(it, TwitchAuthState.LoggedOut) },
+            donations = graph.donations,
         )
     }
 }

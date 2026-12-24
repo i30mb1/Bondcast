@@ -48,7 +48,12 @@ internal class DemoScene(intent: Intent) {
     /** Голосование за баллы: ready, login (нужен новый вход), refused, open, locked; пусто — его нет. */
     val vote: String = intent.getStringExtra("vote").orEmpty()
 
-    /** Донат в кадре: short, long (200 знаков), anonymous, voice; пусто — донатов нет. Приходит раз в двадцать секунд. */
+    /**
+     * Донат в кадре: short, long (200 знаков), anonymous, voice; пусто — донатов нет. Приходит раз в двадцать секунд.
+     *
+     * Состояния экрана: login (не вошли; вход удаётся сразу), failed (вход не удаётся), again (нужен новый вход), connecting (связи с
+     * DonationAlerts нет), list (вошли, и в списке уже сто).
+     */
     val donation: String = intent.getStringExtra("donation").orEmpty()
 
     /** Считать перерисовки каждой функции и писать их в журнал раз в минуту. */
