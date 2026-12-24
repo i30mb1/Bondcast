@@ -23,6 +23,10 @@ import androidx.camera.core.SurfaceRequest
 import java.util.concurrent.Executor
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import n7.bondcast.overlay.FrameShader
 import n7.bondcast.overlay.ShaderFrame
 
@@ -35,7 +39,7 @@ import n7.bondcast.overlay.ShaderFrame
  *
  * Без шейдера — один проход: камера и слой оверлеев сразу в выход. С шейдером кадр сначала ложится в текстуру.
  *
- * @param flip доворот кадра, который зритель получит позже, 0 или 180: шейдеру кадр даём уже стоящим прямо
+ * @param flip доворот кадра сверх того, что сделает CameraX, 0 или 180: шейдеру кадр даём уже стоящим прямо
  * @param overlay рисует слой оверлеев. Холст просит только тогда, когда слой пора менять: каждая заливка — это весь кадр в видеопамять
  */
 public class ShaderEffect private constructor(
@@ -194,15 +198,16 @@ internal class ShaderStage(
     }
 
     private fun drawShaded(shader: FrameShader, size: Size, time: Long) {
-        val isFlipped = flip() == 180
-        val picture = picture.fitting(size).also { picture = it }
-        upright(toOutput, isFlipped, upright)
-        cameraOnly.draw(picture.frame, size.width, size.height, upright, cameraTexture, overlayTexture)
-        if (isFlipped) {
-            val turned = turned.fitting(size).also { turned = it }
-            shader.draw(ShaderFrame(picture.texture, turned.frame, size.width, size.height, time))
-            upright(IDENTITY, true, upright)
-            turn.draw(0, size.width, size.height, upright, turned.texture, overlayTexture, isPicture = true)
+        // как и слой оверлеев: сколько довернёт сама CameraX и сколько — мы. Иначе «вниз» для эффекта — вбок экрана
+        val turn = ((info?.rotationDegrees ?: 0) + flip()) % 360
+        val work = workSize(size, turn)
+        val picture = picture.fitting(work).also { picture = it }
+        Matrix.multiplyMM(upright, 0, toOutput, 0, turnMatrix(turn), 0)
+        cameraOnly.draw(picture.frame, work.width, work.height, upright, cameraTexture, overlayTexture)
+        if (turn != 0 || work != size) {
+            val turned = turned.fitting(work).also { turned = it }
+            shader.draw(ShaderFrame(picture.texture, turned.frame, work.width, work.height, time))
+            this.turn.draw(0, size.width, size.height, turnMatrix(-turn), turned.texture, overlayTexture, isPicture = true)
         } else {
             shader.draw(ShaderFrame(picture.texture, 0, size.width, size.height, time))
         }
@@ -254,15 +259,6 @@ internal class ShaderStage(
     private companion object {
         const val TAG = "ShaderEffect"
         const val UPLOAD_TIMEOUT_MS = 30L
-        val IDENTITY = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-
-        fun upright(matrix: FloatArray, isFlipped: Boolean, out: FloatArray) {
-            matrix.copyInto(out)
-            if (!isFlipped) return
-            Matrix.translateM(out, 0, 1f, 1f, 0f)
-            Matrix.scaleM(out, 0, -1f, -1f, 1f)
-        }
-
         fun Target?.fitting(size: Size): Target {
             if (this != null && width == size.width && height == size.height) return this
             this?.release()
@@ -270,6 +266,29 @@ internal class ShaderStage(
         }
     }
 }
+
+/** Кадр камеры бывает на шесть мегапикселей, а в эфир идёт 1080p: считать эффект мельче незачем. Повёрнутый набок — стороны меняются. */
+internal fun workSize(size: Size, turn: Int): Size {
+    val scale = minOf(1f, WORK_LONG_SIDE / maxOf(size.width, size.height))
+    val width = (size.width * scale).roundToInt()
+    val height = (size.height * scale).roundToInt()
+    return if (turn % 180 == 0) Size(width, height) else Size(height, width)
+}
+
+/** Точка стоящего кадра → та же точка кадра, который ещё надо повернуть на [degrees] по часовой. Начало координат снизу слева. */
+internal fun turnMatrix(degrees: Int): FloatArray {
+    val angle = degrees * PI / 180
+    val cos = cos(angle).roundToInt().toFloat()
+    val sin = sin(angle).roundToInt().toFloat()
+    return floatArrayOf(
+        cos, sin, 0f, 0f,
+        -sin, cos, 0f, 0f,
+        0f, 0f, 1f, 0f,
+        .5f - .5f * cos + .5f * sin, .5f - .5f * sin - .5f * cos, 0f, 1f,
+    )
+}
+
+private const val WORK_LONG_SIDE = 1920f
 
 /** Текстура, в которую можно рисовать. */
 private class Target(val width: Int, val height: Int) {
