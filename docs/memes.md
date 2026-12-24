@@ -162,7 +162,7 @@ public fun memeController(context: Context, settings: SettingsRepository, homeRo
 `feature/overlay`: `public interface OverlayPicture { width; height }` и
 `OverlayCanvas.drawPicture(picture, left, top, right, bottom)`; на Android `public class BitmapPicture(public val bitmap: Bitmap) : OverlayPicture`.
 
-`feature/chat/twitch`: `TwitchChat.rewards: TwitchRewards` — `access: StateFlow<RewardsAccess>` (`LOGGED_OUT`, `NEEDS_LOGIN`, `READY`),
+`feature/chat/twitch`: `TwitchChat.rewards: TwitchRewards` — `access: StateFlow<TwitchAccess>` (`LOGGED_OUT`, `NEEDS_LOGIN`, `READY`),
 `rewards: StateFlow<List<TwitchReward>?>`, `orders: SharedFlow<TwitchRewardOrder>` (поля как у `RewardOrder`), `start()`.
 
 `feature/settings`: `StreamSettings.memesEnabled = true`, `memesVolume = 1f` (0..1).
@@ -192,8 +192,9 @@ public fun memeController(context: Context, settings: SettingsRepository, homeRo
 
 ## Вход в Twitch в панели
 
-`twitch-login.js` — вход по коду (Device Code Flow) тем же client_id, что в приложении, поэтому награды общие; право одно —
-`channel:manage:redemptions`. Ключи лежат в `/data/memes/twitch.json` и на страницу не попадают; обновляющий ключ одноразовый — пишем
+`twitch-login.js` — вход по коду (Device Code Flow) тем же client_id, что в приложении, поэтому награды общие; права —
+`channel:manage:redemptions` и `channel:manage:predictions` (голосование). Вход из прежней версии второго не имеет: награды работают,
+вкладка голосования просит войти ещё раз. Ключи лежат в `/data/memes/twitch.json` и на страницу не попадают; обновляющий ключ одноразовый — пишем
 сразу. `rewards-desk.js` рассказывает `rewards-phones.js` о наградах и берёт команды как телефон с именем `panel`:
 
 - телефон на связи и вошёл в Twitch — команды идут ему, панель молчит. Иначе их выполняет панель;
@@ -294,3 +295,17 @@ orders:[{id,title,user,cost,at,state,auto,canRefund}],transfers:[{id,title,step,
 - `feature/rewards` (новый, KMP): журнал, возврат, команды, связь с панелью. Публично — состояние для экрана и `refund(orderId)`.
 - Экран: «На кадре» → «Заказы» — последние 30, «Вернуть» у наших и «На Twitch»
   (`https://www.twitch.tv/popout/moderator/<канал>/reward-queue`) у чужих.
+
+# Голосование за баллы
+
+Это «Прогнозы» Twitch: зрители ставят баллы на ответ, стример отмечает, что вышло. Угадавшие делят все поставленные баллы, проигравшие
+не получают ничего, отмена возвращает всё. В интерфейсе — «голосование», а не «ставки».
+
+- Решение владельца 24.12.2026: готовых вопросов нет — вопрос пишут сами, «Да» и «Нет» уже вписаны и заменяются своими словами; время приёма любое.
+- Пределы Twitch: вопрос до 45 знаков, 2–10 ответов до 25, приём 1–1800 с (часа не бывает), одно голосование за раз. Победителя ждёт сутки, потом
+  сам возвращает баллы всем. Выбранного победителя не отменить — поэтому второе касание.
+- Телефон (`TwitchVoting`, экраны `VotingOnAir.kt`, `VotePages.kt`) и панель (`twitch-votes.js`, `public/votes.js`) говорят с Twitch каждый своим
+  входом. Помнит всё Twitch: телефон слушает события и переспрашивает после входа, обрыва и возврата на экран, панель спрашивает раз в 3 с, пока открыта.
+- Ответ потерялся — сначала спрашиваем Twitch, дошло ли, и только потом говорим об ошибке.
+- Экраны без Twitch: `DemoActivity --es vote ready|open|locked|login|refused`.
+- Не проверено на настоящем Twitch и на iPhone. Есть ли голосование у канала, видно по команде `/prediction` в его чате.
