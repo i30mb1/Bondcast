@@ -86,7 +86,7 @@ internal class DonationPlayer(
             isHeard = ringing.await()
             check(isHeard || card.await()) { "нет ни звука, ни карточки" }
             if (isRead) {
-                if (isHeard) sounds("голос") { read(start, volume) }
+                if (isHeard) sounds("голос") { speeches.whileOn { read(start, volume) } }
                 endMs.value = maxOf(quietMs, start.elapsedNow().inWholeMilliseconds + AFTER_VOICE_MS)
             }
             delay(durationMs.milliseconds - start.elapsedNow())
@@ -96,7 +96,6 @@ internal class DonationPlayer(
         /** Голос обычно готов ещё до конца перезвона. Нет — ждём недолго: карточку уже читают глазами. */
         private suspend fun read(start: TimeMark, volume: Float) {
             expectedMs = start.elapsedNow().inWholeMilliseconds + VOICE_WAITS_MS + guessMs
-            // спрашиваем заново: чтение могли выключить
             val speech = withTimeoutOrNull(VOICE_WAITS_MS) { speeches.of(donation)?.await() } ?: return
             expectedMs = start.elapsedNow().inWholeMilliseconds + speech.size / BYTES_PER_MS + AFTER_VOICE_MS
             sound(speech, volume)

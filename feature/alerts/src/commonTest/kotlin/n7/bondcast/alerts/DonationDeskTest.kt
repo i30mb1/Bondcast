@@ -142,7 +142,7 @@ class DonationDeskTest {
             DonationDeskImpl(
                 scope, line, alerts, settings, DonationFiles(disk, dir, io), list,
                 queue = { known ->
-                    val speeches = DonationSpeeches(scope, voice, { words }, isOn = { known().donationsVoice })
+                    val speeches = DonationSpeeches(scope, voice, { words }, known)
                     val player = DonationPlayer(
                         overlays, painter, speeches,
                         sound = { samples, volume ->
@@ -153,7 +153,7 @@ class DonationDeskTest {
                         },
                         words = { words }, shortSide = { 1080 }, time, drawing = io,
                     )
-                    DonationQueue(line, list, player::show, speeches, { known().memesVolume }, time)
+                    DonationQueue(line, list, player::show, speeches, { known.value.memesVolume }, time)
                 },
             )
         }
@@ -847,6 +847,40 @@ class DonationDeskTest {
     }
 
     @Test
+    fun `чтение выключили на полуслове - голос молчит а донат остаётся`() = deskTest {
+        speaks(20_000)
+        sound = { ms ->
+            try {
+                delay(ms)
+            } catch (e: CancellationException) {
+                log += "оборван@${test.currentTime}"
+                throw e
+            }
+        }
+        give(1)
+        after(3_000)
+        settings.value = settings.value.copy(donationsVoice = false)
+        after(100)
+        assertEquals(listOf("звук@0", "голос@1300", "оборван@3000"), log)
+        // карточка висит, сколько положено без голоса
+        assertTrue(overlays.hasOverlays())
+        after(2_000)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
+    fun `чтение выключили пока голос готовился - он уже не зазвучит`() = deskTest {
+        speaks(3_000, afterMs = 4_000)
+        give(1)
+        after(3_000)
+        settings.value = settings.value.copy(donationsVoice = false)
+        after(10_000)
+        assertEquals(listOf("звук@0"), log)
+        assertEquals(mapOf(1L to S), marks)
+    }
+
+    @Test
     fun `динамик завис на голосе - очередь идёт дальше`() = deskTest {
         speaks(10_000)
         sound = { if (it == CHIME_MS) delay(it) else awaitCancellation() }
@@ -877,8 +911,8 @@ class DonationDeskTest {
         val list = DonationList { 0 }
         val files = DonationFiles(FileSystem.SYSTEM, dir, StandardTestDispatcher(testScheduler))
         FileSystem.SYSTEM.createDirectories(dir)
-        val desk = DonationDeskImpl(scope, line, null, settings, files, list) {
-            val speeches = DonationSpeeches(scope, { _, _ -> error("нечего") }, { error("нечего") }, isOn = { true })
+        val desk = DonationDeskImpl(scope, line, null, settings, files, list) { known ->
+            val speeches = DonationSpeeches(scope, { _, _ -> error("нечего") }, { error("нечего") }, known)
             DonationQueue(line, list, { _, _ -> error("нечего") }, speeches, { 1f }, testScheduler.timeSource)
         }
         desk.start()

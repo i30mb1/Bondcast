@@ -42,7 +42,7 @@ internal fun donationDesk(
             files = DonationFiles(FileSystem.SYSTEM, dir, io),
             list = list,
             queue = { known ->
-                val speeches = DonationSpeeches(stage.scope, voice, words, isOn = { known().donationsVoice })
+                val speeches = DonationSpeeches(stage.scope, voice, words, known)
                 val player = DonationPlayer(
                     overlays = overlays,
                     painter = overlayPainter(),
@@ -53,7 +53,7 @@ internal fun donationDesk(
                     time = TimeSource.Monotonic,
                     drawing = Dispatchers.Default.limitedParallelism(1),
                 )
-                DonationQueue(stage.line, list, player::show, speeches, volume = { known().memesVolume }, TimeSource.Monotonic)
+                DonationQueue(stage.line, list, player::show, speeches, volume = { known.value.memesVolume }, TimeSource.Monotonic)
             },
         ),
     )
