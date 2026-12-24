@@ -44,4 +44,18 @@ public fun insetFor(
 public fun mirrorsPreview(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean): Boolean =
     mainIsFront && !insetShown && !overlayShown
 
+/**
+ * То же правило, но с памятью об эфире: был в нём оверлей — не зеркалим уже до конца. Мемы и донаты приходят и уходят сами,
+ * и картинка перед глазами переворачивалась бы на каждый.
+ */
+public class PreviewMirror {
+    private var hadOverlay = false
+
+    /** @param onAir эфир начали и не завершили; переподключение — тот же эфир */
+    public fun isOn(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean, onAir: Boolean): Boolean {
+        hadOverlay = onAir && (hadOverlay || overlayShown)
+        return mirrorsPreview(mainIsFront, insetShown, overlayShown || hadOverlay)
+    }
+}
+
 private const val INSET_WIDTH_STEP = 32

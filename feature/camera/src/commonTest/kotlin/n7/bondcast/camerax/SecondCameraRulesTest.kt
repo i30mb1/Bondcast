@@ -73,4 +73,28 @@ class SecondCameraRulesTest {
         assertFalse(mirrorsPreview(mainIsFront = true, insetShown = false, overlayShown = true))
         assertFalse(mirrorsPreview(mainIsFront = false, insetShown = false, overlayShown = false))
     }
+
+    @Test
+    fun `мемы и донаты переворачивают картинку один раз за эфир`() {
+        val mirror = PreviewMirror()
+        fun isOn(overlay: Boolean, onAir: Boolean, inset: Boolean = false, front: Boolean = true) = mirror.isOn(front, inset, overlay, onAir)
+        assertTrue(isOn(overlay = false, onAir = true))
+        assertFalse(isOn(overlay = true, onAir = true))
+        assertFalse(isOn(overlay = false, onAir = true))
+        // сменили камеру и вернулись — эфир тот же
+        assertFalse(isOn(overlay = false, onAir = true, front = false))
+        assertFalse(isOn(overlay = false, onAir = true))
+        assertTrue(isOn(overlay = false, onAir = false))
+        assertTrue(isOn(overlay = false, onAir = true))
+        // врезку включают и убирают рукой: память ей не нужна
+        assertFalse(isOn(overlay = false, onAir = true, inset = true))
+        assertTrue(isOn(overlay = false, onAir = true))
+    }
+
+    @Test
+    fun `вне эфира картинка снова зеркальная, как только мем ушёл`() {
+        val mirror = PreviewMirror()
+        assertFalse(mirror.isOn(mainIsFront = true, insetShown = false, overlayShown = true, onAir = false))
+        assertTrue(mirror.isOn(mainIsFront = true, insetShown = false, overlayShown = false, onAir = false))
+    }
 }
