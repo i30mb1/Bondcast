@@ -9,6 +9,9 @@ kotlin {
             api(project(":feature:overlay"))
             implementation(libs.kotlinx.coroutines.core)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+        }
         androidMain.dependencies {
             implementation(project(":feature:camera:libuvccamera"))
             api(libs.streampack.core)

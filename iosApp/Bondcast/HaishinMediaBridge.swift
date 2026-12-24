@@ -15,9 +15,12 @@ import VideoToolbox
 ///
 /// Kotlin зовёт методы с любого потока и ждёт ответа в колбэке, поэтому каждый метод
 /// запускает Task и отвечает из него ровно один раз.
-final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeLiveResize {
+final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeLiveResize, BridgeSecondCamera {
 
-    private let mixer = MediaMixer()
+    /// Две камеры умеет только сеанс, созданный для двух, поэтому с тумблером «Вторая камера» микшер меняется целиком — см. [replaceMixer].
+    @Locked private var mixer = MediaMixer()
+    /// Нынешний микшер — для двух камер.
+    @Locked private var isPairMixer = false
     /// Один вид и на экран, и как источник «картинки в картинке»: второй приёмник кадров
     /// обошёлся бы лишним полнокадровым проходом 24 раза в секунду.
     private let preview = PreviewView(frame: .zero)
@@ -30,6 +33,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     @Locked private var rtmpStream: RTMPStream?
     /// Между микшером и эфиром SRT; у прямого RTMP его нет, как и «голоса вперёд».
     @Locked private var frameGate: FrameGate?
+    /// Первый приёмник эфира у микшера: и SRT, и RTMP получают кадры через него.
+    @Locked private var airInput: ForwardOnlyOutput?
 
     private let encoderSettings = EncoderSettings()
     private lazy var liveResize = LiveResize(
@@ -38,11 +43,31 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         apply: { [weak self] in try await self?.applyEncoderSettings() }
     )
     @Locked private var frameRate: Double = 30
-    private var currentCamera: AVCaptureDevice?
+    /// Размер кадра камеры: 1080p или 720p, по кадру эфира.
+    @Locked private var captureSize = CGSize(width: 1280, height: 720)
+    @Locked private var currentCamera: AVCaptureDevice?
+    /// С чем открыта нынешняя пара: поменялось — формат обеим камерам ставят заново.
+    private var openedLook: CaptureLook?
+    /// Камеру открыли, а съёмка не началась: приложение в этот миг сворачивали.
+    @Locked private var isStartPending = false
+
+    @Locked private var inset: InsetCamera?
+    private let insetPicture: InsetPicture
+    @Locked private var isInsetShown = false
+    /// Камеру открывают заново не только по кнопке, и выключенная стабилизация не должна при этом включаться.
+    @Locked private var isStabilizationWanted = true
+    @Locked private var insetPlace = InsetPicture.Place(offsetX: 0, offsetY: 0, scale: 0.28)
+    private var onInsetLost: (() -> Void)?
+    /// Всё, что пересобирает съёмку, — строго по одному: смена камеры, настроек, поворота, уход в фон.
+    private let cameraTurns = StreamTurns()
+    /// От просьбы подключиться до конца отключения: лишний раз микшер в это время не меняют — у зрителей это пауза.
+    @Locked private var isOnAir = false
     /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
     @MainActor
     private var frameRateGuard: FrameRateGuard?
-    private var microphoneAttached = false
+    /// На каком микшере микрофон. Не просто «подключён»: при смене микшера он должен переехать.
+    @Locked private var microphoneMixer: MediaMixer?
+    @Locked private var isMicrophoneWanted = false
     /// Аудиосессия поднята — повторно не трогаем, она общая на всё приложение.
     private var audioSessionActive = false
     /// Ориентация, уже отданная микшеру; nil — ещё ни разу, значит ставим и при неизвестной.
@@ -57,7 +82,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private var onDisconnected: ((String?) -> Void)?
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
     private var closingOnPurpose = false
-    private let overlay = OverlayOutput()
+    private let overlay: OverlayOutput
     private let cameraParking = CameraParking()
     private let turns = StreamTurns()
     /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
@@ -66,14 +91,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     @Locked private var isCameraReleased = false
 
     override init() {
+        insetPicture = InsetPicture()
+        overlay = OverlayOutput(insetPicture)
         super.init()
         InBandCodecFactory.shared.onFirstKey { [liveResize] in liveResize.onFirstKey($0) }
         InBandCodecFactory.shared.onEncoding { [weak self] in self?.frameGate?.onEncoding(at: $0) }
-        Task { @MainActor in
-            // первым: и превью, и эфир получают кадр уже с оверлеями
-            await self.mixer.addOutput(self.overlay)
-            await self.mixer.addOutput(self.preview)
-            await self.applyOrientation()
+        cameraTurns.next { [self] _ in
+            await addScreenOutputs(to: mixer)
+            await applyOrientation()
         }
         for (name, inBackground) in [
             (UIApplication.didEnterBackgroundNotification, true),
@@ -84,8 +109,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 isInBackground = inBackground
                 // окошко запрещено в настройках iOS — камеру вот-вот отберут
                 isCameraReleased = inBackground && pipController?.isPictureInPictureActive != true
-                Task { await self.syncCamera() }
+                syncCamera()
             }
+        }
+        for name in [Notification.Name.AVCaptureSessionRuntimeError, .AVCaptureSessionWasInterrupted] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] in self?.onCaptureTrouble($0) }
         }
         // Звонок или будильник гасят аудиосессию, и сама она обратно не включается: HaishinKit
         // возобновляет только свой захват, а сессию поднять некому — эфир продолжался бы молча.
@@ -116,64 +144,298 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     }
 
     func selectCamera(id: String, done: @escaping (String?) -> Void) {
-        Task {
-            guard let device = AVCaptureDevice(uniqueID: id) else {
-                done("camera \(id) not found")
+        openCameras(mainId: id, insetId: nil) { error, _ in done(error) }
+    }
+
+    func openCameras(mainId: String, insetId: String?, done: @escaping (String?, KotlinBoolean) -> Void) {
+        cameraTurns.next { [self] _ in
+            guard let main = AVCaptureDevice(uniqueID: mainId) else {
+                done("camera \(mainId) not found", KotlinBoolean(bool: inset != nil))
+                return
+            }
+            var failure: String?
+            do {
+                try await openOrAlone(main, with: insetId.flatMap { AVCaptureDevice(uniqueID: $0) })
+            } catch {
+                failure = String(describing: error)
+            }
+            // пока открывали, приложение могли свернуть или вернуть
+            await parkOrReturnCamera()
+            done(failure, KotlinBoolean(bool: inset != nil))
+        }
+    }
+
+    func setInsetShown(shown: Bool) {
+        isInsetShown = shown
+        insetPicture.setShown(shown)
+        inset?.setShown(shown)
+        mirrorPreview()
+    }
+
+    func setInsetPlace(offsetX: Float, offsetY: Float, scale: Float) {
+        let place = InsetPicture.Place(offsetX: offsetX, offsetY: offsetY, scale: scale)
+        insetPlace = place
+        insetPicture.setPlace(place)
+    }
+
+    func setOnInsetLost(listener: @escaping () -> Void) {
+        onInsetLost = listener
+    }
+
+    /// Вдвоём не вышло — снимаем одной: эфир важнее врезки.
+    private func openOrAlone(_ main: AVCaptureDevice, with second: AVCaptureDevice?) async throws {
+        if let second {
+            do {
+                return try await open(main, with: second, forPair: true)
+            } catch {
+                NSLog("[Inset] вдвоём не открылись, снимаем одной: %@", String(describing: error))
+            }
+            // отказ пришёл до пересборки, камера как снимала, так и снимает: открывать её заново — лишняя пауза в эфире
+            if isOnAir, !isPairMixer, currentCamera == main { return }
+        }
+        // камера и одна работает в сеансе на двоих, а менять его посреди эфира — ещё одна пауза
+        if isOnAir, isPairMixer {
+            do {
+                return try await open(main, with: nil, forPair: true)
+            } catch {
+                NSLog("[Inset] сеанс на двоих не держит и одну: %@", String(describing: error))
+            }
+        }
+        try await open(main, with: nil, forPair: false)
+    }
+
+    private func open(_ main: AVCaptureDevice, with second: AVCaptureDevice?, forPair isPair: Bool) async throws {
+        if isPair != isPairMixer {
+            // начать запись заново из фона iOS не даёт: эфир остался бы без звука
+            guard !isOnAir || !isInBackground else { throw BridgeError.inBackground }
+            // звонок забрал микрофон, и HaishinKit снимает без него; новый сеанс с микрофоном до конца звонка не запустится
+            if isOnAir, await isMicrophoneTaken() { throw BridgeError.microphoneTaken }
+            // проверяем до пересборки, чтобы не заплатить паузой за отказ
+            guard !isPair || pairFormat(of: main) != nil else { throw InsetCamera.InsetError.noFormat }
+            await replaceMixer(forPair: isPair)
+        }
+        isStartPending = true
+        cameraParking.forget()
+        if isPair {
+            try await attachPair(on: mixer, main, second)
+        } else {
+            try await attachAlone(main, to: mixer)
+        }
+        currentCamera = main
+        openedLook = CaptureLook(size: captureSize, frameRate: frameRate)
+        mirrorPreview()
+        NSLog("[Camera] стабилизация: %@", Self.name(Self.lowLatencyStabilization(for: main)))
+        // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
+        // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
+        // чужая музыка. Запрещаем один раз, до того как поднимем свою.
+        await mixer.configuration { session in
+            session.automaticallyConfiguresApplicationAudioSession = false
+            // Камера и в свёрнутом приложении, пока видно окошко «картинки в картинке». Включать можно
+            // только до запуска сессии; HaishinKit при этом сам перестаёт снимать камеру в фоне.
+            if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+            NSLog("[Camera] камера в фоне: %@", session.isMultitaskingCameraAccessEnabled ? "да" : "нет")
+        }
+        try await mixer.setFrameRate(frameRate)
+        await applyCameraFrameRate()
+        await watchFrameRate(of: main)
+        await applyOrientation()
+        // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
+        // Повторный вызов безопасен — внутри выход по isRunning.
+        await mixer.startRunning()
+        // прошлая попытка могла остановить сеанс из двух камер, а микшер считает, что он идёт
+        if isPair { await mixer.startCapturing() }
+        isStartPending = await !mixer.isCapturing
+        // о неподъёмной паре система сообщает только тем, что съёмка не началась. Когда приложение сворачивают, она не начнётся
+        // и у исправной: её запустит окошко или возвращение. Камеру система отбирает раньше, чем говорит о фоне, — смотрим сами
+        if second != nil, await !mixer.isCapturing, await UIApplication.shared.applicationState == .active { throw InsetCamera.InsetError.notStarted }
+    }
+
+    private func attachAlone(_ main: AVCaptureDevice, to mixer: isolated MediaMixer) async throws {
+        var session: AVCaptureSession?
+        mixer.configuration { session = $0 }
+        session?.beginConfiguration()
+        defer {
+            if let session { parkIfReleased(session) }
+            session?.commitConfiguration()
+        }
+        try await attach(main, to: mixer)
+    }
+
+    private func attach(_ main: AVCaptureDevice, to mixer: isolated MediaMixer) async throws {
+        let isStabilized = isStabilizationWanted
+        try await mixer.attachVideo(main, track: 0) { unit in
+            // стабилизация по умолчанию включена, как и на Android; экран может выключить
+            unit.preferredVideoStabilizationMode = isStabilized ? Self.lowLatencyStabilization(for: main) : .off
+            // Зеркалить захват нельзя: HaishinKit раскатывает флаг на коннекты
+            // AVCaptureVideoDataOutput, а оттуда кадр идёт и в превью, и в кодер —
+            // зрители получали бы надписи задом наперёд. Зеркалим только превью.
+        }
+    }
+
+    /// Обе камеры за одну пересборку сеанса: каждая стоит паузы в картинке и звуке.
+    ///
+    /// Внутри микшера, не выпуская его: посреди пересборки он мог бы перезапустить упавший сеанс, а система отвечает на это
+    /// падением приложения.
+    private func attachPair(on mixer: isolated MediaMixer, _ main: AVCaptureDevice, _ second: AVCaptureDevice?) async throws {
+        var found: AVCaptureSession?
+        mixer.configuration { found = $0 }
+        guard let session = found as? AVCaptureMultiCamSession else { throw BridgeError.notForPair }
+        do {
+            session.beginConfiguration()
+            defer {
+                parkIfReleased(session)
+                session.commitConfiguration()
+            }
+            // сперва освободить: при обмене местами основной становится та камера, что была врезкой
+            inset?.detach(from: session)
+            inset = nil
+            insetPicture.clear()
+            try setPairFormat(main)
+            try await attach(main, to: mixer)
+            var isAttached = false
+            try mixer.configuration(video: 0) { unit in
+                isAttached = unit.connection.map(session.connections.contains) ?? false
+            }
+            // HaishinKit об отказе сеанса молчит
+            guard isAttached else { throw InsetCamera.InsetError.refused }
+            if let second {
+                let camera = try InsetCamera(second, into: insetPicture)
+                // до подключения: не выйдет на полпути — убирать её всё равно нам
+                inset = camera
+                try camera.attach(
+                    to: session, size: insetSize, frameRate: frameRate, orientation: frameOrientation, isShown: isInsetShown
+                )
+            }
+        }
+        NSLog("[Inset] нагрузка %.2f, нагрев %.2f", session.hardwareCost, session.systemPressureCost)
+        guard session.hardwareCost <= 1 else { throw InsetCamera.InsetError.tooHeavy }
+    }
+
+    /// Врезка в кадре камеры. Кадр эфира на слабой сети уменьшает уже кодер — вместе с врезкой.
+    private var insetSize: CGSize {
+        let rect = InsetRules.shared.place(
+            offsetX: 0, offsetY: 0, scale: insetPlace.scale, frameWidth: Int32(captureSize.width), frameHeight: Int32(captureSize.height)
+        )
+        return CGSize(width: Int(rect.width), height: Int(rect.height))
+    }
+
+    private func pairFormat(of device: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        MultiCamFormat.of(device, width: Int32(captureSize.width), height: Int32(captureSize.height), frameRate: frameRate)
+    }
+
+    /// Готовый размер сеанса («1080p») для двух камер не действует — формат ставим сами.
+    private func setPairFormat(_ device: AVCaptureDevice) throws {
+        guard let format = pairFormat(of: device) else { throw InsetCamera.InsetError.noFormat }
+        guard device.activeFormat != format else { return }
+        try device.lockForConfiguration()
+        device.activeFormat = format
+        device.unlockForConfiguration()
+    }
+
+    /// Сеанс на одну камеру и на две — разные, один в другой не превращается. Прошлый сперва останавливаем: камеру двоим не дадут.
+    /// На экране и в эфире это время стоит последний кадр. Соединение с сервером не трогаем: микрофон и эфир переезжают на новый.
+    private func replaceMixer(forPair isPair: Bool) async {
+        let old = mixer
+        await old.stopRunning()
+        // сеанс, который не смог начаться, HaishinKit считает стоящим и не останавливает, а система запустила бы его позже
+        var stale: AVCaptureSession?
+        await old.configuration { stale = $0 }
+        stale?.stopRunning()
+        await detachMicrophone()
+        if let airInput { await old.removeOutput(airInput) }
+        await old.removeOutput(overlay)
+        await old.removeOutput(preview)
+        if let camera = inset {
+            await old.configuration { camera.detach(from: $0) }
+            inset = nil
+        }
+        insetPicture.clear()
+        try? await old.attachVideo(nil, track: 0)
+        let fresh = MediaMixer(captureSessionMode: isPair ? .multi : .single)
+        await addScreenOutputs(to: fresh)
+        await fresh.setVideoOrientation(frameOrientation)
+        if !isPair { await fresh.setSessionPreset(sessionPreset) }
+        // раньше микрофона: иначе система перепишет аудиосессию под себя
+        await fresh.configuration { $0.automaticallyConfiguresApplicationAudioSession = false }
+        mixer = fresh
+        isPairMixer = isPair
+        if isMicrophoneWanted { await attachMicrophone() }
+        if let airInput { await fresh.addOutput(airInput) }
+        NSLog("[Camera] съёмка %@", isPair ? "двумя камерами" : "одной камерой")
+    }
+
+    private func addScreenOutputs(to mixer: MediaMixer) async {
+        // первым: и превью, и эфир получают кадр уже с врезкой и оверлеями
+        await mixer.addOutput(overlay)
+        await mixer.addOutput(preview)
+    }
+
+    /// Сеанс из двух камер упал или одну из них отобрали из-за нагрева: остаёмся с основной.
+    private func onCaptureTrouble(_ note: Notification) {
+        guard note.object is AVCaptureMultiCamSession else { return }
+        if note.name == .AVCaptureSessionWasInterrupted {
+            let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
+            NSLog("[Inset] съёмку прервали, причина %ld", reason?.rawValue ?? -1)
+            guard reason == .videoDeviceNotAvailableDueToSystemPressure else { return }
+        } else {
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? AVError
+            NSLog("[Inset] сбой съёмки: %@", String(describing: error))
+            // систему съёмки перезапустили целиком: HaishinKit поднимет сеанс сам, камеры ни при чём
+            guard error?.code != .mediaServicesWereReset else { return }
+        }
+        cameraTurns.next { [self] _ in
+            guard let main = currentCamera else { return }
+            guard inset != nil else {
+                // уже остались с одной, пока ждали очереди, но сбой мог остановить и её
+                if isPairMixer { await mixer.startCapturing() }
                 return
             }
             do {
-                cameraParking.forget()
-                try await mixer.attachVideo(device, track: 0) { unit in
-                    // стабилизация по умолчанию включена, как и на Android; экран может выключить
-                    unit.preferredVideoStabilizationMode = Self.lowLatencyStabilization(for: device)
-                    // Зеркалить захват нельзя: HaishinKit раскатывает флаг на коннекты
-                    // AVCaptureVideoDataOutput, а оттуда кадр идёт и в превью, и в кодер —
-                    // зрители получали бы надписи задом наперёд. Зеркалим только превью.
-                }
-                currentCamera = device
-                await mirrorPreview(device.position == .front)
-                NSLog("[Camera] стабилизация: %@", Self.name(Self.lowLatencyStabilization(for: device)))
-                // AVCaptureSession по умолчанию сама переписывает общую аудиосессию под себя
-                // и теряет наши опции — в том числе mixWithOthers, из-за чего глохла бы
-                // чужая музыка. Запрещаем один раз, до того как поднимем свою.
-                try? await mixer.configuration { session in
-                    session.automaticallyConfiguresApplicationAudioSession = false
-                    // Камера и в свёрнутом приложении, пока видно окошко «картинки в картинке». Включать можно
-                    // только до запуска сессии; HaishinKit при этом сам перестаёт снимать камеру в фоне.
-                    if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
-                    NSLog("[Camera] камера в фоне: %@", session.isMultitaskingCameraAccessEnabled ? "да" : "нет")
-                }
-                try await mixer.setFrameRate(frameRate)
-                await applyCameraFrameRate()
-                await watchFrameRate(of: device)
-                await applyOrientation()
-                // Без этого MediaMixer не запускает сессию захвата: ни превью, ни кадров в эфир.
-                // Повторный вызов безопасен — внутри выход по isRunning.
-                await mixer.startRunning()
-                done(nil)
+                try await openOrAlone(main, with: nil)
+                await mixer.startCapturing()
             } catch {
-                done(String(describing: error))
+                NSLog("[Inset] одной камерой не открылись: %@", String(describing: error))
             }
+            await parkOrReturnCamera()
+            onInsetLost?()
         }
     }
 
     /// Успеть до системы: отобрав камеру сама, она остановит и звук, а начать запись заново из фона iOS не даёт.
     /// Без эфира беречь нечего — камера остаётся в сессии, и система вернёт её сама.
-    private func syncCamera() async {
+    private func syncCamera() {
+        cameraTurns.next { [self] _ in await parkOrReturnCamera() }
+    }
+
+    /// Внутри `beginConfiguration`/`commitConfiguration`: камеру, которую открывают уже свёрнутыми, сеанс не увидит вовсе.
+    private func parkIfReleased(_ session: AVCaptureSession) {
+        guard isCameraReleased, microphoneMixer != nil, !cameraParking.isParked else { return }
+        cameraParking.park(session)
+        NSLog("[Camera] свёрнуты без окошка: камера отпущена, звук идёт дальше")
+    }
+
+    private func parkOrReturnCamera() async {
         var stopped: AVCaptureSession?
         var isReturned = false
         await mixer.configuration { session in
-            if isCameraReleased, microphoneAttached {
-                cameraParking.park(session)
-                NSLog("[Camera] свёрнуты без окошка: камера отпущена, звук идёт дальше")
+            if isCameraReleased {
+                parkIfReleased(session)
             } else if !isCameraReleased, cameraParking.isParked {
                 cameraParking.restore(session)
+                inset?.onReturned()
                 isReturned = true
                 if !session.isRunning { stopped = session }
             }
         }
         stopped?.startRunning()
         if isReturned { await applyCameraFrameRate() }
+        // свернули посреди смены камеры: новый сеанс в фоне не начался, а если его подняла сама система, HaishinKit об этом
+        // не знает. Идущему сеансу повторный запуск не вредит, а без нужды не запускаем: камера сейчас может быть у QR-сканера
+        if isStartPending, !isInBackground, currentCamera != nil {
+            await mixer.startRunning()
+            await mixer.startCapturing()
+            isStartPending = await !mixer.isCapturing
+        }
     }
 
     func previewView() -> UIView { preview }
@@ -190,9 +452,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
     /// В эфир при этом уходит незеркальный кадр, как на Android.
-    @MainActor
-    private func mirrorPreview(_ mirrored: Bool) {
-        preview.setMirrored(mirrored)
+    private func mirrorPreview() {
+        Task { @MainActor in
+            preview.setMirrored(InsetRules.shared.mirrorsPreview(
+                mainIsFront: currentCamera?.position == .front,
+                insetShown: isInsetShown && inset != nil,
+                overlayShown: overlay.stamp.hasPicture
+            ))
+        }
     }
 
     func capabilities() -> BridgeCameraCapabilities {
@@ -234,6 +501,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     }
 
     func setStabilization(enabled: Bool) {
+        isStabilizationWanted = enabled
         Task {
             try? await mixer.configuration(video: 0) { unit in
                 guard let device = unit.device else { return }
@@ -253,8 +521,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private func applyCameraFrameRate() async {
         guard currentCamera != nil else { return }
         let wanted = frameRate
+        let isPair = isPairMixer
         do {
             try await mixer.configuration(video: 0) { unit in
+                // QR-сканер открывает ту же камеру со своим форматом, а сеанс из двух камер обратно его не вернёт
+                if isPair, let device = unit.device { try setPairFormat(device) }
                 // уже стоит — камеру зря не перенастраиваем
                 if let device = unit.device, FrameRateGuard.holds(wanted, on: device) { return }
                 // формат может не уметь нужную частоту — внутри тогда подбирается другой
@@ -266,6 +537,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         } catch {
             NSLog("[Camera] частота %.0f к/с не встала: %@", wanted, String(describing: error))
         }
+        if let inset, !inset.holds(wanted) { inset.restoreFrameRate(wanted) }
     }
 
     @MainActor
@@ -326,11 +598,18 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         liveResize.reset()
         frameGate?.setStill(false)
         frameRate = Double(config.fps)
-        let preset: AVCaptureSession.Preset = config.height >= 1080 ? .hd1920x1080 : .hd1280x720
-        Task {
+        captureSize = config.height >= 1080 ? CGSize(width: 1920, height: 1080) : CGSize(width: 1280, height: 720)
+        cameraTurns.next { [self] _ in
             // Пресет захвата по размеру кадра эфира: у HaishinKit по умолчанию 720p, и при
             // настройках 1080p камера отдавала бы 1280x720, а кодер растягивал их до 1920x1080.
-            await mixer.setSessionPreset(preset)
+            if !isPairMixer {
+                await mixer.setSessionPreset(sessionPreset)
+            } else if let main = currentCamera, openedLook != CaptureLook(size: captureSize, frameRate: frameRate) {
+                let second = inset?.device
+                try? await openOrAlone(main, with: second)
+                await parkOrReturnCamera()
+                if second != nil, inset == nil { onInsetLost?() }
+            }
             do {
                 try await mixer.setFrameRate(frameRate)
                 // после смены пресета частота камеры сбрасывается к значению формата
@@ -343,7 +622,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         }
     }
 
+    private var sessionPreset: AVCaptureSession.Preset { captureSize.height >= 1080 ? .hd1920x1080 : .hd1280x720 }
+
     func connect(target: BridgeTarget, done: @escaping (String?) -> Void) {
+        isOnAir = true
         turns.next { [self] isCurrent in
             await closeAll()
             // передумали, пока закрывался прошлый эфир: микрофон и окошко уже не поднимаем
@@ -351,11 +633,13 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             closingOnPurpose = false
             encoderSettings.restart()
             activateAudioSession()
-            await attachMicrophone()
             await MainActor.run { self.startPictureInPicture() }
-            // configure() проходит ещё при открытии экрана, а до выхода в эфир частоту мог сбросить
-            // QR-сканер: он открывает ту же камеру второй сессией, и в эфир уходило 30 к/с вместо 24
-            await applyCameraFrameRate()
+            await onMixer { [self] in
+                await attachMicrophone()
+                // configure() проходит ещё при открытии экрана, а до выхода в эфир частоту мог сбросить
+                // QR-сканер: он открывает ту же камеру второй сессией, и в эфир уходило 30 к/с вместо 24
+                await applyCameraFrameRate()
+            }
             do {
                 if target.rtmpUrl.isEmpty {
                     try await connectSrt(target, isCurrent)
@@ -366,15 +650,17 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                 done(nil)
             } catch {
                 await closeAll()
+                if isCurrent() { isOnAir = false }
                 done(String(describing: error))
             }
         }
     }
 
     func disconnect(done: @escaping () -> Void) {
-        let closing = turns.next { [self] _ in
+        let closing = turns.next { [self] isCurrent in
             closingOnPurpose = true
             await closeAll()
+            if isCurrent() { isOnAir = false }
             // эфира нет — держать приложение в фоне больше незачем
             await MainActor.run { self.stopPictureInPicture() }
         }
@@ -426,6 +712,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             at: CGPoint(x: CGFloat(left), y: CGFloat(top)),
             frame: CGSize(width: Int(frameWidth), height: Int(frameHeight))
         )
+        mirrorPreview()
     }
 
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
@@ -497,19 +784,32 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// кольцевой буфер и пересчёт формата несколько десятков раз в секунду — зря греющая
     /// работа всё время, пока открыт экран эфира.
     private func attachMicrophone() async {
-        guard !microphoneAttached else { return }
+        isMicrophoneWanted = true
+        let target = mixer
+        guard microphoneMixer !== target else { return }
+        await detachMicrophone()
         do {
-            try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
-            microphoneAttached = true
+            try await target.attachAudio(AVCaptureDevice.default(for: .audio))
+            microphoneMixer = target
         } catch {
             NSLog("[Audio] микрофон не подключился: %@", String(describing: error))
         }
     }
 
     private func detachMicrophone() async {
-        guard microphoneAttached else { return }
-        try? await mixer.attachAudio(nil)
-        microphoneAttached = false
+        guard let holder = microphoneMixer else { return }
+        microphoneMixer = nil
+        try? await holder.attachAudio(nil)
+    }
+
+    /// Подключали, а в сеансе его нет: на время звонка HaishinKit убирает микрофон сам.
+    private func isMicrophoneTaken() async -> Bool {
+        guard let holder = microphoneMixer else { return false }
+        var isThere = false
+        await holder.configuration { session in
+            isThere = session.inputs.contains { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.audio) == true }
+        }
+        return !isThere
     }
 
     /// Поднять сессию после прерывания. Категорию задаём заново: `AVCaptureSession` при
@@ -539,7 +839,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         try await InBandCodecFactory.register()
         InBandCodecFactory.shared.forgetPrevious()
         try await encoderSettings.apply(to: stream, codecFactory: InBandCodecFactory.shared.identifier)
-        await mixer.addOutput(gate)
+        await addAirOutput(gate)
         srtConnection = connection
         srtStream = stream
         frameGate = gate
@@ -551,6 +851,21 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         gate.holdUntilSound()
         await stream.publish()
         startSoundAnyway(stream, gate, hasPicture: hasPicture)
+    }
+
+    private func addAirOutput(_ output: any MediaMixerOutput) async {
+        let input = ForwardOnlyOutput(output)
+        airInput = input
+        await onMixer { [self] in
+            // пока ждали очереди, эфир могли закрыть
+            if airInput === input { await mixer.addOutput(input) }
+        }
+    }
+
+    /// Подключить или отключить эфир у микшера. В очереди камеры: включи в этот миг вторую — микшер сменится, и микрофон
+    /// остался бы на прошлом. Дольше трёх секунд не ждём: камера могла зависнуть, а закрыть эфир нужно всё равно.
+    private func onMixer(_ action: @escaping () async -> Void) async {
+        if await !cameraTurns.next({ _ in await action() }).finishes(within: 3) { NSLog("[Stream] камера занята, эфир её не ждёт") }
     }
 
     /// Картинки нет: переподключились свёрнутыми и камера молчит, или кодер занят записью экрана. Голос зрителю нужен
@@ -607,7 +922,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let connection = RTMPConnection()
         let stream = RTMPStream(connection: connection)
         try await encoderSettings.apply(to: stream, codecFactory: VideoToolboxCodecFactory().identifier)
-        await mixer.addOutput(stream)
+        await addAirOutput(stream)
         rtmpConnection = connection
         rtmpStream = stream
         _ = try await connection.connect(base)
@@ -665,9 +980,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         watcher = nil
         cachedStats = nil
         liveResize.reset()
-        // эфира нет — микрофон можно отпустить, слушать его некому
-        await detachMicrophone()
-        if let gate = frameGate { await mixer.removeOutput(gate) }
+        let input = airInput
+        airInput = nil
+        isMicrophoneWanted = false
+        await onMixer { [self] in
+            // эфира нет — микрофон можно отпустить, слушать его некому
+            await detachMicrophone()
+            if let input { await mixer.removeOutput(input) }
+        }
         let (stream, connection) = (srtStream, srtConnection)
         let closing = Task {
             if let stream { _ = try? await stream.close() }
@@ -677,7 +997,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         // он закроется сам, как только кодер отпустит
         if await !closing.finishes(within: 2) { NSLog("[Stream] поток не закрылся за 2 с, закроется сам") }
         if let stream = rtmpStream {
-            await mixer.removeOutput(stream)
             _ = try? await stream.close()
         }
         if let connection = rtmpConnection { try? await connection.close() }
@@ -690,7 +1009,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     func setFrameTop(toRight: Bool) {
         frameOrientation = toRight ? .landscapeLeft : .landscapeRight
-        Task { await applyOrientation() }
+        cameraTurns.next { [self] _ in await applyOrientation() }
     }
 
     /// Эфир всегда горизонтальный, а каким боком держат телефон, решает общий код (ScreenOrientation.kt).
@@ -699,7 +1018,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let orientation = frameOrientation
         guard orientation != appliedOrientation else { return }
         appliedOrientation = orientation
-        await mixer.setVideoOrientation(orientation)
+        await rotate(on: mixer, to: orientation)
         // видно ли, что поворот реально доехал до коннектов захвата
         try? await mixer.configuration(video: 0) { unit in
             let supported = unit.output?.connections.map { $0.isVideoOrientationSupported } ?? []
@@ -708,6 +1027,17 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
                   orientation.rawValue,
                   String(describing: supported), String(describing: applied))
         }
+    }
+
+    /// Обе камеры за одну пересборку сеанса: по отдельности картинка замирала бы дважды. Внутри микшера — как в [attachPair].
+    private func rotate(on mixer: isolated MediaMixer, to orientation: AVCaptureVideoOrientation) {
+        guard let inset else { return mixer.setVideoOrientation(orientation) }
+        var session: AVCaptureSession?
+        mixer.configuration { session = $0 }
+        session?.beginConfiguration()
+        defer { session?.commitConfiguration() }
+        inset.setOrientation(orientation)
+        mixer.setVideoOrientation(orientation)
     }
 
     private func configureDevice(_ change: @escaping @Sendable (AVCaptureDevice) -> Void) {
@@ -725,6 +1055,14 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         case badRtmpUrl
         case badSrtUrl
         case cancelled
+        case notForPair
+        case inBackground
+        case microphoneTaken
+    }
+
+    private struct CaptureLook: Equatable {
+        let size: CGSize
+        let frameRate: Double
     }
 }
 
@@ -734,7 +1072,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 /// (QR-сканер открывает ту же камеру). Без присмотра
 /// камера снимала бы 30 к/с при 24 в настройках до следующего переподключения.
 @MainActor
-private final class FrameRateGuard {
+final class FrameRateGuard {
     private static let maxAttempts = 5
     /// Продержалась столько — следующий сброс считаем новым, а не продолжением борьбы.
     private static let calmSeconds: TimeInterval = 10
@@ -788,18 +1126,23 @@ private final class FrameRateGuard {
     }
 }
 
-/// Стоит у микшера первым и впечатывает оверлеи в кадр, пока его не получили превью и эфир.
+/// Стоит у микшера первым и впечатывает врезку и оверлеи в кадр, пока его не получили превью и эфир.
 private final class OverlayOutput: MediaMixerOutput, @unchecked Sendable {
     let videoTrackId: UInt8? = UInt8.max
     let audioTrackId: UInt8? = nil
     let stamp = OverlayStamp()
+    private let inset: InsetPicture
     private var isRefusalLogged = false
+
+    init(_ inset: InsetPicture) { self.inset = inset }
 
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
 
     func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
 
     func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        // под оверлеями: шаги, поставленные поверх врезки, должны остаться видны
+        inset.apply(to: sampleBuffer)
         guard let pixels = sampleBuffer.imageBuffer, !stamp.apply(to: pixels), !isRefusalLogged else { return }
         isRefusalLogged = true
         NSLog("[Overlay] формат кадра %u не поддержан, оверлеев в эфире нет", CVPixelBufferGetPixelFormatType(pixels))
@@ -839,14 +1182,14 @@ extension HaishinMediaBridge: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerDidStartPictureInPicture(_: AVPictureInPictureController) {
         guard isCameraReleased else { return }
         isCameraReleased = false
-        Task { await syncCamera() }
+        syncCamera()
     }
 
     /// Окошко закрывают крестиком: камеру система отберёт примерно через секунду.
     func pictureInPictureControllerWillStopPictureInPicture(_: AVPictureInPictureController) {
         guard isInBackground else { return }
         isCameraReleased = true
-        Task { await syncCamera() }
+        syncCamera()
     }
 }
 

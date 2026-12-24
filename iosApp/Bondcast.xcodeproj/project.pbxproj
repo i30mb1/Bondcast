@@ -27,6 +27,9 @@
 		BB641F468912DE53E423FD75 /* HaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 30C79C59855F9AA4FCD6F112 /* HaishinKit */; };
 		078DA9E74EC487D56BA55032 /* SRTHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 9EAFF6595769B7DEF640FEC5 /* SRTHaishinKit */; };
 		51CDF2CD2DC1C586EF47A130 /* RTMPHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1DCA916AE479CE4C0355F912 /* RTMPHaishinKit */; };
+		D62D9FA93242FF90869D84E0 /* InsetCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132240 /* InsetCamera.swift */; };
+		D62D9FA93242FF90869D84E1 /* InsetPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132241 /* InsetPicture.swift */; };
+		D62D9FA93242FF90869D84E2 /* ForwardOnlyOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +53,9 @@
 		6B2D1F8EA4C35079B1E2F304 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A8625ECECC1B122A667FC435 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		504562E4C4D75EE2AA2F065C /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		670FA82C177FDBB574132240 /* InsetCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsetCamera.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132241 /* InsetPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsetPicture.swift; sourceTree = "<group>"; };
+		670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForwardOnlyOutput.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -99,6 +105,9 @@
 				670FA82C177FDBB574132233 /* CameraParking.swift */,
 				670FA82C177FDBB574132232 /* StreamEncoder.swift */,
 				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
+				670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */,
+				670FA82C177FDBB574132241 /* InsetPicture.swift */,
+				670FA82C177FDBB574132240 /* InsetCamera.swift */,
 				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
 				D453E70C62F6CFEE5F51E68F /* Info.plist */,
 				6B2D1F8EA4C35079B1E2F304 /* PrivacyInfo.xcprivacy */,
@@ -220,6 +229,9 @@
 				D62D9FA93242FF90869D84DC /* CameraParking.swift in Sources */,
 				D62D9FA93242FF90869D84DB /* StreamEncoder.swift in Sources */,
 				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
+				D62D9FA93242FF90869D84E2 /* ForwardOnlyOutput.swift in Sources */,
+				D62D9FA93242FF90869D84E1 /* InsetPicture.swift in Sources */,
+				D62D9FA93242FF90869D84E0 /* InsetCamera.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

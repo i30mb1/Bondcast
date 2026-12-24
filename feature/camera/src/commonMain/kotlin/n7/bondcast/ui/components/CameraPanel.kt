@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import n7.bondcast.DiscordColors
+import n7.bondcast.camerax.PipNotice
 import n7.bondcast.feature.camera.generated.resources.*
 import n7.bondcast.stream.CameraOption
 import n7.bondcast.ui.street.StreetChip
@@ -19,6 +20,7 @@ import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.StreetStepperRow
 import n7.bondcast.ui.street.StreetSwitchRow
 import n7.bondcast.ui.street.streetBody
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -48,6 +50,9 @@ public fun CameraPanel(
     expert: Boolean = false,
     preview: CameraSwitch? = null,
     secondCamera: CameraSwitch? = null,
+    /** С двумя камерами на весь кадр можно выбрать любую, а не только сторону. */
+    secondCameraToAny: Boolean = false,
+    secondCameraNotice: PipNotice? = null,
     stabilization: CameraSwitch? = null,
     /** Стабилизация включена, но в этот режим съёмки не влезла. */
     stabilizationMissing: Boolean = false,
@@ -84,9 +89,13 @@ public fun CameraPanel(
                 stringResource(Res.string.camera_panel_pip_label),
                 secondCamera.on,
                 secondCamera.set,
-                info = info(stringResource(Res.string.camera_panel_pip_info)),
+                info = info(stringResource(if (secondCameraToAny) Res.string.camera_panel_pip_any_info else Res.string.camera_panel_pip_info)),
             )
-            if (secondCamera.on) PanelHint(stringResource(Res.string.camera_panel_pip_hint))
+            if (secondCameraNotice != null) {
+                PanelHint(stringResource(secondCameraNotice.text), DiscordColors.yellow)
+            } else if (secondCamera.on) {
+                PanelHint(stringResource(if (secondCameraToAny) Res.string.camera_panel_pip_any_hint else Res.string.camera_panel_pip_hint))
+            }
         }
         if (stabilization != null) {
             StreetSwitchRow(
@@ -133,6 +142,12 @@ public fun CameraPanel(
         }
     }
 }
+
+private val PipNotice.text: StringResource
+    get() = when (this) {
+        PipNotice.TOO_HOT -> Res.string.camera_panel_pip_too_hot
+        PipNotice.FAILED -> Res.string.camera_panel_pip_failed
+    }
 
 @Composable
 private fun PanelHint(text: String, color: Color = DiscordColors.textSecondary) {

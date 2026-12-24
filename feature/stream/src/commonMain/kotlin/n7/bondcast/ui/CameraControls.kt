@@ -78,6 +78,9 @@ internal fun CameraPanelHost(
     val pipSupported by host.pipSupported.collectAsState()
     val pip by host.pipWanted.collectAsState()
     val pipLayout by host.pipLayout.collectAsState()
+    val pipNotice by host.pipNotice.collectAsState()
+    // открыты обе, а кнопка выбирает лишь сторону: какая из них на весь кадр
+    val pipBySide = pip && !host.pipMainIsAnyCamera
     val stabilizationSupported by host.stabilizationSupported.collectAsState()
     val stabilization by host.stabilizationWanted.collectAsState()
     val stabilizationActive by host.stabilizationActive.collectAsState()
@@ -90,13 +93,14 @@ internal fun CameraPanelHost(
 
     CameraPanel(
         cameras = cameras,
-        // с двумя камерами открыты обе: выбор — это какая из них на весь кадр
-        isSelected = { if (pip && it.id != USB_CAMERA_ID) it.isFront != pipLayout.mainIsBack else it.id == current?.id },
-        onSelect = { if (pip && it.id != USB_CAMERA_ID) host.setPipMainIsBack(!it.isFront) else controller.selectCamera(it) },
+        isSelected = { if (pipBySide && it.id != USB_CAMERA_ID) it.isFront != pipLayout.mainIsBack else it.id == current?.id },
+        onSelect = { if (pipBySide && it.id != USB_CAMERA_ID) host.setPipMainIsBack(!it.isFront) else controller.selectCamera(it) },
         onClose = onClose,
         expert = expert,
         preview = CameraSwitch(preview, mitigations::setPreviewEnabled),
         secondCamera = CameraSwitch(pip, host::setPipWanted).takeIf { pipSupported },
+        secondCameraToAny = host.pipMainIsAnyCamera,
+        secondCameraNotice = pipNotice,
         stabilization = CameraSwitch(stabilization, host::setStabilizationWanted).takeIf { tunable && stabilizationSupported },
         stabilizationMissing = stabilization && !stabilizationActive,
         noiseReduction = CameraSwitch(noise, host::setNoiseReductionWanted).takeIf { tunable && noiseSupported },

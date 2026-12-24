@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
+import n7.bondcast.camerax.CameraHeat
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.home.homeProbe
@@ -28,9 +29,13 @@ import kotlinx.coroutines.flow.map
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamEngineWithHomeAddress
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.networkArrivals
 import n7.bondcast.telemetry.telemetry
+import n7.bondcast.thermal.HeatAlert
 import n7.bondcast.thermal.ThermalMitigations
+import n7.bondcast.thermal.ThermalStatus
+import n7.bondcast.thermal.alert
 import n7.bondcast.thermal.thermalMonitor
 import platform.Foundation.NSBundle
 import platform.UIKit.UIDevice
@@ -71,11 +76,28 @@ internal class AppContainer(bridge: MediaBridge) {
             override fun stop() = Unit
         },
         engineFactory = { initialCameraId ->
-            StreamEngineWithHomeAddress(BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged), homeRoute)
+            StreamEngineWithHomeAddress(
+                BridgeStreamEngine(bridge, initialCameraId, onCameraOpened = cameraHost::onCameraChanged, openCamera = cameraHost::open),
+                homeRoute,
+            )
         },
         observer = telemetry,
         networkArrivals = networkArrivals(),
     )
+
+    init {
+        cameraHost.follow(
+            onAir = streamController.phase.map { it != StreamPhase.Idle },
+            heat = thermalMonitor.states().map {
+                when {
+                    it.alert != HeatAlert.BAD -> CameraHeat.NORMAL
+                    it.status >= ThermalStatus.CRITICAL -> CameraHeat.CRITICAL
+                    else -> CameraHeat.HOT
+                }
+            },
+        )
+    }
+
     val serverTroubles = ServerTroubles(
         streamController.phase,
         settingsRepository.settings,

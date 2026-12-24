@@ -26,8 +26,12 @@ final class PreviewView: UIView, MediaMixerOutput {
     var isFeeding = true
 
     // MediaMixerOutput: берём смикшированное видео, звук превью не нужен
-    var videoTrackId: UInt8? = UInt8.max
-    var audioTrackId: UInt8?
+    // Неизменяемые и вне главного потока: микшер спрашивает их на каждый кадр, и с занятым экраном ждал бы он вместе с эфиром
+    nonisolated let videoTrackId: UInt8? = UInt8.max
+    nonisolated let audioTrackId: UInt8? = nil
+
+    /// Кадр, до которого экран ещё не дошёл. Один: очередь из них забрала бы у камеры все буферы.
+    private nonisolated let waiting = LatestFrame()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -54,8 +58,9 @@ final class PreviewView: UIView, MediaMixerOutput {
     }
 
     nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        guard waiting.put(sampleBuffer) else { return }
         Task { @MainActor in
-            guard self.isFeeding else { return }
+            guard let sampleBuffer = self.waiting.take(), self.isFeeding else { return }
             sampleBuffer.displayImmediately()
             self.reviveLayer()
             self.layer.enqueue(sampleBuffer)
@@ -65,6 +70,26 @@ final class PreviewView: UIView, MediaMixerOutput {
     nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
 
     nonisolated func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
+}
+
+private final class LatestFrame: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frame: CMSampleBuffer?
+
+    /// @return true — прошлый уже забрали, и за этим надо прийти
+    func put(_ next: CMSampleBuffer) -> Bool {
+        lock.withLock {
+            defer { frame = next }
+            return frame == nil
+        }
+    }
+
+    func take() -> CMSampleBuffer? {
+        lock.withLock {
+            defer { frame = nil }
+            return frame
+        }
+    }
 }
 
 private extension CMSampleBuffer {

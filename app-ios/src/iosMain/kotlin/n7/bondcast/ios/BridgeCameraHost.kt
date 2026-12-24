@@ -8,18 +8,26 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import n7.bondcast.camerax.CameraCapabilities
+import n7.bondcast.camerax.CameraHeat
 import n7.bondcast.camerax.CameraHost
 import n7.bondcast.camerax.PipLayout
+import n7.bondcast.camerax.PipNotice
+import n7.bondcast.camerax.SecondCamera
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * [CameraHost] на iOS поверх [MediaBridge]. Врезки второй камеры (PiP) и шумодава пока нет:
- * их переключатели на экране скрыты, потому что `supported` — false.
+ * [CameraHost] на iOS поверх [MediaBridge]. Шумодава нет: его переключатель на экране скрыт, потому что `supported` — false.
+ * Вторая камера врезкой — в [SecondCamera], здесь она только показана экрану.
  */
 internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
 
@@ -30,9 +38,15 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
     // iOS сама поднимает усиление в темноте, отдельной подсказки «включи ночной режим» нет
     override val nightModeRecommended: StateFlow<Boolean> = MutableStateFlow(false)
 
-    override val pipSupported: StateFlow<Boolean> = MutableStateFlow(false)
-    override val pipWanted: StateFlow<Boolean> = MutableStateFlow(false)
-    override val pipLayout: StateFlow<PipLayout> = MutableStateFlow(PipLayout())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val pair = BridgeCameraPair(bridge)
+    private val second = SecondCamera(pair, scope, onReopened = ::onCameraChanged).also { pair.setOnLost(it::onLost) }
+
+    override val pipSupported: StateFlow<Boolean> get() = second.supported
+    override val pipWanted: StateFlow<Boolean> get() = second.wanted
+    override val pipLayout: StateFlow<PipLayout> get() = second.layout
+    override val pipMainIsAnyCamera: Boolean get() = true
+    override val pipNotice: StateFlow<PipNotice?> get() = second.notice
 
     private val _stabilizationSupported = MutableStateFlow(false)
     override val stabilizationSupported: StateFlow<Boolean> = _stabilizationSupported.asStateFlow()
@@ -42,6 +56,15 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
 
     override val noiseReductionSupported: StateFlow<Boolean> = MutableStateFlow(false)
     override val noiseReductionWanted: StateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Открыть камеру на весь кадр; врезка к ней подберётся сама. @return текст ошибки, null — открылась */
+    suspend fun open(id: String): String? = second.open(id)
+
+    /** За эфиром и нагревом вторая камера следит всё время, а не пока открыт её экран. */
+    fun follow(onAir: Flow<Boolean>, heat: Flow<CameraHeat>) {
+        scope.launch { onAir.collect(second::setOnAir) }
+        scope.launch { heat.collect(second::onHeat) }
+    }
 
     /** Мост открыл другую камеру — перечитываем, что она умеет. */
     fun onCameraChanged() {
@@ -57,8 +80,10 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
         )
     }
 
-    override fun setPipWanted(value: Boolean): Unit = Unit
-    override fun setPipLayout(layout: PipLayout): Unit = Unit
+    override fun setPipWanted(value: Boolean): Unit = second.setWanted(value)
+    override fun setPipLayout(layout: PipLayout): Unit = second.setLayout(layout)
+
+    // основную выбирают кнопкой самой камеры, см. pipMainIsAnyCamera
     override fun setPipMainIsBack(value: Boolean): Unit = Unit
 
     override fun setStabilizationWanted(value: Boolean) {

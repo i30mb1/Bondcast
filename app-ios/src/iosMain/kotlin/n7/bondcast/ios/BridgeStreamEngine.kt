@@ -26,6 +26,8 @@ internal class BridgeStreamEngine(
     private val initialCameraId: () -> String?,
     /** Мост открыл камеру — экрану пора перечитать её возможности. */
     private val onCameraOpened: () -> Unit = {},
+    /** Открыть камеру на весь кадр; ответ — текст ошибки или null. Своя, когда вместе с ней открывают и вторую. */
+    private val openCamera: suspend (id: String) -> String? = { id -> bridge.call { done -> bridge.selectCamera(id, done) } },
 ) : StreamEngine {
 
     private val confirmed = ConfirmedEstimate()
@@ -73,6 +75,8 @@ internal class BridgeStreamEngine(
         if (error == null) {
             appliedConfig = config
             liveResize?.onConfigured()
+            // под новый кадр мост открывает пару камер заново, и умеет она уже другое
+            if (cameraOpened) onCameraOpened()
         } else {
             Log.e(TAG, "кодер не настроен: $error")
         }
@@ -134,7 +138,7 @@ internal class BridgeStreamEngine(
         bridge.cameras().map { CameraOption(it.id, it.label, it.isFront) }
 
     override suspend fun switchCamera(cameraId: String): Result<Unit> {
-        val error = bridge.call { done -> bridge.selectCamera(cameraId, done) }
+        val error = openCamera(cameraId)
         if (error != null) return Result.failure(IllegalStateException(error))
         onCameraOpened()
         return Result.success(Unit)
@@ -156,7 +160,7 @@ internal class BridgeStreamEngine(
     private suspend fun openCameraOnce() {
         if (cameraOpened) return
         val id = initialCameraId() ?: bridge.cameras().firstOrNull { !it.isFront }?.id ?: return
-        val error = bridge.call { done -> bridge.selectCamera(id, done) }
+        val error = openCamera(id)
         if (error != null) {
             Log.e(TAG, "камера $id не открылась: $error")
             return

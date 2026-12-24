@@ -2,6 +2,7 @@ package n7.bondcast.camerax
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -32,6 +33,15 @@ public interface CameraHost {
     public val pipSupported: StateFlow<Boolean>
     public val pipWanted: StateFlow<Boolean>
     public val pipLayout: StateFlow<PipLayout>
+
+    /**
+     * Как с двумя камерами выбирают основную. true — любую, как и с одной: врезку к ней подберут. false — только сторону
+     * ([setPipMainIsBack]): отдельных тыловых объективов система не отдаёт.
+     */
+    public val pipMainIsAnyCamera: Boolean get() = false
+
+    /** Почему вторая камера выключилась или не включилась; null — сказать нечего. */
+    public val pipNotice: StateFlow<PipNotice?> get() = NO_PIP_NOTICE
     public val stabilizationSupported: StateFlow<Boolean>
     public val stabilizationWanted: StateFlow<Boolean>
     public val stabilizationActive: StateFlow<Boolean>
@@ -55,3 +65,5 @@ public interface CameraHost {
     @Composable
     public fun Preview(cameraId: String?, aspectRatio: Float, gesturesEnabled: Boolean, modifier: Modifier)
 }
+
+private val NO_PIP_NOTICE: StateFlow<PipNotice?> = MutableStateFlow(null)

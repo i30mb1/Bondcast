@@ -20,6 +20,8 @@ final class OverlayStamp: @unchecked Sendable {
         }
     }
 
+    var hasPicture: Bool { lock.withLock { picture != nil } }
+
     /// @return false — такой формат кадра не умеем, оверлея в нём нет
     @discardableResult
     func apply(to buffer: CVPixelBuffer) -> Bool {

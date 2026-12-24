@@ -19,11 +19,10 @@ public data class PipLayout(
     val mainIsBack: Boolean = true,
 ) {
     /** Ограничивает врезку кадром: её правый/нижний край не должен уезжать за границу. */
-    public fun coerced(): PipLayout = copy(
-        offsetX = offsetX.coerceIn(0f, 1f - scale),
-        offsetY = offsetY.coerceIn(0f, 1f - scale),
-        scale = scale.coerceIn(MIN_SCALE, MAX_SCALE),
-    )
+    public fun coerced(): PipLayout {
+        val size = scale.coerceIn(MIN_SCALE, MAX_SCALE)
+        return copy(offsetX = offsetX.coerceIn(0f, 1f - size), offsetY = offsetY.coerceIn(0f, 1f - size), scale = size)
+    }
 
     /**
      * X центра врезки в NDC CameraX: начало координат в центре кадра, диапазон -1..1.
