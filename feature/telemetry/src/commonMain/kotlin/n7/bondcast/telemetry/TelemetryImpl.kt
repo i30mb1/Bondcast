@@ -45,6 +45,7 @@ internal class TelemetryImpl(
     private val app: AppInfo,
     private val thermal: ThermalMonitor,
     private val power: PowerMonitor,
+    private val cellular: CellularMonitor,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     context: CoroutineContext = SupervisorJob() + Dispatchers.Default.limitedParallelism(1),
 ) : Telemetry {
@@ -71,6 +72,7 @@ internal class TelemetryImpl(
     private var session: Session? = null
     private var heat: ThermalState? = null
     private var charge: PowerState? = null
+    private var generation: CellularGeneration? = null
     private var sensors: Job? = null
     private var round = 0
 
@@ -123,7 +125,7 @@ internal class TelemetryImpl(
         post {
             val session = session ?: return@post
             gate.onSecond(second, session.latencyMs)
-            write(secondLine(t, session.phase ?: StreamPhase.Connecting, second, heat, charge))
+            write(secondLine(t, session.phase ?: StreamPhase.Connecting, second, heat, charge, generation))
         }
     }
 
@@ -210,6 +212,7 @@ internal class TelemetryImpl(
                 }
             }
             launch { power.states().collect { charge = it } }
+            launch { cellular.generations().collect { generation = it } }
         }
         write(metaLine(t, app, session.settings))
         session.phase?.let { write(phaseLine(t, it, session.cleaner)) }
@@ -220,6 +223,7 @@ internal class TelemetryImpl(
         sensors = null
         heat = null
         charge = null
+        generation = null
         files.end()
     }
 

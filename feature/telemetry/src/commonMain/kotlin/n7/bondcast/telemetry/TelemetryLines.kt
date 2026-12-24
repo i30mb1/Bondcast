@@ -11,6 +11,7 @@ import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.StreamSecond
 import n7.bondcast.stream.VideoSize
 import n7.bondcast.thermal.ThermalState
+import n7.srtla.scheduler.Transport
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.math.roundToInt
 
@@ -37,7 +38,14 @@ internal fun metaLine(t: Long, app: AppInfo, settings: StreamSettings): String =
     put("codec", settings.videoCodec.name)
 }
 
-internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat: ThermalState?, power: PowerState?): String = line("s", t) {
+internal fun secondLine(
+    t: Long,
+    phase: StreamPhase,
+    second: StreamSecond,
+    heat: ThermalState?,
+    power: PowerState?,
+    cellular: CellularGeneration? = null,
+): String = line("s", t) {
     put("ph", phase.code())
     if (second.bitrateKbps > 0) put("br", second.bitrateKbps)
     second.stats?.let { stats ->
@@ -86,6 +94,7 @@ internal fun secondLine(t: Long, phase: StreamPhase, second: StreamSecond, heat:
                     put("w", link.window)
                     if (link.spare) put("sp", true)
                     if (link.home) put("hm", true)
+                    if (link.transport == Transport.CELLULAR) cellular?.let { put("g", it.code) }
                 }
             }
         }

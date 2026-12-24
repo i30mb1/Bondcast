@@ -19,6 +19,7 @@ import n7.bondcast.stream.StreamLimits
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.thermal.ThermalMonitor
 import n7.bondcast.thermal.ThermalState
+import n7.srtla.scheduler.Transport
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -33,6 +34,7 @@ class TelemetryImplTest {
     private val server = FakeServer()
     private val settings = MutableStateFlow(testSettings)
     private val heat = MutableStateFlow(ThermalState(0, 0.5f, 30f))
+    private val cellular = MutableStateFlow<CellularGeneration?>(CellularGeneration.G4)
 
     private var files: TelemetryFiles? = null
 
@@ -96,6 +98,7 @@ class TelemetryImplTest {
             override fun states() = heat
         },
         power = { flowOf(PowerState(81, false)) },
+        cellular = { cellular },
         now = { START + testScheduler.currentTime },
         context = backgroundScope.coroutineContext,
     ).also { runCurrent() }
@@ -139,6 +142,25 @@ class TelemetryImplTest {
         assertEquals(0, telemetry.status.value.pendingBytes)
         assertTrue(telemetry.status.value.delivered)
         assertEquals(TelemetryAddress("stream.example.org", 5001), server.requests.first().first.address)
+    }
+
+    @Test
+    fun `поколение сотовой меняется посреди эфира`() = runTest {
+        val telemetry = telemetry()
+        telemetry.onSessionStart(testSettings)
+        fun second() {
+            runCurrent()
+            telemetry.onSecond(testSecond(links = listOf(testLink(2).copy(transport = Transport.CELLULAR))))
+            runCurrent()
+        }
+        second()
+        cellular.value = CellularGeneration.G3
+        second()
+        cellular.value = null
+        second()
+
+        val seconds = text().trim().lines().filter { it.startsWith("""{"k":"s"""") }
+        assertEquals(listOf("4G", "3G", null), seconds.map { Regex(""""g":"(\w+)"""").find(it)?.groupValues?.get(1) })
     }
 
     @Test

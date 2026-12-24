@@ -4,6 +4,7 @@ import n7.bondcast.stream.StreamLimits
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.VideoSize
 import n7.bondcast.thermal.ThermalState
+import n7.srtla.scheduler.Transport
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -30,6 +31,14 @@ class TelemetryLinesTest {
     fun `домашний линк помечен`() {
         val line = secondLine(0, StreamPhase.Live(0), testSecond(links = listOf(testLink(1).copy(home = true))), heat = null, power = null)
         assertTrue(""""w":20000,"hm":true}""" in line, line)
+    }
+
+    @Test
+    fun `поколение пишем только у сотовой`() {
+        val links = listOf(testLink(1), testLink(2).copy(transport = Transport.CELLULAR))
+        val line = secondLine(0, StreamPhase.Live(0), testSecond(links = links), heat = null, power = null, CellularGeneration.G3)
+        assertEquals(1, line.split(""""g":""").size - 1, line)
+        assertTrue(line.endsWith(""""w":20000,"g":"3G"}]}"""), line)
     }
 
     @Test

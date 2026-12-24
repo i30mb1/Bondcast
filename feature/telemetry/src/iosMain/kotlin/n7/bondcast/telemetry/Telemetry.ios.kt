@@ -9,12 +9,22 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.io.files.Path
 import n7.bondcast.home.HomeRoute
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.thermal.ThermalMonitor
+import platform.CoreTelephony.CTRadioAccessTechnologyEdge
+import platform.CoreTelephony.CTRadioAccessTechnologyGPRS
+import platform.CoreTelephony.CTRadioAccessTechnologyHSDPA
+import platform.CoreTelephony.CTRadioAccessTechnologyHSUPA
+import platform.CoreTelephony.CTRadioAccessTechnologyLTE
+import platform.CoreTelephony.CTRadioAccessTechnologyNR
+import platform.CoreTelephony.CTRadioAccessTechnologyNRNSA
+import platform.CoreTelephony.CTRadioAccessTechnologyWCDMA
+import platform.CoreTelephony.CTTelephonyNetworkInfo
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
@@ -44,6 +54,7 @@ public fun telemetry(settings: SettingsRepository, thermal: ThermalMonitor, home
         app = appInfo(),
         thermal = thermal,
         power = batteryMonitor,
+        cellular = cellularMonitor,
     )
 }
 
@@ -92,4 +103,23 @@ private val batteryMonitor = PowerMonitor {
         }
         // UIDevice — только с главного потока
     }.flowOn(Dispatchers.Main)
+}
+
+private val cellularMonitor = CellularMonitor {
+    val info = CTTelephonyNetworkInfo()
+    flow {
+        while (true) {
+            // сим-карт бывает две, данные идут через одну
+            emit(info.dataServiceIdentifier?.let { generation(info.serviceCurrentRadioAccessTechnology?.get(it) as? String) })
+            delay(CELLULAR_POLL_MS)
+        }
+    }.distinctUntilChanged()
+}
+
+private fun generation(technology: String?): CellularGeneration? = when (technology) {
+    CTRadioAccessTechnologyGPRS, CTRadioAccessTechnologyEdge -> CellularGeneration.G2
+    CTRadioAccessTechnologyWCDMA, CTRadioAccessTechnologyHSDPA, CTRadioAccessTechnologyHSUPA -> CellularGeneration.G3
+    CTRadioAccessTechnologyLTE -> CellularGeneration.G4
+    CTRadioAccessTechnologyNR, CTRadioAccessTechnologyNRNSA -> CellularGeneration.G5
+    else -> null
 }
