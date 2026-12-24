@@ -7,14 +7,19 @@ import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlayRect
 import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.StreamOverlay
+import n7.bondcast.settings.MemePlace
 import kotlin.concurrent.Volatile
 
-/** Картинка мема в кадре. Рисуется на потоке камеры: ничего не ждёт и ничего не выделяет. */
+/** Картинка мема в кадре. Рисуется на потоке камеры: ничего не ждёт и не выделяет памяти под картинку. */
 internal class MemeOverlay(
     private val ring: FrameRing,
     private val clock: MemeClock,
     private val time: NanoTime,
+    /** Спрашиваем на каждом кадре: место меняют, пока мем играет. */
+    private val place: () -> MemePlace,
 ) : StreamOverlay {
+
+    private val picture = OverlaySize(ring.width, ring.height)
 
     /** Когда картинка впервые попала в кадр; 0 — ещё не попала. */
     @Volatile
@@ -31,34 +36,20 @@ internal class MemeOverlay(
 
     override fun draw(frame: OverlayFrame) {
         val slot = ring.acquire(clock.positionMs()) ?: return
-        val size = frame.uprightSize
-        val scale = scale(size)
-        val width = ring.width * scale
-        val height = ring.height * scale
-        val left = frame.uprightLeft + (size.width - width) / 2f
-        val top = frame.uprightTop + size.height * TOP
+        val at = bounds(frame.uprightSize)
+        val left = frame.uprightLeft
+        val top = frame.uprightTop
         try {
-            frame.canvas.drawPicture(slot.picture, left, top, left + width, top + height)
+            frame.canvas.drawPicture(slot.picture, left + at.left, top + at.top, left + at.right, top + at.bottom)
         } finally {
             ring.release(slot)
         }
         if (firstDrawnAt == 0L) firstDrawnAt = time.now()
     }
 
-    override fun bounds(size: OverlaySize): OverlayRect {
-        val scale = scale(size)
-        val left = (size.width - ring.width * scale) / 2f
-        val top = size.height * TOP
-        return OverlayRect(left, top, left + ring.width * scale, top + ring.height * scale)
-    }
-
-    private fun scale(size: OverlaySize): Float =
-        minOf(size.height * MAX_HEIGHT / ring.height, size.width * MAX_WIDTH / ring.width)
+    override fun bounds(size: OverlaySize): OverlayRect = place().rect(picture, size)
 
     private companion object {
-        const val TOP = 0.05f
-        const val MAX_HEIGHT = 0.45f
-        const val MAX_WIDTH = 0.8f
         const val LOOK_AGAIN_MS = 50L
     }
 }

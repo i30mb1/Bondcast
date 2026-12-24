@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import n7.bondcast.settings.MemePlace
 import n7.bondcast.settings.StreamSettings
 import okio.FileSystem
 import okio.SYSTEM
@@ -34,6 +35,7 @@ class MemeControllerImplTest {
     private val asked = ArrayList<List<RewardInfo>?>()
     private val volumes = ArrayList<Float>()
     private var isReady = false
+    private var place: MemePlace? = null
 
     private val api = object : MemeApi {
         override suspend fun list(server: MemeServer, rewards: List<RewardInfo>?, have: Int): ListReply {
@@ -53,6 +55,12 @@ class MemeControllerImplTest {
         override fun keepReady(on: Boolean) {
             isReady = on
         }
+
+        override fun place(at: MemePlace) {
+            place = at
+        }
+
+        override suspend fun firstFrame(meme: Meme): ByteArray = meme.reward.encodeToByteArray()
 
         override fun prepare(meme: Meme) = object : PreparedMeme {
             override val timings = MemeTimings()
@@ -111,6 +119,17 @@ class MemeControllerImplTest {
         memes.air(AirState.OFF)
         after(10)
         assertEquals(false, isReady)
+    }
+
+    @Test
+    fun `новое место сразу у плеера`() = controllerTest { memes ->
+        assertEquals(MemePlace(), place)
+        val corner = MemePlace(1f, 1f, 0.3f)
+        settings.value = settings.value.copy(memesPlace = corner)
+        after(10)
+        assertEquals(corner, place)
+        // мемов с картинкой нет — и примера нет
+        assertNull(memes.sample())
     }
 
     @Test

@@ -127,7 +127,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   function put(file, reward, { manual, check = false }) {
     const neighbour = reward && files.find((f) => f !== file && f.reward === reward);
-    Object.assign(file, { reward, manual, check }, neighbour ? { gainDb: neighbour.gainDb } : {});
+    Object.assign(file, { reward, manual, check }, neighbour ? { gainDb: neighbour.gainDb, full: Boolean(neighbour.full) } : {});
   }
 
   // Место занял другой файл по воле человека — прежний ждёт в «Без награды», сам он обратно не полезет.
@@ -202,10 +202,11 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     if (!blobs[sha] || blobs[sha].status === 'failed') blobs[sha] = fresh({ kind, size });
     let file = old;
     if (!old || old.sha !== sha || old.name !== name) {
-      file = { id: crypto.randomBytes(8).toString('hex'), sha, name, reward: null, manual: false, check: false, gainDb: 0 };
+      file = { id: crypto.randomBytes(8).toString('hex'), sha, name, reward: null, manual: false, check: false, gainDb: 0, full: false };
       if (old) {
         files.splice(files.indexOf(old), 1, file);
         file.gainDb = old.gainDb;
+        file.full = Boolean(old.full);
         files.push(old); // чтобы drop убрал его содержимое
         drop(old);
         if (old.reward && replace) putByHand(file, old.reward);
@@ -232,6 +233,14 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     const list = pick(ids);
     if (typeof gainDb !== 'number' || !(gainDb >= MIN_GAIN_DB && gainDb <= 0)) throw problem('Такой громкости нет');
     for (const file of list) file.gainDb = Math.round(gainDb * 10) / 10;
+    save();
+  }
+
+  // Во весь кадр или там же, где остальные: общее место выбирают на телефоне.
+  function full(ids, on) {
+    const list = pick(ids);
+    if (typeof on !== 'boolean') throw problem('Непонятно, где показывать');
+    for (const file of list) file.full = on;
     save();
   }
 
@@ -263,7 +272,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     const memes = [...(rewards || [])].sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((r) => {
       const group = files.filter((f) => f.reward === r.id);
       const meme = group.length ? build(group) : null;
-      return meme ? [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group[0].gainDb, sound: link(meme.sound), frames: link(meme.frames) }] : [];
+      return meme ? [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group[0].gainDb, sound: link(meme.sound), frames: link(meme.frames), ...(meme.frames && group[0].full ? { full: true } : {}) }] : [];
     });
     return { version: sha256(JSON.stringify(memes)), memes };
   }
@@ -381,7 +390,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   function groupView(group) {
     const meme = build(group);
-    return { files: group.map(fileView), gainDb: group[0].gainDb, ms: meme ? meme.ms : null, hasSound: Boolean(meme && meme.sound) };
+    return { files: group.map(fileView), gainDb: group[0].gainDb, full: Boolean(group[0].full), ms: meme ? meme.ms : null, hasSound: Boolean(meme && meme.sound) };
   }
 
   function looseWhy(f) {
@@ -419,7 +428,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   return {
-    open, check, add, assign, gain, remove, view, source, forPhone, ready, delivered, used, maxTotal,
+    open, check, add, assign, gain, full, remove, view, source, forPhone, ready, delivered, used, maxTotal,
     tellRewards, addReward, forgetReward, moveReward, bound, version, hold: (ids) => { held = new Set(ids); }, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
   };
 }
@@ -440,6 +449,7 @@ function mountMemes(app, memes) {
   app.get('/api/memes', reply(() => {}));
   app.post('/api/memes/assign', jsonOnly, reply(({ files, reward = null }) => memes.assign(files, reward)));
   app.post('/api/memes/gain', jsonOnly, reply(({ files, gainDb }) => memes.gain(files, gainDb)));
+  app.post('/api/memes/full', jsonOnly, reply(({ files, full }) => memes.full(files, full)));
   app.post('/api/memes/remove', jsonOnly, reply(({ files }) => memes.remove(files)));
   // Чужой файл отдаём с типом, который узнали сами: страницей он не станет, даже если открыть ссылку прямо.
   app.get('/api/memes/files/:id/source', (req, res) => {

@@ -15,6 +15,7 @@ import n7.bondcast.overlay.OverlayPicture
 import n7.bondcast.overlay.OverlayRect
 import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.settings.MemePlace
 import okio.FileSystem
 import okio.SYSTEM
 import kotlin.math.abs
@@ -85,6 +86,11 @@ class MemePlayerImplTest {
     private fun drawn(size: OverlaySize = OverlaySize(1080, 1920)): FakeCanvas =
         FakeCanvas().also { overlays.drawAll(OverlayFrame(it, size, rotationDegrees = 0, isMirror = false)) }
 
+    private fun assertRect(expected: OverlayRect, actual: OverlayRect) {
+        val pairs = listOf(expected.left to actual.left, expected.top to actual.top, expected.right to actual.right, expected.bottom to actual.bottom)
+        assertTrue(pairs.all { (a, b) -> abs(a - b) < 0.1f }, "$expected ≠ $actual")
+    }
+
     private fun TestScope.player(speaker: MemeSpeaker) = MemePlayerImpl(
         files, decoder, speaker, overlays, { currentTime * 1_000_000 },
         StandardTestDispatcher(testScheduler), StandardTestDispatcher(testScheduler),
@@ -125,19 +131,43 @@ class MemePlayerImplTest {
     }
 
     @Test
-    fun `место в кадре`() = runTest {
-        val prepared = player(FakeSpeaker(this)).prepare(meme("a", 1_000, null, store(Pack().bytes())))
+    fun `место меняется пока мем играет`() = runTest {
+        val player = player(FakeSpeaker(this))
+        val prepared = player.prepare(meme("a", 1_000, null, store(Pack().bytes())))
         val playing = async { prepared.play(1f) }
         after(10)
-        // вертикальный кадр: упирается в ширину
-        assertEquals(OverlayRect(108f, 96f, 972f, 582f), drawn().rect)
-        assertEquals(OverlayRect(108f, 96f, 972f, 582f), overlays.boundsAll(OverlaySize(1080, 1920)))
-        // горизонтальный — в высоту
-        assertEquals(OverlayRect(528f, 54f, 1392f, 540f), drawn(OverlaySize(1920, 1080)).rect)
+        val frame = OverlaySize(1920, 1080)
+        // само — сверху по центру
+        assertRect(OverlayRect(528f, 54f, 1392f, 540f), drawn(frame).rect)
+        assertRect(OverlayRect(528f, 54f, 1392f, 540f), overlays.boundsAll(frame)!!)
+        player.place(MemePlace(1f, 1f, 0.5f))
+        assertRect(OverlayRect(960f, 540f, 1920f, 1080f), drawn(frame).rect)
         after(2_000)
         playing.await()
         prepared.close()
         after(1)
+    }
+
+    @Test
+    fun `во весь кадр — мимо общего места`() = runTest {
+        val player = player(FakeSpeaker(this))
+        player.place(MemePlace(0f, 0f, 0.2f))
+        val prepared = player.prepare(meme("a", 1_000, null, store(Pack().bytes())).copy(full = true))
+        val playing = async { prepared.play(1f) }
+        after(10)
+        assertRect(OverlayRect(0f, 0f, 1920f, 1080f), drawn(OverlaySize(1920, 1080)).rect)
+        after(2_000)
+        playing.await()
+        prepared.close()
+        after(1)
+    }
+
+    @Test
+    fun `первый кадр для примера`() = runTest {
+        val player = player(FakeSpeaker(this))
+        assertEquals("k0", player.firstFrame(meme("a", 1_000, null, store(Pack().bytes())))?.decodeToString())
+        assertEquals(null, player.firstFrame(meme("a", 1_000, null, store(ByteArray(50)))))
+        assertEquals(null, player.firstFrame(meme("a")))
     }
 
     @Test

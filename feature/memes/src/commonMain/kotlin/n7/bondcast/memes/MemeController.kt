@@ -124,6 +124,9 @@ public interface MemeController {
     /** Проиграть мем для пробы, можно и вне эфира. */
     public fun tryOut(rewardId: String)
 
+    /** Картинка для примера, когда мемам выбирают место, WebP. null — мемов с картинкой пока нет. */
+    public suspend fun sample(): ByteArray?
+
     /** Оборвать текущий мем и забыть очередь. */
     public fun stop()
 }

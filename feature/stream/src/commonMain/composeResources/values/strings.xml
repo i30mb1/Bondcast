@@ -149,6 +149,12 @@
     <string name="memes_login_code">Confirm the sign-in on the Twitch page that opened. Code: %1$s</string>
     <string name="memes_login_open">Open the page again</string>
     <string name="memes_volume">Volume</string>
+    <string name="memes_place">Place in the picture</string>
+    <string name="memes_place_hint">Drag with your finger. Pinch or pull the dot to resize</string>
+    <string name="memes_place_reset">As it was</string>
+    <string name="memes_place_done">Done</string>
+    <string name="memes_place_spoken">Example meme. Arrows move it, plus and minus resize it</string>
+    <string name="memes_place_sample">Meme</string>
     <string name="memes_library_empty">No memes yet. Add sounds and pictures in the server panel on the computer.</string>
     <string name="memes_library_ready">%1$d ready</string>
     <string name="memes_library_asking">Checking for new ones…</string>

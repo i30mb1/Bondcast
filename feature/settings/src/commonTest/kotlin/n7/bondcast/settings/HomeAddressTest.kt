@@ -94,6 +94,13 @@ class HomeAddressTest {
     }
 
     @Test
+    fun `место мемов запоминается`() = runTest {
+        assertEquals(MemePlace(), saved().memesPlace)
+        repository.save(both.copy(memesPlace = MemePlace(1f, 0.25f, 0.3f)))
+        assertEquals(MemePlace(1f, 0.25f, 0.3f), saved().memesPlace)
+    }
+
+    @Test
     fun `запоздалая новость не портит другие настройки`() = runTest {
         // уже отсканировали код другого сервера
         repository.save(both.copy(telemetryPassword = "другой"))

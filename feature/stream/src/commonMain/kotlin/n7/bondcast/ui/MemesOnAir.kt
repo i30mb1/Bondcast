@@ -101,6 +101,7 @@ internal fun MemesPanelHost(
     onUpdateSettings: (StreamSettings) -> Unit,
     controller: StreamController,
     onTwitchLogin: () -> Unit,
+    onPlace: () -> Unit,
 ) {
     val state by memes.controller.state.collectAsState()
     val rewards by memes.rewards.state.collectAsState()
@@ -111,6 +112,7 @@ internal fun MemesPanelHost(
         onEnabled = { onUpdateSettings(settings.copy(memesEnabled = it)) },
         volume = settings.memesVolume,
         onVolume = { onUpdateSettings(settings.copy(memesVolume = it)) },
+        onPlace = onPlace,
         login = memes.login,
         code = memes.code,
         loginFailed = memes.loginFailed,

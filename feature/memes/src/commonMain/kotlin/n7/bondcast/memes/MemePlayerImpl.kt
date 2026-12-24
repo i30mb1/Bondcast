@@ -12,10 +12,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import n7.bondcast.logging.Log
 import n7.bondcast.overlay.OverlayCompositor
+import n7.bondcast.settings.MemePlace
 import okio.FileHandle
+import okio.use
+import kotlin.concurrent.Volatile
 import kotlin.math.pow
 
 /** @param pictures один поток: только он пишет в кольца кадров. */
@@ -33,6 +37,9 @@ internal class MemePlayerImpl(
     private val spare = ArrayList<FrameRing>()
     private var keepsSpare = false
 
+    @Volatile
+    private var place = MemePlace()
+
     override fun keepReady(on: Boolean) {
         speaker.keepOpen(on)
         CoroutineScope(pictures).launch {
@@ -42,6 +49,24 @@ internal class MemePlayerImpl(
     }
 
     override fun prepare(meme: Meme): PreparedMeme = Prepared(meme)
+
+    override fun place(at: MemePlace) {
+        place = at
+    }
+
+    override suspend fun firstFrame(meme: Meme): ByteArray? = withContext(io) {
+        val source = meme.frames ?: return@withContext null
+        try {
+            files.open(source).use { file ->
+                val pack = FramePack.parse(file)
+                val bytes = ByteArray(pack.maxFrameBytes)
+                bytes.copyOf(pack.read(file, 0, bytes))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "картинка не читается", e)
+            null
+        }
+    }
 
     private fun takeRing(pack: FramePack): FrameRing {
         val same = spare.firstOrNull { it.width == pack.width && it.height == pack.height }
@@ -138,7 +163,7 @@ internal class MemePlayerImpl(
                 val feeder = FrameFeeder(file, pack, ring, decoder)
                 while (true) {
                     val wait = feeder.feed(clock.positionMs())
-                    if (!ready.isCompleted) ready.complete(MemeOverlay(ring, clock, time))
+                    if (!ready.isCompleted) ready.complete(MemeOverlay(ring, clock, time) { if (meme.full) MemePlace.FULL else place })
                     when {
                         wait == FrameFeeder.NEVER -> awaitCancellation()
                         wait == 0L -> yield()

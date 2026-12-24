@@ -82,11 +82,15 @@ internal class MemeControllerImpl(
 
     override fun tryOut(rewardId: String) = act { find(rewardId)?.let(line::probe) }
 
+    override suspend fun sample(): ByteArray? =
+        memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full }?.let { player.firstFrame(it) }
+
     override fun stop() = act { line.stop() }
 
     private fun changed(settings: StreamSettings) {
         val previous = known
         known = settings
+        player.place(settings.memesPlace)
         if (!settings.memesEnabled) {
             line.stop()
             memes.cancel()

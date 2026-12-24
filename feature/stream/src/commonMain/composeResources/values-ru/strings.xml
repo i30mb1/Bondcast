@@ -149,6 +149,12 @@
     <string name="memes_login_code">Подтверди вход на открывшейся странице Twitch. Код: %1$s</string>
     <string name="memes_login_open">Открыть страницу ещё раз</string>
     <string name="memes_volume">Громкость</string>
+    <string name="memes_place">Место на кадре</string>
+    <string name="memes_place_hint">Тащите пальцем. Размер — двумя пальцами или за кружок</string>
+    <string name="memes_place_reset">Как было</string>
+    <string name="memes_place_done">Готово</string>
+    <string name="memes_place_spoken">Пример мема. Стрелки двигают, плюс и минус меняют размер</string>
+    <string name="memes_place_sample">Мем</string>
     <string name="memes_library_empty">Мемов пока нет. Добавь звуки и картинки в панели сервера на компьютере.</string>
     <string name="memes_library_ready">Готово %1$d</string>
     <string name="memes_library_asking">Узнаём, что нового…</string>

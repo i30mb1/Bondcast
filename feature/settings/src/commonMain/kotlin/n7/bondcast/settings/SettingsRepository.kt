@@ -76,6 +76,11 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             stepsBaseline = preferences[STEPS_BASELINE] ?: default.stepsBaseline,
             memesEnabled = preferences[MEMES_ENABLED] ?: default.memesEnabled,
             memesVolume = (preferences[MEMES_VOLUME] ?: default.memesVolume).coerceIn(0f, 1f),
+            memesPlace = MemePlace(
+                x = (preferences[MEMES_X] ?: default.memesPlace.x).coerceIn(0f, 1f),
+                y = (preferences[MEMES_Y] ?: default.memesPlace.y).coerceIn(0f, 1f),
+                size = (preferences[MEMES_SIZE] ?: default.memesPlace.size).coerceIn(MemePlace.MIN_SIZE, 1f),
+            ),
             onboardingCompleted = preferences[ONBOARDING_COMPLETED] ?: default.onboardingCompleted,
             twitchDirectEnabled = preferences[TWITCH_DIRECT_ENABLED] ?: default.twitchDirectEnabled,
             twitchStreamKey = preferences[TWITCH_STREAM_KEY] ?: default.twitchStreamKey,
@@ -127,6 +132,9 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[STEPS_BASELINE] = settings.stepsBaseline
             preferences[MEMES_ENABLED] = settings.memesEnabled
             preferences[MEMES_VOLUME] = settings.memesVolume
+            preferences[MEMES_X] = settings.memesPlace.x
+            preferences[MEMES_Y] = settings.memesPlace.y
+            preferences[MEMES_SIZE] = settings.memesPlace.size
             preferences[ONBOARDING_COMPLETED] = settings.onboardingCompleted
             preferences[TWITCH_DIRECT_ENABLED] = settings.twitchDirectEnabled
             preferences[TWITCH_STREAM_KEY] = settings.twitchStreamKey
@@ -194,6 +202,9 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val STEPS_BASELINE = intPreferencesKey("steps_baseline")
         val MEMES_ENABLED = booleanPreferencesKey("memes_enabled")
         val MEMES_VOLUME = floatPreferencesKey("memes_volume")
+        val MEMES_X = floatPreferencesKey("memes_x")
+        val MEMES_Y = floatPreferencesKey("memes_y")
+        val MEMES_SIZE = floatPreferencesKey("memes_size")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val TWITCH_DIRECT_ENABLED = booleanPreferencesKey("twitch_direct_enabled")
         val TWITCH_STREAM_KEY = stringPreferencesKey("twitch_stream_key")

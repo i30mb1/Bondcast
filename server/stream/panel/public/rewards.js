@@ -267,6 +267,19 @@ function rewardsEdit(r) {
 
   const loud = memesNode('div', { className: 'meme-line' }, [memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]), play]);
 
+  // Общее место мемов выбирают на телефоне, здесь — только исключение из него.
+  const startFull = Boolean(r && r.meme && r.meme.full);
+  let onWhole = startFull;
+  const spots = [[false, 'Как все мемы'], [true, 'Во весь кадр']].map(([full, name]) => memesNode('button', { type: 'button', className: 'meme-spot', 'aria-pressed': String(full === onWhole), onclick: () => {
+    onWhole = full;
+    spots.forEach((node, i) => node.setAttribute('aria-pressed', String(Boolean(i) === onWhole)));
+  } }, [memesNode('span', { className: full ? 'is-full' : '' }, [memesNode('i')]), name]));
+  const where = memesNode('div', { className: 'meme-field', role: 'group', 'aria-label': 'Где показывать' }, [
+    memesNode('span', { className: 'meme-label', textContent: 'Где показывать' }),
+    memesNode('div', { className: 'meme-line' }, spots),
+    memesNode('span', { className: 'meme-note', textContent: 'Место для всех мемов — на телефоне: «На кадре» → «Место на кадре».' }),
+  ]);
+
   const note = memesNode('div', { className: 'meme-ask' });
   const failed = memesNode('div', { className: 'flow-warn', role: 'alert' });
   const progress = memesNode('div', { className: 'status-line', role: 'status' });
@@ -294,6 +307,7 @@ function rewardsEdit(r) {
     ask.hidden = !isOurs || !e.id || !sure.hidden;
     loud.hidden = slots.every((slot) => !slot.file());
     const shot = picture.file();
+    where.hidden = !shot;
     const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
     sound.empty = isVideo ? 'Из видео' : 'Нет файла';
     sound.show();
@@ -365,6 +379,7 @@ function rewardsEdit(r) {
     }
     const ids = slots.filter((s) => s.now).map((s) => s.now.id);
     if (ids.length && isChanged) await memesSendJson('/api/memes/gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
+    if (ids.length && (isChanged || onWhole !== startFull)) await memesSendJson('/api/memes/full', { files: ids, full: onWhole });
   }
 
   for (const input of [title, cost, pause, prompt]) input.addEventListener('input', () => { failed.textContent = ''; e.refresh(); });
@@ -379,7 +394,7 @@ function rewardsEdit(r) {
   e.refresh();
   const meme = [
     memesNode('div', { className: 'meme-fields is-wide' }, slots.map((s) => s.node)),
-    loud, body,
+    loud, body, where,
   ];
   const move = !isOurs && !rewardsMovingIds().has(r.id) && memesNode('div', { className: 'meme-more' }, [
     memesNode('div', { className: 'meme-line' }, [

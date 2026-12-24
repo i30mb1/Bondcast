@@ -59,6 +59,7 @@ internal fun MemesSection(
     onEnabled: (Boolean) -> Unit,
     volume: Float,
     onVolume: (Float) -> Unit,
+    onPlace: () -> Unit,
     login: MemesLogin,
     code: String?,
     loginFailed: Boolean,
@@ -95,6 +96,7 @@ internal fun MemesSection(
             MemePlaying(playing, state.waiting, onStop, Modifier.fillMaxWidth().background(DiscordColors.panel, ChipShape))
         }
         Volume(volume, onVolume)
+        StreetOutlineButton(stringResource(Res.string.memes_place), Modifier.fillMaxWidth(), onClick = onPlace)
         Library(state.library, onAir, onRefresh)
         if (state.dropped > 0) Note(stringResource(Res.string.memes_dropped, state.dropped))
         RecentMemes(rewards, onRefund)

@@ -136,12 +136,19 @@ public fun StreamScreen(
     if (stepsWanted) StepsSensor(stepsCounter)
     if (settings != null && stepsOn) StepsOnAir(settings, onUpdateSettings, stepsCounter, stepsOverlay, overlayCompositor)
     PanelsBack(panels)
+    var placing by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // Кадр вписан в соотношение эфира, а не растянут на весь экран: в ландшафте телефон шире 16:9, и стример видел бы не
         // то, что уходит зрителям.
         Frame(controller, cameraHost, mitigations, onAir, air?.let { it.width.toFloat() / it.height } ?: DEFAULT_ASPECT, panels) { aspect ->
             FrameHandles(aspect, cameraHost, stepsOverlay.takeIf { stepsOn }, settings, onUpdateSettings)
+        }
+
+        // мему выбирают место — на экране только кадр. Открытое окно вернётся само
+        if (placing && memes != null && settings != null) {
+            MemePlacer(memes.controller, air?.let { it.width.toFloat() / it.height } ?: DEFAULT_ASPECT, settings, onUpdateSettings) { placing = false }
+            return@Box
         }
 
         var goLiveWidth by remember { mutableIntStateOf(0) }
@@ -213,7 +220,7 @@ public fun StreamScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin)
+                if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin) { placing = true }
             }
         }
         if (settings != null) {

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
@@ -19,7 +20,7 @@ import kotlinx.serialization.json.putJsonObject
 /** Файл мема. Имя на диске — [sha256]: другого имени у него нет. */
 internal data class MemeFile(val sha256: String, val size: Long)
 
-/** Есть хотя бы одно из двух: [sound] или [frames]. */
+/** Есть хотя бы одно из двух: [sound] или [frames]. @param full во весь кадр, где бы ни стояли остальные. */
 internal data class Meme(
     val reward: String,
     val title: String,
@@ -27,6 +28,7 @@ internal data class Meme(
     val gainDb: Float,
     val sound: MemeFile?,
     val frames: MemeFile?,
+    val full: Boolean = false,
 ) {
     val files: List<MemeFile> get() = listOfNotNull(sound, frames)
 }
@@ -61,6 +63,7 @@ internal object MemeListJson {
                     put("title", meme.title)
                     put("durationMs", meme.durationMs)
                     put("gainDb", meme.gainDb)
+                    put("full", meme.full)
                     mapOf("sound" to meme.sound, "frames" to meme.frames).forEach { (key, file) ->
                         if (file == null) put(key, JsonNull) else putJsonObject(key) {
                             put("sha256", file.sha256)
@@ -84,6 +87,7 @@ internal object MemeListJson {
             gainDb = (json["gainDb"] as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,
             sound = sound,
             frames = frames,
+            full = (json["full"] as? JsonPrimitive)?.booleanOrNull == true,
         )
     }
 

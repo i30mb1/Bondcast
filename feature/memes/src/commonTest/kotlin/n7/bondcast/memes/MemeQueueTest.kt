@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import n7.bondcast.settings.MemePlace
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -26,6 +27,10 @@ class MemeQueueTest {
         var heard = MemeTimings()
 
         override fun keepReady(on: Boolean) = Unit
+
+        override fun place(at: MemePlace) = Unit
+
+        override suspend fun firstFrame(meme: Meme): ByteArray? = null
 
         override fun prepare(meme: Meme): PreparedMeme {
             open++
