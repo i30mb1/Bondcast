@@ -356,6 +356,8 @@ class TwitchChatPathTest {
         twitch.awaitSubscribed(old, count = 3)
         old.send(FakeTwitch.reconnect(twitch.url))
         val line = twitch.connections.receive()
+        // пока старое живо, повтор успел бы подписаться и на нём
+        old.gone.first { it }
         twitch.refusal = { null }
         twitch.awaitSubscribed(line, count = 1)
         line.send(FakeTwitch.chat("m1", "привет"))
