@@ -44,10 +44,15 @@ internal class DonationSpeeches(
         speeches.entries.removeAll { (id, speech) -> (id !in ids).also { if (it) speech.cancel() } }
     }
 
+    /** Этот голос больше не нужен. */
+    fun drop(id: Long) {
+        speeches.remove(id)?.cancel()
+    }
+
     /** «Лена: 500 рублей: Привет!» Имя отдельно: ники компьютер читает по своим правилам. */
     private suspend fun say(donation: CleanDonation): ByteArray? {
         val words = words()
         val message = if (donation.isVoice) words.voice else donation.text
-        return voice.say(donation.name.ifEmpty { words.anonymous }, if (message.isEmpty()) donation.aloud else "${donation.aloud}: $message")
+        return voice.say(donation.name.ifEmpty { words.anonymous }, listOf(donation.aloud, message).filter { it.isNotEmpty() }.joinToString(": "))
     }
 }

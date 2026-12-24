@@ -17,6 +17,7 @@ import n7.bondcast.memes.MemeFate.STOPPED
 import n7.bondcast.memes.MemeFate.TOO_OLD
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Деньги зрителя: когда баллы возвращаются сами, а когда их трогать нельзя. */
@@ -99,6 +100,18 @@ class RefundTest {
         after(30 * MINUTE)
         assertEquals(emptyList(), twitch.log)
         assertEquals(emptyList(), phone.memes.asked)
+    }
+
+    @Test
+    fun `слова зрителя доходят до мемов но не на диск и не в панель`() = world {
+        twitch.keep("пропущенный", agoMs = MINUTE)
+        val phone = onAir()
+        twitch.order("o")
+        after(MINUTE)
+        assertEquals(setOf("слова пропущенный", "слова o"), phone.memes.texts.toSet())
+        val saved = phone.saved()
+        assertTrue("пропущенный" in saved && "слова" !in saved, saved)
+        assertFalse("слова" in panel.told.toString())
     }
 
     @Test

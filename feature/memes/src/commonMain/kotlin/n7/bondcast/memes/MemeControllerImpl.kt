@@ -18,6 +18,7 @@ import n7.bondcast.settings.StreamSettings
  * Сводит библиотеку, очередь и настройки. Всё состояние живёт в одном потоке [scope], поэтому замков нет.
  *
  * @param scope с SupervisorJob и диспетчером, который выполняет по одной задаче за раз и по порядку.
+ * @param messages кто показывает и читает то, что зритель написал к заказу.
  */
 internal class MemeControllerImpl(
     private val scope: CoroutineScope,
@@ -25,6 +26,7 @@ internal class MemeControllerImpl(
     private val library: (rewards: () -> List<RewardInfo>?) -> MemeLibrary,
     private val queue: (volume: () -> Float, tell: (RewardOrder, MemeFate) -> Unit) -> MemeQueue,
     private val player: MemePlayer,
+    private val messages: ViewerMessages,
 ) : MemeController {
 
     private val current = MutableStateFlow(MemesState())
@@ -60,7 +62,9 @@ internal class MemeControllerImpl(
     }
 
     override fun order(order: RewardOrder) = act {
-        if (known.memesEnabled) line.order(order, find(order.rewardId)) else tell(order, MemeFate.STOPPED)
+        val meme = find(order.rewardId)
+        val message = if (meme?.speak == true) messages.of(order.userName, order.text) else null
+        if (known.memesEnabled) line.order(order, meme, message) else tell(order, MemeFate.STOPPED)
     }
 
     override suspend fun withdraw(orderId: String): Boolean = scope.async { line.withdraw(orderId) }.await()
@@ -80,7 +84,12 @@ internal class MemeControllerImpl(
 
     override fun refresh(allowMetered: Boolean) = act { update(allowMetered) }
 
-    override fun tryOut(rewardId: String) = act { find(rewardId)?.let(line::probe) }
+    override fun tryOut(rewardId: String) {
+        scope.launch {
+            val meme = find(rewardId) ?: return@launch
+            line.probe(meme, if (meme.speak) messages.sample() else null)
+        }
+    }
 
     override suspend fun sample(): ByteArray? =
         memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full }?.let { player.firstFrame(it) }

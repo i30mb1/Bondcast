@@ -89,7 +89,7 @@ internal class FakeTwitch(private val now: () -> Long) : TwitchRewards {
     fun order(id: String, rewardId: String = "ours") {
         keep(id, rewardId)
         val title = rewards.value.orEmpty().firstOrNull { it.id == rewardId }?.title ?: "Вжух"
-        orders.tryEmit(TwitchRewardOrder(id, rewardId, title, "Вася", now(), now(), now(), cost = 100))
+        orders.tryEmit(TwitchRewardOrder(id, rewardId, title, "Вася", now(), now(), now(), cost = 100, text = "слова $id"))
     }
 
     override fun start() = Unit
@@ -132,7 +132,7 @@ internal class FakeTwitch(private val now: () -> Long) : TwitchRewards {
         }
     }
 
-    private fun Map.Entry<String, Kept>.toRedemption() = TwitchRedemption(key, value.user, 100, value.at, value.status)
+    private fun Map.Entry<String, Kept>.toRedemption() = TwitchRedemption(key, value.user, 100, value.at, value.status, text = "слова $key")
 
     override suspend fun openOrders(rewardId: String): TwitchReply<List<TwitchRedemption>> = reply {
         own(rewardId) { kept.entries.filter { it.value.rewardId == rewardId && it.value.status == RedemptionStatus.OPEN && now() - it.value.at >= lagMs }.map { it.toRedemption() } }
@@ -161,6 +161,7 @@ internal class FakeMemes : MemeController {
     override val state = MutableStateFlow(MemesState())
     override val outcomes = MutableSharedFlow<MemeOutcome>(extraBufferCapacity = 1_000)
     val asked = ArrayList<String>()
+    val texts = ArrayList<String>()
     val airs = ArrayList<AirState>()
     val withdrawn = ArrayList<String>()
     var started = emptySet<String>()
@@ -170,6 +171,7 @@ internal class FakeMemes : MemeController {
 
     override fun order(order: RewardOrder) {
         asked += order.id
+        texts += order.text
         answer(order).forEach { tell(order.id, it, order.rewardId) }
     }
 
@@ -251,6 +253,9 @@ internal class Phone(private val test: TestScope, private val twitch: FakeTwitch
 
     /** Систему попросили освободить память: ни прощания, ни записи. */
     fun kill() = scope?.cancel()
+
+    /** Всё, что лежит на диске. */
+    fun saved(): String = disk.list(dir).joinToString { file -> disk.read(file) { readUtf8() } }
 
     fun stateOf(id: String) = desk.state.value.recent.firstOrNull { it.orderId == id }?.state
 }

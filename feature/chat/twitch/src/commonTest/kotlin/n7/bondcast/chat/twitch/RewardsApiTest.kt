@@ -142,6 +142,7 @@ class RewardsApiTest {
         points.orders.value = List(120) { FakePoints.Order("o$it", "r1") } + FakePoints.Order("done", "r1", "FULFILLED")
         val open = rewards.openOrders("r1").value()
         assertEquals(List(120) { "o$it" }, open.map { it.id })
+        assertEquals("Привет o7", open[7].text)
         assertTrue(open.all { it.status == RedemptionStatus.OPEN && it.userName == "Лена" && it.cost == 100 })
     }
 

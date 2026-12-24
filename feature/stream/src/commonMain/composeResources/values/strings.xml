@@ -185,6 +185,8 @@
     <string name="memes_refund">Return</string>
     <string name="memes_refund_spoken">Return points for “%1$s”, viewer %2$s</string>
     <string name="memes_twitch_queue">On Twitch</string>
+    <string name="memes_sample_name">Lena</string>
+    <string name="memes_sample_text">Hi! This is how a viewer message sounds</string>
 
     <!-- DonationsOfStream.kt -->
     <string name="donation_anonymous">Anonymous</string>

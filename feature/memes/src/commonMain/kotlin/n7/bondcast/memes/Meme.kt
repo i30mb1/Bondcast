@@ -20,7 +20,11 @@ import kotlinx.serialization.json.putJsonObject
 /** Файл мема. Имя на диске — [sha256]: другого имени у него нет. */
 internal data class MemeFile(val sha256: String, val size: Long)
 
-/** Есть хотя бы одно из двух: [sound] или [frames]. @param full во весь кадр, где бы ни стояли остальные. */
+/**
+ * Есть хотя бы одно из трёх: [sound], [frames] или [speak].
+ *
+ * @param full во весь кадр, где бы ни стояли остальные. @param speak после мема прочесть вслух, что написал зритель.
+ */
 internal data class Meme(
     val reward: String,
     val title: String,
@@ -29,7 +33,11 @@ internal data class Meme(
     val sound: MemeFile?,
     val frames: MemeFile?,
     val full: Boolean = false,
+    val speak: Boolean = false,
 ) {
+    /** Самого мема нет: только прочесть сообщение. */
+    val isOnlySpeech: Boolean get() = sound == null && frames == null
+
     val files: List<MemeFile> get() = listOfNotNull(sound, frames)
 }
 
@@ -64,6 +72,7 @@ internal object MemeListJson {
                     put("durationMs", meme.durationMs)
                     put("gainDb", meme.gainDb)
                     put("full", meme.full)
+                    put("speak", meme.speak)
                     mapOf("sound" to meme.sound, "frames" to meme.frames).forEach { (key, file) ->
                         if (file == null) put(key, JsonNull) else putJsonObject(key) {
                             put("sha256", file.sha256)
@@ -79,15 +88,18 @@ internal object MemeListJson {
         val json = element as? JsonObject ?: return null
         val sound = file(json["sound"], MAX_SOUND_BYTES)
         val frames = file(json["frames"], FramePack.MAX_BYTES)
-        if (sound == null && frames == null) return null
+        val speak = (json["speak"] as? JsonPrimitive)?.booleanOrNull == true
+        val hasFiles = sound != null || frames != null
+        if (!hasFiles && !speak) return null
         return Meme(
             reward = json.text("reward")?.takeIf { it.isNotEmpty() } ?: return null,
             title = json.text("title").orEmpty(),
-            durationMs = (json["durationMs"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_DURATION_MS } ?: return null,
+            durationMs = if (!hasFiles) 0 else (json["durationMs"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_DURATION_MS } ?: return null,
             gainDb = (json["gainDb"] as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,
             sound = sound,
             frames = frames,
             full = (json["full"] as? JsonPrimitive)?.booleanOrNull == true,
+            speak = speak,
         )
     }
 

@@ -137,6 +137,7 @@ internal class RewardsApi(private val helix: HelixAsk) {
                 "FULFILLED" -> RedemptionStatus.CLOSED
                 else -> RedemptionStatus.OPEN
             },
+            text = it.optString("user_input"),
         )
     }
 

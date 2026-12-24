@@ -158,7 +158,7 @@ internal class FakePoints {
     private fun Order.with(status: String) = Order(id, reward, status, redeemedAt)
 
     private fun json(order: Order): JsonElement = parseObject(
-        """{"id":"${order.id}","user_id":"42","user_login":"lena","user_name":"Лена","user_input":"","status":"${order.status}",""" +
+        """{"id":"${order.id}","user_id":"42","user_login":"lena","user_name":"Лена","user_input":"Привет ${order.id}","status":"${order.status}",""" +
             """"redeemed_at":"${order.redeemedAt}","reward":{"id":"${order.reward}","title":"Вжух","prompt":"","cost":100}}""",
     )
 

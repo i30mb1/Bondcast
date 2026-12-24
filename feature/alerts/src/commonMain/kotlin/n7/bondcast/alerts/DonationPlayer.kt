@@ -3,7 +3,6 @@ package n7.bondcast.alerts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -33,6 +32,9 @@ internal interface DonationShow {
     /** Звук доиграл. */
     val isHeard: Boolean
 
+    /** Голос дочитал. */
+    val isSpoken: Boolean
+
     /** Показывает и играет до конца; отмена обрывает. @throws Exception не вышло ни того, ни другого. */
     suspend fun play(volume: Float)
 }
@@ -56,13 +58,18 @@ internal class DonationPlayer(
 ) {
     private val chime by lazy { chime() }
 
-    /** @param withCard false — картинки в эфире нет: только звук. */
-    fun show(donation: CleanDonation, withCard: Boolean): DonationShow = Show(donation, withCard)
+    /** @param withCard false — картинки в эфире нет: только звук. @param withChime false — перезвон не нужен: перед этим уже звучал мем. */
+    fun show(donation: CleanDonation, withCard: Boolean, withChime: Boolean = true): DonationShow = Show(donation, withCard, withChime)
 
-    private inner class Show(private val donation: CleanDonation, private val withCard: Boolean) : DonationShow {
+    /** Сколько продлится показ с голосом, когда о нём ещё ничего не известно. */
+    fun guessMs(donation: CleanDonation): Long = maxOf(readingMs(donation.text), CHIME_MS + speechGuessMs(donation) + AFTER_VOICE_MS)
+
+    private inner class Show(private val donation: CleanDonation, private val withCard: Boolean, private val withChime: Boolean) : DonationShow {
+
+        private val chimeMs = if (withChime) CHIME_MS else 0
 
         /** Без голоса столько всё и длится. */
-        private val quietMs = if (withCard) readingMs(donation.text) else CHIME_MS + AFTER_SOUND_MS
+        private val quietMs = if (withCard) readingMs(donation.text) else chimeMs + AFTER_SOUND_MS
         private val isRead = speeches.of(donation) != null
 
         /** Когда всё кончится, от начала показа; null — голос готовится или читает, и карточка его ждёт. */
@@ -70,11 +77,13 @@ internal class DonationPlayer(
 
         /** А пока прикидываем: от этого зависит, застал ли зритель большую часть, если связь оборвётся. */
         private val guessMs = speechGuessMs(donation) + AFTER_VOICE_MS
-        private var expectedMs = CHIME_MS + guessMs
+        private var expectedMs = chimeMs + guessMs
         override val durationMs: Long get() = endMs.value ?: maxOf(quietMs, expectedMs)
         override var isCardUp = false
             private set
         override var isHeard = false
+            private set
+        override var isSpoken = false
             private set
 
         override suspend fun play(volume: Float): Unit = coroutineScope {
@@ -82,11 +91,12 @@ internal class DonationPlayer(
             val card = CompletableDeferred<Boolean>()
             // звук и карточка друг друга не ждут
             val showing = launch { if (withCard) showCard(start, card) else card.complete(false) }
-            val ringing = async { sounds("звук") { sound(withContext(drawing) { chime }, volume) } }
-            isHeard = ringing.await()
-            check(isHeard || card.await()) { "нет ни звука, ни карточки" }
+            if (withChime) {
+                isHeard = sounds("звук") { sound(withContext(drawing) { chime }, volume) }
+                check(isHeard || card.await()) { "нет ни звука, ни карточки" }
+            }
             if (isRead) {
-                if (isHeard) sounds("голос") { speeches.whileOn { read(start, volume) } }
+                if (isHeard || !withChime) sounds("голос") { speeches.whileOn { read(start, volume) } }
                 endMs.value = maxOf(quietMs, start.elapsedNow().inWholeMilliseconds + AFTER_VOICE_MS)
             }
             delay(durationMs.milliseconds - start.elapsedNow())
@@ -99,6 +109,7 @@ internal class DonationPlayer(
             val speech = withTimeoutOrNull(VOICE_WAITS_MS) { speeches.of(donation)?.await() } ?: return
             expectedMs = start.elapsedNow().inWholeMilliseconds + speech.size / BYTES_PER_MS + AFTER_VOICE_MS
             sound(speech, volume)
+            isSpoken = true
         }
 
         private suspend fun sounds(what: String, play: suspend () -> Unit): Boolean = try {
@@ -107,7 +118,7 @@ internal class DonationPlayer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "$what доната не играет", e)
+            Log.w(TAG, "$what у карточки не играет", e)
             false
         }
 

@@ -144,7 +144,8 @@ adb shell am start -S -n n7.bondcast.demo/n7.bondcast.demo.DemoActivity --es don
 ## Модули
 
 - `feature/donations` — вход и связь с DonationAlerts. О показе не знает.
-- `feature/alerts` — очередь, карточка, звук, список и связь с панелью. Наружу — `DonationDesk` и `DonationsPanel`.
+- `feature/alerts` — очередь, карточка, звук, список и связь с панелью. Наружу — `DonationDesk` и `DonationsPanel`. Те же карточка и голос
+  читают сообщения за баллы: `viewerMessages` ([memes.md](memes.md), «Озвучить текст»).
 - `feature/voice` — «имя, текст → звук или ничего»: `Voice.say`. О донатах не знает.
 - `feature/memes` — сцена `Stage`: динамик и общая очередь `StageLine`. Кто хочет в ней играть, реализует `StageSource`.
 - `feature/stream` — экран, вход, слова карточки (`donationWords`) и состояние эфира (`memesAir`). `DonationDesk` создают `AppGraph` и `AppContainer`.

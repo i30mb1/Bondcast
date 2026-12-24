@@ -55,6 +55,7 @@ public data class RewardFields(
  *
  * @param id номер заказа. @param redeemedAtMs когда потратил и @param sentAtMs когда Twitch об этом сообщил — по часам Twitch.
  * @param receivedAtMs когда сообщение пришло, по часам телефона.
+ * @param text что зритель написал к заказу; пусто — награда текста не просит.
  */
 public data class TwitchRewardOrder(
     val id: String,
@@ -65,6 +66,7 @@ public data class TwitchRewardOrder(
     val sentAtMs: Long,
     val receivedAtMs: Long,
     val cost: Int = 0,
+    val text: String = "",
 )
 
 /** Чем кончился заказ на самом Twitch. */
@@ -75,13 +77,14 @@ public enum class RedemptionStatus {
     CLOSED,
 }
 
-/** Заказ, как его помнит Twitch. */
+/** Заказ, как его помнит Twitch. @param text что зритель к нему написал. */
 public data class TwitchRedemption(
     val id: String,
     val userName: String,
     val cost: Int,
     val redeemedAtMs: Long,
     val status: RedemptionStatus,
+    val text: String = "",
 )
 
 public enum class RewardRefusal {

@@ -15,7 +15,9 @@ import kotlinx.coroutines.withContext
 import n7.bondcast.settings.MemePlace
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MemeQueueTest {
 
@@ -53,13 +55,44 @@ class MemeQueueTest {
         }
     }
 
+    /** Сообщение зрителя: пишет, когда голос начали готовить, когда читали и чем кончилось. */
+    private class FakeMessage(private val test: TestScope, private val log: MutableList<String>, private val name: String, private val ms: Long) : ViewerMessage {
+        override var durationMs = ms
+        override var isDelivered = false
+        var isReady = false
+        var isClosed = false
+        var fails = false
+
+        override fun prepare() {
+            isReady = true
+        }
+
+        override suspend fun play(volume: Float, withCard: Boolean, withChime: Boolean) {
+            log += "$name@${test.currentTime}" + (if (withChime) " перезвон" else "") + if (withCard) " карточка" else ""
+            if (fails) error("нет голоса")
+            isDelivered = true
+            try {
+                delay(ms)
+            } catch (e: CancellationException) {
+                log += "$name!${test.currentTime}"
+                throw e
+            }
+        }
+
+        override fun close() {
+            isClosed = true
+        }
+    }
+
     private class Rig(val test: TestScope, val scope: CoroutineScope, val player: FakePlayer, val queue: MemeQueue, val fates: List<String>) {
         val log get() = player.log
         val state get() = queue.state.value
         private var number = 0
 
-        fun order(reward: String, durationMs: Long = 1_000, id: String = "o${number++}", ageMs: Long = 0, meme: Meme? = meme(reward, durationMs)) =
-            queue.order(RewardOrder(id, reward, "Мем $reward", "Вася", 1_000, 1_000 + ageMs, 2_000), meme)
+        fun order(reward: String, durationMs: Long = 1_000, id: String = "o${number++}", ageMs: Long = 0, meme: Meme? = meme(reward, durationMs), message: ViewerMessage? = null) =
+            queue.order(RewardOrder(id, reward, "Мем $reward", "Вася", 1_000, 1_000 + ageMs, 2_000), meme, message)
+
+        fun message(name: String, ms: Long = 2_000) = FakeMessage(test, log, name, ms)
 
         fun after(ms: Long) {
             test.advanceTimeBy(ms)
@@ -159,7 +192,7 @@ class MemeQueueTest {
 
     @Test
     fun `камеры в эфире нет — играют только мемы со звуком`() = queueTest(AirState.NO_PICTURE) {
-        order("немой", meme = meme("немой", sound = null), id = "n")
+        order("немой", meme = meme("немой", sound = null, frames = MemeFile("b".repeat(64), 1)), id = "n")
         order("a", id = "a")
         after(5_000)
         assertEquals(listOf("a@0"), log)
@@ -173,7 +206,7 @@ class MemeQueueTest {
     @Test
     fun `камера не вернулась за минуту — немой мем отбрасываем и баллы вернутся`() = queueTest {
         order("a", 10_000, id = "a")
-        order("немой", meme = meme("немой", sound = null), id = "n")
+        order("немой", meme = meme("немой", sound = null, frames = MemeFile("b".repeat(64), 1)), id = "n")
         queue.air(AirState.NO_PICTURE)
         // обрыв посреди ожидания счёт не начинает заново
         after(30_000)
@@ -358,6 +391,105 @@ class MemeQueueTest {
         assertEquals(false, queue.withdraw("c"))
         assertEquals(0, player.open)
         assertEquals(listOf("a STARTED", "a PLAYED", "c STARTED", "c PLAYED"), fates)
+    }
+
+    private fun onlySpeech(reward: String) = meme(reward, 0, sound = null).copy(speak = true)
+
+    @Test
+    fun `сначала мем потом сообщение а без файла перезвон`() = queueTest {
+        val messages = listOf(message("va"), message("vb"))
+        order("a", id = "a", message = messages[0])
+        order("b", id = "b", meme = onlySpeech("b"), message = messages[1])
+        after(0)
+        assertEquals(MemeOnAir("Мем a", "Вася", hasSound = true), state.playing)
+        after(10_000)
+        assertEquals(listOf("a@0", "va@1000 карточка", "vb@3300 перезвон карточка"), log)
+        assertEquals(listOf("a STARTED", "a PLAYED", "b STARTED", "b PLAYED"), fates)
+        assertTrue(messages.all { it.isClosed })
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `читать нечего — мем играет а без мема заказ не показан`() = queueTest {
+        order("a", id = "a", meme = meme("a").copy(speak = true))
+        order("b", id = "b", meme = onlySpeech("b"))
+        after(10_000)
+        assertEquals(listOf("a@0"), log)
+        assertEquals(listOf("a STARTED", "b FAILED", "a PLAYED"), fates.sortedBy { it == "a PLAYED" })
+    }
+
+    @Test
+    fun `голос готовят играющему и следующему`() = queueTest {
+        val messages = List(3) { message("v$it") }
+        messages.forEachIndexed { at, message -> order("m$at", meme = onlySpeech("m$at"), message = message) }
+        after(0)
+        assertEquals(listOf(true, true, false), messages.map { it.isReady })
+        after(2_400)
+        assertEquals(listOf(true, true, true), messages.map { it.isReady })
+    }
+
+    @Test
+    fun `пока связи нет голос не готовят а картинки нет — читают без карточки`() = queueTest(AirState.WAITING) {
+        val message = message("v")
+        order("a", meme = onlySpeech("a"), message = message)
+        after(1_000)
+        assertFalse(message.isReady)
+        queue.air(AirState.NO_PICTURE)
+        after(1_000)
+        assertEquals(listOf("v@1000 перезвон"), log)
+    }
+
+    @Test
+    fun `речь обрывают и пропустить и стоп`() = queueTest {
+        val messages = List(4) { message("v$it") }
+        messages.forEachIndexed { at, message -> order("m$at", id = "$at", meme = onlySpeech("m$at"), message = message) }
+        after(500)
+        queue.skip()
+        after(1_000)
+        queue.stop()
+        after(10_000)
+        assertEquals(listOf("v0@0 перезвон карточка", "v0!500", "v1@800 перезвон карточка", "v1!1500"), log)
+        assertEquals(List(4) { "$it STOPPED" }, fates.filter { "STOPPED" in it }.sorted())
+        assertTrue(messages.all { it.isClosed })
+    }
+
+    @Test
+    fun `длина речи считается и в пределе очереди и в ожидании зависшего`() = queueTest {
+        order("a", id = "a", meme = onlySpeech("a"), message = message("va", 15_000))
+        repeat(9) { order("b$it", id = "b$it", meme = onlySpeech("b$it"), message = message("v$it", 15_000)) }
+        assertEquals(8 to 1, state.waiting to state.dropped)
+        queue.withdraw("b0")
+        val slow = message("долгий", 60_000).also { it.durationMs = 5_000 }
+        queue.stop()
+        order("c", id = "c", meme = onlySpeech("c"), message = slow)
+        after(20_000)
+        assertEquals("c PLAYED", fates.last())
+        assertTrue(slow.isClosed)
+    }
+
+    @Test
+    fun `сломалось одно — зритель получает другое`() = queueTest {
+        player.behave = { error("мем сломан") }
+        order("a", id = "a", message = message("v"))
+        after(5_000)
+        assertEquals(listOf("a@0", "v@0 перезвон карточка"), log)
+        assertEquals("a PLAYED", fates.last())
+        order("b", id = "b", meme = onlySpeech("b"), message = message("немой").also { it.fails = true })
+        after(5_000)
+        assertEquals("b FAILED", fates.last())
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `проба читает и вне эфира`() = queueTest(AirState.OFF) {
+        val first = message("v1")
+        queue.probe(onlySpeech("a"), first)
+        after(500)
+        queue.probe(onlySpeech("a"), message("v2"))
+        after(5_000)
+        assertEquals(listOf("v1@0 перезвон карточка", "v1!500", "v2@500 перезвон карточка"), log)
+        assertTrue(first.isClosed)
+        assertEquals(emptyList(), fates)
     }
 
     @Test

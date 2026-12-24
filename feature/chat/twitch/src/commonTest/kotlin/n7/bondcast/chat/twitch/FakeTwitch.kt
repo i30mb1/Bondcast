@@ -279,7 +279,7 @@ internal class FakeTwitch {
             """{"metadata":{"message_id":"m-$id","message_type":"notification","message_timestamp":"$sentAt",""" +
                 """"subscription_type":"$REDEMPTION","subscription_version":"1"},"payload":{"subscription":{"id":"sub","type":"$REDEMPTION","version":"1"},""" +
                 """"event":{"id":"$id","broadcaster_user_id":"$SELF","broadcaster_user_login":"streamer","broadcaster_user_name":"Streamer",""" +
-                """"user_id":"42","user_login":"lena","user_name":"Лена","user_input":"","status":"unfulfilled",""" +
+                """"user_id":"42","user_login":"lena","user_name":"Лена","user_input":"Привет, \"друзья\"!","status":"unfulfilled",""" +
                 """"reward":{"id":"$reward","title":"Вжух","cost":100,"prompt":""},"redeemed_at":"$redeemedAt"}}}"""
 
         const val REDEMPTION = "channel.channel_points_custom_reward_redemption.add"

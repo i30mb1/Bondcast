@@ -199,6 +199,7 @@ internal class RewardDeskImpl(
                 // файл мема на телефоне бывает и тогда, когда панель о привязке ещё не говорила
                 isMeme = order.rewardId in journal.bound.orEmpty() || memes.state.value.items.any { it.rewardId == order.rewardId },
             ),
+            order.text,
             order.sentAtMs,
             order.receivedAtMs,
         )
@@ -207,11 +208,12 @@ internal class RewardDeskImpl(
     /** Награды в списке нет — он отстал от Twitch, и чья она, неизвестно. */
     private fun List<TwitchReward>.managed(rewardId: String): Boolean? = firstOrNull { it.id == rewardId }?.managed
 
-    private fun play(order: Order) = play(order, now(), now())
+    private fun play(order: Order, text: String) = play(order, text, now(), now())
 
-    private fun play(order: Order, sentAtMs: Long, receivedAtMs: Long) {
+    /** @param text в журнал не идёт: на диске слов зрителя быть не должно. */
+    private fun play(order: Order, text: String, sentAtMs: Long, receivedAtMs: Long) {
         if (!journal.take(order)) return
-        memes.order(RewardOrder(order.id, order.rewardId, order.title, order.user, order.at, sentAtMs, receivedAtMs))
+        memes.order(RewardOrder(order.id, order.rewardId, order.title, order.user, order.at, sentAtMs, receivedAtMs, text))
     }
 
     /** Дела на Twitch, которые никто не ждёт: пропущенные заказы, возврат, закрытие после эфира. */

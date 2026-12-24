@@ -70,6 +70,8 @@
 ```
 
 `sound` или `frames` может быть `null`. `"full":true` — показывать во весь кадр, а не на общем месте; нет поля — на общем.
+`"speak":true` — после мема прочесть вслух, что написал зритель. Файла у такой награды может не быть: тогда `sound` и `frames` — `null`,
+`durationMs` — 0. Прежний телефон запись без файлов пропускает.
  Панель молчит — `{"state":"panel"}`, телефон оставляет прежнюю библиотеку.
 
 **`POST /v1/memes/file`**, сессия `memes-file`, смещение — с какого байта, тело `{"nonce","sha256"}`. Ответ 200 — байты от
@@ -107,6 +109,21 @@
 - Мем не может повесить очередь: ошибка или «длительность + 3 с» — следующий.
 - «Стоп» обрывает то, что звучит, — мем или донат — и чистит очередь; ждавшие донаты остаются в своём списке. Выключенные мемы донатам не мешают.
 
+### Озвучить текст
+
+Свойство награды `speak`: выключатель «Читать сообщение вслух» в окне награды, маршрут панели — `POST /api/memes/speak` `{reward, speak}`.
+Работает и для наград с сайта Twitch.
+
+- Своей награде при включении уходит `input: true`, и при переносе тоже; выключение запрос текста на Twitch не снимает. У чужой запрос
+  текста включает сам стример: панель напоминает об этом, только если его нет.
+- Сначала мем, потом карточка и голос, без перезвона. Файла нет или мем сломан — перезвон, карточка, голос.
+- Карточка (имя и текст, без суммы), голос и чистка — донатов ([donations.md](donations.md)): 25 и 200 знаков, мат и ссылки. Выключатель чтения
+  донатов здесь не действует, выключатель мемов — действует.
+- Текста нет или после чистки ничего не осталось: мем играет, а награда без файла — `FAILED`, баллы возвращаются как за сломанный мем.
+- Правила очереди те же, длительность — вместе с речью. Голос готовим тому, кто играет, и следующему; пока связи нет — не готовим.
+- Проба на телефоне читает образец на языке телефона.
+- Текст зрителя (`user_input`) живёт только в памяти: ни в журнале заказов, ни в панели, ни в логах его нет.
+
 ### Кадр и звук
 
 - Оверлей зарегистрирован только на время мема. `draw()` никого не ждёт и ничего не выделяет: берёт готовый кадр из кольца
@@ -142,7 +159,7 @@
 ```kotlin
 public data class RewardInfo(val id: String, val title: String, val cost: Int, val enabled: Boolean)
 public data class RewardOrder(val id: String, val rewardId: String, val rewardTitle: String, val userName: String,
-    val redeemedAtMs: Long, val sentAtMs: Long, val receivedAtMs: Long)
+    val redeemedAtMs: Long, val sentAtMs: Long, val receivedAtMs: Long, val text: String = "")
 public enum class AirState { OFF, LIVE, WAITING, NO_PICTURE }
 public data class MemeOnAir(val title: String, val userName: String, val hasSound: Boolean)
 public sealed interface LibraryState { Empty; Ready(count); Loading(done, total); NeedsConsent(bytes); Failed(reason: LibraryFailure) }
@@ -159,8 +176,11 @@ public interface MemeController {
 }
 // androidMain. Сцена — динамик и общая очередь — одна на приложение
 public fun stage(context: Context): Stage
-public fun memeController(context: Context, settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor, stage: Stage): MemeController
+public fun memeController(context: Context, settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor, stage: Stage,
+    messages: ViewerMessages): MemeController
 ```
+
+`ViewerMessages` — кто показывает и читает сообщения зрителей; делает это `feature/alerts` (`viewerMessages`), мемы о карточке и голосе не знают.
 
 `feature/overlay`: `public interface OverlayPicture { width; height }` и
 `OverlayCanvas.drawPicture(picture, left, top, right, bottom)`; на Android `public class BitmapPicture(public val bitmap: Bitmap) : OverlayPicture`.
