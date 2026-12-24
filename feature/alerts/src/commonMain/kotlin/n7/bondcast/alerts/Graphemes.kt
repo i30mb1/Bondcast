@@ -8,7 +8,7 @@ internal fun String.graphemes(): List<String> {
     var isHalfFlag = false
     forEachCodePoint { code, start, _ ->
         val isRegion = code in REGIONS
-        val isTogether = last == JOINER || code == JOINER || code == EMOJI_STYLE || code in SKINS || code in TAGS ||
+        val isTogether = last == JOINER || code == JOINER || code == EMOJI_STYLE || code.isSkin() && !last.isSkin() || code in TAGS ||
             code <= 0xFFFF && this[start].isMark() || isRegion && isHalfFlag
         if (!isTogether && start > 0) {
             signs += substring(begin, start)
@@ -45,6 +45,9 @@ internal fun String.codeAfter(at: Int): Int {
 
 internal fun Char.isMark(): Boolean =
     category == CharCategory.NON_SPACING_MARK || category == CharCategory.ENCLOSING_MARK || category == CharCategory.COMBINING_SPACING_MARK
+
+/** Цвет кожи. Второй подряд уже ни к чему не относится и рисуется отдельно. */
+internal fun Int.isSkin(): Boolean = this in SKINS
 
 private const val JOINER = 0x200D
 private const val EMOJI_STYLE = 0xFE0F

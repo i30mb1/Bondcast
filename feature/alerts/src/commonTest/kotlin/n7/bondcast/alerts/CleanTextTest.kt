@@ -4,6 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 class CleanTextTest {
 
@@ -94,6 +96,66 @@ class CleanTextTest {
         assertEquals("a\u0301\u0302", clean("a" + "\u0301\u0302".repeat(20)))
         assertEquals("й", clean("й"))
         assertEquals("", clean("\uD83D"))
+    }
+
+    @Test
+    fun `корни на еб закрываем со всеми окончаниями`() = assertMasked(
+        "долбоёбы", "долбоебы", "долбоебов", "долбоёбом", "мозгоёбы", "долбаёб", "долбаеб", "далбаёб", "долбаёбы", "еб твою мать",
+        "ебтвоюмать", "ёб твою мать", "мудло", "мудлом",
+    )
+
+    @Test
+    fun `корни на еб закрываем и по буквам`() {
+        assertMasked("е б а т ь", "е.б.а.т.ь", "е-б-а-н-ы-й", "ё.б.а.н.ы.й", "е б а л", "еб-ать", "за-е-бал")
+        assertEquals("***.у", clean("е.б.у"))
+        assertSame("е-бизнес", "е-банк и е-билет", "Е.Б. Иванов", "Е.Б.Иванов", "Е 6 и 7", "вариант е, б, а", "Мудл")
+    }
+
+    @Test
+    fun `имена и города на фук не мат`() {
+        assertSame("Fukuoka", "Fukushima", "Fukuda", "Fukui")
+        assertMasked("fuk", "fuk you", "fuking", "fcuk", "fcuking", "phuck")
+    }
+
+    @Test
+    fun `восклицательный знак в конце слова не буква`() {
+        assertSame("Hi Xu!", "Привет, Ху!", "какой сук!", "Ху!! привет")
+        assertMasked("sh!t", "п!зда", "хуй!")
+    }
+
+    @Test
+    fun `числа не меняем`() {
+        assertSame("10000 рублей", "1000000", "+7 999 0000000", "собрали уже 10000!!!")
+        assertEquals("1000 ааа", clean("1000 ааааа"))
+    }
+
+    @Test
+    fun `слово после точки без пробела не адрес`() {
+        assertSame("Love it. Net result", "Привет.Top стрим", "смотрю.Live лучше", "Готово.Link", "Готово.Net result")
+        listOf("казино.top", "kick.live", "evil.Top", "site. net", "site. com", "site . net", "Казино.Top/x").forEach { assertEquals("", clean(it), it) }
+    }
+
+    @Test
+    fun `один знак не бывает шириной во всю карточку`() {
+        val texts = listOf(
+            "😀\u200D".repeat(60) + "😀", "a" + "\u093E".repeat(198), "👍" + "🏽".repeat(60), "🏴" + "\uDB40\uDC67".repeat(60),
+        )
+        texts.forEach { text ->
+            val longest = clean(text).graphemes().maxOf { it.length }
+            assertTrue(longest <= 16, "$longest: $text")
+        }
+        assertSame("👩‍❤️‍💋‍👨", "👩🏽‍❤️‍💋‍👨🏻", "किताब कॉफ़ी")
+    }
+
+    @Test
+    fun `злой текст не вешает очередь`() {
+        val size = 2_000
+        val texts = listOf("p", "pρ", "pn", "пp", "p.", "p ", "е.", "u!", "y", "i1", "a-", "a_", "a.", "3", "@", "😀\u200D", "ху ", "у", "(", " dot ")
+            .map { it.repeat(size / it.length) }
+        for (text in texts) {
+            val spent = measureTime { clean(text) }
+            assertTrue(spent < 3.seconds, "$spent: ${text.take(4)}")
+        }
     }
 
     @Test

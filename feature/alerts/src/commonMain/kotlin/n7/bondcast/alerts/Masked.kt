@@ -24,21 +24,41 @@ internal fun masked(text: String): String {
     }
 }
 
-/** Буквы [text] без значков над ними, строчные. @property origin где каждая стояла. */
+/**
+ * Буквы [text] без значков над ними, строчные и подряд не больше [MAX_SAME] одинаковых: на длинном ряду «p» образцы с двумя
+ * похожими буквами рядом считали бы минуту. @property origin где каждая стояла.
+ */
 private class Letters(private val text: String) {
     val folded: String
     val origin: IntArray
 
     init {
         val shown = text.indices.filter { !text[it].isMark() }
-        origin = shown.toIntArray()
-        folded = buildString(shown.size) { shown.forEach { append(fold(text[it])) } }
+        val kept = ArrayList<Int>(shown.size)
+        folded = buildString(shown.size) {
+            var same = 0
+            shown.forEachIndexed { number, at ->
+                val char = if (text[at] == '!' && !isBeforeLetter(shown, number)) ONLY_MARK else fold(text[at])
+                same = if (char == lastOrNull()) same + 1 else 1
+                if (same > MAX_SAME && char.isLetterOrDigit()) return@forEachIndexed
+                append(char)
+                kept += at
+            }
+        }
+        origin = kept.toIntArray()
     }
 
     fun original(at: Int): Char = text[origin[at]]
 
     /** Вместе со значками, которые стоят над последней буквой. */
     fun range(first: Int, last: Int): IntRange = origin[first] until (origin.getOrNull(last + 1) ?: text.length)
+
+    /** «!» в конце слова — просто знак: «Привет, Ху!». Буквой он бывает только внутри: «п!зда». */
+    private fun isBeforeLetter(shown: List<Int>, number: Int): Boolean {
+        var next = number
+        while (next < shown.size && text[shown[next]] == '!') next++
+        return next < shown.size && text[shown[next]].isLetter()
+    }
 
     private fun fold(char: Char): Char {
         // латиница во всю ширину иероглифа
@@ -78,14 +98,21 @@ private fun broken(letters: Letters): List<IntRange> {
             // два отдельных слова по букве — ещё не слово по буквам
             if (spaces > 0 && next - first < 2) continue
             for (root in ROOTS) {
-                val match = root.pattern.find(glued)?.takeIf { root.isReal(it, glued) } ?: continue
-                val isBroken = match.range.first == 0 && match.range.last >= firstLength && match.value.count { it.isLetterOrDigit() } >= MIN_GLUED
-                if (isBroken) found += letters.range(origin[match.rootStart], origin[match.range.last])
+                val match = root.pattern.matchAt(glued, 0)?.takeIf { root.isReal(it, glued) } ?: continue
+                if (match.range.last < firstLength) continue
+                val isLong = match.value.count { it.isLetterOrDigit() } >= MIN_GLUED
+                if (isLong || letters.isSpelled(match, glued, pieces.subList(first, next + 1))) found += letters.range(origin[match.rootStart], origin[match.range.last])
             }
         }
     }
     return found
 }
+
+/**
+ * Короткий корень, «е б а т ь», — только если по буквам написан и он, и буква за ним. Иначе матом стали бы «е-бизнес» и «е-банк».
+ */
+private fun Letters.isSpelled(match: MatchResult, glued: CharSequence, pieces: List<IntRange>): Boolean =
+    match.value.all { it.isLetter() } && glued.getOrNull(match.range.last + 1)?.isLetter() == true && pieces.all { isOneLetter(it) }
 
 private enum class Joint { NONE, SIGN, SPACE }
 
@@ -159,6 +186,10 @@ private const val STARS = "***"
 private const val MAX_PIECES = 12
 private const val MAX_GAP = 3
 private const val MIN_GLUED = 3
+private const val MAX_SAME = 3
+
+/** Знак, которого нет ни в одном образце. */
+private const val ONLY_MARK = ','
 private const val NOT_AFTER_LETTER = "(?<!\\p{L})"
 private const val NOT_BEFORE_LETTER = "(?!\\p{L})"
 
@@ -188,19 +219,20 @@ private val ROOTS: List<Root> = listOf(
     // «Ебург» и «ебитда» — не мат
     "<" to "еб(?!ург|ук|итд)(?=[аеиуылнш])",
     "<" to "ебош",
-    "<" to "ёб>",
+    "<" to "[её]б(?=т|>)",
     "<" to "йоб(?=[аун])",
     "(?:за|вы|на|по|до|у|при|пере|не|про)" to "еб",
     "[ъь]" to "еб",
     // «двоеборье» и «двоебрачие» — не мат
-    "о" to "еб(?=[аеиулн]|>)",
+    "о" to "еб(?=[аеиуылн]|о(?!р)|>)",
+    "<д[оа]лб[оа]" to "еб",
     "<(?:за|ви|на|по|до)?" to "їб(?=[аеиу])",
     // «бляха», «бляшка» и «бляск» — не мат
     "<" to "бля(?:[тдц]ь?|>)",
     "" to "бляд",
     "" to "п[иеы]з[дж]",
     "" to "3[.,]?14з?д",
-    "" to "муд(?:а[кч]|ил|озв|ень)",
+    "" to "муд(?:а[кч]|ил|ло|озв|ень)",
     // «лапидарный» — не мат
     "<(?:рас|за|с|о)?" to "пид[оа]р",
     "<" to "пидр",
@@ -218,7 +250,9 @@ private val ROOTS: List<Root> = listOf(
     "<" to "ниг{2,}(?:ер|а)",
 ).map { (prefix, body) -> Root(RUSSIAN, prefix, body, RUSSIAN_LIKE) } + listOf(
     "" to "fuck",
-    "<" to "(?:fuk|fcuk|phuck)",
+    "<" to "(?:fcuk|phuck)",
+    // «Fukuoka» и «Fukuda» — не мат
+    "<" to "fuk(?=(?:s|ed|er|ers|in|ing|off|you)?>)",
     // «Matsushita» и «shiitake» — не мат
     "<(?:bull|horse|dip|holy|dog)?" to "shit(?=(?:s|y|ed|ing|er|head|hole|face|show|load|storm|bag|post|posting)?>)",
     "<" to "cunt(?=(?:s|y|ing|face)?>)",

@@ -48,6 +48,17 @@ internal class DonationCard private constructor(private val scale: Float, val wi
 
         fun wrap(text: String, size: Float, isBold: Boolean) = wrapped(text, inner) { widthOf(it, size, isBold) }
 
+        /** Строка с многоточием: дальше текст не поместился. */
+        fun cut(row: String, size: Float, isBold: Boolean): String {
+            val signs = row.graphemes().toMutableList()
+            var short: String
+            do {
+                signs.removeLastOrNull()
+                short = signs.joinToString("").trimEnd() + "…"
+            } while (signs.isNotEmpty() && widthOf(short, size, isBold) > inner)
+            return short
+        }
+
         fun gap(size: Float) {
             bottom += size * scale
         }
@@ -87,7 +98,7 @@ internal class DonationCard private constructor(private val scale: Float, val wi
                 val fits = (free / (LINE * size * scale)).toInt().coerceAtLeast(1)
                 rows.take(fits).forEachIndexed { index, row ->
                     val isCut = index == fits - 1 && rows.size > fits
-                    sheet.row(size, false, (if (isCut) row.dropLast(1).trimEnd() + "…" else row) to color)
+                    sheet.row(size, false, (if (isCut) sheet.cut(row, size, false) else row) to color)
                 }
             }
             val right = sheet.lines.maxOf { it.center + it.width / 2 } + PAD_X * scale

@@ -8,6 +8,7 @@ import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlaySize
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -36,6 +37,20 @@ class DonationCardTest {
                 assertTrue(isInside, "$name, $frame: $area вне ${card.width}x${card.height}")
             }
             assertTrue(card.width <= side && card.height <= side / 2, "$name, $frame: ${card.width}x${card.height}")
+        }
+    }
+
+    @Test
+    fun `не влезшее обрываем между знаками а не посреди эмодзи`() {
+        // три строки заголовка, как у длинного имени иероглифами
+        val text = CardText("東京大阪京都福岡札幌仙台広島神戸横浜東京大阪", "1 000 ₽", ("😀😁😂🤣😃😄😅😆😉😊😋😎😍 ").repeat(7).trim())
+        fun wide(row: String, size: Float) = row.graphemes().sumOf { if (it == " ") 0.3 else if (it.length == 2) 1.17 else 1.0 }.toFloat() * size
+        for (side in listOf(720, 1080)) {
+            val card = DonationCard.of(text, side) { row, size, _ -> wide(row, size) }
+            val last = card.lines.last()
+            assertTrue(last.text.endsWith("…"), last.text)
+            assertFalse(last.text.dropLast(1).last().isHighSurrogate(), last.text)
+            assertTrue(card.lines.all { it.center + it.width / 2 <= card.width }, "$side")
         }
     }
 
