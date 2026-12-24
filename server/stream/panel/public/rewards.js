@@ -41,11 +41,21 @@ function rewardsProblem({ title, cost }) {
   return '';
 }
 
-// Подпись на картинке плитки: сколько длится и слышно ли, если смотреть не на что.
+// Что есть у мема: чего нет, видно на плитке, не открывая награду.
+function rewardsHas(meme) {
+  const picture = meme.files.find((f) => f.look !== 'audio');
+  return { picture: picture ? picture.look : null, sound: meme.hasSound };
+}
+
+const rewardsHasText = ({ picture, sound }) => [
+  picture ? (picture === 'video' ? 'Есть видео' : 'Есть картинка') : 'Картинки нет', sound ? 'есть звук' : 'звука нет',
+].join(', ');
+
 function rewardsBadge(meme) {
-  if (!meme) return '';
-  if (meme.files.some((f) => f.status === 'queued')) return 'Готовлю…';
-  return [meme.files.every((f) => f.look === 'audio') ? 'звук' : '', meme.ms ? memesSeconds(meme.ms) : ''].filter(Boolean).join(' · ');
+  if (meme.files.some((f) => f.status === 'queued')) return memesNode('span', { className: 'meme-badge', textContent: 'Готовлю…' });
+  const has = rewardsHas(meme);
+  const mark = (name, isHere) => memesNode('span', { className: isHere ? '' : 'is-no' }, [memesIcon(name)]);
+  return memesNode('span', { className: 'meme-has', title: rewardsHasText(has) }, [mark(has.picture === 'video' ? 'film' : 'image', has.picture), mark('note', has.sound)]);
 }
 
 // Чем кончился заказ: [слова, хорошо ли].
@@ -150,15 +160,14 @@ function rewardsFace(r) {
 // Плитка. Нажали на саму плитку: с мемом — всё про награду, без мема — сразу выбор файла. Файл можно и бросить сверху.
 function rewardsTile({ r, error, isMoving }) {
   const face = rewardsFace(r);
-  const badge = rewardsBadge(r.meme);
   const troubles = r.meme ? r.meme.files.filter((f) => f.error || f.check) : [];
   const open = memesNode('button', {
-    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': `${r.meme ? 'Изменить' : 'Добавить мем'}: ${r.title}`, onclick: () => {
+    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': r.meme ? `Изменить: ${r.title}. ${rewardsHasText(rewardsHas(r.meme))}` : `Добавить мем: ${r.title}`, onclick: () => {
       if (!r.meme) memesPickFor(r);
       else if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
     },
   }, [face, memesNode('b', { textContent: r.title }), memesNode('span', { className: 'meme-note', textContent: [rewardsPoints(r.cost), r.enabled ? '' : 'выключена', r.paused ? 'на паузе' : '', isMoving ? 'переносится' : ''].filter(Boolean).join(' · ') })]);
-  if (badge) face.append(memesNode('span', { className: 'meme-badge', textContent: badge }));
+  if (r.meme) face.append(rewardsBadge(r.meme));
   if (!r.meme) face.append(memesNode('span', { className: 'meme-plus' }, [memesIcon('plus')]));
   const corner = r.meme
     ? memesIconButton('play', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })

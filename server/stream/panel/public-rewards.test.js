@@ -68,13 +68,14 @@ test('на сервер уходит только изменённое, пуст
   for (const cost of [0, 1.5, NaN, -3]) assert.match(problem({ ...before, cost }), /Цена/);
 });
 
-test('подпись на плитке: длина, а у звука без картинки — что это звук', () => {
+test('на плитке видно, чего у мема нет', () => {
   const p = page();
-  const badge = p.run('rewardsBadge');
-  assert.equal(badge(null), '');
-  assert.equal(badge({ ms: 2300, files: [file('audio')] }), 'звук · 2,3 с');
-  assert.equal(badge({ ms: 4000, files: [file('audio'), file('image')] }), '4 с');
-  assert.equal(badge({ ms: null, files: [file('video', { status: 'queued' })] }), 'Готовлю…');
+  const said = (meme) => { const has = p.run('rewardsHas')(meme); return p.run('rewardsHasText')(has); };
+  assert.equal(said({ hasSound: true, files: [file('audio')] }), 'Картинки нет, есть звук');
+  assert.equal(said({ hasSound: true, files: [file('audio'), file('image')] }), 'Есть картинка, есть звук');
+  assert.equal(said({ hasSound: false, files: [file('image')] }), 'Есть картинка, звука нет');
+  assert.equal(said({ hasSound: true, files: [file('video')] }), 'Есть видео, есть звук');
+  assert.equal(said({ hasSound: false, files: [file('video')] }), 'Есть видео, звука нет');
   assert.deepEqual([0, 30, 60, 300, 7200].map(p.run('rewardsPause')), ['Без паузы', '30 секунд', '1 минуту', '5 минут', '2 часа']);
 });
 

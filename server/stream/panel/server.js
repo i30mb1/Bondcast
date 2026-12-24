@@ -32,6 +32,7 @@ const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
 const { ownPageOnly } = require('./own-page');
+const { createDoor, guard, mountDoor, isOwnHost, OUTSIDE_PORT } = require('./door');
 const { portListening } = require('./host-dial');
 const { createOutside } = require('./outside');
 const { createMemory } = require('./memory');
@@ -176,7 +177,18 @@ function writeOverlayStyleAtomic(style) {
   const tmpPath = `${OVERLAY_STYLE_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(style, null, 2));
   fs.renameSync(tmpPath, OVERLAY_STYLE_PATH);
+  shareOverlayStyle(style);
 }
+
+// Копия рядом со страницей оверлея: OBS бывает и на другом компьютере, а панель оттуда закрыта (door.js).
+function shareOverlayStyle(style) {
+  try {
+    fs.writeFileSync(path.join(ASR_OBS_DIR, 'overlay', 'style.json'), JSON.stringify(style));
+  } catch (e) {
+    logger.log('panel', 'warn', `вид субтитров не дошёл до оверлея: ${e.message}`);
+  }
+}
+shareOverlayStyle(readOverlayStyle());
 
 // --- Проверка обновлений -----------------------------------------------------
 // VERSION пишет installer/setup.iss при установке/обновлении (bind-mount файла,
@@ -232,7 +244,7 @@ const SPECS = {
       RestartPolicy: { Name: 'unless-stopped' },
       PortBindings: {
         '1935/tcp': [{ HostPort: '1935' }],
-        '1985/tcp': [{ HostPort: '1985' }],
+        '1985/tcp': [{ HostIp: '127.0.0.1', HostPort: '1985' }],
         '8080/tcp': [{ HostPort: '8080' }],
         '10080/udp': [{ HostIp: BIND_IP, HostPort: '10080' }],
       },
@@ -301,6 +313,23 @@ async function resyncSrtlaRec() {
 }
 
 const app = express();
+// Порт для других устройств — ниже, рядом с основным: здесь важно только, через какой пришли.
+const outsideServer = http.createServer(app);
+const outsideSockets = new Set();
+outsideServer.on('connection', (socket) => { outsideSockets.add(socket); socket.on('close', () => outsideSockets.delete(socket)); });
+outsideServer.on('error', (e) => logger.log('panel', 'error', `вход для других устройств не открылся: ${e.message}`));
+const isOutside = (req) => req.socket.server === outsideServer;
+const door = createDoor({
+  dir: process.env.DATA_DIR || '/data',
+  log: (level, text) => logger.log('panel', level, text),
+  listen: (isOpen) => {
+    if (isOpen && !outsideServer.listening) outsideServer.listen(process.env.OUTSIDE_PORT || OUTSIDE_PORT);
+    if (!isOpen && outsideServer.listening) outsideServer.close();
+    outsideSockets.forEach((socket) => socket.destroy()); // сменили пароль или закрыли — открытые страницы тоже отключаются
+    logger.log('panel', 'info', isOpen ? 'панель открыта другим устройствам, с паролем' : 'панель закрыта для других устройств');
+  },
+});
+app.use(guard(door, isOutside));
 app.use('/api/rewards/remote', express.json({ limit: '1mb' })); // полсотни наград и сотня заказов больше обычных 100 КБ
 app.use(express.json());
 
@@ -315,7 +344,7 @@ function safeEqual(a, b) {
 function auth(req, res, next) {
   const user = process.env.PANEL_USER;
   const pass = process.env.PANEL_PASS;
-  if (!user || !pass) return next();
+  if (!user || !pass || isOutside(req)) return next(); // у входа для других устройств пароль свой
 
   const header = req.headers.authorization || '';
   const [, encoded] = header.split(' ');
@@ -498,6 +527,7 @@ app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
 app.use('/api', ownPageOnly);
+mountDoor(app, { door, isOutside, addresses: () => (process.env.LAN_IPS || process.env.HOST_IPS || '').split(',').map((s) => s.trim()).filter(Boolean) });
 mountMemes(app, memes);
 mountMemesUpload(app, createMemesUpload({ memes, logger }));
 mountRewards(app, rewards);
@@ -2629,7 +2659,7 @@ app.use((err, req, res, next) => {
 const port = process.env.PORT || 8081;
 const server = http.createServer(app);
 
-server.on('upgrade', (req, socket, head) => {
+function upgrade(req, socket, head) {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname !== '/ws-stats') {
     socket.destroy();
@@ -2638,16 +2668,22 @@ server.on('upgrade', (req, socket, head) => {
   // Пусто (как и PANEL_USER/PANEL_PASS выше) — токен не требуется, тот же принцип
   // "не задано - фича выключена". Задан - должен совпасть, иначе кто угодно,
   // достучавшийся до панели, получил бы бесплатный доступ к битрейту стрима.
+  // С других устройств без пароля панели пускает только он.
   const requiredToken = process.env.NOALBS_STATS_TOKEN;
-  if (requiredToken && url.searchParams.get('token') !== requiredToken) {
+  const hasToken = Boolean(requiredToken) && url.searchParams.get('token') === requiredToken;
+  const isTrusted = isOutside(req) ? door.isIn(req) : !requiredToken && isOwnHost(req.headers.host);
+  if (!hasToken && !isTrusted) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
-});
+}
+server.on('upgrade', upgrade);
+outsideServer.on('upgrade', upgrade);
 
 server.listen(port, () => {
   console.log(`stream-panel listening on :${port}`);
   logger.log('panel', 'info', `панель запущена на :${port}, лог: ${logger.filePath}`);
+  door.start();
 });
