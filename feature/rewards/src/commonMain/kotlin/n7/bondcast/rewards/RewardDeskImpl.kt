@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.chat.twitch.TwitchRewardOrder
 import n7.bondcast.chat.twitch.TwitchRewards
@@ -212,7 +212,7 @@ internal class RewardDeskImpl(
 
     /** false — сбой, повторить позже. */
     private suspend fun settle(): Boolean {
-        if (twitch.access.value != RewardsAccess.READY) return true
+        if (twitch.access.value != TwitchAccess.READY) return true
         var isFine = true
         if (mayHaveMissed && memesOn && journal.bound != null && twitch.rewards.value != null) {
             mayHaveMissed = false

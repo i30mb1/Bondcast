@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -68,7 +70,7 @@ import n7.bondcast.ui.components.LinkIcon
 import n7.bondcast.ui.components.LinkPanel
 import n7.bondcast.ui.components.NoticeCard
 import n7.bondcast.ui.components.OverlaysIcon
-import n7.bondcast.ui.components.MemesPage
+import n7.bondcast.ui.components.OverlaysPage
 import n7.bondcast.ui.components.OverlaysPanel
 import n7.bondcast.ui.components.Rail
 import n7.bondcast.ui.components.RailButton
@@ -77,6 +79,7 @@ import n7.bondcast.ui.components.StepsOverlaySection
 import n7.bondcast.ui.components.StickerBadge
 import n7.bondcast.ui.components.ViewersPanel
 import n7.bondcast.ui.components.diagonalStripesBackground
+import n7.bondcast.ui.components.rememberVoteDraft
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -109,7 +112,9 @@ public fun StreamScreen(
     serverTrouble: ServerTrouble?,
     /** null — на этой платформе мемов нет. */
     memes: MemesPart? = null,
+    voting: VotingPart? = null,
 ) {
+    val voteDraft = rememberVoteDraft()
     val panels = rememberPanels()
     val tuning = rememberCameraTuning()
     val phase by controller.phase.collectAsState()
@@ -139,6 +144,8 @@ public fun StreamScreen(
     if (settings?.chatEnabled == true) ChatConnected(chatController)
     PanelsBack(panels)
     var placing by rememberSaveable { mutableStateOf(false) }
+    // открытая страница окна «На кадре»; null — само окно
+    var page by rememberSaveable { mutableStateOf<OverlaysPage?>(null) }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // Кадр вписан в соотношение эфира, а не растянут на весь экран: в ландшафте телефон шире 16:9, и стример видел бы не
@@ -159,7 +166,10 @@ public fun StreamScreen(
         val missing = settings?.missingDestination
         var refused by rememberSaveable { mutableStateOf(false) }
         val airSince by controller.airSinceEpochMs.collectAsState()
-        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels, memes)
+        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels, memes, voting) {
+            page = OverlaysPage.VOTE
+            panels.toggle(Panel.OVERLAYS)
+        }
 
         GoLiveButton(
             streaming = onAir,
@@ -175,7 +185,8 @@ public fun StreamScreen(
             },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                // клавиатура кнопку закрывает, а не поднимает: рядом с полем её задели бы пальцем
+                .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
                 .padding(bottom = 20.dp)
                 .onSizeChanged { goLiveWidth = it.width },
         )
@@ -197,8 +208,12 @@ public fun StreamScreen(
             HeatRailButton(heat, mitigations, expert, panels)
             if (settings?.usesObs == true) ObsRailButton(obsController, panels)
             RailButton(stringResource(Res.string.rail_chat), panels.isOpen(Panel.CHAT), { panels.toggle(Panel.CHAT) }) { ChatIcon(color = it) }
-            if (showSteps || memes != null) {
-                RailButton(stringResource(Res.string.rail_overlays), panels.isOpen(Panel.OVERLAYS), { panels.toggle(Panel.OVERLAYS) }) {
+            if (showSteps || memes != null || voting != null) {
+                val onOverlays = {
+                    if (!panels.isOpen(Panel.OVERLAYS)) page = null
+                    panels.toggle(Panel.OVERLAYS)
+                }
+                RailButton(stringResource(Res.string.rail_overlays), panels.isOpen(Panel.OVERLAYS), onOverlays) {
                     OverlaysIcon(color = it)
                 }
             }
@@ -211,13 +226,18 @@ public fun StreamScreen(
         PanelSlot(panels, Panel.OBS) { ObsPanelHost(obsController, expert, panels::close) }
         PanelSlot(panels, Panel.VIEWERS) { ViewersPanel(twitchViewerCount ?: 0, twitchViewerNames, panels::close) }
         PanelSlot(panels, Panel.OVERLAYS) {
-            var page by rememberSaveable { mutableStateOf<MemesPage?>(null) }
             val open = page
+            if (open == OverlaysPage.VOTE && voting != null) {
+                VotePageHost(voting, voteDraft, onTwitchLogin, onBack = { page = null }, onClose = panels::close)
+                return@PanelSlot
+            }
             if (open != null && memes != null) {
                 MemesPageHost(memes, open, onBack = { page = null }, onClose = panels::close)
                 return@PanelSlot
             }
             OverlaysPanel(expert, panels::close) {
+                // первой: ниже мемов её не видно без прокрутки
+                if (voting != null) VoteRow(voting) { page = OverlaysPage.VOTE }
                 if (showSteps) {
                     StepsOverlaySection(
                         wanted = stepsWanted,
@@ -253,6 +273,8 @@ private fun BoxScope.Status(
     onOpenSettings: () -> Unit,
     panels: PanelManager,
     memes: MemesPart?,
+    voting: VotingPart?,
+    onVote: () -> Unit,
 ) {
     if (panels.anyOpen && !panels.isOpen(Panel.CHAT)) return
     Column(
@@ -275,6 +297,7 @@ private fun BoxScope.Status(
             viewerCount = viewers,
             onViewersClick = { panels.toggle(Panel.VIEWERS) },
         )
+        if (voting != null) VotePlaque(voting, onVote)
         if (memes != null) MemePlaque(memes.controller)
         // про поломку сервера важнее, чем про сети: записка подождёт или устареет
         when {

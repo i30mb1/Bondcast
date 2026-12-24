@@ -419,7 +419,20 @@
   .meme-text { color: var(--text-secondary); }
   .meme-empty { padding-top: 12px; }
   .meme-tab { display: flex; flex-direction: column; gap: 14px; }
-  .meme-tab[hidden] { display: none; }
+  .is-other-tab { display: none !important; }
+  /* --- Голосование за баллы (votes.js) --- */
+  #votesCard [hidden], #votesCard[hidden], #rewardsNew[hidden], #memesPickFiles[hidden] { display: none; }
+  #votesCard { max-width: 560px; }
+  .vote-option { display: flex; align-items: center; gap: 4px; }
+  .vote-add { margin-top: 8px; }
+  .vote-start { align-self: flex-start; min-width: 160px; }
+  .vote-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 6px 12px; overflow: hidden; border-radius: var(--r-s); background: var(--elevated); }
+  .vote-bar i { position: absolute; inset: 0 auto 0 0; background: #1f4f9c; transition: width .3s ease; }
+  .vote-bar b { position: relative; overflow-wrap: anywhere; }
+  .vote-left { font-variant-numeric: tabular-nums; }
+  .vote-winners { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 8px; }
+  .vote-winners button { white-space: normal; height: auto; min-height: 48px; }
+  .vote-error { padding: 10px 12px; border-radius: var(--r-s); background: #2a1616; }
   .meme-state { display: flex; flex-wrap: wrap; gap: 6px 20px; }
   .meme-leave { padding: 2px 8px; font-size: 13px; background: none; color: var(--text-secondary); text-decoration: underline; }
   .meme-ask { padding: 10px 12px; border-radius: var(--r-s); background: rgba(217,154,32,0.12); color: #e8b95a; }
@@ -991,12 +1004,12 @@
     </div>
   </div>
 
-  <!-- ======================= Мемы за баллы =======================
+  <!-- ======================= Мемы и голосование за баллы =======================
        Строки рисует memes.js: имена файлов и наград — чужой текст, разметкой они не становятся. -->
   <div class="section-panel" data-section-panel="memes">
     <section class="card stack">
       <div class="meme-line">
-        <div class="meme-name"><h2 class="meme-title">Мемы за баллы</h2><div class="meme-text">Зритель тратит баллы Twitch, телефон играет мем в эфире</div></div>
+        <div class="meme-name"><h2 class="meme-title">Мемы и голосование</h2><div class="meme-text">Зрители тратят баллы канала Twitch</div></div>
         <button type="button" class="primary btn-lg" id="rewardsNew" data-twitch disabled>Новая награда</button>
       </div>
       <div class="meme-state" id="memesState"><span class="status-line"><span class="spinner"></span>Загружаю…</span></div>
@@ -1014,6 +1027,7 @@
       <div class="seg" role="group" aria-label="Что показать">
         <button type="button" class="active" aria-pressed="true" id="memesTabList">Награды</button>
         <button type="button" aria-pressed="false" id="memesTabHistory">Заказы</button>
+        <button type="button" aria-pressed="false" id="memesTabVotes">Голосование <span id="votesMark" hidden></span></button>
       </div>
       <button type="button" class="btn-ghost" id="memesPickFiles" title="Файл «ЗВОЙ!!.mp3» сам встанет на награду «ЗВОЙ!!»">Разложить файлы по именам</button>
     </div>
@@ -1037,7 +1051,28 @@
         <div class="meme-tiles" id="rewardsOffList"></div>
       </section>
     </div>
-    <section class="card" id="memesHistory" hidden>
+    <section class="card stack is-other-tab" id="votesCard" aria-label="Голосование за баллы">
+      <div class="vote-error" id="votesError" role="alert" hidden></div>
+      <div id="votesLive"></div>
+      <div class="meme-line" id="votesAgain" hidden>
+        <span class="meme-name">Войдите в Twitch ещё раз, чтобы разрешить голосование</span>
+        <button type="button" class="primary" id="votesLogin" data-job="twitch">Войти в Twitch</button>
+      </div>
+      <form class="stack" id="votesForm" autocomplete="off" hidden>
+        <div class="meme-field"><label for="votesTitle">Вопрос</label><input type="text" id="votesTitle" maxlength="45" placeholder="Кто выиграет спор?"></div>
+        <div class="meme-field">
+          <span class="meme-label">Ответы</span>
+          <div class="stack-s" id="votesOptions"></div>
+          <button type="button" class="btn-ghost vote-add" id="votesAdd">Добавить ответ</button>
+        </div>
+        <div class="meme-field">
+          <label for="votesMinutes">Сколько принимать баллы: <output id="votesMinutesOut" for="votesMinutes">2 мин</output></label>
+          <input type="range" id="votesMinutes" min="1" max="30" value="2">
+        </div>
+        <button type="submit" class="primary btn-lg vote-start" id="votesStart">Начать</button>
+      </form>
+    </section>
+    <section class="card is-other-tab" id="memesHistory">
       <div class="meme-text">Вернуть баллы можно до конца эфира и ещё час после</div>
       <div id="memesHistoryList"></div>
       <div class="meme-text meme-empty" id="memesHistoryEmpty" hidden>Пока никто не заказывал мемы</div>
@@ -1128,6 +1163,7 @@
 <script src="telemetry.js"></script>
 <script src="rewards.js"></script>
 <script src="memes.js"></script>
+<script src="votes.js"></script>
 <script src="now.js"></script>
 <script src="door.js"></script>
 </body>

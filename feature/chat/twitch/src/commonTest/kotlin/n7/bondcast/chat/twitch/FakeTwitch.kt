@@ -82,6 +82,7 @@ internal class FakeTwitch {
     val revoked = MutableStateFlow<List<String>>(emptyList())
 
     val points = FakePoints()
+    val votes = FakeVotes()
 
     /** Разные токены при каждом обновлении: видно, каким пришли. */
     @Volatile
@@ -151,6 +152,7 @@ internal class FakeTwitch {
                 )
             }
             points.install(this)
+            votes.install(this)
             get("/helix/chat/badges") { call.respondText("""{"data":[]}""", ContentType.Application.Json) }
             post("/helix/eventsub/subscriptions") {
                 val body = parseObject(call.receiveText())

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import n7.bondcast.DiscordColors
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.memes.MemeController
 import n7.bondcast.memes.MemeOnAir
@@ -32,7 +33,7 @@ import n7.bondcast.settings.StreamSettings
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
 import n7.bondcast.ui.components.MemeOrders
-import n7.bondcast.ui.components.MemesPage
+import n7.bondcast.ui.components.OverlaysPage
 import n7.bondcast.ui.components.MemesSection
 import n7.bondcast.ui.components.MyMemes
 import n7.bondcast.ui.street.ChipShape
@@ -40,9 +41,6 @@ import n7.bondcast.ui.street.StreetChip
 import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.streetBody
 import org.jetbrains.compose.resources.stringResource
-
-/** Что мешает зрителям заказывать мемы со стороны Twitch. */
-public enum class MemesLogin { LOGGED_OUT, NEEDS_LOGIN, READY }
 
 /**
  * Мемы на экране эфира.
@@ -53,7 +51,7 @@ public enum class MemesLogin { LOGGED_OUT, NEEDS_LOGIN, READY }
 public class MemesPart(
     public val controller: MemeController,
     public val rewards: RewardDesk,
-    public val login: MemesLogin,
+    public val login: TwitchAccess,
     public val code: String?,
     public val loginFailed: Boolean,
     public val onRefresh: (allowMetered: Boolean) -> Unit,
@@ -105,7 +103,7 @@ internal fun MemesPanelHost(
     onUpdateSettings: (StreamSettings) -> Unit,
     controller: StreamController,
     onTwitchLogin: () -> Unit,
-    onPage: (MemesPage) -> Unit,
+    onPage: (OverlaysPage) -> Unit,
     onPlace: () -> Unit,
 ) {
     val state by memes.controller.state.collectAsState()
@@ -133,23 +131,16 @@ internal fun MemesPanelHost(
 
 /** Страница мемов в том же окне: «назад» возвращает к «На кадре», крестик закрывает всё. */
 @Composable
-internal fun MemesPageHost(memes: MemesPart, page: MemesPage, onBack: () -> Unit, onClose: () -> Unit) {
+internal fun MemesPageHost(memes: MemesPart, page: OverlaysPage, onBack: () -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onBack)
-    val title = when (page) {
-        MemesPage.ORDERS -> Res.string.memes_orders
-        MemesPage.MINE -> Res.string.memes_mine
-    }
-    StreetPanelScaffold(stringResource(title), onClose, onBack = onBack) {
-        when (page) {
-            MemesPage.ORDERS -> {
-                val rewards by memes.rewards.state.collectAsState()
-                MemeOrders(rewards, memes.rewards::refund)
-            }
-
-            MemesPage.MINE -> {
-                val state by memes.controller.state.collectAsState()
-                MyMemes(state.items, state.playing?.title, memes.controller::tryOut, memes.controller::skip)
-            }
+    val isOrders = page == OverlaysPage.ORDERS
+    StreetPanelScaffold(stringResource(if (isOrders) Res.string.memes_orders else Res.string.memes_mine), onClose, onBack = onBack) {
+        if (isOrders) {
+            val rewards by memes.rewards.state.collectAsState()
+            MemeOrders(rewards, memes.rewards::refund)
+        } else {
+            val state by memes.controller.state.collectAsState()
+            MyMemes(state.items, state.playing?.title, memes.controller::tryOut, memes.controller::skip)
         }
     }
 }

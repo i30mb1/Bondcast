@@ -5,7 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import n7.bondcast.chat.twitch.RedemptionStatus
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.memes.AirState
 import n7.bondcast.memes.MemeFate
 import kotlin.test.Test
@@ -218,7 +218,7 @@ class PanelCommandsTest {
         ready()
         twitch.order("o")
         after(SECOND)
-        twitch.access.value = RewardsAccess.NEEDS_LOGIN
+        twitch.access.value = TwitchAccess.NEEDS_LOGIN
         val id = send(""""do":"refund","orders":["o"]""")
         after(SECOND)
         assertEquals("login", answer(id))

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import n7.bondcast.DiscordColors
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.memes.LibraryFailure
 import n7.bondcast.memes.LibraryState
@@ -46,7 +47,6 @@ import n7.bondcast.rewards.OrderState
 import n7.bondcast.rewards.RecentMeme
 import n7.bondcast.rewards.RewardsState
 import n7.bondcast.ui.MemePlaying
-import n7.bondcast.ui.MemesLogin
 import n7.bondcast.ui.street.ChipShape
 import n7.bondcast.ui.street.StreetNavRow
 import n7.bondcast.ui.street.StreetOutlineButton
@@ -58,8 +58,8 @@ import n7.bondcast.ui.street.streetClickable
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Страницы мемов внутри окна «На кадре». */
-internal enum class MemesPage { ORDERS, MINE }
+/** Страницы внутри окна «На кадре»: голосование, заказы и свои мемы. */
+internal enum class OverlaysPage { VOTE, ORDERS, MINE }
 
 /** Мемы за баллы: включить, громкость и место, остальное — на своих страницах. Сами файлы добавляют в панели сервера. */
 @Composable
@@ -70,8 +70,8 @@ internal fun MemesSection(
     volume: Float,
     onVolume: (Float) -> Unit,
     onPlace: () -> Unit,
-    onPage: (MemesPage) -> Unit,
-    login: MemesLogin,
+    onPage: (OverlaysPage) -> Unit,
+    login: TwitchAccess,
     code: String?,
     loginFailed: Boolean,
     onLogin: () -> Unit,
@@ -89,7 +89,7 @@ internal fun MemesSection(
             leading = { MemesIcon(Color.White) },
         )
         if (enabled) {
-            Login(login, code, loginFailed, onLogin)
+            TwitchLoginRows(login, code, loginFailed, onLogin)
             state.playing?.let { playing ->
                 MemePlaying(playing, state.waiting, onStop, Modifier.padding(vertical = 4.dp).fillMaxWidth().background(DiscordColors.panel, ChipShape))
             }
@@ -98,26 +98,11 @@ internal fun MemesSection(
             Volume(volume, onVolume)
         }
         // мемы выключили, а баллы за прошлые вернуть можно
-        if (enabled || hasOrders) StreetNavRow(stringResource(Res.string.memes_orders)) { onPage(MemesPage.ORDERS) }
+        if (enabled || hasOrders) StreetNavRow(stringResource(Res.string.memes_orders)) { onPage(OverlaysPage.ORDERS) }
         if (!enabled) return@Column
-        if (state.items.isNotEmpty()) StreetNavRow(stringResource(Res.string.memes_mine), value = "${state.items.size}") { onPage(MemesPage.MINE) }
+        if (state.items.isNotEmpty()) StreetNavRow(stringResource(Res.string.memes_mine), value = "${state.items.size}") { onPage(OverlaysPage.MINE) }
         StreetNavRow(stringResource(Res.string.memes_place), onClick = onPlace)
     }
-}
-
-@Composable
-private fun Login(login: MemesLogin, code: String?, failed: Boolean, onLogin: () -> Unit) {
-    if (code != null) {
-        Note(stringResource(Res.string.memes_login_code, code))
-        StreetOutlineButton(stringResource(Res.string.memes_login_open), ButtonPlace, onClick = onLogin)
-        return
-    }
-    if (login == MemesLogin.READY) return
-    when {
-        failed -> Note(stringResource(Res.string.memes_login_failed), DiscordColors.yellow)
-        login == MemesLogin.NEEDS_LOGIN -> Note(stringResource(Res.string.memes_login_again_hint), DiscordColors.yellow)
-    }
-    StreetOutlineButton(stringResource(Res.string.memes_login), ButtonPlace, strong = true, onClick = onLogin)
 }
 
 @Composable
@@ -258,11 +243,6 @@ private fun PageCard(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().background(DiscordColors.plate, ChipShape).padding(horizontal = 12.dp, vertical = 2.dp), content = content)
 }
 
-@Composable
-private fun Note(text: String, color: Color = DiscordColors.textSecondary) {
-    Text(text, color = color, style = streetBody, modifier = Modifier.padding(vertical = 4.dp))
-}
-
 private val LibraryFailure.text: StringResource
     get() = when (this) {
         LibraryFailure.NO_SERVER -> Res.string.memes_failed_no_server
@@ -313,8 +293,5 @@ private fun MemesIcon(color: Color) {
         drawPath(path, color)
     }
 }
-
-/** Кнопка во всю карточку. */
-private val ButtonPlace = Modifier.fillMaxWidth().padding(vertical = 4.dp)
 
 private const val VOLUME_STEPS = 10

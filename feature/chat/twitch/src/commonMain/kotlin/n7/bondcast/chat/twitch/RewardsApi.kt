@@ -1,8 +1,6 @@
 package n7.bondcast.chat.twitch
 
 import io.ktor.http.HttpMethod
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,7 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Награды и заказы в Helix: https://dev.twitch.tv/docs/api/reference/channel-points/. Не бросает, кроме отмены. */
-internal class RewardsApi(private val session: TwitchSession, private val api: TwitchApi) {
+internal class RewardsApi(private val helix: HelixAsk) {
 
     /** Все награды канала. Какие из них свои, Twitch говорит только отдельным запросом. */
     suspend fun rewards(): TwitchReply<List<TwitchReward>> {
@@ -71,44 +69,18 @@ internal class RewardsApi(private val session: TwitchSession, private val api: T
         query: List<Pair<String, String>>,
         body: JsonObject? = null,
         parse: (JsonObject) -> T,
-    ): TwitchReply<T> {
-        try {
-            val state = session.authState.value
-            val userId = session.userId
-            if (userId == null || (state as? TwitchAuthState.LoggedIn)?.scopes?.contains(TwitchConfig.SCOPE_REDEMPTIONS) != true) {
-                return TwitchReply.Refused(RewardRefusal.LOGIN)
-            }
-            val token = session.accessToken() ?: return noToken()
-            val all = listOf("broadcaster_id" to userId) + query
-            var (code, text) = api.helix(method, path, token, all, body)
-            if (code == 401) {
-                val fresh = session.accessTokenInsteadOf(token) ?: return noToken()
-                api.helix(method, path, fresh, all, body).let { (again, reply) ->
-                    code = again
-                    text = reply
-                }
-            }
-            if (code in 200..299) return TwitchReply.Done(parse(if (text.isBlank()) JsonObject(emptyMap()) else parseObject(text)))
-            return refusal(code, text)
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            return TwitchReply.Failed(e.toString())
-        }
+    ): TwitchReply<T> = when (val reply = helix.ask(method, path, query, body?.let { json -> { json } }, parse)) {
+        is HelixReply.Done -> TwitchReply.Done(reply.value)
+        is HelixReply.Refused -> TwitchReply.Refused(refusal(reply.code, reply.message))
+        is HelixReply.Failed -> TwitchReply.Failed(reply.cause)
+        HelixReply.NoLogin -> TwitchReply.Refused(RewardRefusal.LOGIN)
     }
 
-    /** Обновить токен не вышло: либо Twitch закрыл вход, либо просто нет сети. */
-    private fun noToken(): TwitchReply<Nothing> =
-        if (session.userId == null) TwitchReply.Refused(RewardRefusal.LOGIN) else TwitchReply.Failed("токен Twitch не обновился")
-
-    private fun refusal(code: Int, text: String): TwitchReply<Nothing> {
-        val message = runCatching { parseObject(text).optString("message") }.getOrDefault("").lowercase()
-        return when (code) {
-            400 -> TwitchReply.Refused(badRequest(message))
-            401 -> TwitchReply.Refused(RewardRefusal.LOGIN)
-            403 -> TwitchReply.Refused(if ("partner" in message || "affiliate" in message) RewardRefusal.NO_POINTS else RewardRefusal.NOT_OURS)
-            404 -> TwitchReply.Refused(RewardRefusal.GONE)
-            else -> TwitchReply.Failed("код $code")
-        }
+    private fun refusal(code: Int, message: String): RewardRefusal = when (code) {
+        400 -> badRequest(message)
+        403 -> if ("partner" in message || "affiliate" in message) RewardRefusal.NO_POINTS else RewardRefusal.NOT_OURS
+        404 -> RewardRefusal.GONE
+        else -> RewardRefusal.LOGIN
     }
 
     /** Отдельных кодов у этих отказов нет, а слова Twitch пишет то фразой, то вида CREATE_CUSTOM_REWARD_DUPLICATE_REWARD. */

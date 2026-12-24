@@ -98,6 +98,11 @@ internal class AppContainer(bridge: MediaBridge) {
         cameraAway = MutableStateFlow(false).also { away -> bridge.setOnCameraAway { away.value = it } },
     ).apply { start() }
 
+    init {
+        // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия
+        twitchChat.voting.start()
+    }
+
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение
     private val settingsState = settingsRepository.settings
         .map { it.forAir() }

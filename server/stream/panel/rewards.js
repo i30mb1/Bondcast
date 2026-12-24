@@ -7,6 +7,7 @@ const { fetchImage } = require('./rewards-image');
 const { createTwitchLogin } = require('./twitch-login');
 const { createTwitchRewards } = require('./twitch-rewards');
 const { createDesk } = require('./rewards-desk');
+const { createVotes } = require('./twitch-votes');
 const { MAX_REWARDS, NO_PHONE, readFields, refusal, problem, sameTitle } = require('./rewards-rules');
 
 const TICK_MS = 1000;
@@ -35,6 +36,7 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
   const transfers = transferModule.createTransfers({ dir, files, log, now, times: { ...transferModule.TIMES, ...times }, phones, memes, fetchImage: getImage });
   const login = createTwitchLogin({ files, log, now, fetch, second: times.second, onChange: () => desk.changed() });
   const desk = createDesk({ phones, login, twitch: createTwitchRewards({ login, fetch }), orders, log, now, second: times.second });
+  const votes = createVotes({ login, fetch, log, now });
   let timer = null;
 
   function open() {
@@ -168,7 +170,7 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     };
   }
 
-  return { open, close, view, create, update, remove, refund, transfers, login, poll: phones.poll };
+  return { open, close, view, create, update, remove, refund, transfers, login, votes, poll: phones.poll };
 }
 
 // Маршруты страницы: после авторизации панели и проверки «своя ли страница» (own-page.js).

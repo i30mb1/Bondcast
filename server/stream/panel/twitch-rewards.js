@@ -1,8 +1,6 @@
 // Награды и заказы в Helix — то же, что RewardsApi.kt на телефоне. Отказ — ошибка с code из docs/memes.md, «Команды».
-const { CLIENT_ID } = require('./twitch-login');
+const { createHelix } = require('./twitch-helix');
 
-const HELIX = 'https://api.twitch.tv/helix/channel_points/custom_rewards';
-const TIMEOUT_MS = 10 * 1000;
 const MAX_PAGES = 40;
 const BATCH = 50;
 
@@ -48,25 +46,9 @@ const writeReward = (f) => ({
 });
 
 function createTwitchRewards({ login, fetch }) {
-  async function ask(method, path, query, body) {
-    const channel = login.channel();
-    const token = await login.token();
-    if (!token) throw refused(login.channel() ? 'twitch' : 'login');
-    const url = `${HELIX}${path}?${new URLSearchParams([['broadcaster_id', channel.id], ...query])}`;
-    const send = (access) => fetch(url, {
-      method, signal: AbortSignal.timeout(TIMEOUT_MS), body: body && JSON.stringify(body),
-      headers: { 'Client-Id': CLIENT_ID, Authorization: `Bearer ${access}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    });
-    let res = await send(token);
-    if (res.status === 401) {
-      const fresh = await login.token(token);
-      if (!fresh) throw refused(login.channel() ? 'twitch' : 'login');
-      res = await send(fresh);
-    }
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw refused(whyRefused(res.status, String((json && json.message) || '').toLowerCase()));
-    return json;
-  }
+  const helix = createHelix({ login, fetch });
+  const ask = (method, path, query, body) => helix(method, `channel_points/custom_rewards${path}`, query, body && (() => body))
+    .catch((e) => { throw e.helix === undefined ? e : refused(whyRefused(e.helix, e.words)); });
 
   async function list() {
     // какие из наград свои, Twitch говорит только отдельным запросом

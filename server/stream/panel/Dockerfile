@@ -11,7 +11,7 @@ COPY now.js now-obs.js soon.js obs-call.js air.js keeper.js phone-feed.js outsid
 COPY memes.js memes-match.js memes-convert.js memes-upload.js memes-remote.js json-file.js ./
 COPY door.js door.html ./
 COPY rewards.js rewards-phones.js rewards-transfer.js rewards-rules.js rewards-image.js rewards-remote.js rewards-desk.js ./
-COPY twitch-login.js twitch-rewards.js ./
+COPY twitch-login.js twitch-helix.js twitch-rewards.js twitch-votes.js ./
 COPY public ./public
 EXPOSE 8081 8791
 CMD ["node", "server.js"]

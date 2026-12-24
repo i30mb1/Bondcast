@@ -45,6 +45,9 @@ internal class DemoScene(intent: Intent) {
     /** Чужой канал, чей чат показан; пусто — свой. */
     val channel: String = intent.getStringExtra("channel").orEmpty()
 
+    /** Голосование за баллы: ready, login (нужен новый вход), refused, open, locked; пусто — его нет. */
+    val vote: String = intent.getStringExtra("vote").orEmpty()
+
     /** Считать перерисовки каждой функции и писать их в журнал раз в минуту. */
     val trace: Boolean = intent.getBooleanExtra("trace", false)
 }

@@ -3,11 +3,11 @@ package n7.bondcast.chat.twitch
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Пускает ли Twitch к наградам канала. */
-public enum class RewardsAccess {
+/** Пускает ли Twitch к делам канала: к наградам, к голосованию. */
+public enum class TwitchAccess {
     LOGGED_OUT,
 
-    /** Вошли ещё без права на награды: нужен новый вход, прежний тем временем работает. */
+    /** Вошли ещё без нужного права: нужен новый вход, прежний тем временем работает. */
     NEEDS_LOGIN,
     READY,
 }
@@ -119,7 +119,7 @@ public sealed interface TwitchReply<out T> {
 /** Награды своего канала и заказы зрителей. От чата не зависит: работает и когда он выключен. */
 public interface TwitchRewards {
 
-    public val access: StateFlow<RewardsAccess>
+    public val access: StateFlow<TwitchAccess>
 
     /** null — не вошли. */
     public val channel: StateFlow<TwitchChannel?>
@@ -163,4 +163,4 @@ public interface TwitchRewards {
 }
 
 internal fun twitchRewards(session: TwitchSession, connection: EventSubConnection, api: TwitchApi): TwitchRewards =
-    TwitchRewardsWithLogging(TwitchRewardsImpl(session, connection, RewardsApi(session, api)))
+    TwitchRewardsWithLogging(TwitchRewardsImpl(session, connection, RewardsApi(HelixAsk(session, api, TwitchConfig.SCOPE_REDEMPTIONS))))

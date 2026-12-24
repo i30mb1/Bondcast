@@ -36,7 +36,7 @@ internal class TwitchRewardsImpl(
     private val started = MutableStateFlow(false)
     private val asked = MutableStateFlow(0)
 
-    override val access: StateFlow<RewardsAccess> =
+    override val access: StateFlow<TwitchAccess> =
         session.authState.map { it.rewardsAccess }.stateIn(scope, SharingStarted.Eagerly, session.authState.value.rewardsAccess)
 
     override val channel: StateFlow<TwitchChannel?> =
@@ -122,16 +122,11 @@ internal class TwitchRewardsImpl(
         return session.login?.let { TwitchChannel(id, it) }
     }
 
-    private val TwitchAuthState.rewardsAccess: RewardsAccess
-        get() = when {
-            this !is TwitchAuthState.LoggedIn -> RewardsAccess.LOGGED_OUT
-            TwitchConfig.SCOPE_REDEMPTIONS in scopes -> RewardsAccess.READY
-            else -> RewardsAccess.NEEDS_LOGIN
-        }
+    private val TwitchAuthState.rewardsAccess: TwitchAccess get() = accessTo(TwitchConfig.SCOPE_REDEMPTIONS)
 
     private suspend fun follow() {
         session.authState
-            .map { session.userId.takeIf { _ -> it.rewardsAccess == RewardsAccess.READY } }
+            .map { session.userId.takeIf { _ -> it.rewardsAccess == TwitchAccess.READY } }
             .distinctUntilChanged()
             .collectLatest { userId ->
                 _rewards.value = null

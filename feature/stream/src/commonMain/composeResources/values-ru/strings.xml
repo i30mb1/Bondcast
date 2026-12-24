@@ -140,11 +140,11 @@
 
     <!-- MemesOnAir.kt / MemesSection.kt -->
     <string name="memes_title">Мемы за баллы</string>
-    <string name="memes_login_again_hint">Twitch просит войти заново</string>
-    <string name="memes_login_failed">Войти не вышло</string>
-    <string name="memes_login">Войти в Twitch</string>
-    <string name="memes_login_code">Код для Twitch: %1$s</string>
-    <string name="memes_login_open">Открыть Twitch</string>
+    <string name="twitch_login_again_hint">Twitch просит войти заново</string>
+    <string name="twitch_login_failed">Войти не вышло</string>
+    <string name="twitch_login">Войти в Twitch</string>
+    <string name="twitch_login_code">Код для Twitch: %1$s</string>
+    <string name="twitch_login_open">Открыть Twitch</string>
     <string name="memes_volume">Громкость</string>
     <string name="memes_place">Место на кадре</string>
     <string name="memes_place_hint">Тащи пальцем. Размер — двумя пальцами или за кружок</string>
@@ -185,4 +185,36 @@
     <string name="memes_refund">Вернуть</string>
     <string name="memes_refund_spoken">Вернуть баллы за «%1$s», зритель %2$s</string>
     <string name="memes_twitch_queue">На Twitch</string>
+
+    <!-- VotingOnAir.kt / VotePages.kt -->
+    <string name="vote_title">Голосование за баллы</string>
+    <string name="vote_page">Голосование</string>
+    <string name="vote_row_open">Идёт</string>
+    <string name="vote_question">Вопрос</string>
+    <string name="vote_question_hint">Кто выиграет спор?</string>
+    <string name="vote_option">Ответ %1$d</string>
+    <string name="vote_yes">Да</string>
+    <string name="vote_no">Нет</string>
+    <string name="vote_add_option">Добавить ответ</string>
+    <string name="vote_remove_option">Убрать: %1$s</string>
+    <string name="vote_minutes">Приём %1$d мин</string>
+    <string name="vote_start">Начать</string>
+    <string name="vote_wait">Ждём Twitch…</string>
+    <string name="vote_left">ещё %1$s</string>
+    <string name="vote_left_long">Ещё %1$s</string>
+    <string name="vote_lock">Закончить приём</string>
+    <string name="vote_cancel">Отменить и вернуть всем</string>
+    <string name="vote_who_won">Кто победил?</string>
+    <string name="vote_sure">Отдать баллы тем, кто выбрал «%1$s»?</string>
+    <string name="vote_sure_hint">Потом не отменить</string>
+    <string name="vote_give">Отдать баллы</string>
+    <string name="vote_other">Другой ответ</string>
+    <string name="vote_given">Баллы у тех, кто выбрал «%1$s»</string>
+    <string name="vote_returned">Баллы вернулись всем</string>
+    <string name="vote_failed_no_points">Баллы канала на Twitch выключены</string>
+    <string name="vote_failed_busy">На Twitch уже идёт другое голосование</string>
+    <string name="vote_failed_rejected">Twitch не пропустил текст. Поменяй слова</string>
+    <string name="vote_failed_gone">Это голосование уже закончилось</string>
+    <string name="vote_failed_offline">Twitch не отвечает. Попробуй ещё раз</string>
+    <string name="vote_failed_bad">Twitch не принял голосование</string>
 </resources>

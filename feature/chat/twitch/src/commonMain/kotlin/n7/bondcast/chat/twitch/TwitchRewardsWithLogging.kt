@@ -20,7 +20,7 @@ internal class TwitchRewardsWithLogging(
         logScope.launch { origin.orders.collect { Log.i(TAG, "заказ «${it.rewardTitle}» шёл ${it.receivedAtMs - it.sentAtMs} мс") } }
     }
 
-    override val access: StateFlow<RewardsAccess> get() = origin.access
+    override val access: StateFlow<TwitchAccess> get() = origin.access
     override val channel: StateFlow<TwitchChannel?> get() = origin.channel
     override val connections: StateFlow<Int> get() = origin.connections
     override val rewards: StateFlow<List<TwitchReward>?> get() = origin.rewards

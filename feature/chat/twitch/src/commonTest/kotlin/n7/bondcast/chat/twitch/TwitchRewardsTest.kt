@@ -176,12 +176,12 @@ class TwitchRewardsTest {
         secrets.logIn(scopes = setOf("user:read:chat"))
         rewards.start()
         delay(500)
-        assertEquals(RewardsAccess.NEEDS_LOGIN, rewards.access.value)
+        assertEquals(TwitchAccess.NEEDS_LOGIN, rewards.access.value)
         assertEquals(0, twitch.opened.value)
 
         twitch.scopes = GRANTED.toList()
         session.startDeviceLogin()
-        rewards.access.first { it == RewardsAccess.READY }
+        rewards.access.first { it == TwitchAccess.READY }
         val line = twitch.connections.receive()
         twitch.awaitSubscribed(line, count = 4)
         // у того же аккаунта прежний токен не отзываем
@@ -193,7 +193,7 @@ class TwitchRewardsTest {
         val line = open()
         session.logout()
         line.gone.first { it }
-        rewards.access.first { it == RewardsAccess.LOGGED_OUT }
+        rewards.access.first { it == TwitchAccess.LOGGED_OUT }
         rewards.rewards.first { it == null }
         twitch.revoked.first { it == listOf(FakeTwitch.TOKEN + FakeTwitch.SELF) }
 

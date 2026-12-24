@@ -213,7 +213,7 @@ test('сбой Twitch не висит на странице, когда рабо
   await s.rewards.login.start();
   s.tw.isApproved = true;
   await until(() => s.view().panel.why);
-  assert.match(s.view().panel.why, /компаньонам/);
+  assert.match(s.view().panel.why, /Баллов канала пока нет/);
   assert.equal(s.view().isReady, false);
   s.tell({ rewards: [shown('a', 'Танец')] });
   assert.deepEqual([s.view().panel.why, s.view().isReady], [null, true]);

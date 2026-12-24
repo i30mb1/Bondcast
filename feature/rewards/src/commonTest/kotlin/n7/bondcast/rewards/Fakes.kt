@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import n7.bondcast.chat.twitch.RedemptionStatus
 import n7.bondcast.chat.twitch.RewardFields
 import n7.bondcast.chat.twitch.RewardRefusal
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchChannel
 import n7.bondcast.chat.twitch.TwitchRedemption
 import n7.bondcast.chat.twitch.TwitchReply
@@ -47,7 +47,7 @@ internal const val MINUTE = 60_000L
 /** Баллы канала в памяти. Правила — как у Twitch: чужую награду не тронуть, закрытый заказ не вернуть. */
 internal class FakeTwitch(private val now: () -> Long) : TwitchRewards {
 
-    override val access = MutableStateFlow(RewardsAccess.READY)
+    override val access = MutableStateFlow(TwitchAccess.READY)
     override val channel = MutableStateFlow<TwitchChannel?>(TwitchChannel("1", "kanal"))
     override val rewards = MutableStateFlow<List<TwitchReward>?>(
         listOf(

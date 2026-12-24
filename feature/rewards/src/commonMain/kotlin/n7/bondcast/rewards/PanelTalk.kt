@@ -12,7 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchChannel
 import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.logging.Log
@@ -25,7 +25,7 @@ import n7.bondcast.memes.ServerTalk
 internal data class Told(
     val device: String,
     val air: Boolean,
-    val access: RewardsAccess,
+    val access: TwitchAccess,
     val channel: TwitchChannel?,
     val rewards: List<TwitchReward>?,
     val orders: List<Order>,
@@ -104,9 +104,9 @@ internal object PanelJson {
         put(
             "access",
             when (told.access) {
-                RewardsAccess.READY -> "ready"
-                RewardsAccess.NEEDS_LOGIN -> "login"
-                RewardsAccess.LOGGED_OUT -> "logged_out"
+                TwitchAccess.READY -> "ready"
+                TwitchAccess.NEEDS_LOGIN -> "login"
+                TwitchAccess.LOGGED_OUT -> "logged_out"
             },
         )
         val channel = told.channel

@@ -1,7 +1,9 @@
 // Свой вход панели в Twitch: человек подтверждает код на сайте Twitch, пароль панель не видит. Приложение то же, что на
 // телефоне (TwitchConfig.kt), поэтому награды у них общие; входы отдельные, и выход здесь телефон не трогает.
 const CLIENT_ID = 'ttdy2ki9ifcvexqh9n7rdab7prpqyx'; // не секрет: публичный клиент
-const SCOPE = 'channel:manage:redemptions';
+const REWARDS = 'channel:manage:redemptions';
+// Награды и голосование — одним входом. У входа из прежних версий есть только награды.
+const SCOPES = [REWARDS, 'channel:manage:predictions'];
 const ID = 'https://id.twitch.tv/oauth2';
 const FILE = 'twitch.json';
 const SKEW_MS = 60 * 1000;
@@ -9,7 +11,7 @@ const TIMEOUT_MS = 10 * 1000;
 const NOT_NOW = 'Twitch не отвечает — попробуйте ещё раз';
 
 function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) {
-  let tokens = null; // { access, refresh, userId, login, until }
+  let tokens = null; // { access, refresh, userId, login, until, scopes }
   let code = null; // { user, uri }
   let failed = '';
   let turn = 0; // отменили или начали заново — прежнее ожидание больше ничего не решает
@@ -52,7 +54,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
     const mine = turn += 1;
     code = null;
     failed = '';
-    const { status, json } = await ask('device', { scopes: SCOPE }).catch(() => ({}));
+    const { status, json } = await ask('device', { scopes: SCOPES.join(' ') }).catch(() => ({}));
     if (mine !== turn) return;
     // адрес станет ссылкой на странице панели
     if (status !== 200 || !json || !/^https:\/\/(www\.)?twitch\.tv\//.test(json.verification_uri)) throw Object.assign(new Error(NOT_NOW), { status: 502 });
@@ -71,7 +73,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
     while (!fresh) {
       await new Promise((done) => { setTimeout(done, interval * second).unref(); });
       if (mine !== turn) return;
-      fresh = await ask('token', { scopes: SCOPE, device_code: device, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }).then(readTokens, () => null);
+      fresh = await ask('token', { scopes: SCOPES.join(' '), device_code: device, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }).then(readTokens, () => null);
       if (mine !== turn) {
         if (fresh) revoke(fresh);
         return;
@@ -83,7 +85,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
       }
     }
     const who = await whoIs(fresh.access);
-    if (mine !== turn || !who || !(who.scopes || []).includes(SCOPE)) {
+    if (mine !== turn || !who || !(who.scopes || []).includes(REWARDS)) {
       revoke(fresh);
       if (mine === turn) throw new Error('Twitch не назвал канал');
       return;
@@ -91,7 +93,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
     const old = tokens;
     code = null;
     failed = '';
-    keep({ ...fresh, userId: who.user_id, login: who.login });
+    keep({ ...fresh, userId: who.user_id, login: who.login, scopes: who.scopes });
     log('info', 'вошли в Twitch');
     if (old) revoke(old);
     onChange();
@@ -145,6 +147,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
 
   return {
     open, start, cancel, logout, token,
+    can: (scope) => Boolean(tokens && (tokens.scopes || [REWARDS]).includes(scope)),
     channel: () => (tokens ? { id: tokens.userId, login: tokens.login } : null),
     view: () => ({ state: code ? 'code' : tokens ? 'ready' : 'out', channel: tokens ? tokens.login : null, code: code && code.user, uri: code && code.uri, why: failed || null }),
   };

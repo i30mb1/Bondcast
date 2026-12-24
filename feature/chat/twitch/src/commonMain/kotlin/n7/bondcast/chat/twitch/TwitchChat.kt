@@ -14,6 +14,7 @@ public class TwitchChat internal constructor(
     public val source: ChatSource,
     public val viewers: TwitchViewersMonitor,
     public val rewards: TwitchRewards,
+    public val voting: TwitchVoting,
 )
 
 /** Общая сборка: [http] — с плагином WebSockets, [store] — платформенное хранилище токенов. */
@@ -22,6 +23,6 @@ internal fun twitchChat(http: HttpClient, store: SecretStore, clientId: String):
     val eventSub = EventSubConnection(session, http, clientId)
     val source = twitchChatSource(session, eventSub)
     val viewers = twitchViewersMonitor(session)
-    val rewards = twitchRewards(session, eventSub, TwitchApi(http, clientId))
-    return TwitchChat(session, eventSub, source, viewers, rewards)
+    val api = TwitchApi(http, clientId)
+    return TwitchChat(session, eventSub, source, viewers, twitchRewards(session, eventSub, api), twitchVoting(session, eventSub, api))
 }

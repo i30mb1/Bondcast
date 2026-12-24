@@ -107,7 +107,7 @@ internal class TwitchSessionImpl(
     }
 
     private suspend fun runDeviceLogin() {
-        val scopes = listOf(TwitchConfig.SCOPE_CHAT_READ, TwitchConfig.SCOPE_CHATTERS, TwitchConfig.SCOPE_STREAM_KEY, TwitchConfig.SCOPE_REDEMPTIONS)
+        val scopes = TwitchConfig.LOGIN_SCOPES
         val device = runCatching { api.requestDeviceCode(scopes) }.getOrElse {
             loginFailed(it.message ?: "couldn't get a code")
             return

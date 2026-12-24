@@ -140,11 +140,11 @@
 
     <!-- MemesOnAir.kt / MemesSection.kt -->
     <string name="memes_title">Memes for points</string>
-    <string name="memes_login_again_hint">Twitch asks you to sign in again</string>
-    <string name="memes_login_failed">Could not sign in</string>
-    <string name="memes_login">Sign in to Twitch</string>
-    <string name="memes_login_code">Twitch code: %1$s</string>
-    <string name="memes_login_open">Open Twitch</string>
+    <string name="twitch_login_again_hint">Twitch asks you to sign in again</string>
+    <string name="twitch_login_failed">Could not sign in</string>
+    <string name="twitch_login">Sign in to Twitch</string>
+    <string name="twitch_login_code">Twitch code: %1$s</string>
+    <string name="twitch_login_open">Open Twitch</string>
     <string name="memes_volume">Volume</string>
     <string name="memes_place">Place in the picture</string>
     <string name="memes_place_hint">Drag with your finger. Pinch or pull the dot to resize</string>
@@ -185,4 +185,36 @@
     <string name="memes_refund">Return</string>
     <string name="memes_refund_spoken">Return points for “%1$s”, viewer %2$s</string>
     <string name="memes_twitch_queue">On Twitch</string>
+
+    <!-- VotingOnAir.kt / VotePages.kt -->
+    <string name="vote_title">Channel Points vote</string>
+    <string name="vote_page">Vote</string>
+    <string name="vote_row_open">Running</string>
+    <string name="vote_question">Question</string>
+    <string name="vote_question_hint">Who wins the bet?</string>
+    <string name="vote_option">Answer %1$d</string>
+    <string name="vote_yes">Yes</string>
+    <string name="vote_no">No</string>
+    <string name="vote_add_option">Add answer</string>
+    <string name="vote_remove_option">Remove: %1$s</string>
+    <string name="vote_minutes">Open %1$d min</string>
+    <string name="vote_start">Start</string>
+    <string name="vote_wait">Waiting for Twitch…</string>
+    <string name="vote_left">%1$s left</string>
+    <string name="vote_left_long">%1$s left</string>
+    <string name="vote_lock">Stop taking points</string>
+    <string name="vote_cancel">Cancel and refund everyone</string>
+    <string name="vote_who_won">Who won?</string>
+    <string name="vote_sure">Give the points to everyone who picked “%1$s”?</string>
+    <string name="vote_sure_hint">This can't be undone</string>
+    <string name="vote_give">Give the points</string>
+    <string name="vote_other">Another answer</string>
+    <string name="vote_given">Points went to everyone who picked “%1$s”</string>
+    <string name="vote_returned">Everyone got their points back</string>
+    <string name="vote_failed_no_points">Channel Points are off on Twitch</string>
+    <string name="vote_failed_busy">Another vote is already running on Twitch</string>
+    <string name="vote_failed_rejected">Twitch rejected the text. Try other words</string>
+    <string name="vote_failed_gone">This vote is already over</string>
+    <string name="vote_failed_offline">Twitch isn't responding. Try again</string>
+    <string name="vote_failed_bad">Twitch didn't accept the vote</string>
 </resources>

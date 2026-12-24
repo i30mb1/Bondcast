@@ -638,14 +638,16 @@ function rewardsDraw() {
   rewardsDrawHistory();
 }
 
-function rewardsShowTab(isHistory) {
-  if (memesPlaying && isHistory) memesPlaying.stop();
-  memesEl('memesList').hidden = isHistory;
-  memesEl('memesHistory').hidden = !isHistory;
-  for (const [id, isOn] of [['memesTabList', !isHistory], ['memesTabHistory', isHistory]]) {
-    memesEl(id).classList.toggle('active', isOn);
-    memesEl(id).setAttribute('aria-pressed', String(isOn));
+const REWARDS_TABS = { memesTabList: 'memesList', memesTabHistory: 'memesHistory', memesTabVotes: 'votesCard' };
+function rewardsShowTab(open) {
+  if (memesPlaying && open !== 'memesTabList') memesPlaying.stop();
+  for (const [id, box] of Object.entries(REWARDS_TABS)) {
+    memesEl(id).classList.toggle('active', id === open);
+    memesEl(id).setAttribute('aria-pressed', String(id === open));
+    memesEl(box).classList.toggle('is-other-tab', id !== open);
   }
+  // наградам — их кнопки
+  memesEl('rewardsNew').hidden = memesEl('memesPickFiles').hidden = open !== 'memesTabList';
 }
 
 function rewardsStart() {
@@ -658,6 +660,5 @@ function rewardsStart() {
     if (memesJobs.has('editor')) box.showModal();
     else rewardsClose();
   });
-  memesEl('memesTabList').onclick = () => rewardsShowTab(false);
-  memesEl('memesTabHistory').onclick = () => rewardsShowTab(true);
+  for (const id of Object.keys(REWARDS_TABS)) memesEl(id).onclick = () => rewardsShowTab(id);
 }

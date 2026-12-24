@@ -185,7 +185,7 @@ const SECTIONS = [
   { id: 'subs', icon: 'captions', title: 'Субтитры', sep: true, group: 'Функции', feature: true },
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
-  { id: 'memes', icon: 'smile', title: 'Мемы за баллы' },
+  { id: 'memes', icon: 'smile', title: 'Мемы и голосование' },
   { id: 'telemetry', icon: 'chart', title: 'Данные об эфире', sep: true },
   { id: 'door', icon: 'lock', title: 'Вход с других устройств' },
   { id: 'logs', icon: 'logs', title: 'Логи' },

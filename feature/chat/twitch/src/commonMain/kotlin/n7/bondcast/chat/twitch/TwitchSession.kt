@@ -37,6 +37,10 @@ public val TwitchAuthState.pendingCode: TwitchAuthState.AwaitingCode?
         else -> null
     }
 
+/** Последняя попытка войти сорвалась, даже если прежний вход на месте. */
+public val TwitchAuthState.isLoginFailed: Boolean
+    get() = this is TwitchAuthState.Failed || this is TwitchAuthState.LoggedIn && againFailed
+
 /** Кто сейчас в чате канала: общее число + имена (Twitch не отдаёт список зрителей видео — только чата). */
 public data class TwitchChatters(
     val total: Int,

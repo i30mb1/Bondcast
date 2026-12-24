@@ -2,7 +2,7 @@
 const { CLIENT_ID } = require('./twitch-login');
 
 function createFakeTwitch({ userId = '1', login = 'strimer', tokenSec = 14400 } = {}) {
-  const tw = { login, isApproved: false, isDown: false, rewards: [], orders: [], live: new Map(), log: [], revoked: [], made: 0, scopes: ['channel:manage:redemptions'] };
+  const tw = { login, isApproved: false, isDown: false, rewards: [], orders: [], live: new Map(), log: [], revoked: [], made: 0, votes: [], scopes: ['channel:manage:redemptions', 'channel:manage:predictions'] };
   const say = (status, body) => ({ ok: status < 300, status, json: async () => { if (body === undefined) throw new Error('пусто'); return body; } });
   const no = (status, message) => say(status, { status, message });
   const issue = () => { tw.made += 1; tw.live.set(`a${tw.made}`, `r${tw.made}`); return say(200, { access_token: `a${tw.made}`, refresh_token: `r${tw.made}`, expires_in: tokenSec, scope: tw.scopes }); };
@@ -42,6 +42,25 @@ function createFakeTwitch({ userId = '1', login = 'strimer', tokenSec = 14400 } 
     return say(200, { data: found.map((o) => ({ ...o })), pagination: found.length ? { cursor: q.get('after') ? '' : 'next' } : {} });
   }
 
+  // Прогнозы: новые первыми; отказы — словами из описания Twitch.
+  function predictions(method, q, body) {
+    if (method === 'GET') return say(200, { data: tw.votes.slice(0, Number(q.get('first') || 20)), pagination: {} });
+    if (tw.voteRefusal) return no(...tw.voteRefusal);
+    if (body.broadcaster_id !== userId) return no(401, 'broadcaster must match');
+    const isLive = (v) => ['ACTIVE', 'LOCKED'].includes(v.status);
+    if (method === 'POST') {
+      if (tw.votes.some(isLive)) return no(400, "The broadcaster already has a prediction that's running");
+      const made = { id: `v${tw.votes.length + 1}`, title: body.title, winning_outcome_id: null, prediction_window: body.prediction_window, status: 'ACTIVE', created_at: new Date().toISOString(), outcomes: body.outcomes.map((o, i) => ({ id: `o${i}`, title: o.title, users: 0, channel_points: 0 })) };
+      tw.votes = [made, ...tw.votes];
+      return say(200, { data: [{ ...made }] });
+    }
+    const vote = tw.votes.find((v) => v.id === body.id);
+    if (!vote) return no(404, 'The prediction in the id field was not found.');
+    if (!isLive(vote) || (body.status === 'LOCKED' && vote.status !== 'ACTIVE')) return no(400, `To update the prediction's status to ${body.status}, its current status must be ACTIVE`);
+    Object.assign(vote, { status: body.status, winning_outcome_id: body.winning_outcome_id || null });
+    return say(200, { data: [{ ...vote }] });
+  }
+
   tw.fetch = async (address, { method = 'GET', headers = {}, body } = {}) => {
     const url = new URL(address);
     if (tw.isDown) throw new TypeError('fetch failed');
@@ -52,6 +71,11 @@ function createFakeTwitch({ userId = '1', login = 'strimer', tokenSec = 14400 } 
     if (tw.isPoor) return no(403, 'The broadcaster must have partner or affiliate status.');
     if (headers['Client-Id'] !== CLIENT_ID || !tw.live.has(access)) return no(401, 'Invalid OAuth token');
     if (url.searchParams.get('broadcaster_id') !== userId) return no(401, 'broadcaster must match');
+    if (url.pathname.endsWith('/predictions')) {
+      const answer = predictions(method, url.searchParams, body && JSON.parse(body));
+      if (tw.isDeaf && method !== 'GET') throw new TypeError('fetch failed'); // дошло, а ответ потерялся
+      return answer;
+    }
     return (url.pathname.endsWith('/redemptions') ? redemptions : rewards)(method, url.searchParams, body && JSON.parse(body));
   };
   return tw;

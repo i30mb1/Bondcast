@@ -82,6 +82,11 @@ internal class AppGraph(application: Application) {
         streamController,
         settingsRepository,
     ).apply { start() }
+
+    init {
+        // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия
+        twitchChat.voting.start()
+    }
 }
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph

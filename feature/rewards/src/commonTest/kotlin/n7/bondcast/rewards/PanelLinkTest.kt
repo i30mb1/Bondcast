@@ -2,7 +2,7 @@ package n7.bondcast.rewards
 
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchChannel
 import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.memes.AirState
@@ -103,7 +103,7 @@ class PanelLinkTest {
     private val told = Told(
         device = "d".repeat(32),
         air = false,
-        access = RewardsAccess.NEEDS_LOGIN,
+        access = TwitchAccess.NEEDS_LOGIN,
         channel = TwitchChannel("1", "kanal"),
         rewards = listOf(TwitchReward("r", "Т".repeat(300), 10, enabled = true, color = "красный", image = "http://evil/x.png")),
         orders = listOf(

@@ -28,6 +28,7 @@ const { createMemesUpload, mountMemesUpload } = require('./memes-upload');
 const { mountMemesRemote } = require('./memes-remote');
 const { createRewards, mountRewards } = require('./rewards');
 const { mountRewardsRemote } = require('./rewards-remote');
+const { mountVotes } = require('./twitch-votes');
 const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
@@ -531,6 +532,7 @@ mountDoor(app, { door, isOutside, addresses: () => (process.env.LAN_IPS || proce
 mountMemes(app, memes);
 mountMemesUpload(app, createMemesUpload({ memes, logger }));
 mountRewards(app, rewards);
+mountVotes(app, rewards.votes);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {

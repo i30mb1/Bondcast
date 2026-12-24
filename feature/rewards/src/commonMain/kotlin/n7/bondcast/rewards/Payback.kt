@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import n7.bondcast.chat.twitch.RedemptionStatus
 import n7.bondcast.chat.twitch.RewardRefusal
-import n7.bondcast.chat.twitch.RewardsAccess
+import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchRedemption
 import n7.bondcast.chat.twitch.TwitchReply
 import n7.bondcast.chat.twitch.TwitchReward
@@ -54,7 +54,7 @@ internal class Payback(
 
     /** Так решил стример. Ответ на каждый заказ — код отказа из docs/memes.md или null, если баллы вернулись. */
     suspend fun refund(ids: List<String>): List<String?> {
-        if (twitch.access.value != RewardsAccess.READY) return ids.map { "login" }
+        if (twitch.access.value != TwitchAccess.READY) return ids.map { "login" }
         val refused = ids.associateWith { id ->
             val order = journal[id]?.takeIf { it.channel == twitch.channel.value?.id }
             when {
@@ -96,7 +96,7 @@ internal class Payback(
             val (played, rest) = open.map { it.id }.partition { isPlayed(it) }
             rest.forEach { journal.startRefund(it, auto = false) }
             val isDone = turn.withLock { finish(rest, refund = true) && finish(played, refund = false) }
-            if (!isDone) return if (twitch.access.value == RewardsAccess.READY) "twitch" else "login"
+            if (!isDone) return if (twitch.access.value == TwitchAccess.READY) "twitch" else "login"
         }
         return "twitch"
     }
