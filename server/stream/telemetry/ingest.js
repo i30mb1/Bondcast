@@ -2,12 +2,14 @@
 // Правила ответа — docs/telemetry.md. До проверки подписи сервер ничего не пишет и
 // ничего о себе не говорит: ни что за эфиры лежат, ни сколько места осталось.
 const http = require('http');
-const { homeSignature, parseHeaders, verify } = require('./sign');
+const { homeSignature, obsSignature, parseHeaders, verify } = require('./sign');
 const { homeAddresses } = require('./home');
 
 const MAX_BODY = 256 * 1024;
 const PING_ID = 'ping-check';
 const HOME_ID = 'home-check';
+const OBS_ID = 'obs-remote';
+const MAX_COMMAND = 2 * 1024;
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const MAX_CONNECTIONS = 100;
 const MAX_PER_ADDRESS = 20;
@@ -61,7 +63,7 @@ function readBody(req) {
   });
 }
 
-function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '' }) {
+function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '', obsRemote = null }) {
   const r = { ...RATES, ...rates };
   const takeAddress = createBuckets(r.address, now);
   const takeShared = createBuckets(r.shared, now);
@@ -109,7 +111,8 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
 
     const isPing = req.url === '/v1/ping';
     const isHome = req.url === '/v1/home';
-    if (req.method !== 'POST' || (!isPing && !isHome && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
+    const isObs = req.url === '/v1/obs' && obsRemote !== null;
+    if (req.method !== 'POST' || (!isPing && !isHome && !isObs && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
     const head = parseHeaders(req.headers);
     if (!head) return refuse(req, res, 400);
     if (Number(req.headers['content-length']) > MAX_BODY) return refuse(req, res, 413);
@@ -137,7 +140,14 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
       if (head.session !== HOME_ID || offset !== 0 || !NONCE_RE.test(nonce)) return reply(res, 400);
       return reply(res, 200, homeBody, { 'X-Bondcast-Sign': homeSignature(store.getPassword(), nonce, homeBody) });
     }
-    if (body.length === 0 || head.session === PING_ID || head.session === HOME_ID) return reply(res, 400);
+    if (isObs) {
+      if (head.session !== OBS_ID || offset !== 0 || body.length > MAX_COMMAND) return reply(res, 400);
+      const seen = await obsRemote(body);
+      if (res.destroyed) return undefined;
+      if (seen && seen.repeated) return reply(res, 409);
+      return seen ? reply(res, 200, seen.body, { 'X-Bondcast-Sign': obsSignature(store.getPassword(), seen.nonce, seen.body) }) : reply(res, 400);
+    }
+    if (body.length === 0 || [PING_ID, HOME_ID, OBS_ID].includes(head.session)) return reply(res, 400);
     if (!takeSession(head.session)) return reply(res, 429);
     const { status, size } = await store.append({ id: head.session, offset, sentAt: Number(head.time), receivedAt, body, from: address });
     return status === 200 || status === 409 ? reply(res, status, { size }) : reply(res, status);

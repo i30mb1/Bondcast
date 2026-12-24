@@ -20,6 +20,7 @@ const { sanitizeHostSample, parseContainerSample, locateLoss } = require('./net-
 const { createObsPicture, mountObsPicture } = require('./obs-picture');
 const { createEncoderFile } = require('./obs-encoder-file');
 const { createObsLink, mountObsLink, mountObsLinkReport } = require('./obs-link');
+const { createObsRemote, mountObsRemote } = require('./obs-remote');
 const { createObsCamera, mountObsCamera } = require('./obs-camera');
 const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
@@ -466,6 +467,7 @@ app.post('/api/netcheck/report', async (req, res) => {
 });
 
 mountObsLinkReport(app, { report: (...args) => obsLink.report(...args) }); // создаётся ниже
+mountObsRemote(app, { handle: (action) => obsRemote(action), getPassword: () => telemetry.getPassword() }); // тоже
 app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
@@ -1585,6 +1587,7 @@ const ensureObsConnected = () => obsLink.ensure();
 mountObsLink(app, obsLink);
 
 const obsCall = createObsCall({ obs, link: obsLink }); // предел ожидания — в obs-call.js
+const obsRemote = createObsRemote({ obsCall, link: obsLink, logger });
 
 const sceneSwitcher = createSceneSwitcher({ obsCall, logger });
 

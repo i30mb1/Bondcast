@@ -92,20 +92,31 @@ function createObsLink({ obs, dataDir, logger, hosts, port = 4455, now = Date.no
   // «Открылось» — ещё не связь: завис OBS — сокет он откроет, а поздоровается ли, неизвестно. Поэтому ставим её в open().
   obs.on('ConnectionClosed', () => { connected = false; });
   // OBS молчит: связь рвём и сразу считаем её потерянной — закрытия сокета от зависшего ждать полминуты.
+  let closing = null;
   function drop() {
     connected = false;
     failure = { kind: 'unknown' };
-    obs.disconnect().catch(() => {});
+    closing = closing || obs.disconnect().catch(() => {}).finally(() => { closing = null; });
+    // Вежливое закрытие зависший OBS не подтвердит, и библиотека ждала бы его полминуты.
+    if (obs.socket && obs.socket.terminate) obs.socket.terminate();
   }
 
   // Одна попытка. Зависший OBS соединение принимает, а здороваться не приходит — ждать не вечно.
   async function attempt(address) {
     let timer;
+    let late = false;
+    // Пока прежний сокет не закрылся, новый не открываем: библиотека копила бы попытки, а потом начала все разом — и ошибка
+    // забытого сокета роняла панель.
+    const connect = async () => {
+      if (closing) await closing;
+      if (!late) await obs.connect(`ws://${address}:${saved.port || port}`, saved.password || undefined);
+    };
     try {
       await Promise.race([
-        obs.connect(`ws://${address}:${saved.port || port}`, saved.password || undefined),
+        connect(),
         new Promise((_, reject) => {
           timer = setTimeout(() => {
+            late = true;
             drop();
             reject(Object.assign(new Error('OBS не отвечает'), { slow: true }));
           }, connectMs);

@@ -62,6 +62,20 @@ test('OBS завис — «не отвечает», а не вечное ожи�
   assert.equal(link.isConnected(), false, 'сокет открылся, но OBS не поздоровался — это ещё не связь');
 });
 
+test('прежний сокет не закрывается — новые попытки не копятся', async (t) => {
+  const s = stand(t);
+  const link = s.make();
+  await link.ensure();
+  let close;
+  s.obs.disconnect = () => new Promise((resolve) => { close = resolve; });
+  link.drop();
+  for (let i = 0; i < 4; i++) assert.equal((await state(link))[0], 'unknown');
+  assert.equal(s.tries.length, 1);
+  close();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual([(await state(link))[0], s.tries.length], ['ready', 2]);
+});
+
 test('все просят связь разом — попытка одна', async (t) => {
   const s = stand(t);
   const link = s.make();
