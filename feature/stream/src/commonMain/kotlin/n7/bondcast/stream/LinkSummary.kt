@@ -44,11 +44,26 @@ internal fun linkSummary(
     )
 }
 
+/**
+ * Кому какой кусок общей полосы. В эфире — кто сколько несёт сейчас, после — кто сколько унёс. Нет в ответе — сеть эфира не несёт.
+ * Делить ещё нечего (эфир только начался) — работающим поровну.
+ */
+internal fun networkShares(rows: List<NetworkRow>, onAir: Boolean): Map<Transport, Int> {
+    if (!onAir) {
+        // килобайты: сами байты за долгий эфир на сто не умножить без переполнения
+        val carried = rows.filter { it.bytes > 0 }.associate { it.network to (it.bytes / 1_000).toInt().coerceAtLeast(1) }
+        return if (carried.isEmpty()) emptyMap() else percents(carried)
+    }
+    val works = rows.filter { it.state == NetworkState.WORKS }
+    if (works.sumOf { it.percent } == 0) return works.associate { it.network to 100 / works.size }
+    return works.associate { it.network to it.percent }
+}
+
 /** Доли в процентах. Остаток округления — самой быстрой: иначе человек сложит сам, и у него не выйдет сто. */
 private fun percents(speeds: Map<Transport, Int>): Map<Transport, Int> {
-    val total = speeds.values.sum()
-    if (total == 0) return speeds.mapValues { 0 }
-    val whole = speeds.mapValues { (_, speed) -> speed * 100 / total }
+    val total = speeds.values.sumOf { it.toLong() }
+    if (total == 0L) return speeds.mapValues { 0 }
+    val whole = speeds.mapValues { (_, speed) -> (speed * 100L / total).toInt() }
     val fastest = speeds.maxBy { it.value }.key
     return whole + (fastest to whole.getValue(fastest) + 100 - whole.values.sum())
 }
