@@ -18,6 +18,9 @@ internal data class DonationQueueState(val playing: Long? = null, val waiting: L
  * Очередь донатов: docs/donations.md. Это деньги зрителей, поэтому ни срока, ни предела у неё нет, а не сыгранное остаётся в
  * [list]. Зовут из потока [line].
  *
+ * Обрыв видно не сразу: ещё секунд пять — пятнадцать эфир числится живым. Поэтому помним, когда кого показывали, и узнав об обрыве,
+ * вычитаем время, которого зритель не застал, — и у тех, кто уже доиграл.
+ *
  * @param line общая очередь эфира: донаты в ней впереди мемов.
  */
 internal class DonationQueue(
@@ -28,15 +31,21 @@ internal class DonationQueue(
     private val time: TimeSource,
 ) : StageSource {
 
-    /** @param isAsked попросил стример: такой играет и вне эфира, для него самого. */
-    private class Entry(val donation: CleanDonation, val isAsked: Boolean)
+    /** @param isAsked попросил стример: такой играет и вне эфира, для него самого. @param number каким по счёту встал. */
+    private class Entry(val donation: CleanDonation, val isAsked: Boolean, val number: Int)
 
     private val current = MutableStateFlow(DonationQueueState())
     val state: StateFlow<DonationQueueState> = current.asStateFlow()
 
     private val waiting = ArrayList<Entry>()
     private var onStage: Turn? = null
-    private var air = AirState.OFF
+
+    /** Закончили недавно, и обрыв ещё может отнять у них зрителя. */
+    private val justEnded = ArrayList<Turn>()
+    private var count = 0
+    private val start = time.markNow()
+    private val nowMs get() = start.elapsedNow().inWholeMilliseconds
+    private val air get() = line.air
 
     /** Выключатель донатов. */
     private var isOn = true
@@ -50,33 +59,48 @@ internal class DonationQueue(
     /** Новый донат. Выключены — остаётся только в списке. */
     fun add(donation: CleanDonation) {
         if (!isOn) return Log.i(TAG, "донат ${donation.id}: донаты выключены, только в список")
-        put(Entry(donation, isAsked = false))
+        put(donation, isAsked = false)
     }
 
     /** Сыграть из списка, даже если донаты выключены: об этом попросил сам стример. */
     fun replay(donation: CleanDonation) {
-        if (!isBusy(donation.id)) put(Entry(donation, isAsked = true))
+        if (!isBusy(donation.id)) put(donation, isAsked = true)
     }
 
-    private fun put(entry: Entry) {
-        waiting += entry
+    private fun put(donation: CleanDonation, isAsked: Boolean) {
+        waiting += Entry(donation, isAsked, count++)
         line.next()
     }
 
-    fun air(state: AirState) {
-        if (state == air) return
-        val previous = air
-        onStage?.count()
-        air = state
-        when {
-            state == AirState.OFF -> hush()
-            // оборвалась связь, а зритель почти ничего не увидел: сыграем заново, когда вернётся
-            state == AirState.WAITING && previous != AirState.OFF -> onStage?.takeIf { !it.isDelivered }?.let {
-                it.isAgain = true
+    /** На своё прежнее место: перед теми, кто встал позже. */
+    private fun putBack(entry: Entry) {
+        val later = waiting.indexOfFirst { it.number > entry.number }
+        waiting.add(if (later < 0) waiting.size else later, entry)
+    }
+
+    override fun airChanged(previous: AirState, unseenMs: Long) {
+        onStage?.count(previous)
+        when (air) {
+            AirState.OFF -> hush()
+            AirState.WAITING -> lost(nowMs - unseenMs)
+            AirState.LIVE, AirState.NO_PICTURE -> Unit
+        }
+    }
+
+    /** Оборвалась связь: кого зритель почти не увидел, сыграем заново, когда она вернётся. @param sinceMs с этой минуты он не видел ничего. */
+    private fun lost(sinceMs: Long) {
+        justEnded.filter { it.unsee(sinceMs) && !it.isDelivered }.forEach { turn ->
+            justEnded -= turn
+            turn.takeBack()
+        }
+        onStage?.let { turn ->
+            val wasOnAir = turn.isForViewers || turn.isSeen
+            turn.unsee(sinceMs)
+            if (wasOnAir && !turn.isDelivered && !turn.isDropped) {
+                turn.isAgain = true
                 line.skip(this)
             }
         }
-        line.next()
     }
 
     fun switch(on: Boolean) {
@@ -89,7 +113,7 @@ internal class DonationQueue(
 
     /** Оборвать только играющий донат. */
     fun skip() {
-        onStage?.isAgain = false
+        onStage?.isDropped = true
         line.skip(this)
     }
 
@@ -100,7 +124,8 @@ internal class DonationQueue(
     }
 
     override fun clear() {
-        onStage?.isAgain = false
+        onStage?.isDropped = true
+        justEnded.forEach { it.isDropped = true }
         if (waiting.isNotEmpty()) Log.i(TAG, "не дождались эфира: ${waiting.size}")
         waiting.clear()
         publish()
@@ -123,24 +148,47 @@ internal class DonationQueue(
 
         val id: Long get() = entry.donation.id
         private val withCard = air != AirState.NO_PICTURE
-        private val isForViewers = air != AirState.OFF
+        val isForViewers = air != AirState.OFF
         private val performance = show(entry.donation, withCard)
         override val durationMs: Long get() = performance.durationMs
 
-        /** Сколько из этого зритель застал. */
-        private var deliveredMs = 0L
-        private var countedAt = time.markNow()
+        private val markBefore = list[id]?.saved?.mark ?: DonationMark.NOT_SHOWN
 
-        /** Поставить обратно в начало очереди. */
+        /** Когда его застал зритель, по часам очереди. */
+        private var seen = emptyList<LongRange>()
+        private var countedAt = nowMs
+
+        /** Сыграть ещё раз. */
         var isAgain = false
 
-        /** Большую часть зритель застал: повторять из-за обрыва в конце незачем. */
-        val isDelivered: Boolean get() = deliveredMs * 2 >= durationMs
+        /** Стример его оборвал: сам он уже не вернётся. */
+        var isDropped = false
 
-        fun count() {
-            val passed = countedAt.elapsedNow().inWholeMilliseconds
-            countedAt = time.markNow()
-            if (air == AirState.LIVE || air == AirState.NO_PICTURE && !withCard) deliveredMs += passed
+        val isSeen: Boolean get() = seen.isNotEmpty()
+
+        /** Большую часть зритель застал: повторять из-за обрыва в конце незачем. */
+        val isDelivered: Boolean get() = seen.sumOf { it.last - it.first } * 2 >= durationMs
+
+        /** @param air каким был эфир с прошлого подсчёта. */
+        fun count(air: AirState) {
+            val from = countedAt
+            countedAt = nowMs
+            if (countedAt > from && (air == AirState.LIVE || air == AirState.NO_PICTURE && !withCard)) seen = seen + listOf(from..countedAt)
+        }
+
+        /** С [sinceMs] зритель не видел ничего. @return false — и не должен был. */
+        fun unsee(sinceMs: Long): Boolean {
+            if (seen.none { it.last > sinceMs }) return false
+            seen = seen.filter { it.first < sinceMs }.map { it.first..minOf(it.last, sinceMs) }
+            return true
+        }
+
+        /** Уже доиграл, а зритель его не застал. */
+        fun takeBack() {
+            val isBack = !isDropped && !isBusy(id)
+            Log.i(TAG, "донат $id: зритель его не застал${if (isBack) ", повторим" else ""}")
+            list.unmark(id, markBefore)
+            if (isBack) putBack(entry)
         }
 
         override fun started() {
@@ -151,17 +199,20 @@ internal class DonationQueue(
         override suspend fun play() = performance.play(volume())
 
         override fun ended(end: TurnEnd) {
-            count()
+            count(air)
+            val isBack = isAgain && !isDelivered && !isDropped
             val mark = when {
                 isDelivered && performance.isCardUp -> DonationMark.SHOWN
                 isForViewers && performance.isHeard && (isDelivered || end == TurnEnd.Done) -> DonationMark.HEARD
                 else -> DonationMark.NOT_SHOWN
             }
-            Log.i(TAG, "донат $id: $mark${if (end == TurnEnd.Done) "" else ", ${nameOf(end)}"}${if (isAgain) ", повторим" else ""}")
+            Log.i(TAG, "донат $id: $mark${if (end == TurnEnd.Done) "" else ", ${nameOf(end)}"}${if (isBack) ", повторим" else ""}")
             list.mark(id, mark)
             // после «Стоп» на сцене может быть уже другой
             if (onStage === this) onStage = null
-            if (isAgain && !isDelivered) waiting.add(0, entry)
+            if (isBack) putBack(entry)
+            justEnded.removeAll { !it.isSeen || it.seen.last().last < nowMs - LATE_NEWS_MS }
+            if (isSeen && !isBack) justEnded += this
             publish()
         }
 
@@ -175,5 +226,8 @@ internal class DonationQueue(
 
     private companion object {
         const val TAG = "Donations"
+
+        /** Позже об обрыве уже не узнают: сторож ждёт подтверждений не дольше семнадцати секунд, см. AckWatchdog. */
+        const val LATE_NEWS_MS = 30_000L
     }
 }

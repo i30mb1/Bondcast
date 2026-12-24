@@ -90,6 +90,14 @@ internal class DonationList(private val now: () -> Long) {
         changes.value++
     }
 
+    /** Отметка была ошибкой: зритель этого не застал. @param to какой она была до показа. */
+    fun unmark(id: Long, to: DonationMark) {
+        val kept = all[id] ?: return
+        if (to >= kept.saved.mark) return
+        all[id] = kept.marked(to)
+        changes.value++
+    }
+
     fun saved(): List<SavedDonation> = all.values.map { it.saved }
 
     /** Новые первыми. */

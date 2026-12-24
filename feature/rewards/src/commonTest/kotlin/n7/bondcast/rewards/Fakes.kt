@@ -178,7 +178,7 @@ internal class FakeMemes : MemeController {
     }
 
     override suspend fun withdraw(orderId: String): Boolean = (orderId !in started).also { if (it) withdrawn += orderId }
-    override fun air(state: AirState) {
+    override fun air(state: AirState, unseenMs: Long) {
         airs += state
     }
     override fun rewards(all: List<RewardInfo>?) = Unit

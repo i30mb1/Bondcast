@@ -65,10 +65,10 @@ internal class MemeControllerImpl(
 
     override suspend fun withdraw(orderId: String): Boolean = scope.async { line.withdraw(orderId) }.await()
 
-    override fun air(state: AirState) = act {
+    override fun air(state: AirState, unseenMs: Long) = act {
         air = state
         memes.hold(state != AirState.OFF)
-        line.air(state)
+        line.air(state, unseenMs)
         warmUp()
     }
 

@@ -56,7 +56,7 @@ internal class MemeQueue(
 
     /** Последние заказы и дошло ли у них до мема. */
     private val seen = LinkedHashMap<String, Boolean>()
-    private var air = AirState.OFF
+    private val air get() = line.air
     private var expiry: Job? = null
 
     init {
@@ -117,18 +117,17 @@ internal class MemeQueue(
         line.next()
     }
 
-    fun air(state: AirState) {
-        if (state == air) return
-        val previous = air
-        air = state
+    /** Говорит всем, кто стоит в общей очереди. */
+    fun air(state: AirState, unseenMs: Long = 0) = line.air(state, unseenMs)
+
+    override fun airChanged(previous: AirState, unseenMs: Long) {
         if (previous == AirState.OFF) current.update { it.copy(dropped = 0) }
-        if (state == AirState.OFF) {
+        if (air == AirState.OFF) {
             line.stop(this)
             forget(MemeFate.NO_AIR)
         }
         waiting.forEach { it.heldSince = if (canPlay(it)) null else it.heldSince ?: time.markNow() }
         watchHeld()
-        line.next()
     }
 
     /** Оборвать только играющий мем: те, кто ждёт, сыграют дальше. */

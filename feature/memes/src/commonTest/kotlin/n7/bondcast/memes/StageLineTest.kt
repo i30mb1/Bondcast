@@ -33,7 +33,7 @@ class StageLineTest {
             line.next()
         }
 
-        override fun take(): StageTurn? = waiting.removeFirstOrNull()?.let { name ->
+        override fun take(): StageTurn? = waiting.takeIf { line.air != AirState.WAITING }?.removeFirstOrNull()?.let { name ->
             object : StageTurn {
                 override val durationMs = 1_000L
                 override fun started() {
@@ -45,6 +45,12 @@ class StageLineTest {
                     log += "$name $end@${test.currentTime}"
                 }
             }
+        }
+
+        override fun airChanged(previous: AirState, unseenMs: Long) {
+            if (line.air != AirState.OFF) return
+            line.stop(this)
+            clear()
         }
 
         override fun clear() {
@@ -67,7 +73,8 @@ class StageLineTest {
         }
     }
 
-    private class Rig(val test: TestScope, val important: Important, val memes: MemeQueue) {
+    private class Rig(val test: TestScope, val important: Important, val memes: MemeQueue, val fates: List<String>) {
+
         fun meme(id: String) {
             memes.order(RewardOrder(id, id, id, "Вася", 1_000, 1_000, 1_000), Meme(id, id, 1_000, 0f, MemeFile("a".repeat(64), 1), null))
         }
@@ -81,9 +88,10 @@ class StageLineTest {
     private fun lineTest(block: Rig.() -> Unit) = runTest {
         val scope = ownScope()
         val line = StageLine(scope)
-        val memes = MemeQueue(line, MemesOnStage(this), { 1f }, testScheduler.timeSource)
+        val fates = ArrayList<String>()
+        val memes = MemeQueue(line, MemesOnStage(this), { 1f }, testScheduler.timeSource) { order, fate -> fates += "${order.id} $fate" }
         memes.air(AirState.LIVE)
-        Rig(this, Important(this, line), memes).block()
+        Rig(this, Important(this, line), memes, fates).block()
         scope.cancel()
     }
 
@@ -131,6 +139,28 @@ class StageLineTest {
         meme("b")
         after(100)
         assertEquals("b@5500", log.last())
+    }
+
+    @Test
+    fun `эфир кончился при важном на сцене - заказ за ним не начался`() = lineTest {
+        important.add("x")
+        meme("a")
+        after(500)
+        memes.air(AirState.OFF)
+        after(5_000)
+        assertEquals(listOf("x@0", "x Stopped@500"), log)
+        assertEquals(listOf("a NO_AIR"), fates)
+    }
+
+    @Test
+    fun `связь вернулась - первым идёт важный хотя мем ждал дольше`() = lineTest {
+        memes.air(AirState.WAITING)
+        meme("a")
+        important.add("x")
+        after(1_000)
+        memes.air(AirState.LIVE)
+        after(5_000)
+        assertEquals(listOf("x@1000", "x Done@2000", "a@2300"), log)
     }
 
     @Test

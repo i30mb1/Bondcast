@@ -63,7 +63,9 @@ public sealed interface StreamPhase {
     data object Connecting : StreamPhase
     /** @param sinceEpochMs начало этого соединения, а не эфира: у каждого переподключения своё. */
     data class Live(val sinceEpochMs: Long) : StreamPhase
-    data class Retrying(val attempt: Int, val cause: String?) : StreamPhase
+
+    /** @param unseenMs сколько до этой минуты сервер уже ничего не получал: обрыв видно не сразу. */
+    data class Retrying(val attempt: Int, val cause: String?, val unseenMs: Long = 0) : StreamPhase
 }
 
 /**
@@ -97,7 +99,8 @@ public class StreamController(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-    val engine: StreamEngine = StreamEngineWithAckWatchdog(engineFactory { _desiredCamera.value?.id }, timeSource)
+    private val watched = StreamEngineWithAckWatchdog(engineFactory { _desiredCamera.value?.id }, timeSource)
+    val engine: StreamEngine get() = watched
 
     private val _phase = MutableStateFlow<StreamPhase>(StreamPhase.Idle)
     val phase: StateFlow<StreamPhase> = _phase.asStateFlow()
@@ -347,7 +350,7 @@ public class StreamController(
                 }
                 engine.stopStream()
                 val wait = pause.next()
-                setPhase(StreamPhase.Retrying(pause.attempt, failure?.message ?: engine.lastError?.message))
+                setPhase(StreamPhase.Retrying(pause.attempt, failure?.message ?: engine.lastError?.message, watched.silence.inWholeMilliseconds))
                 awaitRetry(wait, arrivals, arrivalsBefore)
             }
         } finally {

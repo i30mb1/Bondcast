@@ -97,7 +97,8 @@
 
 ### Очередь
 
-- Очередь одна с донатами (`StageLine`), донаты идут вперёд ждущих мемов: [donations.md](donations.md).
+- Очередь одна с донатами (`StageLine`), донаты идут вперёд ждущих мемов: [donations.md](donations.md). О том, что с эфиром, донаты узнают
+  вместе с мемами, из `MemeController.air`.
 - По одному, пауза 300 мс. Повтор id заказа (последние 500) — пропустить.
 - Возраст проверяется один раз, при получении: `message_timestamp − redeemed_at` больше 2 минут — не играть.
 - Ожидание по монотонным часам. Предел очереди — 2 минуты звучания; лишнее отбросить и показать стримеру.
@@ -142,7 +143,7 @@
 public data class RewardInfo(val id: String, val title: String, val cost: Int, val enabled: Boolean)
 public data class RewardOrder(val id: String, val rewardId: String, val rewardTitle: String, val userName: String,
     val redeemedAtMs: Long, val sentAtMs: Long, val receivedAtMs: Long)
-public enum class AirState { OFF, LIVE, WAITING }
+public enum class AirState { OFF, LIVE, WAITING, NO_PICTURE }
 public data class MemeOnAir(val title: String, val userName: String, val hasSound: Boolean)
 public sealed interface LibraryState { Empty; Ready(count); Loading(done, total); NeedsConsent(bytes); Failed(reason: LibraryFailure) }
 public data class MemeItem(val rewardId: String, val title: String)
@@ -150,7 +151,7 @@ public data class MemesState(val library: LibraryState, val items: List<MemeItem
 public interface MemeController {
     public val state: StateFlow<MemesState>
     public fun order(order: RewardOrder)
-    public fun air(state: AirState)
+    public fun air(state: AirState, unseenMs: Long = 0)
     public fun rewards(all: List<RewardInfo>?)
     public fun refresh(allowMetered: Boolean = false)
     public fun tryOut(rewardId: String)

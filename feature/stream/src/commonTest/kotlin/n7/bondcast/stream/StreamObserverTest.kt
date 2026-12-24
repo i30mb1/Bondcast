@@ -126,7 +126,7 @@ class StreamObserverTest {
         // до обрыва: после него контроллер через 2 с подключится снова, и медленная машина это застаёт
         assertEquals(1, started)
         disconnected.complete(Unit)
-        assertEquals(StreamPhase.Retrying(1, "сеть пропала"), next<StreamPhase>())
+        assertEquals(StreamPhase.Retrying(1, "сеть пропала"), next<StreamPhase.Retrying>().copy(unseenMs = 0))
         val empty = next<StreamSecond> { it.stats == null }
         assertEquals(0, empty.bitrateKbps)
 

@@ -34,12 +34,12 @@ import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.steps.StepsOverlay
-import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
 import n7.bondcast.stream.donationWords
+import n7.bondcast.stream.memesAir
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
@@ -97,8 +97,9 @@ internal class DemoGraph(val scene: DemoScene, context: Context) {
     val voting = DemoVoting(scene, scope).takeIf { scene.vote.isNotEmpty() }?.apply { start() }
     private val stage = (if (scene.donation.isEmpty()) null else stage(context))?.also { stage ->
         // настоящие очередь, карточка и звук; список — в своей папке, чтобы не попасть в список стримера
-        val desk = donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder = "donations-demo")
-        DonationsOfStream(desk, controller).start()
+        donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder = "donations-demo").start()
+        // мемов в демо нет, а в приложении об эфире очереди говорят они
+        scope.launch { controller.memesAir().collect { stage.air(it.state, it.unseenMs) } }
     }
     val obs = ObsController(
         settings,

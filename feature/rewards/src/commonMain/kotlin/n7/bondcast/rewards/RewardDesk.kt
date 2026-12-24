@@ -58,7 +58,7 @@ public interface RewardDesk {
     public fun start()
 
     /** Эфир. Мемам его состояние передаёт тоже стол: кто в эфире, должен знать раньше, чем придёт судьба заказов. */
-    public fun air(state: AirState)
+    public fun air(state: AirState, unseenMs: Long = 0)
 
     /** Приложение на экране: панель может им распоряжаться. */
     public fun onScreen(on: Boolean)

@@ -154,6 +154,12 @@ class ReconnectTest {
     }
 
     @Test
+    fun `замеров нет - сколько зритель не видел неизвестно`() = stand {
+        breakAfterMinute(then = Server.REJECTS)
+        assertEquals(0, assertIs<StreamPhase.Retrying>(controller.phase.value).unseenMs)
+    }
+
+    @Test
     fun `обрыв не обнуляет время эфира`() = stand {
         assertNull(controller.airSinceEpochMs.value)
         controller.start()

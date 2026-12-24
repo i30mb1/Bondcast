@@ -1,5 +1,6 @@
 package n7.bondcast.stream
 
+import kotlin.concurrent.Volatile
 import kotlin.math.max
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -25,7 +26,14 @@ internal class AckWatchdog(latencyMs: Int, private val time: TimeSource) {
      */
     val limit: Duration = (max(latencyMs, SERVER_BUFFER_MS) + SERVER_TIMEOUT_MS + MARGIN_MS).milliseconds
 
+    // замеры приходят из одной корутины, а спрашивает о них другая
+    @Volatile
     private var heardAt: TimeMark = time.markNow()
+
+    /** Сколько сервер уже ничего не подтверждает. Замеров не было, как у RTMP, — неизвестно, и это ноль. */
+    val silence: Duration get() = if (last == null) Duration.ZERO else heardAt.elapsedNow()
+
+    @Volatile
     private var last: StreamStats? = null
     private var emptyPolls = 0
 

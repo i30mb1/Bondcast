@@ -47,6 +47,13 @@ public interface StageSource {
 
     /** «Стоп» всем: ждущих больше нет. */
     public fun clear()
+
+    /**
+     * Эфир сменился, новый уже в [StageLine.air]. Начинать следующего отсюда нельзя: очередь позовёт [take], когда узнают все.
+     *
+     * @param unseenMs сколько до этой минуты зритель на самом деле уже ничего не получал: обрыв видно не сразу.
+     */
+    public fun airChanged(previous: AirState, unseenMs: Long): Unit = Unit
 }
 
 /**
@@ -65,6 +72,19 @@ public class StageLine(internal val scope: CoroutineScope) {
     private var busy: Job? = null
     private var sounding: Job? = null
     private var onStage: OnStage? = null
+
+    /** Что сейчас с эфиром — одно на всех, иначе один начал бы играть в эфире, о конце которого другой уже знает. */
+    public var air: AirState = AirState.OFF
+        private set
+
+    /** @param unseenMs см. [StageSource.airChanged]. */
+    public fun air(state: AirState, unseenMs: Long = 0) {
+        if (state == air && unseenMs == 0L) return
+        val previous = air
+        air = state
+        sources.forEach { it.airChanged(previous, unseenMs) }
+        next()
+    }
 
     /** @param isFirst вперёд всех, кто уже встал. */
     public fun join(source: StageSource, isFirst: Boolean = false) {

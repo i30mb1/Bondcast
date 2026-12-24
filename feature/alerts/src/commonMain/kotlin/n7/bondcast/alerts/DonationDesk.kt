@@ -3,7 +3,6 @@ package n7.bondcast.alerts
 import kotlinx.coroutines.flow.StateFlow
 import n7.bondcast.donations.DonationsLogin
 import n7.bondcast.donations.DonationsState
-import n7.bondcast.memes.AirState
 
 public enum class DonationStatus {
     /** Ждёт своей очереди или пока зритель снова увидит эфир. */
@@ -46,16 +45,13 @@ public data class DonationDeskState(
 
 /**
  * Донаты в эфире: карточка в кадре, звук из динамика и список последних. Выключатель — `StreamSettings.donationsEnabled`,
- * громкость общая с мемами. Методы не ждут и не бросают, звать можно из любого потока.
+ * громкость общая с мемами. Что сейчас с эфиром, донаты узнают от общей очереди (`StageLine.air`). Методы не ждут и не бросают, звать можно из любого потока.
  */
 public interface DonationDesk {
     public val state: StateFlow<DonationDeskState>
 
     /** Один раз, на старте приложения. */
     public fun start()
-
-    /** Что сейчас с эфиром: играем только то, что зритель увидит. */
-    public fun air(state: AirState)
 
     /** Сыграть донат из списка ещё раз. Вне эфира его увидит только стример, и отметка не изменится. */
     public fun replay(id: Long)

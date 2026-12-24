@@ -93,10 +93,10 @@ internal class RewardDeskImpl(
         }
     }
 
-    override fun air(state: AirState) = act {
+    override fun air(state: AirState, unseenMs: Long) = act {
         isOnAir.value = state != AirState.OFF
         journal.air(state != AirState.OFF)
-        memes.air(state)
+        memes.air(state, unseenMs)
     }
 
     override fun onScreen(on: Boolean) {

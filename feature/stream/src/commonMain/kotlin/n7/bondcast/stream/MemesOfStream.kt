@@ -18,7 +18,8 @@ import n7.bondcast.settings.SettingsRepository
 /**
  * Мемы, связанные с Twitch и эфиром, — одинаково на Android и iPhone.
  *
- * Сами мемы не знают ни о том, ни о другом. Заказы и состояние эфира приносит им [desk], список наград — этот класс.
+ * Сами мемы не знают ни о том, ни о другом. Заказы и состояние эфира приносит им [desk], список наград — этот класс. Об эфире
+ * через мемы узнают и донаты: очередь у них общая.
  *
  * @param cameraAway камеры в эфире нет, идёт только звук: так бывает со свёрнутым приложением на iPhone.
  */
@@ -35,7 +36,7 @@ public class MemesOfStream(
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         desk.start()
         scope.launch { twitch.rewards.collect { all -> controller.rewards(all?.map { it.forMemes() }) } }
-        scope.launch { stream.memesAir(cameraAway).collect(desk::air) }
+        scope.launch { stream.memesAir(cameraAway).collect { desk.air(it.state, it.unseenMs) } }
         scope.launch {
             // без мемов соединение с Twitch нужно только панели: награды она меняет через телефон
             settings.settings.first { it.memesEnabled || it.memeServer() != null }

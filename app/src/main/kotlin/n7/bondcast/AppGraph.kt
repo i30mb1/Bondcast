@@ -24,7 +24,6 @@ import n7.bondcast.service.StreamService
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
-import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.stream.LinkWatch
 import n7.bondcast.stream.MemesOfStream
@@ -88,10 +87,10 @@ internal class AppGraph(application: Application) {
         streamController,
         settingsRepository,
     ).apply { start() }
-    val donations = DonationsOfStream(
-        donationDesk(application, settingsRepository, overlayCompositor, stage, donationAlerts(application), ::donationWords),
-        streamController,
-    ).apply { start() }
+
+    // идёт ли эфир, донаты узнают от мемов: очередь у них общая
+    val donations = donationDesk(application, settingsRepository, overlayCompositor, stage, donationAlerts(application), ::donationWords)
+        .apply { start() }
 
     init {
         // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия

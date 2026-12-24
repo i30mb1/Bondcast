@@ -27,7 +27,6 @@ import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
-import n7.bondcast.stream.DonationsOfStream
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.settings.forAir
 import n7.bondcast.stream.LinkWatch
@@ -126,11 +125,9 @@ internal class AppContainer(bridge: MediaBridge) {
         settingsRepository,
         cameraAway,
     ).apply { start() }
-    val donations = DonationsOfStream(
-        donationDesk(settingsRepository, overlayCompositor, stage, donationAlerts(), ::donationWords),
-        streamController,
-        cameraAway,
-    ).apply { start() }
+
+    // идёт ли эфир, донаты узнают от мемов: очередь у них общая
+    val donations = donationDesk(settingsRepository, overlayCompositor, stage, donationAlerts(), ::donationWords).apply { start() }
 
     init {
         // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия

@@ -2,6 +2,7 @@ package n7.bondcast.alerts
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,9 +13,9 @@ import kotlinx.coroutines.launch
 import n7.bondcast.donations.DonationAlerts
 import n7.bondcast.donations.DonationsLogin
 import n7.bondcast.donations.DonationsState
-import n7.bondcast.memes.AirState
 import n7.bondcast.memes.StageLine
 import n7.bondcast.settings.StreamSettings
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Сводит DonationAlerts, список на диске, настройки и очередь. Всё состояние живёт в одном потоке [scope], поэтому замков нет.
@@ -55,13 +56,11 @@ internal class DonationDeskImpl(
         scope.launch {
             loading.join()
             launch { settings.collect(::changed) }
-            launch { list.version.collect { files.save(list.saved()) } }
+            launch { list.version.collect { save() } }
             combine(list.version, queue.state, alerts.state) { _, queue, login -> stateOf(queue, login) }.collect { current.value = it }
         }
         alerts.start()
     }
-
-    override fun air(state: AirState) = act { queue.air(state) }
 
     override fun replay(id: Long) = act { list[id]?.let { queue.replay(it.clean) } }
 
@@ -73,6 +72,18 @@ internal class DonationDeskImpl(
 
     override fun logout() {
         alerts?.logout()
+    }
+
+    /**
+     * Пишет, пока не получится. DonationAlerts этот донат уже не пришлёт: свой номер он запомнил раньше. Новые за это время
+     * попадут в следующую попытку.
+     */
+    private suspend fun save() {
+        var pause = FIRST_PAUSE
+        while (!files.save(list.saved())) {
+            delay(pause)
+            pause = minOf(pause * 2, MAX_PAUSE)
+        }
     }
 
     private fun changed(settings: StreamSettings) {
@@ -99,5 +110,10 @@ internal class DonationDeskImpl(
 
     private fun act(block: () -> Unit) {
         scope.launch { block() }
+    }
+
+    private companion object {
+        val FIRST_PAUSE = 1.seconds
+        val MAX_PAUSE = 30.seconds
     }
 }

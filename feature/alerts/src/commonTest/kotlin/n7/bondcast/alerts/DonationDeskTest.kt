@@ -6,6 +6,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -26,7 +27,12 @@ import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.settings.StreamSettings
 import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.IOException
+import okio.Path
 import okio.SYSTEM
+import okio.Sink
+import okio.Source
 import kotlin.random.Random
 import kotlin.random.nextULong
 import kotlin.test.AfterTest
@@ -87,6 +93,17 @@ class DonationDeskTest {
         override fun clear() = waiting.clear()
     }
 
+    /** Диск, который можно сломать. */
+    private class FakeDisk : ForwardingFileSystem(FileSystem.SYSTEM) {
+        var isFull = false
+        var isUnreadable = false
+
+        override fun sink(file: Path, mustCreate: Boolean): Sink = if (isFull) throw IOException("нет места") else super.sink(file, mustCreate)
+        override fun source(file: Path): Source = if (isUnreadable) throw IOException("не читается") else super.source(file)
+    }
+
+    private val disk = FakeDisk()
+
     /** Одна жизнь приложения. */
     private inner class App(val test: TestScope, val settings: MutableStateFlow<StreamSettings>) {
         val scope: CoroutineScope = test.ownScope()
@@ -113,7 +130,7 @@ class DonationDeskTest {
                 words = { DonationWords("Аноним", "Голосовое сообщение") }, shortSide = { 1080 }, time, drawing = io,
             )
             DonationDeskImpl(
-                scope, line, alerts, settings, DonationFiles(FileSystem.SYSTEM, dir, io), list,
+                scope, line, alerts, settings, DonationFiles(disk, dir, io), list,
                 queue = { volume -> DonationQueue(line, list, player::show, volume, time) },
             )
         }
@@ -125,8 +142,7 @@ class DonationDeskTest {
 
         fun start(air: AirState = AirState.LIVE) {
             desk.start()
-            desk.air(air)
-            after(0)
+            air(air)
         }
 
         fun give(id: Long, text: String = "", name: String = "Лена") {
@@ -134,8 +150,9 @@ class DonationDeskTest {
             after(0)
         }
 
-        fun air(state: AirState) {
-            desk.air(state)
+        /** Как в приложении: на потоке очереди и сразу всем. */
+        fun air(state: AirState, unseenMs: Long = 0) {
+            scope.launch { line.air(state, unseenMs) }
             after(0)
         }
 
@@ -262,6 +279,77 @@ class DonationDeskTest {
     }
 
     @Test
+    fun `обрыв заметили поздно - доигравший впустую сыграет ещё раз`() = deskTest {
+        give(1)
+        after(8_000)
+        give(2)
+        give(3)
+        after(9_000)
+        assertEquals(mapOf(1L to S, 2L to S, 3L to P), marks)
+        // последнее подтверждение пришло на первой секунде второго
+        air(AirState.WAITING, unseenMs = 8_000)
+        after(1_000)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to S, 2L to W, 3L to W), marks)
+        air(AirState.LIVE)
+        after(11_000)
+        assertEquals(mapOf(1L to S, 2L to S, 3L to S), marks)
+        assertEquals(listOf("звук@0", "звук@8000", "звук@13300", "звук@18000", "звук@23300"), log)
+    }
+
+    @Test
+    fun `картинка замерла раньше чем заметили обрыв - донат всё равно вернётся`() = deskTest {
+        give(1)
+        after(4_000)
+        air(AirState.WAITING)
+        after(4_000)
+        assertEquals(mapOf(1L to S), marks)
+        air(AirState.WAITING, unseenMs = 7_500)
+        assertEquals(mapOf(1L to W), marks)
+        air(AirState.WAITING, unseenMs = 0)
+        air(AirState.LIVE)
+        after(6_000)
+        assertEquals(mapOf(1L to S), marks)
+        assertEquals(2, log.size)
+    }
+
+    @Test
+    fun `обрыв не возвращает увиденных и прерванных`() = deskTest {
+        give(1)
+        after(6_000)
+        // повтор: отметку показанного обрыв не отнимает
+        desk.replay(1)
+        after(6_000)
+        give(2)
+        after(3_000)
+        desk.skip()
+        after(1_000)
+        air(AirState.WAITING, unseenMs = 9_500)
+        assertEquals(mapOf(1L to W, 2L to N), marks)
+        air(AirState.OFF)
+        assertEquals(mapOf(1L to S, 2L to N), marks)
+        air(AirState.LIVE)
+        after(6_000)
+        assertEquals(3, log.size)
+    }
+
+    @Test
+    fun `пропущенный за миг до обрыва не возвращается`() = deskTest {
+        give(1)
+        after(1_000)
+        scope.launch {
+            line.air(AirState.LIVE)
+            desk.skip()
+        }
+        scope.launch { line.air(AirState.WAITING) }
+        after(100)
+        air(AirState.LIVE)
+        after(10_000)
+        assertEquals(mapOf(1L to N), marks)
+        assertEquals(1, log.size)
+    }
+
+    @Test
     fun `конец эфира - остальные в списке как не показанные`() = deskTest {
         give(1)
         give(2)
@@ -281,9 +369,7 @@ class DonationDeskTest {
     fun `обрыв и сразу конец эфира - повторять уже нечего`() = deskTest {
         give(1)
         after(1_000)
-        desk.air(AirState.WAITING)
-        desk.air(AirState.OFF)
-        desk.air(AirState.LIVE)
+        listOf(AirState.WAITING, AirState.OFF, AirState.LIVE).forEach { scope.launch { line.air(it) } }
         after(10_000)
         assertEquals(mapOf(1L to N), marks)
         assertEquals(1, log.size)
@@ -427,6 +513,62 @@ class DonationDeskTest {
     }
 
     @Test
+    fun `одна битая запись не уносит остальные`() = runTest {
+        val first = App(this, settings)
+        first.start()
+        repeat(3) {
+            first.give(it + 1L, "донат ${it + 1}")
+            first.after(7_000)
+        }
+        first.scope.cancel()
+        val file = dir / "donations.json"
+        val saved = FileSystem.SYSTEM.read(file) { readUtf8() }
+        // отметка из будущей версии и запись без суммы
+        FileSystem.SYSTEM.write(file) { writeUtf8(saved.replaceFirst("SHOWN", "READ_ALOUD").replaceFirst("\"amount\":500.0,\"currency\":\"RUB\",\"isVoice\":false,\"at\":8000", "\"at\":8000")) }
+
+        val second = App(this, settings)
+        second.start()
+        assertEquals(mapOf(1L to N, 3L to S), second.marks)
+        assertTrue("донат 2" in FileSystem.SYSTEM.read(dir / "donations.json.bad") { readUtf8() })
+        second.scope.cancel()
+    }
+
+    @Test
+    fun `список не прочитался - прежний отложен а не затёрт`() = runTest {
+        val first = App(this, settings)
+        first.start()
+        first.give(1, "раз")
+        first.after(6_000)
+        first.scope.cancel()
+
+        disk.isUnreadable = true
+        val second = App(this, settings)
+        second.start()
+        second.give(2)
+        second.after(6_000)
+        assertEquals(mapOf(2L to S), second.marks)
+        second.scope.cancel()
+        assertTrue("раз" in FileSystem.SYSTEM.read(dir / "donations.json.bad") { readUtf8() })
+    }
+
+    @Test
+    fun `место появилось - список записан сам`() = runTest {
+        val first = App(this, settings)
+        first.start(AirState.WAITING)
+        disk.isFull = true
+        first.give(1, "раз")
+        first.after(120_000)
+        disk.isFull = false
+        first.after(60_000)
+        first.scope.cancel()
+
+        val second = App(this, settings)
+        second.start()
+        assertEquals(listOf("раз"), second.state.recent.map { it.text })
+        second.scope.cancel()
+    }
+
+    @Test
     fun `помним сто последних но ждущих не забываем`() = deskTest(AirState.WAITING) {
         repeat(130) { give(it.toLong()) }
         assertEquals(130, state.recent.size)
@@ -487,7 +629,7 @@ class DonationDeskTest {
         FileSystem.SYSTEM.createDirectories(dir)
         val desk = DonationDeskImpl(scope, line, null, settings, files, list) { DonationQueue(line, list, { _, _ -> error("нечего") }, it, testScheduler.timeSource) }
         desk.start()
-        desk.air(AirState.LIVE)
+        scope.launch { line.air(AirState.LIVE) }
         desk.replay(1)
         advanceTimeBy(1_000)
         assertEquals(DonationDeskState(), desk.state.value)

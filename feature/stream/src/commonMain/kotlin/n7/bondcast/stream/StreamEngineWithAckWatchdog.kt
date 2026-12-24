@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import n7.bondcast.settings.StreamSettings
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration
 import kotlin.time.TimeSource
 
 /**
@@ -25,6 +26,9 @@ internal class StreamEngineWithAckWatchdog(
     @Volatile
     private var watchdog: AckWatchdog? = null
     private val silent = MutableStateFlow(false)
+
+    /** Сколько сервер молчит в этом соединении или молчал в прошлом, если новое ещё не открылось. */
+    val silence: Duration get() = watchdog?.silence ?: Duration.ZERO
 
     override val lastError: Throwable?
         get() = watchdog?.takeIf { silent.value }

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -16,6 +17,7 @@ import n7.bondcast.bonding.SessionTraffic
 import n7.bondcast.bonding.SrtlaClient
 import n7.bondcast.bonding.SrtlaEntrance
 import n7.bondcast.bonding.SrtlaTarget
+import n7.bondcast.memes.AirState
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.thermal.ThermalMitigations
@@ -129,6 +131,9 @@ class SilentServerTest {
         assertIs<StreamPhase.Live>(controller.phase.value)
         pass(1_000)
         val retrying = assertIs<StreamPhase.Retrying>(controller.phase.value)
+        // столько зритель на самом деле уже ничего не видел
+        assertTrue(retrying.unseenMs in 9_500..10_500, "${retrying.unseenMs}")
+        assertEquals(Air(AirState.WAITING, retrying.unseenMs), controller.memesAir().first())
         assertTrue("acknowledgements" in assertNotNull(retrying.cause), retrying.cause)
         pass(1_000)
         assertIs<StreamPhase.Live>(controller.phase.value)
