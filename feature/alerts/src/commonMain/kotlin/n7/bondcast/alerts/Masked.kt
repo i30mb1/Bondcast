@@ -1,0 +1,248 @@
+package n7.bondcast.alerts
+
+/**
+ * Матерные корни — звёздочками. Понимает подмену букв похожими («xyй», «пи3да», «sh1t»), растянутые буквы и знаки внутри слова
+ * («х.у.й», «б л я»). Обычные слова с тем же сочетанием букв («хлеб», «страховка», «рубля») не трогает: почти каждый корень
+ * ищем только в начале слова или после известной приставки.
+ */
+internal fun masked(text: String): String {
+    val letters = Letters(text)
+    val bad = whole(letters) + broken(letters)
+    if (bad.isEmpty()) return text
+    return buildString(text.length) {
+        var at = 0
+        bad.sortedBy { it.first }.forEach { range ->
+            if (range.first < at) {
+                at = maxOf(at, range.last + 1)
+                return@forEach
+            }
+            append(text, at, range.first)
+            append(STARS)
+            at = range.last + 1
+        }
+        if (at < text.length) append(text, at, text.length)
+    }
+}
+
+/** Буквы [text] без значков над ними, строчные. @property origin где каждая стояла. */
+private class Letters(private val text: String) {
+    val folded: String
+    val origin: IntArray
+
+    init {
+        val shown = text.indices.filter { !text[it].isMark() }
+        origin = shown.toIntArray()
+        folded = buildString(shown.size) { shown.forEach { append(fold(text[it])) } }
+    }
+
+    fun original(at: Int): Char = text[origin[at]]
+
+    /** Вместе со значками, которые стоят над последней буквой. */
+    fun range(first: Int, last: Int): IntRange = origin[first] until (origin.getOrNull(last + 1) ?: text.length)
+
+    private fun fold(char: Char): Char {
+        // латиница во всю ширину иероглифа
+        val plain = if (char in '\uFF01'..'\uFF5E') char - 0xFEE0 else char
+        val small = plain.lowercaseChar()
+        val accent = ACCENTED.indexOf(small)
+        return if (accent >= 0) PLAIN[accent] else small
+    }
+
+    private companion object {
+        const val ACCENTED = "áàâäãåéèêëíìîïóòôöõúùûüýÿñçοαρχυ"
+        const val PLAIN = "aaaaaaeeeeiiiiooooouuuuyyncoapxy"
+    }
+}
+
+private fun whole(letters: Letters): List<IntRange> = ROOTS.flatMap { root ->
+    root.pattern.findAll(letters.folded).filter { root.isReal(it, letters.folded) }.map { letters.range(it.rootStart, it.range.last) }
+}
+
+/** Слова, разбитые знаками. Проверяем каждую склейку, у которой корень начинается с её первой буквы и проходит через разрыв. */
+private fun broken(letters: Letters): List<IntRange> {
+    val pieces = PIECE.findAll(letters.folded).map { it.range }.toList()
+    val found = ArrayList<IntRange>()
+    for (first in pieces.indices) {
+        val glued = StringBuilder(letters.folded.substring(pieces[first]))
+        val origin = pieces[first].toMutableList()
+        val firstLength = glued.length
+        var spaces = 0
+        for (next in first + 1..minOf(pieces.lastIndex, first + MAX_PIECES)) {
+            when (letters.joint(pieces[next - 1], pieces[next])) {
+                Joint.NONE -> break
+                Joint.SPACE -> spaces++
+                Joint.SIGN -> Unit
+            }
+            glued.append(letters.folded, pieces[next].first, pieces[next].last + 1)
+            origin += pieces[next]
+            // два отдельных слова по букве — ещё не слово по буквам
+            if (spaces > 0 && next - first < 2) continue
+            for (root in ROOTS) {
+                val match = root.pattern.find(glued)?.takeIf { root.isReal(it, glued) } ?: continue
+                val isBroken = match.range.first == 0 && match.range.last >= firstLength && match.value.count { it.isLetterOrDigit() } >= MIN_GLUED
+                if (isBroken) found += letters.range(origin[match.rootStart], origin[match.range.last])
+            }
+        }
+    }
+    return found
+}
+
+private enum class Joint { NONE, SIGN, SPACE }
+
+private fun Letters.joint(left: IntRange, right: IntRange): Joint {
+    val gap = folded.substring(left.last + 1, right.first)
+    val isSingle = isOneLetter(left) && isOneLetter(right)
+    return when {
+        ' ' in gap -> if (isSingle && gap == " ") Joint.SPACE else Joint.NONE
+        gap.length > MAX_GAP -> Joint.NONE
+        // инициалы: «Е.Баженов»
+        gap == "." && left.first == left.last && right.last - right.first >= 2 &&
+            original(right.first).isUpperCase() && original(right.first + 1).isLowerCase() -> Joint.NONE
+        else -> Joint.SIGN
+    }
+}
+
+/** Одна буква, пусть и растянутая. */
+private fun Letters.isOneLetter(piece: IntRange): Boolean = piece.all { folded[it] == folded[piece.first] }
+
+/** @property alphabet в найденном должна быть хоть одна его буква: у русских корней — русская, у английских — латинская. */
+private class Root(alphabet: String, prefix: String, body: String, private val looksLike: Map<Char, String>) {
+
+    private val alphabet = alphabet.toSet()
+
+    /** Первая группа — приставка: она остаётся. */
+    val pattern = Regex("(${expand(prefix)})${expand(body)}")
+
+    /** Марка машины «Е61» — не слово. Смотрим и на следующий знак: у «e6ать» сам корень наполовину из цифр. */
+    fun isReal(match: MatchResult, text: CharSequence): Boolean {
+        val word = text.substring(match.rootStart, minOf(match.range.last + 2, text.length))
+        return word.any { it in alphabet } && word.count { it.isLetter() } >= 2
+    }
+
+    /** Каждая буква образца — любая похожая и сколько угодно раз. */
+    private fun expand(pattern: String): String = buildString {
+        var at = 0
+        while (at < pattern.length) {
+            val char = pattern[at]
+            when {
+                char == '<' -> append(NOT_AFTER_LETTER)
+                char == '>' -> append(NOT_BEFORE_LETTER)
+                char == '[' -> {
+                    val end = pattern.indexOf(']', at)
+                    append(oneOf(pattern.substring(at + 1, end)))
+                    at = end + stretch(pattern.getOrNull(end + 1))
+                }
+                char in looksLike -> {
+                    append(oneOf(char.toString()))
+                    at += stretch(pattern.getOrNull(at + 1))
+                }
+                else -> append(char)
+            }
+            at++
+        }
+    }
+
+    /** Сколько знаков образца после буквы уже учтено: свой счётчик у неё может быть. */
+    private fun StringBuilder.stretch(next: Char?): Int = when (next) {
+        '?' -> 1.also { append('*') }
+        '{' -> 0
+        else -> 0.also { append('+') }
+    }
+
+    private fun oneOf(letters: String): String =
+        letters.flatMap { looksLike[it].orEmpty().ifEmpty { it.toString() }.toList() }.distinct().joinToString("", "[", "]") { if (it.isLetterOrDigit()) "$it" else "\\$it" }
+}
+
+private val MatchResult.rootStart: Int get() = range.first + groupValues[1].length
+
+private const val STARS = "***"
+private const val MAX_PIECES = 12
+private const val MAX_GAP = 3
+private const val MIN_GLUED = 3
+private const val NOT_AFTER_LETTER = "(?<!\\p{L})"
+private const val NOT_BEFORE_LETTER = "(?!\\p{L})"
+
+/** Буквы, цифры и знаки, которыми их подменяют. */
+private val PIECE = Regex("[\\p{L}\\d\\@\\$\\!]+")
+
+private const val RUSSIAN = "абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєў"
+private const val LATIN = "abcdefghijklmnopqrstuvwxyz"
+
+/** Чем подменяют русские буквы: похожими и теми, что стоят в транслите. */
+private val RUSSIAN_LIKE: Map<Char, String> = RUSSIAN.associateWith { it.toString() } + mapOf(
+    'а' to "аa@", 'б' to "бb6", 'г' to "гgr", 'д' to "дdg", 'е' to "еёєe", 'з' to "зz3", 'и' to "иіїi1u!", 'й' to "йijy", 'к' to "кk",
+    'л' to "лl", 'м' to "мm", 'н' to "нnh", 'о' to "оo0", 'п' to "пpn", 'р' to "рpr", 'с' to "сcs$", 'т' to "тt", 'у' to "уyuў",
+    'х' to "хxh", 'ч' to "ч4", 'ш' to "шw", 'ь' to "ьъb", 'э' to "эe",
+)
+
+private val LATIN_LIKE: Map<Char, String> = LATIN.associateWith { it.toString() } + mapOf(
+    'a' to "aа@4", 'b' to "bв8", 'c' to "cс(", 'e' to "eеё3", 'h' to "hн", 'i' to "iіl1!", 'k' to "kк", 'l' to "l1", 'n' to "nп", 'o' to "oо0",
+    'p' to "pр", 's' to "s$5", 't' to "tт7", 'u' to "uvц", 'x' to "xх", 'y' to "yу",
+)
+
+/** Образцы: `<` и `>` — начало и конец слова, буква — любая похожая и растянутая. */
+private val ROOTS: List<Root> = listOf(
+    "<(?:на|по|о|а|до|ни|за|от|ото|при|вы|пере|не|об|обо|рас|раз|под|без|с|одно)?" to "ху[йяеюи]",
+    "" to "ху(?:йн|яр)",
+    "<" to "хули>",
+    // «Ебург» и «ебитда» — не мат
+    "<" to "еб(?!ург|ук|итд)(?=[аеиуылнш])",
+    "<" to "ебош",
+    "<" to "ёб>",
+    "<" to "йоб(?=[аун])",
+    "(?:за|вы|на|по|до|у|при|пере|не|про)" to "еб",
+    "[ъь]" to "еб",
+    // «двоеборье» и «двоебрачие» — не мат
+    "о" to "еб(?=[аеиулн]|>)",
+    "<(?:за|ви|на|по|до)?" to "їб(?=[аеиу])",
+    // «бляха», «бляшка» и «бляск» — не мат
+    "<" to "бля(?:[тдц]ь?|>)",
+    "" to "бляд",
+    "" to "п[иеы]з[дж]",
+    "" to "3[.,]?14з?д",
+    "" to "муд(?:а[кч]|ил|озв|ень)",
+    // «лапидарный» — не мат
+    "<(?:рас|за|с|о)?" to "пид[оа]р",
+    "<" to "пидр",
+    "<" to "педик(?=(?:и|а|у|ов|ом|ам)?>)",
+    "<" to "педер[аи]ст",
+    "" to "г[ао]ндон",
+    "<" to "залуп",
+    // «мандат», «мандарин» и «команда» — не мат
+    "<" to "манд(?:а|ы|е|у|ой|ень)>",
+    "<" to "мандавош",
+    "<" to "сук(?:а|и|у|е|ой|ам|ами|ин|ина|ины|ину)>",
+    "<" to "суч(?:ка|ки|ку|ара|ары|ий|ья|ье)>",
+    "" to "шлюх",
+    "<(?:по|вз|за|на|от|об|с|вы)?" to "дроч",
+    "<" to "ниг{2,}(?:ер|а)",
+).map { (prefix, body) -> Root(RUSSIAN, prefix, body, RUSSIAN_LIKE) } + listOf(
+    "" to "fuck",
+    "<" to "(?:fuk|fcuk|phuck)",
+    // «Matsushita» и «shiitake» — не мат
+    "<(?:bull|horse|dip|holy|dog)?" to "shit(?=(?:s|y|ed|ing|er|head|hole|face|show|load|storm|bag|post|posting)?>)",
+    "<" to "cunt(?=(?:s|y|ing|face)?>)",
+    "" to "bitch",
+    "" to "asshole",
+    "<" to "dick(?=(?:s|head|heads)?>)",
+    "<" to "cock(?=s?>)",
+    "" to "cocksuck",
+    "<" to "puss(?:y|ies)>",
+    "<" to "nig{2,}(?:er|ah|az|a)(?=s?>)",
+    "<" to "fag(?:ot)?(?=s?>)",
+    "<" to "whore(?=s?>)",
+    "<" to "slut(?=(?:s|y)?>)",
+    "<" to "wank(?=(?:s|er|ers|ing)?>)",
+    "<" to "twat(?=s?>)",
+    // транслит
+    "<(?:na|po|ni|o|a|do)?" to "hu[yj](?=(?:a|ya|nya|nia|lo|ovo|em|om)?>)",
+    "<(?:na|po|ni)" to "hui",
+    "<(?:na|po|ni)?" to "xu[yij]>",
+    "" to "pizd",
+    "" to "bl(?:ya|ia|ja)[dt]",
+    "<" to "blya>",
+    "<(?:za|na|po|do|vy|u)?" to "eba(?=(?:t|l|lo|nut|n|ny|nyy|niy|naya)>)",
+    "<" to "mudak",
+    "<" to "pid[oa]r",
+    "<" to "(?:suka|cyka)>",
+).map { (prefix, body) -> Root(LATIN, prefix, body, LATIN_LIKE) }
