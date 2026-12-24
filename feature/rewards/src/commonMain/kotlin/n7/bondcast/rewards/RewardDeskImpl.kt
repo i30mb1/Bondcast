@@ -19,6 +19,7 @@ import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.chat.twitch.TwitchRewardOrder
 import n7.bondcast.chat.twitch.TwitchRewards
 import n7.bondcast.memes.AirState
+import n7.bondcast.memes.LibraryState
 import n7.bondcast.memes.MemeController
 import n7.bondcast.memes.RewardOrder
 import n7.bondcast.memes.memeServer
@@ -150,8 +151,9 @@ internal class RewardDeskImpl(
     private fun heard(told: Told, reply: PanelReply.Ready) {
         journal.bind(reply.bound)
         if (reply.library != null && reply.library != library) {
-            // первую приложение забирает само, когда его открывают
-            if (library != null) memes.refresh()
+            // первую приложение забирает само, когда его открывают. Не вышло — например, iPhone ещё спрашивал про домашнюю
+            // сеть — значит пора теперь: панель ответила
+            if (library != null || memes.state.value.library is LibraryState.Failed) memes.refresh()
             library = reply.library
         }
         // без канала панель не знает, про чьи заказы речь, и о сыгранных молчит

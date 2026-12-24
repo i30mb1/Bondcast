@@ -92,6 +92,9 @@ public interface MediaBridge {
 
     /** Соединение оборвалось само (не через [disconnect]): текст причины или null. */
     public fun setOnDisconnected(listener: (String?) -> Unit)
+
+    /** Камеру пришлось отпустить: приложение свёрнуто без окошка, в эфир идёт только звук. false — вернулась. */
+    public fun setOnCameraAway(listener: (Boolean) -> Unit)
 }
 
 public data class BridgeCamera(

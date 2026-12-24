@@ -1,4 +1,4 @@
 "NSCameraUsageDescription" = "Bondcast передаёт картинку с камеры на ваш сервер или в ваш канал Twitch и читает QR-код с настройками.";
 "NSMicrophoneUsageDescription" = "Bondcast передаёт звук с микрофона на ваш сервер или в ваш канал Twitch, чтобы зрители вас слышали.";
 "NSMotionUsageDescription" = "Bondcast считает шаги, чтобы показать их число в кадре, когда вы включили счётчик.";
-"NSLocalNetworkUsageDescription" = "Bondcast подключается к вашему серверу и OBS в домашней сети, чтобы передавать эфир и переключать сцены.";
+"NSLocalNetworkUsageDescription" = "Bondcast подключается к вашему серверу и OBS в домашней сети, чтобы передавать эфир, скачивать мемы и переключать сцены.";

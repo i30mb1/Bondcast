@@ -158,6 +158,35 @@ class MemeQueueTest {
     }
 
     @Test
+    fun `камеры в эфире нет — играют только мемы со звуком`() = queueTest(AirState.NO_PICTURE) {
+        order("немой", meme = meme("немой", sound = null), id = "n")
+        order("a", id = "a")
+        after(5_000)
+        assertEquals(listOf("a@0"), log)
+        assertEquals(1, state.waiting)
+        // картинка вернулась
+        queue.air(AirState.LIVE)
+        after(5_000)
+        assertEquals(listOf("a@0", "немой@5000"), log)
+    }
+
+    @Test
+    fun `камера не вернулась за минуту — немой мем отбрасываем и баллы вернутся`() = queueTest {
+        order("a", 10_000, id = "a")
+        order("немой", meme = meme("немой", sound = null), id = "n")
+        queue.air(AirState.NO_PICTURE)
+        // обрыв посреди ожидания счёт не начинает заново
+        after(30_000)
+        queue.air(AirState.WAITING)
+        after(29_999)
+        assertEquals(1, state.waiting)
+        after(1)
+        assertEquals(0 to 1, state.waiting to state.dropped)
+        assertEquals(listOf("a STARTED", "a PLAYED", "n NO_AIR"), fates)
+        assertEquals(0, player.open)
+    }
+
+    @Test
     fun `ожидание очереди в минуту не засчитывается`() = queueTest {
         order("a", 15_000)
         order("b", 15_000)

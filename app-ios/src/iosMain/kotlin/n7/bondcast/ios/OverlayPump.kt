@@ -1,5 +1,6 @@
 package n7.bondcast.ios
 
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ internal class OverlayPump(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val renderer = OverlayImageRenderer(compositor)
 
+    @OptIn(BetaInteropApi::class)
     fun start() {
         scope.launch {
             val size = settings.map { it?.let { s -> s.width to s.height } }.distinctUntilChanged()

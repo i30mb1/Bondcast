@@ -63,7 +63,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
     /// приложение могло заснуть с невыполненным «отпустить», и на возврате оно убрало бы уже нужную камеру.
     @Locked private var isInBackground = false
-    @Locked private var isCameraReleased = false
+    @Locked private var isCameraReleased = false {
+        didSet { onCameraAway?(KotlinBoolean(bool: isCameraReleased)) }
+    }
+    private var onCameraAway: ((KotlinBoolean) -> Void)?
 
     override init() {
         super.init()
@@ -436,6 +439,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         onDisconnected = listener
     }
 
+    func setOnCameraAway(listener: @escaping (KotlinBoolean) -> Void) {
+        onCameraAway = listener
+    }
+
     // MARK: - Внутреннее
 
     /// Аудиосессия эфира. Поднимаем на переднем плане и больше не выключаем: из фона запись
@@ -502,6 +509,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// работа всё время, пока открыт экран эфира.
     private func attachMicrophone() async {
         guard !microphoneAttached else { return }
+        // Bluetooth-гарнитура пишет на 16–24 кГц, а на время мема микрофоном становится телефон. Без своей частоты кодер
+        // начинал бы заново дважды на каждый мем, а HaishinKit каждый раз дописывал бы в таблицу MPEG-TS ещё одну дорожку.
+        await mixer.setAudioMixerSettings(AudioMixerSettings(sampleRate: 48_000))
         do {
             try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
             microphoneAttached = true

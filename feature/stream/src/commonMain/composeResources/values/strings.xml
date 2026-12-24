@@ -154,7 +154,7 @@
     <string name="memes_place_sample">Meme</string>
     <string name="memes_library_empty">No memes yet. Add them in the panel on the computer</string>
     <string name="memes_library_loading">Downloading memes: %1$d of %2$d</string>
-    <string name="memes_library_metered">Memes are not downloaded, you are on mobile data</string>
+    <string name="memes_library_metered">Memes are not downloaded to save data</string>
     <string name="memes_library_on_air">Memes are not downloaded during a stream</string>
     <string name="memes_library_asking">Checking…</string>
     <string name="memes_download">Download %1$s</string>

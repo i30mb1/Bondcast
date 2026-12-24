@@ -6,8 +6,11 @@ import n7.bondcast.chat.twitch.RewardsAccess
 import n7.bondcast.chat.twitch.TwitchChannel
 import n7.bondcast.chat.twitch.TwitchReward
 import n7.bondcast.memes.AirState
+import n7.bondcast.memes.LibraryFailure
+import n7.bondcast.memes.LibraryState
 import n7.bondcast.memes.MemeFate
 import n7.bondcast.memes.MemeServer
+import n7.bondcast.memes.MemesState
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
@@ -44,6 +47,18 @@ class PanelLinkTest {
         after(MINUTE)
         panel.library = "2"
         after(3 * MINUTE)
+        assertEquals(1, phone.memes.refreshes)
+    }
+
+    @Test
+    fun `мемы не забрались при открытии — забираем как только панель ответила`() = world {
+        panel.isDown = true
+        val phone = phone().launch()
+        phone.memes.state.value = MemesState(library = LibraryState.Failed(LibraryFailure.NO_ANSWER))
+        after(MINUTE)
+        assertEquals(0, phone.memes.refreshes)
+        panel.isDown = false
+        after(2 * MINUTE)
         assertEquals(1, phone.memes.refreshes)
     }
 

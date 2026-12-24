@@ -37,7 +37,7 @@ internal class MemeQueue(
     private class Entry(val meme: Meme, val order: RewardOrder?, val at: TimeMark) {
         var prepared: PreparedMeme? = null
 
-        /** С каких пор ждёт возвращения эфира; null — ждёт только своей очереди. */
+        /** С каких пор ждёт, что зритель снова его увидит; null — ждёт только своей очереди. */
         var heldSince: TimeMark? = null
         var isSkipped = false
         val isProbe get() = order == null
@@ -73,7 +73,7 @@ internal class MemeQueue(
                 current.update { it.copy(dropped = it.dropped + 1) }
             }
             else -> {
-                waiting += Entry(meme, order, time.markNow()).also { if (air == AirState.WAITING) it.heldSince = it.at }
+                waiting += Entry(meme, order, time.markNow()).also { if (!canPlay(it)) it.heldSince = it.at }
                 watchHeld()
                 next()
             }
@@ -117,11 +117,8 @@ internal class MemeQueue(
         val previous = air
         air = state
         if (previous == AirState.OFF) current.update { it.copy(dropped = 0) }
-        when (state) {
-            AirState.OFF -> clear(MemeFate.NO_AIR)
-            AirState.LIVE -> waiting.forEach { it.heldSince = null }
-            AirState.WAITING -> waiting.forEach { it.heldSince = time.markNow() }
-        }
+        if (state == AirState.OFF) clear(MemeFate.NO_AIR)
+        waiting.forEach { it.heldSince = if (canPlay(it)) null else it.heldSince ?: time.markNow() }
         watchHeld()
         next()
     }
@@ -149,14 +146,18 @@ internal class MemeQueue(
         current.update { it.copy(playing = null, waiting = 0) }
     }
 
+    /** Дойдёт ли мем до зрителя прямо сейчас. Пробу смотрит сам стример. */
+    private fun canPlay(entry: Entry): Boolean =
+        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && entry.meme.sound != null
+
     private fun next() {
-        val first = waiting.firstOrNull()
-        if (first != null && busy == null && (first.isProbe || air == AirState.LIVE)) {
-            waiting.removeAt(0)
+        val first = waiting.firstOrNull(::canPlay)
+        if (first != null && busy == null) {
+            waiting -= first
             start(first)
         }
         // следующий готовим заранее: он начнётся без загрузки и распаковки
-        waiting.firstOrNull()?.let { if (it.prepared == null) it.prepared = player.prepare(it.meme) }
+        waiting.firstOrNull { canPlay(it) || air == AirState.WAITING }?.let { if (it.prepared == null) it.prepared = player.prepare(it.meme) }
         current.update { it.copy(waiting = waiting.size) }
     }
 
@@ -216,17 +217,17 @@ internal class MemeQueue(
         Log.i(TAG, "«${entry.meme.title}»: ${parts.joinToString()}")
     }
 
-    /** Эфир не возвращается — заказы, прождавшие своё, отбрасываем по одному. */
+    /** Зритель так и не увидит — заказы, прождавшие своё, отбрасываем по одному. */
     private fun watchHeld() {
         expiry?.cancel()
-        if (air != AirState.WAITING) return
+        if (waiting.none { it.heldSince != null }) return
         expiry = scope.launch {
             while (true) {
                 val oldest = waiting.mapNotNull { it.heldSince?.elapsedNow() }.maxOrNull() ?: break
                 delay(MAX_HELD - oldest)
                 val late = waiting.filter { entry -> entry.heldSince?.let { it.elapsedNow() >= MAX_HELD } == true }
                 if (late.isEmpty()) continue
-                Log.i(TAG, "эфира нет дольше $MAX_HELD: отброшено ${late.size}")
+                Log.i(TAG, "зритель не видит эфир дольше $MAX_HELD: отброшено ${late.size}")
                 late.forEach { entry ->
                     entry.prepared?.close()
                     entry.order?.let { tell(it, MemeFate.NO_AIR) }

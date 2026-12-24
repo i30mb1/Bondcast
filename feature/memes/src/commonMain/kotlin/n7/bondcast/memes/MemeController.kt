@@ -22,8 +22,11 @@ public data class RewardOrder(
     val receivedAtMs: Long,
 )
 
-/** [WAITING] — эфир включён, но зритель его сейчас не видит: переподключение или замершая картинка. */
-public enum class AirState { OFF, LIVE, WAITING }
+/**
+ * [WAITING] — эфир включён, но зритель его сейчас не видит: переподключение или замершая картинка.
+ * [NO_PICTURE] — зритель только слышит: камеры в эфире нет.
+ */
+public enum class AirState { OFF, LIVE, WAITING, NO_PICTURE }
 
 /** @param userName пусто — это проба, а не заказ зрителя. */
 public data class MemeOnAir(val title: String, val userName: String, val hasSound: Boolean)
