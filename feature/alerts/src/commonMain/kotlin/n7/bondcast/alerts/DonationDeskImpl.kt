@@ -38,7 +38,8 @@ internal class DonationDeskImpl(
     private val known = MutableStateFlow(StreamSettings())
     private val queue = queue(known)
 
-    private var isOnScreen = false
+    // не «да/нет»: новое окно приложения открывается раньше, чем закроется прежнее
+    private var windows = 0
 
     private val loading = scope.launch(start = CoroutineStart.LAZY) {
         list.load(files.load())
@@ -53,7 +54,7 @@ internal class DonationDeskImpl(
             alerts.donations.collect { donation ->
                 loading.join()
                 // пропущенные приходят разом: вне эфира они остаются в списке
-                list.add(donation, queue::isBusy)?.let { queue.add(it.clean, isOnScreen && !donation.isLate) }
+                list.add(donation, queue::isBusy)?.let { queue.add(it.clean, windows > 0 && !donation.isLate) }
             }
         }
         scope.launch {
@@ -65,7 +66,7 @@ internal class DonationDeskImpl(
         alerts.start()
     }
 
-    override fun onScreen(on: Boolean) = act { isOnScreen = on }
+    override fun onScreen(on: Boolean) = act { if (on) windows++ else windows-- }
 
     override fun replay(id: Long) = act { list[id]?.let { queue.replay(it.clean) } }
 

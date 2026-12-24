@@ -543,6 +543,14 @@ class DonationDeskTest {
     }
 
     @Test
+    fun `открылось второе окно и закрылось первое - приложение всё ещё на экране`() = deskTest(AirState.OFF) {
+        listOf(true, true, false).forEach(desk::onScreen)
+        give(1)
+        after(500)
+        assertEquals(1, log.size)
+    }
+
+    @Test
     fun `пришедшие без нас и при свёрнутом приложении вне эфира молчат`() = deskTest(AirState.OFF) {
         desk.onScreen(true)
         after(0)

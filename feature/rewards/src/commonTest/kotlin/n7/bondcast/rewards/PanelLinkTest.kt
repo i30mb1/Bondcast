@@ -27,6 +27,13 @@ class PanelLinkTest {
         val phone = phone().launch()
         after(60 * SECOND)
         assertTrue(panel.told.size in 2..5, "${panel.told.size}")
+        // новое окно открылось раньше, чем закрылось прежнее
+        phone.desk.onScreen(true)
+        phone.desk.onScreen(false)
+        after(MINUTE)
+        val open = panel.told.size
+        after(MINUTE)
+        assertTrue(panel.told.size > open)
         phone.desk.onScreen(false)
         after(SECOND)
         val quiet = panel.told.size

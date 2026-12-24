@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,7 +61,8 @@ internal class RewardDeskImpl(
     private val current = MutableStateFlow(RewardsState())
     override val state: StateFlow<RewardsState> = current.asStateFlow()
 
-    private val isOnScreen = MutableStateFlow(false)
+    // не «да/нет»: новое окно приложения открывается раньше, чем закроется прежнее
+    private val windows = MutableStateFlow(0)
     private val isOnAir = MutableStateFlow(false)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var memesOn = false
@@ -104,7 +107,7 @@ internal class RewardDeskImpl(
     }
 
     override fun onScreen(on: Boolean) {
-        isOnScreen.value = on
+        windows.update { if (on) it + 1 else it - 1 }
     }
 
     override fun refund(orderId: String) = act { payback.refund(listOf(orderId)) }
@@ -148,7 +151,7 @@ internal class RewardDeskImpl(
         val told = combine(journal.version, isOnAir, twitch.access, twitch.channel, twitch.rewards) { _, air, access, channel, rewards ->
             Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id))
         }.stateIn(scope)
-        val server = combine(settings.map { it.memeServer() }, isOnScreen, isOnAir) { server, screen, air -> server.takeIf { screen || air } }
+        val server = combine(settings.map { it.memeServer() }, windows.map { it > 0 }.distinctUntilChanged(), isOnAir) { server, screen, air -> server.takeIf { screen || air } }
         return PanelLink(
             server = server,
             told = told,

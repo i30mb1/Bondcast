@@ -42,7 +42,8 @@ internal class DonationsPanelImpl(
     private val time: TimeSource = TimeSource.Monotonic,
 ) : DonationsPanel {
 
-    private val isOnScreen = MutableStateFlow(false)
+    // не «да/нет»: новое окно приложения открывается раньше, чем закроется прежнее
+    private val windows = MutableStateFlow(0)
 
     /** Какой снимок у панели. null — она ещё не отвечала: сначала спросим, прежней версии сервера снимок ни к чему. */
     private var known: String? = null
@@ -56,7 +57,7 @@ internal class DonationsPanelImpl(
         if (!desk.state.value.isAvailable) return
         scope.launch {
             val told = combine(desk.state, settings, air) { state, settings, air -> DonationsTold(device, air, DonationsJson.snapshot(state, settings)) }.stateIn(scope)
-            val server = combine(settings.map { it.memeServer() }.distinctUntilChanged(), isOnScreen, air) { server, screen, air -> server.takeIf { screen || air } }
+            val server = combine(settings.map { it.memeServer() }.distinctUntilChanged(), windows.map { it > 0 }.distinctUntilChanged(), air) { server, screen, air -> server.takeIf { screen || air } }
             PanelLink(server, told, unsent, ::ask, heard = { _, results, reply -> heard(results, reply) }, ::settle, time).run()
         }
     }
@@ -65,7 +66,7 @@ internal class DonationsPanelImpl(
     private fun settle(told: DonationsTold) = if (told.air && !isOpen) SETTLE_ON_AIR else SETTLE
 
     override fun onScreen(on: Boolean) {
-        isOnScreen.value = on
+        windows.update { if (on) it + 1 else it - 1 }
     }
 
     private suspend fun ask(server: MemeServer, told: DonationsTold, results: List<JsonObject>): DonationsReply.Ready? =

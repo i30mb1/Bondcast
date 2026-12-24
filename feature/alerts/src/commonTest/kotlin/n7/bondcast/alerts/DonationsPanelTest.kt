@@ -122,6 +122,13 @@ class DonationsPanelTest {
         phone.onScreen(true)
         after(SECOND)
         assertEquals(1, panel.snapshots.size)
+        // новое окно открылось раньше, чем закрылось прежнее
+        phone.onScreen(true)
+        phone.onScreen(false)
+        after(MINUTE)
+        val open = panel.asked.size
+        after(MINUTE)
+        assertTrue(panel.asked.size > open)
         phone.onScreen(false)
         after(SECOND)
         val quiet = panel.asked.size
