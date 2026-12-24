@@ -78,6 +78,8 @@ Source: "..\asr-obs\*"; DestDir: "{app}\asr-obs"; Flags: ignoreversion recursesu
 ; srs/srtla-rec/panel, панель монтирует его как "/build-context/enhance" и собирает образ
 ; по кнопке.
 Source: "..\enhance\*"; DestDir: "{app}\enhance"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*,\tests\*"
+; voice (голос для сообщений зрителей) - так же. Самой модели здесь нет: её скачивает сборка образа.
+Source: "..\voice\*"; DestDir: "{app}\voice"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*,\models\__pycache__\*,\tests\*"
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

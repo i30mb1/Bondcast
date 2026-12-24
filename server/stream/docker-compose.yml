@@ -150,6 +150,8 @@ services:
       - ./asr-obs:/build-context/asr-obs
       # Контекст сборки enhance-worker (улучшение картинки) — тот же приём, что у субтитров.
       - ./enhance:/build-context/enhance:ro
+      # Контекст сборки voice-worker (голос для сообщений зрителей) — так же.
+      - ./voice:/build-context/voice:ro
       # Версия установленной копии (пишет installer/setup.iss при установке/обновлении,
       # см. GET /api/update/status в server.js) — bind на файл, не env-переменная: после
       # тихого обновления (update.ps1) файл на диске меняется сразу, панель видит новую
@@ -214,6 +216,35 @@ services:
       # all, а не дефолтные compute,utility: иначе в контейнер не попадёт
       # libnvidia-ngx, на котором работает VSR.
       - NVIDIA_DRIVER_CAPABILITIES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    logging: *logging
+
+  # Голос для сообщений зрителей (docs/voice.md): телефон спрашивает telemetry, а тот — его. Наружу
+  # не виден. Образ собирается по кнопке в панели (POST /api/voice/install), но дальше контейнер
+  # работает всегда, а не под один эфир: голос грузится около минуты. Поднимает его сама панель, этот
+  # блок — для прямого "docker compose --profile voice up -d voice-worker". Те же параметры — в
+  # panel/voice.js, менять вместе.
+  voice-worker:
+    build: ./voice
+    image: bondcast-voice:latest
+    container_name: voice-worker
+    profiles: ["voice"]
+    restart: unless-stopped
+    networks: [bondcast-net]
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Замер: 3 ГБ памяти и 270 потоков на 32 ядрах (число потоков растёт с числом ядер).
+    mem_limit: 6g
+    pids_limit: 1024
     deploy:
       resources:
         reservations:

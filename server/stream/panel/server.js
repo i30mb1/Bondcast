@@ -29,6 +29,8 @@ const { mountMemesRemote } = require('./memes-remote');
 const { createRewards, mountRewards } = require('./rewards');
 const { mountRewardsRemote } = require('./rewards-remote');
 const { mountVotes } = require('./twitch-votes');
+const { createVoice, mountVoice, CONTAINER: VOICE_CONTAINER } = require('./voice');
+const { fingerprint } = require('./build-context');
 const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
@@ -533,6 +535,11 @@ mountMemes(app, memes);
 mountMemesUpload(app, createMemesUpload({ memes, logger }));
 mountRewards(app, rewards);
 mountVotes(app, rewards.votes);
+// Голос для сообщений зрителей (voice/): образ собирается по кнопке, дальше контейнер работает всегда.
+const voice = createVoice({
+  docker, logger, ensureNetwork, gpuImage: SPECS.srs.Image, memory: createMemory(path.join(process.env.DATA_DIR || '/data', 'voice.json')),
+});
+mountVoice(app, voice);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {
@@ -545,7 +552,7 @@ function checkAllowed(req, res, next) {
 // Логи отдельно от start/stop/recreate: у asr-worker/asr-enroll нет статичного SPECS
 // (Env зависит от текущего стрима/энроллмента), но посмотреть их лог — безопасно и
 // нужно для диагностики, так что список для /logs шире, чем ALLOWED.
-const LOGGABLE = [...ALLOWED, CAPTIONS_CONTAINER, ENROLL_CONTAINER, ENHANCE_CONTAINER];
+const LOGGABLE = [...ALLOWED, CAPTIONS_CONTAINER, ENROLL_CONTAINER, ENHANCE_CONTAINER, VOICE_CONTAINER];
 function checkLoggable(req, res, next) {
   if (!LOGGABLE.includes(req.params.name)) {
     return res.status(403).json({ error: `container "${req.params.name}" is not managed by this panel` });
@@ -558,7 +565,7 @@ function checkLoggable(req, res, next) {
 // хронологию. Именно она нужна при расследовании: «телефон отвалился → что в
 // этот момент сказал srtla-rec → что SRS». Через docker logs по отдельности
 // такую картину не собрать.
-const COLLECTED = ['srs', 'srtla-rec', TELEMETRY_CONTAINER, 'overlay', CAPTIONS_CONTAINER, ENHANCE_CONTAINER];
+const COLLECTED = ['srs', 'srtla-rec', TELEMETRY_CONTAINER, 'overlay', CAPTIONS_CONTAINER, ENHANCE_CONTAINER, VOICE_CONTAINER];
 const collectorStreams = new Map(); // имя контейнера -> активный лог-стрим
 
 // Сервисы пишут в свободной форме, уровня в машинном виде у них нет — достаём
@@ -2367,37 +2374,14 @@ function pushEnhanceBuildLine(line) {
   enhanceBuildEmitter.emit('line', line);
 }
 
-// Отпечаток исходников воркера. Образ тяжёлый и собирается один раз по кнопке,
-// поэтому после обновления Bondcast на диске лежат новые исходники, а образ остаётся
-// старый: панель слала бы воркеру настройки, которых он не знает, и они молча не
-// работали бы. Отпечаток кладём меткой в образ при сборке и сверяем с диском: не
-// совпал (или метки нет — образ собран до этой проверки) — просим обновить.
+// Отпечаток исходников воркера (build-context.js). Без него после обновления Bondcast панель слала
+// бы старому образу настройки, которых он не знает, и они молча не работали бы. Не совпал (или
+// метки нет — образ собран до этой проверки) — просим обновить.
 const ENHANCE_CONTEXT = '/build-context/enhance';
 const ENHANCE_CONTEXT_FILES = ['Dockerfile', 'requirements.txt', 'app'];
 const ENHANCE_FINGERPRINT_LABEL = 'bondcast.enhance.fingerprint';
 
-function enhanceFingerprint() {
-  const hash = crypto.createHash('sha256');
-  const walk = (rel) => {
-    const full = path.join(ENHANCE_CONTEXT, rel);
-    if (fs.statSync(full).isDirectory()) {
-      for (const name of fs.readdirSync(full).sort()) {
-        if (name === '__pycache__' || name.endsWith('.pyc')) continue;
-        walk(path.posix.join(rel, name));
-      }
-      return;
-    }
-    hash.update(`${rel}|`);
-    hash.update(fs.readFileSync(full));
-    hash.update('|');
-  };
-  try {
-    ENHANCE_CONTEXT_FILES.forEach(walk);
-    return hash.digest('hex').slice(0, 16);
-  } catch (e) {
-    return null; // исходников не видно — сверять не с чем, проверкой не мешаем
-  }
-}
+const enhanceFingerprint = () => fingerprint(ENHANCE_CONTEXT, ENHANCE_CONTEXT_FILES);
 
 // 'missing' — образа нет, 'outdated' — собран из других исходников, 'ready' — годен.
 async function enhanceImageState() {
@@ -2676,4 +2660,5 @@ server.listen(port, () => {
   console.log(`stream-panel listening on :${port}`);
   logger.log('panel', 'info', `панель запущена на :${port}, лог: ${logger.filePath}`);
   door.start();
+  voice.start();
 });
