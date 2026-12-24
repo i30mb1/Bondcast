@@ -47,6 +47,20 @@ jobs:
       - name: Тесты общего кода на iOS-симуляторе
         run: ./gradlew iosSimulatorArm64Test --continue
 
+      # Gradle называет только модуль, а отчёт лежит отдельным архивом
+      - name: Какие тесты упали
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as xml
+          for path in sorted(glob.glob('**/build/test-results/**/*.xml', recursive=True)):
+              for case in xml.parse(path).getroot().iter('testcase'):
+                  for bad in [*case.findall('failure'), *case.findall('error')]:
+                      print(f"::error::{case.get('classname')} › {case.get('name')}")
+                      print('\n'.join((bad.text or bad.get('message') or '').splitlines()[:15]))
+          PY
+
       # Под устройство без подписи: так собирается ровно iosArm64, а у симулятора Xcode может
       # попросить ещё и x86_64, которого у Kotlin-фреймворка нет
       - name: Собрать приложение
