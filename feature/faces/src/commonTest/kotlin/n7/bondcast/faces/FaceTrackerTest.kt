@@ -1,0 +1,69 @@
+package n7.bondcast.faces
+
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class FaceTrackerTest {
+
+    private val tracker = FaceTracker()
+    private fun ms(value: Int) = 1_000_000_000L + value * 1_000_000L
+
+    @Test
+    fun face_keeps_its_number_while_it_moves_and_another_joins() {
+        tracker.update(listOf(head(500f, 400f, 100f)), ms(0))
+        val id = tracker.at(ms(0)).single().id
+        tracker.update(listOf(head(1200f, 400f, 130f), head(530f, 400f, 100f)), ms(50))
+        assertEquals(id, tracker.at(ms(50)).single { it.eyesX < 800 }.id)
+        assertEquals(2, tracker.at(ms(50)).size)
+    }
+
+    @Test
+    fun lost_face_is_held_for_a_moment_and_then_gone() {
+        tracker.update(listOf(head(500f, 400f, 100f)), ms(0))
+        tracker.update(emptyList(), ms(50))
+        assertEquals(1, tracker.at(ms(200)).size)
+        assertEquals(0, tracker.at(ms(400)).size)
+    }
+
+    @Test
+    fun face_that_comes_back_soon_is_the_same() {
+        tracker.update(listOf(head(500f, 400f, 100f)), ms(0))
+        tracker.update(emptyList(), ms(50))
+        val id = tracker.at(ms(50)).single().id
+        tracker.update(listOf(head(510f, 400f, 100f)), ms(150))
+        assertEquals(id, tracker.at(ms(150)).single().id)
+    }
+
+    @Test
+    fun trembling_points_are_calmed() {
+        val random = Random(1)
+        var raw = 0f
+        var smooth = 0f
+        var lastRaw = 500f
+        var lastSmooth = 500f
+        for (i in 0..100) {
+            val x = 500f + random.nextFloat() * 6 - 3
+            tracker.update(listOf(head(x, 400f, 100f)), ms(i * 40))
+            val shown = tracker.at(ms(i * 40)).single().eyesX
+            raw += abs(x - lastRaw)
+            smooth += abs(shown - lastSmooth)
+            lastRaw = x
+            lastSmooth = shown
+        }
+        assertTrue(smooth < raw * .6f, "дрожь: было $raw, стало $smooth")
+    }
+
+    /** Разбор раз в 40 мс и отвечает через 40: без доводки эффект отставал бы от идущего лица. */
+    @Test
+    fun walking_face_is_led_to_the_frame_time() {
+        val speed = 300f // px/с, три полуширины головы
+        for (i in 0..20) tracker.update(listOf(head(200 + speed * i * .04f, 400f, 100f)), ms(i * 40))
+        val late = 40
+        val truth = 200 + speed * (20 * .04f + late / 1000f)
+        val shown = tracker.at(ms(20 * 40 + late)).single().eyesX
+        assertTrue(abs(shown - truth) < 8f, "ждали $truth, вышло $shown")
+    }
+}
