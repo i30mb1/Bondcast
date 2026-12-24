@@ -158,7 +158,7 @@ private fun Library(library: LibraryState, onAir: Boolean, onRefresh: (Boolean) 
         onAir -> if (library !is LibraryState.Ready) Note(stringResource(Res.string.memes_library_on_air))
         library is LibraryState.Loading -> Unit
         library is LibraryState.NeedsConsent ->
-            StreetOutlineButton(stringResource(Res.string.memes_download, bytesText(library.bytes)), Modifier.fillMaxWidth()) { onRefresh(true) }
+            StreetOutlineButton(stringResource(Res.string.memes_download, bytes(library.bytes)), Modifier.fillMaxWidth()) { onRefresh(true) }
 
         else -> StreetOutlineButton(stringResource(Res.string.memes_refresh), Modifier.fillMaxWidth()) { onRefresh(false) }
     }
