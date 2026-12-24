@@ -5,8 +5,10 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import n7.bondcast.alerts.donationDesk
+import n7.bondcast.alerts.donationsPanel
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
@@ -16,6 +18,7 @@ import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.memes.memeController
+import n7.bondcast.memes.serverTalk
 import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
@@ -30,6 +33,7 @@ import n7.bondcast.stream.MemesOfStream
 import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
+import n7.bondcast.stream.StreamPhase
 import n7.bondcast.stream.donationWords
 import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
@@ -100,7 +104,10 @@ internal class AppGraph(application: Application) {
         voice(application, settingsRepository, homeRoute),
         ::donationWords,
     ).apply { start() }
-    val donationsPart = DonationsPart(donations)
+    val donationsPart = DonationsPart(
+        donations,
+        donationsPanel(settingsRepository, serverTalk(homeRoute), donations, streamController.phase.map { it != StreamPhase.Idle }).apply { start() },
+    )
 
     init {
         // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия

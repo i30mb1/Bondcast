@@ -163,6 +163,15 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
+    /** Просит панель: остальное человек в это время мог поменять на телефоне. null — не менять. */
+    public suspend fun saveDonations(enabled: Boolean?, voice: Boolean?, volume: Float?) {
+        dataStore.edit { preferences ->
+            enabled?.let { preferences[DONATIONS_ENABLED] = it }
+            voice?.let { preferences[DONATIONS_VOICE] = it }
+            volume?.let { preferences[MEMES_VOLUME] = it }
+        }
+    }
+
     private companion object {
         const val OLD_DEFAULT_HOST = "10.0.2.2"
 

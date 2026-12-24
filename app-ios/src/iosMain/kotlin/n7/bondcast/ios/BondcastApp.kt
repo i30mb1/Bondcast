@@ -36,6 +36,7 @@ import n7.bondcast.ios.generated.resources.app_twitch_logged_in
 import n7.bondcast.ios.generated.resources.app_twitch_logged_out
 import n7.bondcast.ios.generated.resources.app_twitch_login_failed
 import n7.bondcast.ui.SettingsScreen
+import n7.bondcast.ui.ShowDonationsToPanel
 import n7.bondcast.ui.StreamScreen
 import n7.bondcast.ui.rememberMemesPart
 import n7.bondcast.ui.rememberVotingPart
@@ -128,6 +129,7 @@ private fun App(graph: AppContainer) {
 
     val memes = rememberMemesPart(graph.memes, twitchAuth)
     val voting = rememberVotingPart(graph.twitchChat.voting, twitchAuth)
+    ShowDonationsToPanel(graph.donationsPart)
     val current = settings
     val twitchLoggedIn = twitchAuth is TwitchAuthState.LoggedIn
     if (current != null && !current.onboardingCompleted) {

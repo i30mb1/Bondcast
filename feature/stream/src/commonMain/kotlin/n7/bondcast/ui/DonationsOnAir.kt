@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -30,6 +31,7 @@ import n7.bondcast.DiscordColors
 import n7.bondcast.alerts.DonationDesk
 import n7.bondcast.alerts.DonationDeskState
 import n7.bondcast.alerts.DonationItem
+import n7.bondcast.alerts.DonationsPanel
 import n7.bondcast.donations.DonationsState
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.settings.StreamSettings
@@ -44,12 +46,25 @@ import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.streetBody
 import org.jetbrains.compose.resources.stringResource
 
-/** Донаты на экране эфира. Один на всё приложение: начатый вход не должен зависеть от экрана. */
-public class DonationsPart(internal val desk: DonationDesk) {
+/**
+ * Донаты на экране эфира. Один на всё приложение: начатый вход не должен зависеть от экрана.
+ *
+ * @param panel раздел «Донаты» веб-панели; null — без него.
+ */
+public class DonationsPart(internal val desk: DonationDesk, internal val panel: DonationsPanel? = null) {
     internal val login = DonationLogin(desk)
 
     /** Донаты в этой сборке есть; пока приложение живо, не меняется. */
     internal val isAvailable = desk.state.value.isAvailable
+}
+
+/** Звать, пока приложение открыто, на любом экране: без эфира панель видит донаты через открытое приложение. */
+@Composable
+public fun ShowDonationsToPanel(donations: DonationsPart) {
+    LifecycleStartEffect(donations) {
+        donations.panel?.onScreen(true)
+        onStopOrDispose { donations.panel?.onScreen(false) }
+    }
 }
 
 /** Что играет сейчас: тот же донат словами, карточку в кадре частично закрывают кнопки. Нет доната — нет и плашки. */

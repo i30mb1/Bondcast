@@ -4,7 +4,7 @@ const { createPhoneLine, TIMES: LINE_TIMES } = require('./phone-line');
 const { mountPhoneRemote } = require('./phone-remote');
 const { problem } = require('./rewards-rules');
 
-const TIMES = { ...LINE_TIMES, command: 10 * 1000, tick: 1000 };
+const TIMES = { ...LINE_TIMES, fresh: 3 * 1000, command: 10 * 1000, tick: 1000 };
 const LABEL = 'v1-panel-donations';
 const MAX_PHONES = 10;
 const NO_PHONE = 'Телефон не на связи. Открой на нём Bondcast';
@@ -31,14 +31,16 @@ function createDonations({ logger, now = Date.now, times: given = {} }) {
   const timer = setInterval(line.wake, times.tick);
   timer.unref();
 
-  const isAlive = (p) => line.isWaiting(p.device) || now() - p.at < times.alive;
+  const isSeen = (p, ms) => line.isWaiting(p.device) || now() - p.at < ms;
+  const isAlive = (p) => isSeen(p, times.alive);
 
-  // Кто на связи, лучше — тот, что в эфире. Прежнего без причины не меняем: два телефона спрашивают по очереди.
+  // Кто на связи, лучше — тот, что в эфире. Прежнего без причины не меняем: два телефона спрашивают по очереди. Но приложение,
+  // открытое заново, для нас другой телефон, а прежний ещё числится на связи — поэтому важнее, кто спрашивал только что.
   function main() {
     const all = [...phones.values()].filter((p) => p.snapshot).sort((a, b) => b.at - a.at);
     const alive = all.filter(isAlive);
     const onAir = alive.filter((p) => p.air);
-    const list = [onAir, alive, all].find((some) => some.length) || [];
+    const list = [onAir, alive.filter((p) => isSeen(p, times.fresh)), alive, all].find((some) => some.length) || [];
     const chosen = list.find((p) => p.device === mainId) || list[0] || null;
     mainId = chosen && chosen.device;
     return chosen;

@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (done, what = 'не дождались') => { for (let i = 0; i < 600; i++) { if (await done()) return; await sleep(5); } assert.fail(what); };
 const hmac = (password, ...parts) => parts.reduce((h, p) => h.update(p), crypto.createHmac('sha256', password)).digest('hex');
 const listen = (server) => new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
-const TIMES = { hold: 200, alive: 150, resend: 40, command: 300, tick: 10 };
+const TIMES = { hold: 200, alive: 150, fresh: 50, resend: 40, command: 300, tick: 10 };
 const donation = (id, more) => ({ id, name: 'Лена', amount: '500 ₽', text: 'Привет!', isVoice: false, at: 1000 + id, state: 'shown', ...more });
 
 async function stand(t) {
@@ -178,6 +178,19 @@ test('телефонов два — слушаем того, что в эфир�
   assert.deepEqual([home.got.length, street.state.volume], [0, 10]);
   street.off();
   await until(async () => (await s.get()).donations[0].id === 1);
+});
+
+test('приложение открыли заново — слушаем новое, хотя прежнее ещё числится на связи', async (t) => {
+  let ms = 0;
+  const donations = createDonations({ logger: { log() {} }, now: () => ms });
+  t.after(() => donations.close());
+  const told = (device, id) => donations.poll({ device, air: false, version: 'в', snapshot: { donations: [donation(id)] }, results: [] });
+  const old = told('a', 1);
+  told('b', 2);
+  assert.equal(donations.view().donations[0].id, 1); // оба на связи — прежний
+  old.leave();
+  ms = 4000;
+  assert.equal(donations.view().donations[0].id, 2);
 });
 
 test('чужим вход закрыт, в журнале нет ни имён, ни сумм', async (t) => {

@@ -52,7 +52,7 @@ HMAC-SHA256 с паролем от `v1-voice\n<nonce>\n` и следом бай�
 Ответ — состояние, а отказ — `409 {"error":"…"}` словами для человека; `canAnyway: true` — можно повторить с `anyway`.
 
 ```json
-{"state":"installing","on":true,"step":"Скачиваю голос","percent":35,"error":null,"works":false,"outdated":false}
+{"state":"installing","on":true,"step":"Скачиваю голос","percent":35,"error":null,"works":false,"outdated":false,"installed":false}
 ```
 
 | `state` | |
@@ -65,6 +65,8 @@ HMAC-SHA256 с паролем от `v1-voice\n<nonce>\n` и следом бай�
 | `outdated` | исходники новее образа, нужен `install`. `works: true` — прежний голос пока читает |
 | `failed` | не вышло, почему — в `error` |
 | `off` | установлен и выключен |
+
+`installed` — образ уже есть: после `failed` хватит `on`, качать заново не нужно.
 
 - Нужна RTX или GTX 16 и новее (ядро CUDA от 7.5), от 6 ГБ видеопамяти, драйвер от 580. Панель узнаёт это, запуская на секунду
   `nvidia-smi` в образе SRS: по словам самого Docker Desktop судить нельзя, он пишет о NVIDIA и там, где карты нет.

@@ -104,6 +104,15 @@ class HomeAddressTest {
     }
 
     @Test
+    fun `панель меняет только донаты`() = runTest {
+        repository.save(both)
+        repository.saveDonations(enabled = false, voice = null, volume = null)
+        assertEquals(both.copy(donationsEnabled = false), saved())
+        repository.saveDonations(enabled = null, voice = false, volume = 0.4f)
+        assertEquals(both.copy(donationsEnabled = false, donationsVoice = false, memesVolume = 0.4f), saved())
+    }
+
+    @Test
     fun `место мемов запоминается`() = runTest {
         assertEquals(MemePlace(), saved().memesPlace)
         repository.save(both.copy(memesPlace = MemePlace(1f, 0.25f, 0.3f)))

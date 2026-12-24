@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.chat.twitch.TwitchAccess
 import n7.bondcast.chat.twitch.TwitchReward
@@ -21,6 +23,7 @@ import n7.bondcast.chat.twitch.TwitchRewards
 import n7.bondcast.memes.AirState
 import n7.bondcast.memes.LibraryState
 import n7.bondcast.memes.MemeController
+import n7.bondcast.memes.PanelLink
 import n7.bondcast.memes.RewardOrder
 import n7.bondcast.memes.memeServer
 import n7.bondcast.settings.StreamSettings
@@ -28,6 +31,7 @@ import kotlin.math.min
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
@@ -139,13 +143,28 @@ internal class RewardDeskImpl(
         queueUrl = login?.let { "https://www.twitch.tv/popout/moderator/$it/reward-queue" },
     )
 
-    private suspend fun link(): PanelLink {
+    private suspend fun link(): PanelLink<Told, PanelReply.Ready> {
         val device = journal.saved().device
         val told = combine(journal.version, isOnAir, twitch.access, twitch.channel, twitch.rewards) { _, air, access, channel, rewards ->
             Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id))
         }.stateIn(scope)
         val server = combine(settings.map { it.memeServer() }, isOnScreen, isOnAir) { server, screen, air -> server.takeIf { screen || air } }
-        return PanelLink(talk, server, told, commands, io, ::heard, time)
+        return PanelLink(
+            server = server,
+            told = told,
+            results = commands.results,
+            ask = { to, story, results -> withContext(io) { talk.tell(to, story, results) } as? PanelReply.Ready },
+            heard = { story, results, reply ->
+                commands.delivered(results)
+                commands.accept(reply.commands)
+                heard(story, reply)
+                // команду панель повторяет, пока нет результата: спрашивать, пока она выполняется, незачем
+                if (commands.isBusy) withTimeoutOrNull(BUSY) { commands.results.first { it.isNotEmpty() } } else delay(PanelLink.BREATH)
+            },
+            // во время эфира сеть нужна ему
+            settle = { if (it.air) SETTLE_ON_AIR else SETTLE },
+            time = time,
+        )
     }
 
     private fun heard(told: Told, reply: PanelReply.Ready) {
@@ -241,6 +260,9 @@ internal class RewardDeskImpl(
 
         /** Больше панель за раз не примет. */
         const val TOLD = 100
+        val BUSY = 2.seconds
+        val SETTLE = 1.seconds
+        val SETTLE_ON_AIR = 5.seconds
         const val FIRST_PAUSE_MS = 2_000L
         const val MAX_PAUSE_MS = 60_000L
         const val SHIFT_CAP = 5

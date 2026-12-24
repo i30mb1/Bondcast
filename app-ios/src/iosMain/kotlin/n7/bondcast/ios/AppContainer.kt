@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import n7.bondcast.alerts.donationDesk
+import n7.bondcast.alerts.donationsPanel
 import n7.bondcast.bonding.net.homeInterface
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.camerax.CameraHeat
@@ -20,6 +21,7 @@ import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.Log
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.memes.memeController
+import n7.bondcast.memes.serverTalk
 import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
@@ -137,7 +139,10 @@ internal class AppContainer(bridge: MediaBridge) {
         voice(settingsRepository, homeRoute),
         ::donationWords,
     ).apply { start() }
-    val donationsPart = DonationsPart(donations)
+    val donationsPart = DonationsPart(
+        donations,
+        donationsPanel(settingsRepository, serverTalk(homeRoute), donations, streamController.phase.map { it != StreamPhase.Idle }).apply { start() },
+    )
 
     init {
         // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия
