@@ -6,6 +6,8 @@ const REWARDS_MAX_TEXT = 200;
 const REWARDS_MAX_MS = 15000; // длиннее телефон не играет
 const REWARDS_COLORS = [['#3B82F6', 'Синий'], ['#E24D8B', 'Розовый'], ['#D28E05', 'Жёлтый'], ['#00A888', 'Зелёный'], ['#8B6CF0', 'Фиолетовый'], ['#E76624', 'Оранжевый']];
 const REWARDS_NEW = { title: '', cost: 3000, cooldownSec: 0, prompt: '', color: REWARDS_COLORS[0][0] };
+// Свои награды на той странице — после испытаний, усилений и стандартных: сразу их не видно, а ссылкой туда не попасть.
+const REWARDS_BIN = 'На Twitch пролистайте вниз до «Пользовательских наград» и нажмите корзину';
 const REWARDS_HIDDEN_KEY = 'rewardsMovedSeen'; // законченные переносы, про которые человек нажал «Понятно»
 
 let rewardsView = null;   // ответ GET /api/rewards
@@ -209,7 +211,7 @@ function rewardsEdit(r) {
     rewardsEditing = { id: null, refresh() {}, drop() {} };
     box.replaceChildren(
       memesNode('h3', { className: 'meme-head', textContent: `Все ${rewardsView.max} мест заняты` }),
-      memesNode('div', { className: 'meme-text', textContent: 'Больше Twitch не разрешает. Удалите там ненужную награду, и можно будет создать новую.' }),
+      memesNode('div', { className: 'meme-text', textContent: `Больше Twitch не разрешает. ${REWARDS_BIN} справа от ненужной, и можно будет создать новую.` }),
       memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink('Удалить на Twitch ↗', 'btn primary'), memesButton('Закрыть', () => rewardsClose(), 'btn-ghost')]),
     );
     box.showModal();
@@ -494,7 +496,7 @@ function rewardsDrawMove() {
   memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsPhone().channel, hasImage: done.some((t) => t.hasImage) } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
     hasImage && memesNode('div', { className: 'meme-text' }, ['Осталась иконка: скачайте её здесь и поставьте ', rewardsSiteLink('на сайте Twitch', ''), '. Сами мы её поставить не можем.']),
   ] : waiting ? [
-    memesNode('div', { className: 'meme-text', textContent: one ? 'Удалите её на Twitch, и здесь сразу появится такая же с тем же мемом.' : 'Удалите их на Twitch, и здесь сразу появятся такие же с теми же мемами.' }),
+    memesNode('div', { className: 'meme-text', textContent: `${REWARDS_BIN} ${one ? 'справа от неё. Здесь сразу появится такая же с тем же мемом.' : 'справа от каждой. Здесь сразу появятся такие же с теми же мемами.'}` }),
     memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink(one ? 'Удалить на Twitch ↗' : `Удалить на Twitch ↗ — осталось ${waiting}`, 'btn primary btn-lg')]),
     memesNode('span', { className: 'meme-note', textContent: 'Если за неё надо вернуть кому-то баллы, верните до удаления.'.replace('неё', one ? 'неё' : 'них') }),
   ] : []));
