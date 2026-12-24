@@ -79,7 +79,6 @@ import n7.bondcast.ui.components.StepsOverlaySection
 import n7.bondcast.ui.components.StickerBadge
 import n7.bondcast.ui.components.ViewersPanel
 import n7.bondcast.ui.components.diagonalStripesBackground
-import n7.bondcast.ui.components.rememberVoteDraft
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -114,7 +113,6 @@ public fun StreamScreen(
     memes: MemesPart? = null,
     voting: VotingPart? = null,
 ) {
-    val voteDraft = rememberVoteDraft()
     val panels = rememberPanels()
     val tuning = rememberCameraTuning()
     val phase by controller.phase.collectAsState()
@@ -228,7 +226,7 @@ public fun StreamScreen(
         PanelSlot(panels, Panel.OVERLAYS) {
             val open = page
             if (open == OverlaysPage.VOTE && voting != null) {
-                VotePageHost(voting, voteDraft, onTwitchLogin, onBack = { page = null }, onClose = panels::close)
+                VotePageHost(voting, onTwitchLogin, onBack = { page = null }, onClose = panels::close)
                 return@PanelSlot
             }
             if (open != null && memes != null) {

@@ -12,7 +12,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 function page() {
   const env = { sent: [], fields: { votesTitle: { value: '' }, votesMinutes: { value: '30' } } };
   const ctx = vm.createContext({
-    console, memesEl: (id) => env.fields[id], memesAsk: async () => ({ access: 'ready', now: Date.now(), vote: null, why: null }),
+    console, performance, memesEl: (id) => env.fields[id], memesAsk: async () => ({ access: 'ready', now: Date.now(), vote: null, why: null }),
     memesSendJson: async (url, body) => { env.sent.push([url, body]); if (env.fail) throw new Error(env.fail); return { ok: true }; },
   });
   vm.runInContext(src.slice(0, src.indexOf('\n{\n')), ctx);
@@ -39,6 +39,22 @@ test('вопрос уходит на сервер, форма очищается
   await Promise.all([p.run('votesStart()'), p.run('votesStart()')]);
   assert.deepEqual([p.run('wasReset'), p.sent.length], [true, 2]);
   assert.deepEqual(plain(p.sent[1]), ['/api/votes/open', { title: 'Кто выиграет?', options: ['Лена', 'Дима'], seconds: 1800 }]);
+});
+
+test('двойной клик по ответу баллы не раздаёт', async () => {
+  const p = page();
+  p.run("votesPicked = { vote: 'v', option: 'o', at: performance.now() }; votesGive('v', 'o')");
+  assert.equal(p.sent.length, 0);
+  p.run("votesPicked.at -= 1000; votesGive('v', 'o')");
+  assert.deepEqual(plain(p.sent), [['/api/votes/finish', { id: 'v', winner: 'o' }]]);
+});
+
+test('пропавший ответ панели не убирает голосование с экрана', async () => {
+  const p = page();
+  await p.run('votesFetch()');
+  p.run("memesAsk = async () => { throw new Error('нет') }");
+  await p.run('votesFetch()');
+  assert.deepEqual([p.run('votesView.access'), p.run('votesMisses')], ['ready', 1]);
 });
 
 test('пустой вопрос и одинаковые ответы на сервер не уходят', async () => {

@@ -167,8 +167,9 @@ private fun Field(
 ) {
     val touches = remember { MutableInteractionSource() }
     val isFocused by touches.collectIsFocusedAsState()
-    var selection by remember { mutableStateOf(TextRange(value.length)) }
-    LaunchedEffect(isFocused) { if (isFocused && isTemplate) selection = TextRange(0, value.length) }
+    // целиком, а не только выделение: иначе клавиатура теряет недописанное слово
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    LaunchedEffect(isFocused) { if (isFocused && isTemplate) field = TextFieldValue(value, TextRange(0, value.length)) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -177,9 +178,9 @@ private fun Field(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicTextField(
-            value = TextFieldValue(value, selection),
+            value = if (field.text == value) field else field.copy(text = value),
             onValueChange = {
-                selection = it.selection
+                field = it
                 if (it.text != value) onValue(it.text)
             },
             singleLine = true,
@@ -269,7 +270,13 @@ internal fun VoteWinner(vote: TwitchVote, isBusy: Boolean, onFinish: (optionId: 
             Note(stringResource(Res.string.vote_wait))
             return
         }
-        StreetOutlineButton(stringResource(Res.string.vote_give), Modifier.fillMaxWidth(), strong = true) { onFinish(picked.id) }
+        // кнопка встаёт туда, где только что был ответ: двойное касание не должно раздать баллы
+        var isArmed by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(ARM_MS)
+            isArmed = true
+        }
+        StreetOutlineButton(stringResource(Res.string.vote_give), Modifier.fillMaxWidth(), strong = true) { if (isArmed) onFinish(picked.id) }
         StreetOutlineButton(stringResource(Res.string.vote_other), Modifier.fillMaxWidth()) { pickedId = null }
     }
 }
@@ -318,3 +325,4 @@ private val fieldText = TextStyle(color = DiscordColors.textPrimary, fontSize = 
 private val questionText = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
 private val BarColor = Color(0xFF1F4F9C)
 private const val SHORT = 12
+private const val ARM_MS = 700L

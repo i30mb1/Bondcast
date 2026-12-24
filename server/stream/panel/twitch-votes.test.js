@@ -68,6 +68,16 @@ test('победителя успели выбрать на телефоне —
   assert.equal((await s.view(1000)).vote.winner, 'o1');
 });
 
+test('панель перезапустили: кнопка работает с первого нажатия', async () => {
+  const s = await stand();
+  await s.votes.open(FORM);
+  const fresh = createVotes({ login: s.login, fetch: s.tw.fetch, log: () => {} });
+  await fresh.finish({ id: 'v1', winner: 'o0' });
+  assert.equal(s.tw.votes[0].status, 'RESOLVED');
+  s.tw.isDown = true;
+  await assert.rejects(createVotes({ login: s.login, fetch: s.tw.fetch, log: () => {} }).cancel({ id: 'v1' }), /не отвечает/);
+});
+
 test('два нажатия разом — одно голосование', async () => {
   const s = await stand();
   const [one, two] = await Promise.allSettled([s.votes.open(FORM), s.votes.open({ ...FORM, title: 'Другое?' })]);
@@ -112,5 +122,5 @@ test('вошли другим — чужое голосование не пок�
   const s = await stand();
   await s.votes.open(FORM);
   s.login.logout();
-  assert.deepEqual(await s.view(), { access: 'out', now: (await s.view(0)).now, vote: null, why: null });
+  assert.deepEqual(await s.view(), { access: 'out', vote: null, why: null });
 });

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import n7.bondcast.ui.components.VoteForm
 import n7.bondcast.ui.components.VoteRunning
 import n7.bondcast.ui.components.VoteWinner
 import n7.bondcast.ui.components.percents
+import n7.bondcast.ui.components.rememberVoteDraft
 import n7.bondcast.ui.components.text
 import n7.bondcast.ui.components.timeLeft
 import n7.bondcast.ui.street.ChipShape
@@ -48,10 +50,12 @@ import n7.bondcast.ui.street.streetClickable
 import org.jetbrains.compose.resources.stringResource
 
 /** Голосование за баллы на экране эфира. @param code код, который сейчас надо подтвердить на сайте Twitch. @param loginFailed последний вход не удался. */
-public class VotingPart(
+public class VotingPart internal constructor(
     internal val voting: TwitchVoting,
     internal val code: String?,
     internal val loginFailed: Boolean,
+    /** Живёт здесь, а не в экране эфира: тот уходит, пока открыты настройки. */
+    internal val draft: VoteDraft,
 )
 
 /** Голосование могли начать и закончить на сайте, пока приложение было свёрнуто: вернулись — спрашиваем заново. */
@@ -63,7 +67,8 @@ public fun rememberVotingPart(voting: TwitchVoting, auth: TwitchAuthState): Voti
     }
     val code = auth.pendingCode?.userCode
     val failed = auth.isLoginFailed
-    return remember(voting, code, failed) { VotingPart(voting, code, failed) }
+    val draft = rememberVoteDraft()
+    return remember(voting, code, failed, draft) { VotingPart(voting, code, failed, draft) }
 }
 
 /** Под наклейкой: как идёт голосование, а потом — вопрос «Кто победил?», который не уходит без ответа. */
@@ -122,23 +127,30 @@ internal fun VoteRow(part: VotingPart, onOpen: () -> Unit) {
 
 /** Страница голосования: вопрос, ход, победитель. Начали или закончили здесь — окно уходит, остальное скажет плашка. */
 @Composable
-internal fun VotePageHost(part: VotingPart, draft: VoteDraft, onLogin: () -> Unit, onBack: () -> Unit, onClose: () -> Unit) {
+internal fun VotePageHost(part: VotingPart, onLogin: () -> Unit, onBack: () -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onBack)
     val voting = part.voting
+    val draft = part.draft
     val state by voting.state.collectAsState()
     val vote = state.vote?.takeIf { it.isLive }
-    var hasStarted by remember { mutableStateOf(false) }
+    // чем началось: пока Twitch думал, могло появиться чужое голосование — своего вопроса из-за него не стираем
+    var started by remember { mutableStateOf<String?>(null) }
     var hasSeen by remember { mutableStateOf(false) }
     LaunchedEffect(vote != null) {
         when {
             vote == null -> if (hasSeen) onClose()
-            hasStarted -> {
+            vote.title == started -> {
                 draft.clear()
                 onClose()
             }
 
             else -> hasSeen = true
         }
+    }
+    DisposableEffect(voting) { onDispose { voting.forgetTrouble() } }
+    // тот же человек вошёл ещё раз: просьба войти больше ни к чему
+    LaunchedEffect(part.code) {
+        if (part.code == null && voting.state.value.trouble == VoteTrouble.LOGIN) voting.forgetTrouble()
     }
     val title = if (vote?.status == VoteStatus.LOCKED) Res.string.vote_who_won else Res.string.vote_page
     StreetPanelScaffold(stringResource(title), onClose, onBack = onBack) {
@@ -150,8 +162,9 @@ internal fun VotePageHost(part: VotingPart, draft: VoteDraft, onLogin: () -> Uni
         when {
             vote == null -> if (access == TwitchAccess.READY) {
                 VoteForm(draft, state.isBusy) {
-                    hasStarted = true
-                    voting.open(draft.title.trim(), draft.filled, draft.minutes * 60)
+                    val title = draft.title.trim()
+                    started = title
+                    voting.open(title, draft.filled, draft.minutes * 60)
                 }
             }
 

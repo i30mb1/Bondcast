@@ -5,19 +5,20 @@ const VOTES_POLL_MS = 3000;
 const VOTES_MAX_OPTION = 25;
 const VOTES_MIN = 2;
 const VOTES_MAX = 10;
+const VOTES_ARM_MS = 700; // кнопка встаёт туда, где был ответ: двойной клик не должен раздать баллы
 const VOTES_USUAL = ['Да', 'Нет']; // подходят к большинству вопросов
 
 let votesView = null;
-let votesSkew = 0;      // насколько часы компьютера с панелью впереди этого браузера
+let votesMisses = 0;    // столько опросов подряд без ответа; прежнее оставляем на экране
 let votesPolledAt = 0;
 let votesPolling = false;
 let votesChanges = 0;   // ответ, спрошенный до нажатия, уже не нужен
-let votesPicked = null; // { vote, option } — победитель, которого ещё не подтвердили
+let votesPicked = null; // { vote, option, at } — победитель, которого ещё не подтвердили
 let votesBusy = false;
 let votesError = '';
 
 const votesTime = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-const votesLeft = (vote) => votesTime(vote.endsAt - Date.now() - votesSkew);
+const votesLeft = (vote) => votesTime(vote.endsAt - Date.now());
 const votesIsLive = (vote) => Boolean(vote) && ['ACTIVE', 'LOCKED'].includes(vote.status);
 function votesPercents(options) {
   const all = options.reduce((sum, o) => sum + o.points, 0);
@@ -54,6 +55,10 @@ function votesBar({ title }, percent) {
   return memesNode('div', { className: 'vote-bar' }, [fill, memesNode('b', { textContent: title }), memesNode('b', { textContent: `${percent}%` })]);
 }
 
+function votesGive(id, winner) {
+  if (votesPicked && performance.now() - votesPicked.at >= VOTES_ARM_MS) votesSend('finish', { id, winner });
+}
+
 function votesCard({ vote, picked, busy }) {
   const lock = (button) => { button.setAttribute('aria-disabled', String(busy)); return button; };
   const button = (text, run, className, act) => lock(memesButton(text, () => { if (!votesBusy) run(); }, className, { 'data-act': act }));
@@ -77,14 +82,14 @@ function votesCard({ vote, picked, busy }) {
     return memesNode('div', { className: 'stack' }, [
       memesNode('div', {}, [memesNode('h3', { className: 'meme-head', textContent: `Отдать баллы тем, кто выбрал «${winner.title}»?` }), memesNode('div', { className: 'meme-text', textContent: 'Потом не отменить' })]),
       memesNode('div', { className: 'meme-actions' }, [
-        button('Отдать баллы', () => votesSend('finish', { id: vote.id, winner: winner.id }), 'primary', 'give'),
+        button('Отдать баллы', () => votesGive(vote.id, winner.id), 'primary', 'give'),
         button('Другой ответ', () => { votesPicked = null; votesDraw(); }, '', 'other'),
       ]),
     ]);
   }
   return memesNode('div', { className: 'stack' }, [
     memesNode('div', {}, [memesNode('div', { className: 'meme-text', textContent: vote.title }), memesNode('h3', { className: 'meme-head', textContent: 'Кто победил?' })]),
-    memesNode('div', { className: 'vote-winners' }, vote.options.map((o) => button(o.title, () => { votesPicked = { vote: vote.id, option: o.id }; votesDraw(); }, 'primary btn-lg', `win-${o.id}`))),
+    memesNode('div', { className: 'vote-winners' }, vote.options.map((o) => button(o.title, () => { votesPicked = { vote: vote.id, option: o.id, at: performance.now() }; votesDraw(); }, 'primary btn-lg', `win-${o.id}`))),
     memesNode('div', { className: 'meme-actions' }, [cancel]),
   ]);
 }
@@ -157,7 +162,7 @@ function votesDraw() {
   memesEl('votesStart').textContent = votesBusy ? 'Ждём Twitch…' : 'Начать';
   // «Войдите в Twitch» для вошедших впервые уже сказано под шапкой раздела
   memesEl('votesAgain').hidden = access !== 'again';
-  const error = votesError || (access === 'ready' && why) || (!votesView && votesPolledAt && !votesPolling ? MEMES_SILENT : '');
+  const error = votesError || (access === 'ready' && why) || (votesMisses > (votesView ? 1 : 0) ? MEMES_SILENT : '');
   memesEl('votesError').textContent = error || '';
   memesEl('votesError').hidden = !error;
   memesEl('votesCard').hidden = !error && !vote && access !== 'ready' && access !== 'again';
@@ -168,14 +173,18 @@ async function votesFetch() {
   const asked = votesChanges;
   const view = await memesAsk('/api/votes').catch(() => null);
   if (asked !== votesChanges) return;
-  votesView = view;
-  if (view) votesSkew = view.now - Date.now();
+  votesMisses = view ? 0 : votesMisses + 1;
+  if (view) votesView = view;
 }
+
+const votesMoment = () => { const vote = votesView && votesView.vote; return vote ? `${vote.id} ${vote.status}` : ''; };
 
 async function votesPoll() {
   if (!memesOpen() || votesPolling || votesBusy || Date.now() - votesPolledAt < VOTES_POLL_MS) return;
   votesPolling = true;
+  const before = votesMoment();
   await votesFetch();
+  if (before !== votesMoment() && !votesBusy) votesError = ''; // это было про другое
   votesPolling = false;
   votesDraw();
 }
@@ -183,6 +192,9 @@ async function votesPoll() {
 {
   votesReset();
   memesEl('votesForm').addEventListener('submit', (e) => { e.preventDefault(); votesStart(); });
+  memesEl('votesForm').addEventListener('input', () => { if (votesError) { votesError = ''; votesDraw(); } });
+  // зажатый Enter прошёл бы от приёма до раздачи баллов сам
+  memesEl('votesLive').addEventListener('keydown', (e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });
   memesEl('votesAdd').onclick = () => { votesAddOption(); votesInputs().at(-1).focus(); };
   memesEl('votesLogin').onclick = () => rewardsTwitch('login');
   memesEl('votesMinutes').oninput = votesMinutesShow;

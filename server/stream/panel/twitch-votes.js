@@ -99,9 +99,9 @@ function createVotes({ login, fetch, log, now = Date.now }) {
   async function view() {
     sameOwner();
     const canVote = login.can(SCOPE);
-    if (canVote && !isBusy && now() - askedAt >= FRESH_MS) await reload();
+    if (canVote && !isBusy && Math.abs(now() - askedAt) >= FRESH_MS) await reload();
     const isShown = isLive() || now() - endedAt < RESULT_MS;
-    return { access: canVote ? 'ready' : login.channel() ? 'again' : 'out', now: now(), vote: canVote && isShown ? vote : null, why: trouble && WORDS[trouble] };
+    return { access: canVote ? 'ready' : login.channel() ? 'again' : 'out', vote: canVote && isShown ? vote : null, why: trouble && WORDS[trouble] };
   }
 
   // done(fresh) — дошла ли просьба, если Twitch не ответил или отказал.
@@ -136,8 +136,11 @@ function createVotes({ login, fetch, log, now = Date.now }) {
     return send('начать', 'POST', { title, outcomes: options.map((o) => ({ title: o })), prediction_window: seconds }, () => isLive() && vote.title === title);
   }
 
-  function end(status, id, winner) {
-    if (!isLive() || vote.id !== id) throw problem(WORDS.gone, 422);
+  async function end(status, id, winner) {
+    sameOwner();
+    // панель только что запустили: о голосовании знает пока только Twitch
+    if ((!isLive() || vote.id !== id) && login.can(SCOPE)) await reload();
+    if (!isLive() || vote.id !== id) throw problem(WORDS[trouble || 'gone'], 422);
     if (winner !== undefined && !vote.options.some((o) => o.id === winner)) throw problem(WORDS.bad);
     return send({ LOCKED: 'закончить приём', RESOLVED: 'отдать баллы', CANCELED: 'вернуть всем' }[status], 'PATCH', { id, status, ...(winner ? { winning_outcome_id: winner } : {}) },
       () => Boolean(vote) && (vote.id !== id || !isLive() || vote.status === status));
