@@ -86,7 +86,7 @@ public class ObsController(
     private val _notice = MutableStateFlow<ObsNotice?>(null)
     val notice: StateFlow<ObsNotice?> = _notice.asStateFlow()
 
-    private var sessionJob: Job? = null
+    private var windowJob: Job? = null
 
     @Volatile
     private var client: ObsClient? = null
@@ -94,15 +94,12 @@ public class ObsController(
     @Volatile
     private var serverSession: ObsServerSession? = null
 
-    /** Панель открыта — соединяемся, закрыта — отпускаем OBS. Идемпотентно. */
+    private val window = ObsWindow(session = { runSession() }, orders = { serverSession?.orders })
+
+    /** Панель открыта — соединяемся, закрыта — доделываем нажатое и отпускаем OBS. Идемпотентно. */
     fun setPanelVisible(visible: Boolean) {
-        if (visible) {
-            if (sessionJob?.isActive == true) return
-            sessionJob = scope.launch { runSession() }
-        } else {
-            sessionJob?.cancel()
-            sessionJob = null
-        }
+        window.show(visible)
+        if (visible && windowJob == null) windowJob = scope.launch { window.run() }
     }
 
     fun selectScene(name: String) {

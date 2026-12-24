@@ -54,7 +54,8 @@ function createObsRemote({ obsCall, link, logger, limitMs = LOOK_MS, doneMs = DO
     const until = Date.now() + doneMs;
     for (;;) {
       if ((await obsCall(question)).outputActive === action.to) return true;
-      if (Date.now() >= until) return false;
+      // С задержкой эфира в OBS «Стоп» принят, но идёт, пока зрители не досмотрят хвост: это не отказ.
+      if (Date.now() >= until) return !action.to;
       await new Promise((resolve) => { setTimeout(resolve, checkMs); });
     }
   }
