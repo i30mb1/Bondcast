@@ -209,6 +209,29 @@ test('во весь кадр: помнит награда, а не файл; з�
   assert.equal((await s.post('full', { reward: 'нет', full: true })).status, 404);
 });
 
+test('читать вслух: файл не нужен, с мемом — после него, помнит награда', async (t) => {
+  const s = await stand(t);
+  const told = () => s.memes.forPhone({ rewards: null, have: 0 });
+  const before = told();
+  assert.deepEqual(before.memes, []);
+  await s.post('speak', { reward: 'r1', speak: true });
+  assert.deepEqual(told().memes, [{ reward: 'r1', title: 'Вжух', durationMs: 0, gainDb: 0, sound: null, frames: null, speak: true }]);
+  assert.notEqual(told().version, before.version);
+  assert.deepEqual([s.memes.bound(), s.memes.view().rewards[0].speak, s.memes.view().rewards[0].meme], [['r1'], true, null]);
+  await s.send('Вжух.mp3', mp3());
+  await settled(s.memes);
+  assert.deepEqual(told().memes.map((m) => [m.durationMs, m.sound.size, m.speak]), [[2300, 8, true]]);
+  assert.deepEqual(s.memes.bound(), ['r1']);
+  // Переживает перезапуск и переезд на новую награду.
+  assert.deepEqual(open(s.dir).view().rewards.map((r) => r.speak), [true, false]);
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(s.memes.view().rewards.map((r) => r.speak), [false, true]);
+  await s.post('speak', { reward: 'r2', speak: false });
+  assert.equal('speak' in told().memes[0], false);
+  for (const speak of ['да', 1, null, undefined]) assert.equal((await s.post('speak', { reward: 'r1', speak })).status, 400);
+  assert.equal((await s.post('speak', { reward: 'нет', speak: true })).status, 404);
+});
+
 test('заменить и выбрать файл — по кнопке, имя не важно', async (t) => {
   const s = await stand(t);
   const { id } = await s.send('Вжух.gif', gif('1'));

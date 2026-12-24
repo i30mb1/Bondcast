@@ -52,6 +52,12 @@ test('список приходит с подписью, панели — тол
   assert.equal((await s.list({ nonce: own })).status, 409);
 });
 
+test('награда без файла, которая читает вслух, доходит до телефона как есть', async (t) => {
+  const list = { ...LIST, memes: [{ reward: 'r-1', title: 'Озвучить текст', durationMs: 0, gainDb: 0, sound: null, frames: null, speak: true }] };
+  const s = await setup(t, { list });
+  assert.deepEqual((await s.list({})).data, list);
+});
+
 test('непонятное до панели не доходит', async (t) => {
   const s = await setup(t);
   const many = Array.from({ length: 201 }, (_, i) => ({ ...REWARD, id: `r${i}` }));

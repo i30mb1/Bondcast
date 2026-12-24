@@ -76,7 +76,9 @@ function createTransfers({ dir, files, log, now, times, phones, memes, fetchImag
       finish(t, null);
       return;
     }
-    const body = t.phase === 'creating' ? { do: 'create', ...t.fields, enabled: false } : { do: 'update', reward: t.newId, enabled: true };
+    // читать вслух без текста нечего, а у старой его могли и не просить
+    const input = t.fields.input || t.from.some(memes.isSpoken);
+    const body = t.phase === 'creating' ? { do: 'create', ...t.fields, input, enabled: false } : { do: 'update', reward: t.newId, enabled: true };
     change(t.id, { command: { id: crypto.randomBytes(16).toString('hex'), body } });
   }
 

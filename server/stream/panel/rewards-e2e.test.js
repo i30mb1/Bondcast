@@ -314,6 +314,25 @@ test('перенос: настройки, картинка и мем перее�
   assert.equal((await s.transfer('r1')).hasImage, true);
 });
 
+test('награда, которая читает вслух: текст у зрителя просим и у своей, и у перенесённой', async (t) => {
+  const s = await stand(t);
+  const tw = fakeTwitch([reward('r1', 'Озвучить текст')]);
+  s.phone(tw);
+  await s.online();
+  await s.post('create', { title: 'Своя', cost: 100, input: true });
+  assert.equal(tw.rewards.at(-1).input, true);
+  await s.post('update', { id: 'new-1', input: false });
+  await s.post('update', { id: 'new-1', input: true });
+  assert.equal(tw.rewards.at(-1).input, true);
+
+  s.memes.speak('r1', true);
+  await s.post('transfer', { ids: ['r1'] });
+  tw.rewards = tw.rewards.filter((r) => r.id !== 'r1');
+  await until(async () => (await s.transfer('r1')).step === 'done');
+  const made = tw.rewards.at(-1);
+  assert.deepEqual([made.title, made.input, made.enabled, s.memes.isSpoken(made.id), s.memes.bound()], ['Озвучить текст', true, true, true, [made.id]]);
+});
+
 test('панель падает снова и снова посреди переноса — награда всё равно одна', async (t) => {
   const s = await stand(t);
   const tw = fakeTwitch([reward('r1', 'Вжух'), reward('r2', 'Бум')]);

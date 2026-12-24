@@ -46,6 +46,16 @@ test('награды с мемом и без мема — в разных гру
   assert.deepEqual(ids(sort(null, memes)), { on: ['4', '2'], off: [] });
 });
 
+test('награда, которая читает вслух, — среди играющих и без файла', () => {
+  const p = page();
+  const told = [{ id: '1', title: 'Озвучить текст', managed: false, input: true }, { id: '2', title: 'Роспись', managed: false }];
+  const { on, off } = plain(p.run('rewardsSort')(told, [{ id: '1', title: 'Озвучить текст', meme: null, speak: true }, { id: '2', title: 'Роспись', meme: null, speak: false }]));
+  assert.deepEqual([on.map((r) => [r.id, r.speak, r.input]), off.map((r) => r.id)], [[['1', true, true]], ['2']]);
+  const said = p.run('rewardsPlaysText');
+  assert.equal(said({ meme: null, speak: true }), 'Читает сообщение вслух');
+  assert.equal(said({ meme: { hasSound: true, files: [file('audio')] }, speak: true }), 'Картинки нет, есть звук. Читает сообщение вслух');
+});
+
 test('файл на награду: на свободное место — к ней, на занятое — вместо прежнего', async () => {
   const p = page();
   p.answers['/api/memes'] = {};
