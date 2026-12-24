@@ -20,7 +20,7 @@ public object TwitchConfig {
     public const val SCOPE_STREAM_KEY: String = "channel:read:stream_key"
 
     /** Скоуп наград и заказов за баллы канала — для мемов. */
-    public const val SCOPE_REDEMPTIONS: String = "channel:read:redemptions"
+    public const val SCOPE_REDEMPTIONS: String = "channel:manage:redemptions"
 
     public val isConfigured: Boolean get() = CLIENT_ID.isNotBlank()
 }

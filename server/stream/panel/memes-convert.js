@@ -217,10 +217,17 @@ function createConverter({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', run = null, l
 
   // { sound: { data, ms } | null, frames: { data, ms } | null, cut }
   async function convert(source, kind) {
-    const file = path.resolve(source); // ffmpeg запускаем в другой папке
+    let file = path.resolve(source); // ffmpeg запускаем в другой папке
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'bondcast-meme-'));
     try {
-      if (isRoot) await fs.chown(cwd, user.uid, user.gid);
+      if (isRoot) {
+        await fs.chown(cwd, user.uid, user.gid);
+        // Папка с данными на Linux бывает закрыта для всех, кроме хозяина: ffmpeg из неё не прочитал бы.
+        const copy = path.join(cwd, 'source');
+        await fs.copyFile(file, copy);
+        await fs.chown(copy, user.uid, user.gid);
+        file = copy;
+      }
       const info = await probe(file, kind, cwd);
       if (!info.video && !info.sound) throw fail('В файле нет ни звука, ни картинки');
       const frames = info.video ? await makeFrames(file, kind, cwd, info) : null;

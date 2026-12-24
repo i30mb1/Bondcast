@@ -133,7 +133,7 @@ test('непригодное — понятными словами, времен
   fs.writeFileSync(broken, fs.readFileSync(make('ok.mp4', [...picture('64x64', 10, 1), '-pix_fmt', 'yuv420p'])).subarray(0, 900));
   await assert.rejects(run(broken), { said: /не читается/ });
   await assert.rejects(run(make('silent.wav', ['-f', 'lavfi', '-i', 'anullsrc', '-t', '1'])), { said: 'В файле тишина' });
-  await assert.rejects(createConverter({ ffmpeg, ffprobe: path.join(dir, 'нет') })(broken, 'mp4'), { said: /нет ffmpeg/, again: true });
+  await assert.rejects(createConverter({ ffmpeg, ffprobe: 'нет-такой-программы' })(broken, 'mp4'), { said: /нет ffmpeg/, again: true });
   await assert.rejects(createConverter({ ffmpeg, ffprobe, limitMs: 1 })(broken, 'mp4'), { said: /слишком тяжёлый/ });
   assert.equal(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('bondcast-meme-')).length, before);
 });
