@@ -172,6 +172,7 @@ internal class RewardDeskImpl(
 
     private fun heard(told: Told, reply: PanelReply.Ready) {
         journal.bind(reply.bound)
+        reply.speak?.let(memes::speak)
         if (reply.library != null && reply.library != library) {
             // первую приложение забирает само, когда его открывают. Не вышло — например, iPhone ещё спрашивал про домашнюю
             // сеть — значит пора теперь: панель ответила

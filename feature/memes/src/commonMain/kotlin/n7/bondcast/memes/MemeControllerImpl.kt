@@ -39,6 +39,9 @@ internal class MemeControllerImpl(
     private var known = StreamSettings()
     private var rewards: List<RewardInfo>? = null
     private var air = AirState.OFF
+
+    /** Кого читать вслух, по последним словам панели; null — она об этом ещё не говорила, верим списку мемов. */
+    private var spoken: Set<String>? = null
     private val memes = library { rewards }
     private val line = queue({ known.memesVolume }, ::tell)
 
@@ -62,7 +65,7 @@ internal class MemeControllerImpl(
     }
 
     override fun order(order: RewardOrder) = act {
-        val meme = find(order.rewardId)
+        val meme = find(order.rewardId, order.rewardTitle)
         val message = if (meme?.speak == true) messages.of(order.userName, order.text) else null
         if (known.memesEnabled) line.order(order, meme, message) else tell(order, MemeFate.STOPPED)
     }
@@ -83,6 +86,8 @@ internal class MemeControllerImpl(
     }
 
     override fun refresh(allowMetered: Boolean) = act { update(allowMetered) }
+
+    override fun speak(rewardIds: Set<String>) = act { spoken = rewardIds }
 
     override fun tryOut(rewardId: String) {
         scope.launch {
@@ -118,7 +123,15 @@ internal class MemeControllerImpl(
 
     private fun warmUp() = player.keepReady(known.memesEnabled && air != AirState.OFF && memes.content.value.memes.isNotEmpty())
 
-    private fun find(rewardId: String): Meme? = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+    private fun find(rewardId: String, title: String = ""): Meme? {
+        val meme = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+        val isAloud = rewardId in (spoken ?: return meme)
+        return when {
+            meme == null -> if (isAloud) Meme(rewardId, title, durationMs = 0, gainDb = 0f, sound = null, frames = null, speak = true) else null
+            meme.isOnlySpeech && !isAloud -> null
+            else -> meme.copy(speak = isAloud)
+        }
+    }
 
     private fun tell(order: RewardOrder, fate: MemeFate) {
         fates.tryEmit(MemeOutcome(order.id, order.rewardId, fate))

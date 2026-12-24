@@ -23,6 +23,7 @@ internal interface PreparedMeme {
 
     val timings: MemeTimings
 
+    /** Можно и дважды. */
     fun close()
 }
 

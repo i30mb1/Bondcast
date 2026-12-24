@@ -184,6 +184,10 @@ internal class FakeMemes : MemeController {
         airs += state
     }
     override fun rewards(all: List<RewardInfo>?) = Unit
+    var spoken: Set<String>? = null
+    override fun speak(rewardIds: Set<String>) {
+        spoken = rewardIds
+    }
     var refreshes = 0
     override fun refresh(allowMetered: Boolean) {
         refreshes++
@@ -199,6 +203,7 @@ internal class FakePanel : PanelTalk {
     var isDown = false
     var bound = setOf("ours", "alien")
     var library: String? = "1"
+    var speak: Set<String>? = null
     val told = ArrayList<Told>()
     val results = ArrayList<JsonObject>()
     val played = LinkedHashMap<String, String>()
@@ -217,7 +222,7 @@ internal class FakePanel : PanelTalk {
         if (commands.value.isEmpty()) {
             repeat(250) { if (commands.value.isEmpty()) delay(100) }
         }
-        return PanelReply.Ready(commands.value, bound, played.filterValues { it != told.device }.keys.toSet(), library)
+        return PanelReply.Ready(commands.value, bound, played.filterValues { it != told.device }.keys.toSet(), library, speak)
     }
 }
 

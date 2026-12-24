@@ -37,6 +37,7 @@ class MemeQueueTest {
         override fun prepare(meme: Meme): PreparedMeme {
             open++
             return object : PreparedMeme {
+                private var isClosed = false
                 override val timings get() = heard
                 override suspend fun play(volume: Float) {
                     log += "${meme.reward}@${test.currentTime}"
@@ -49,7 +50,8 @@ class MemeQueueTest {
                 }
 
                 override fun close() {
-                    open--
+                    if (!isClosed) open--
+                    isClosed = true
                 }
             }
         }
@@ -477,6 +479,68 @@ class MemeQueueTest {
         order("b", id = "b", meme = onlySpeech("b"), message = message("немой").also { it.fails = true })
         after(5_000)
         assertEquals("b FAILED", fates.last())
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `связь оборвалась посреди мема — сообщение дождалось её и мем второй раз не играет`() = queueTest {
+        val message = message("v")
+        order("a", 5_000, id = "a", message = message)
+        order("b", id = "b")
+        after(3_000)
+        queue.air(AirState.WAITING)
+        after(20_000)
+        assertEquals(listOf("a@0"), log)
+        assertNull(state.playing)
+        assertEquals(2, state.waiting)
+        assertFalse(message.isClosed)
+        assertEquals(false, "a PLAYED" in fates)
+        queue.air(AirState.LIVE)
+        after(10_000)
+        assertEquals(listOf("a@0", "v@23000 перезвон карточка", "b@25300"), log)
+        assertEquals("a PLAYED", fates.last { it.startsWith("a") })
+        assertTrue(message.isClosed)
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `связь к сообщению не вернулась — заказ не показан а снять его ещё можно`() = queueTest {
+        val messages = List(2) { message("v$it") }
+        order("a", id = "a", message = messages[0])
+        after(500)
+        queue.air(AirState.WAITING)
+        after(60_600)
+        assertEquals("a NO_AIR", fates.last())
+        assertEquals(0 to 1, state.waiting to state.dropped)
+        queue.air(AirState.LIVE)
+        order("b", id = "b", message = messages[1])
+        after(500)
+        queue.air(AirState.WAITING)
+        after(1_000)
+        assertEquals(true, queue.withdraw("b"))
+        queue.air(AirState.LIVE)
+        after(5_000)
+        assertEquals(listOf("a", "b"), log.map { it.substringBefore("@") })
+        assertTrue(messages.all { it.isClosed })
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `кадры мема не распаковываются пока читают сообщение`() = queueTest {
+        order("a", message = message("v", 15_000))
+        after(500)
+        assertEquals(1, player.open)
+        after(1_000)
+        assertEquals(listOf("a@0", "v@1000 карточка"), log)
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `камеры нет — немой мем не держит сообщение`() = queueTest(AirState.NO_PICTURE) {
+        order("немой", 10_000, meme = meme("немой", 10_000, sound = null, frames = MemeFile("b".repeat(64), 1)), message = message("v"))
+        order("a", message = message("va"))
+        after(10_000)
+        assertEquals(listOf("v@0 перезвон", "a@2300", "va@3300"), log)
         assertEquals(0, player.open)
     }
 

@@ -35,8 +35,15 @@ internal sealed interface PanelReply {
     /**
      * @param bound награды с мемом. @param played заказы, сыгранные другими телефонами.
      * @param library какая библиотека мемов готова; null — ещё готовится.
+     * @param speak у каких наград читать сообщение вслух; null — панель этого ещё не умеет.
      */
-    data class Ready(val commands: List<JsonObject>, val bound: Set<String>, val played: Set<String>, val library: String? = null) : PanelReply
+    data class Ready(
+        val commands: List<JsonObject>,
+        val bound: Set<String>,
+        val played: Set<String>,
+        val library: String? = null,
+        val speak: Set<String>? = null,
+    ) : PanelReply
     data class Trouble(val cause: String) : PanelReply
 }
 
@@ -158,6 +165,7 @@ internal object PanelJson {
                 bound = json.strings("bound"),
                 played = json.strings("played"),
                 library = json.text("library"),
+                speak = if ("speak" in json) json.strings("speak") else null,
             )
             "panel" -> PanelReply.Trouble("за сервером молчит")
             else -> PanelReply.Trouble("состояние $state")

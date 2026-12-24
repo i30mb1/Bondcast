@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -166,6 +167,34 @@ class MemeControllerImplTest {
         memes.order(order("o3").copy(text = "Мемы выключены"))
         after(2_000)
         assertEquals(2, read.size)
+    }
+
+    @Test
+    fun `чтение вслух переключают и посреди эфира`() = controllerTest { memes ->
+        list = listOf(meme("r1", sound = bytes.asMemeFile()), meme("r2", 0, sound = null).copy(speak = true))
+        memes.refresh()
+        after(100)
+        memes.air(AirState.LIVE)
+        val fates = ArrayList<MemeOutcome>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { memes.outcomes.collect(fates::add) }
+        var number = 0
+        fun say(reward: String) {
+            memes.order(order("o${number++}").copy(rewardId = reward, text = reward))
+            after(3_000)
+        }
+        // r3 на телефоне ещё нет: файла у неё тоже нет, и ждать конца эфира незачем
+        memes.speak(setOf("r1", "r3"))
+        say("r1")
+        say("r2")
+        say("r3")
+        assertEquals(listOf("Вася: r1 0.4", "Вася: r3 0.4"), read)
+        assertEquals(listOf(MemeFate.NO_MEME), fates.filter { it.rewardId == "r2" }.map { it.fate })
+        memes.speak(emptySet())
+        say("r1")
+        say("r3")
+        assertEquals(2, read.size)
+        assertEquals(2, volumes.size)
+        assertEquals(1, asked.size)
     }
 
     @Test

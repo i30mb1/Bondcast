@@ -58,6 +58,16 @@ class PanelLinkTest {
     }
 
     @Test
+    fun `кого читать вслух панель говорит и в эфире`() = world {
+        val phone = phone().launch(AirState.LIVE)
+        after(MINUTE)
+        assertEquals(null, phone.memes.spoken)
+        panel.speak = setOf("ours")
+        after(MINUTE)
+        assertEquals(setOf("ours"), phone.memes.spoken)
+    }
+
+    @Test
     fun `мемы не забрались при открытии — забираем как только панель ответила`() = world {
         panel.isDown = true
         val phone = phone().launch()
@@ -144,10 +154,13 @@ class PanelLinkTest {
         suspend fun tell() = talk.tell(MemeServer(TelemetryAddress("203.0.113.7", 5001), "secret"), told, emptyList())
 
         val ready = assertIs<PanelReply.Ready>(tell())
-        assertEquals(listOf("/v1/rewards", "rewards", "v1-rewards"), asked.single().run { listOf(path, session, stamp) })
+        assertEquals(listOf("/v1/rewards", "rewards", "v1-rewards"), asked.first().run { listOf(path, session, stamp) })
         assertEquals(setOf("r"), ready.bound)
         assertEquals(setOf("o"), ready.played)
         assertEquals(1, ready.commands.size)
+        assertEquals(null, ready.speak)
+        reply = ServerReply.Own("""{"state":"ready","commands":[],"bound":["r"],"played":[],"speak":["r"]}""".encodeToByteArray())
+        assertEquals(setOf("r"), assertIs<PanelReply.Ready>(tell()).speak)
         for (bad in listOf("""{"state":"panel"}""", "не json", """{"state":"ready","commands":[]}""")) {
             reply = ServerReply.Own(bad.encodeToByteArray())
             assertIs<PanelReply.Trouble>(tell(), bad)

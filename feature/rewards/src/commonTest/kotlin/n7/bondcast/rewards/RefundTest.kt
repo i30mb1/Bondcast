@@ -48,6 +48,14 @@ class RefundTest {
     }
 
     @Test
+    fun `мем сыграл а связь к сообщению зрителя не вернулась — баллы вернулись`() = world {
+        onAir(answer = listOf(STARTED, NO_AIR))
+        twitch.order("o")
+        after(SECOND)
+        assertEquals(listOf("o"), twitch.refunded)
+    }
+
+    @Test
     fun `сыгранный остановленный и чужой сами не возвращаются`() = world {
         val phone = onAir()
         twitch.order("сыграл")
