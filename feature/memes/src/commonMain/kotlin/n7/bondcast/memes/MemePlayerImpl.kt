@@ -22,7 +22,7 @@ import okio.use
 import kotlin.concurrent.Volatile
 import kotlin.math.pow
 
-/** @param pictures один поток: только он пишет в кольца кадров. */
+/** @param pictures один поток: только он пишет в кольца кадров. @param faces null — эффектов на лицах здесь нет. */
 internal class MemePlayerImpl(
     private val files: MemeFiles,
     private val decoder: PictureDecoder,
@@ -31,6 +31,7 @@ internal class MemePlayerImpl(
     private val time: NanoTime,
     private val io: CoroutineDispatcher,
     private val pictures: CoroutineDispatcher,
+    private val faces: FaceStage? = null,
 ) : MemePlayer {
 
     // память под кадры переживает мем: полтора мегабайта на кадр не стоит просить каждый раз. Трогает только поток pictures
@@ -95,17 +96,19 @@ internal class MemePlayerImpl(
         private var decidedAt = 0L
         private var isHeard = false
         private var overlay: MemeOverlay? = null
+        private var facesAt: Long? = null
 
         override val timings: MemeTimings
             get() = MemeTimings(
                 soundMs = if (isHeard && clock.isRunning) sinceDecided(clock.startedAt) else null,
-                pictureMs = overlay?.firstDrawnAt?.takeIf { it != 0L }?.let(::sinceDecided),
+                pictureMs = (facesAt ?: overlay?.firstDrawnAt?.takeIf { it != 0L })?.let(::sinceDecided),
             )
 
         private fun sinceDecided(at: Long): Long = ((at - decidedAt) / 1_000_000).coerceAtLeast(0)
 
         override suspend fun play(volume: Float) {
             decidedAt = time.now()
+            if (meme.face != null) return playOnFaces(meme.face, volume)
             coroutineScope {
                 // звук и картинка друг друга не ждут: что готово раньше, то раньше и начинается
                 val showing = launch { show() }
@@ -118,6 +121,17 @@ internal class MemePlayerImpl(
                 delay(meme.durationMs - clock.positionMs())
                 showing.cancel()
             }
+        }
+
+        /** Звук ждёт лица: заплатили за эффект, и без него баллы должны вернуться, а не сгореть на одном звуке. */
+        private suspend fun playOnFaces(face: FaceMeme, volume: Float) = coroutineScope {
+            val stage = faces ?: throw IllegalStateException("эффектов на лицах здесь нет")
+            val started = CompletableDeferred<Unit>()
+            val showing = launch { stage.play(face) { started.complete(Unit) } }
+            started.await()
+            facesAt = time.now()
+            playSound(volume)
+            showing.join()
         }
 
         private suspend fun playSound(volume: Float): Boolean {

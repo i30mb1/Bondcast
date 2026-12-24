@@ -1,0 +1,19 @@
+package n7.bondcast.memes
+
+/** Эффект на лицах вместо картинки. @param look имя вида, как его назвала панель. @param everyone у всех в кадре, а не у самого крупного лица. */
+public data class FaceMeme(val look: String, val everyone: Boolean)
+
+/** Кто рисует [FaceMeme] в кадре. */
+public fun interface FaceStage {
+    /**
+     * Играет до конца; отмена убирает.
+     *
+     * @param onStarted лицо нашлось, эффект пошёл. @throws Exception лица нет или такого вида не знаем: в эфире ничего не изменилось.
+     */
+    public suspend fun play(meme: FaceMeme, onStarted: () -> Unit)
+
+    public companion object {
+        /** Сколько ждать лица сверх длительности самого мема. */
+        internal const val SEARCH_MS = 2_500L
+    }
+}

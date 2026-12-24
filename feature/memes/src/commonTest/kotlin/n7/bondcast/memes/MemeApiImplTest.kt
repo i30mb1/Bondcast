@@ -117,11 +117,13 @@ class MemeApiImplTest {
             meme("", sound = good),
             meme("r1", frames = good),
             meme("r9", frames = good).dropLast(1) + ""","full":true}""",
+            meme("r10").dropLast(1) + ""","face":{"look":"vomit","everyone":true}}""",
+            meme("r11").dropLast(1) + ""","face":{"everyone":true}}""",
             "7",
         )
         val list = assertIs<ListReply.Known>(listed("""{"state":"ready","version":"v","memes":[${memes.joinToString(",")}]}""")).list
         val file = MemeFile(hash, 5)
-        assertEquals(listOf(Meme("r1", "Вжух", 2300, -1.5f, file, null), Meme("r2", "Вжух", 2300, -1.5f, null, file), Meme("r9", "Вжух", 2300, -1.5f, null, file, full = true)), list.memes)
+        assertEquals(listOf(Meme("r1", "Вжух", 2300, -1.5f, file, null), Meme("r2", "Вжух", 2300, -1.5f, null, file), Meme("r9", "Вжух", 2300, -1.5f, null, file, full = true), Meme("r10", "Вжух", 2300, -1.5f, null, null, face = FaceMeme("vomit", true))), list.memes)
         assertEquals(listOf(file), list.files)
         // на диск список ложится тем же видом
         assertEquals(list, MemeListJson.read(MemeListJson.write(list)))

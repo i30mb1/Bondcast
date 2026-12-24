@@ -159,7 +159,7 @@ internal class MemeQueue(
 
     /** Дойдёт ли мем до зрителя прямо сейчас. Пробу смотрит сам стример. */
     private fun canPlay(entry: Entry): Boolean =
-        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && entry.meme.sound != null
+        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && entry.meme.sound != null && entry.meme.face == null
 
     override fun take(): StageTurn? {
         val entry = waiting.firstOrNull(::canPlay) ?: return null
@@ -180,7 +180,7 @@ internal class MemeQueue(
         private val waitedMs = entry.at.elapsedNow().inWholeMilliseconds
         private val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null)
 
-        override val durationMs: Long get() = meme.durationMs
+        override val durationMs: Long get() = meme.durationMs + if (meme.face != null) FaceStage.SEARCH_MS else 0
 
         override fun started() {
             current.update { it.copy(playing = onAir) }
@@ -220,6 +220,7 @@ internal class MemeQueue(
             if (order == null) "проба" else "от Twitch ${order.receivedAtMs - order.sentAtMs} мс, в очереди $waitedMs мс",
             entry.meme.sound?.let { "звук ${timings.soundMs?.let { ms -> "через $ms мс" } ?: "не начался"}" },
             entry.meme.frames?.let { "кадр ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не показан"}" },
+            entry.meme.face?.let { "лицо ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не нашлось"}" },
             problem,
         )
         Log.i(TAG, "«${entry.meme.title}»: ${parts.joinToString()}")

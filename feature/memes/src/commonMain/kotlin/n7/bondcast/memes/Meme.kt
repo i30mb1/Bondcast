@@ -20,7 +20,7 @@ import kotlinx.serialization.json.putJsonObject
 /** Файл мема. Имя на диске — [sha256]: другого имени у него нет. */
 internal data class MemeFile(val sha256: String, val size: Long)
 
-/** Есть хотя бы одно из двух: [sound] или [frames]. @param full во весь кадр, где бы ни стояли остальные. */
+/** Есть хотя бы одно из трёх: [sound], [frames] или [face]. @param full во весь кадр, где бы ни стояли остальные. */
 internal data class Meme(
     val reward: String,
     val title: String,
@@ -29,6 +29,7 @@ internal data class Meme(
     val sound: MemeFile?,
     val frames: MemeFile?,
     val full: Boolean = false,
+    val face: FaceMeme? = null,
 ) {
     val files: List<MemeFile> get() = listOfNotNull(sound, frames)
 }
@@ -64,6 +65,12 @@ internal object MemeListJson {
                     put("durationMs", meme.durationMs)
                     put("gainDb", meme.gainDb)
                     put("full", meme.full)
+                    meme.face?.let { face ->
+                        putJsonObject("face") {
+                            put("look", face.look)
+                            put("everyone", face.everyone)
+                        }
+                    }
                     mapOf("sound" to meme.sound, "frames" to meme.frames).forEach { (key, file) ->
                         if (file == null) put(key, JsonNull) else putJsonObject(key) {
                             put("sha256", file.sha256)
@@ -79,7 +86,8 @@ internal object MemeListJson {
         val json = element as? JsonObject ?: return null
         val sound = file(json["sound"], MAX_SOUND_BYTES)
         val frames = file(json["frames"], FramePack.MAX_BYTES)
-        if (sound == null && frames == null) return null
+        val face = face(json["face"])
+        if (sound == null && frames == null && face == null) return null
         return Meme(
             reward = json.text("reward")?.takeIf { it.isNotEmpty() } ?: return null,
             title = json.text("title").orEmpty(),
@@ -88,7 +96,14 @@ internal object MemeListJson {
             sound = sound,
             frames = frames,
             full = (json["full"] as? JsonPrimitive)?.booleanOrNull == true,
+            face = face,
         )
+    }
+
+    private fun face(element: JsonElement?): FaceMeme? {
+        val json = element as? JsonObject ?: return null
+        val look = json.text("look")?.takeIf { it.isNotEmpty() } ?: return null
+        return FaceMeme(look, everyone = (json["everyone"] as? JsonPrimitive)?.booleanOrNull == true)
     }
 
     /** sha256 станет именем файла, поэтому ничего, кроме шестнадцатеричных знаков. */

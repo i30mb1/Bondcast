@@ -91,9 +91,9 @@ class MemePlayerImplTest {
         assertTrue(pairs.all { (a, b) -> abs(a - b) < 0.1f }, "$expected ≠ $actual")
     }
 
-    private fun TestScope.player(speaker: MemeSpeaker) = MemePlayerImpl(
+    private fun TestScope.player(speaker: MemeSpeaker, faces: FaceStage? = null) = MemePlayerImpl(
         files, decoder, speaker, overlays, { currentTime * 1_000_000 },
-        StandardTestDispatcher(testScheduler), StandardTestDispatcher(testScheduler),
+        StandardTestDispatcher(testScheduler), StandardTestDispatcher(testScheduler), faces,
     )
 
     private fun TestScope.after(ms: Long) {
@@ -210,6 +210,40 @@ class MemePlayerImplTest {
             after(1)
         }
         assertFalse(overlays.hasOverlays())
+    }
+
+    @Test
+    fun `эффект на лицах — звук начинается вместе с ним`() = runTest {
+        val played = ArrayList<FaceMeme>()
+        val stage = FaceStage { meme, onStarted ->
+            delay(300)
+            played += meme
+            onStarted()
+            delay(5_000)
+        }
+        val face = FaceMeme("vomit", everyone = true)
+        val prepared = player(FakeSpeaker(this), stage).prepare(meme("a", 5_000, store(wav(48_000)), null).copy(face = face))
+        prepared.play(1f)
+        assertEquals(5_300, currentTime)
+        assertEquals(listOf(face), played)
+        assertEquals(MemeTimings(soundMs = 360, pictureMs = 300), prepared.timings)
+        prepared.close()
+        after(1)
+    }
+
+    @Test
+    fun `лица нет — ошибка до звука`() = runTest {
+        val speaker = FakeSpeaker(this)
+        val meme = meme("a", 5_000, store(wav(48_000)), null).copy(face = FaceMeme("vomit", everyone = false))
+        val noFace = FaceStage { _, _ -> error("лица нет") }
+        for (stage in listOf(noFace, null)) {
+            val prepared = player(speaker, stage).prepare(meme)
+            assertFails { prepared.play(1f) }
+            assertEquals(MemeTimings(), prepared.timings)
+            prepared.close()
+            after(1)
+        }
+        assertEquals(0f, speaker.volume)
     }
 
     @Test
