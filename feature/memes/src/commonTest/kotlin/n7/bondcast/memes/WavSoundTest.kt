@@ -23,6 +23,14 @@ class WavSoundTest {
     }
 
     @Test
+    fun `голос телефона бывает любой частоты`() {
+        val file = WavFile.parse(wav(100, rate = 22_050, channels = 2, dataSize = 199))
+        // стерео по четыре байта на отсчёт, неполный отброшен
+        assertEquals(listOf(22_050, 2, 44, 196), listOf(file.rate, file.channels, file.offset, file.length))
+        assertFailsWith<IllegalArgumentException> { WavFile.parse(wav(10, format = 3)) }
+    }
+
+    @Test
     fun `чужой звук отвергается`() {
         val bad = listOf(
             ByteArray(0), ByteArray(100), wav(100).copyOf(20), wav(0),

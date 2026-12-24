@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -25,6 +26,7 @@ public sealed interface TurnEnd {
 
 /** То, что играет в эфире: один мем или один донат. */
 public interface StageTurn {
+    /** Сколько продлится всё вместе, насколько это известно сейчас: по ходу [play] может и вырасти, и сократиться. */
     public val durationMs: Long
 
     /** Очередь дошла. Зовётся раньше [play]. */
@@ -141,10 +143,7 @@ public class StageLine(internal val scope: CoroutineScope) {
             sounding = work
             var end: TurnEnd = TurnEnd.Stopped
             try {
-                val isOver = withTimeoutOrNull(turn.durationMs.milliseconds + HANG_AFTER) {
-                    work.join()
-                    true
-                } == true
+                val isOver = work.endsInTime(turn)
                 val broken = if (isOver) work.getCompletionExceptionOrNull() else null
                 end = when {
                     isOver && broken == null -> TurnEnd.Done
@@ -159,6 +158,17 @@ public class StageLine(internal val scope: CoroutineScope) {
             delay(PAUSE)
             busy = null
             next()
+        }
+    }
+
+    /** false — завис. Пока ждали, срок мог вырасти: тогда ждём и остаток. */
+    private suspend fun Job.endsInTime(turn: StageTurn): Boolean {
+        var waited = Duration.ZERO
+        while (true) {
+            val left = turn.durationMs.milliseconds + HANG_AFTER - waited
+            if (!left.isPositive()) return false
+            if (withTimeoutOrNull(left) { join() } != null) return true
+            waited += left
         }
     }
 

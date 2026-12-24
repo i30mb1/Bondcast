@@ -21,26 +21,48 @@ internal class WavSound private constructor(val bytes: ByteArray, val offset: In
 
         /** @throws IllegalArgumentException это не наш WAV. */
         fun parse(bytes: ByteArray): WavSound {
+            val file = WavFile.parse(bytes)
+            require(file.channels == 1 && file.rate == SAMPLE_RATE) { "WAV не моно 48 кГц" }
+            return WavSound(bytes, file.offset, file.length)
+        }
+    }
+}
+
+/** WAV PCM s16le любой частоты. @param bytes весь файл, сами отсчёты — с [offset], длиной [length] байт. */
+public class WavFile private constructor(
+    public val bytes: ByteArray,
+    public val offset: Int,
+    public val length: Int,
+    public val rate: Int,
+    public val channels: Int,
+) {
+
+    public companion object {
+        private const val SAMPLE_BYTES = 2
+
+        /** @throws IllegalArgumentException это не WAV или звук в нём другого вида. */
+        public fun parse(bytes: ByteArray): WavFile {
             require(bytes.size >= 12 && bytes.tag(0) == "RIFF" && bytes.tag(8) == "WAVE") { "не WAV" }
             var at = 12
-            var isFormatKnown = false
+            var rate = 0
+            var channels = 0
             while (at + 8 <= bytes.size) {
                 val tag = bytes.tag(at)
                 val size = bytes.u32le(at + 4)
                 val body = at + 8
                 if (tag == "fmt ") {
                     require(size >= 16 && body + 16 <= bytes.size) { "WAV обрезан" }
-                    val isOurs = bytes.u16le(body) == 1 && bytes.u16le(body + 2) == 1 &&
-                        bytes.u32le(body + 4) == SAMPLE_RATE.toLong() && bytes.u16le(body + 14) == 16
-                    require(isOurs) { "WAV не PCM s16le моно 48 кГц" }
-                    isFormatKnown = true
+                    require(bytes.u16le(body) == 1 && bytes.u16le(body + 14) == 16) { "WAV не PCM s16le" }
+                    channels = bytes.u16le(body + 2)
+                    rate = bytes.u32le(body + 4).toInt()
                 }
                 if (tag == "data") {
-                    require(isFormatKnown) { "WAV без описания" }
+                    require(channels > 0 && rate > 0) { "WAV без описания" }
+                    val frame = SAMPLE_BYTES * channels
                     // при записи потоком ffmpeg не знает длины и ставит 0xFFFFFFFF
-                    val length = minOf(size, (bytes.size - body).toLong()).toInt() / FRAME_BYTES * FRAME_BYTES
+                    val length = minOf(size, (bytes.size - body).toLong()).toInt() / frame * frame
                     require(length > 0) { "WAV пустой" }
-                    return WavSound(bytes, body, length)
+                    return WavFile(bytes, body, length, rate, channels)
                 }
                 val next = body + size + size % 2
                 if (next > bytes.size) break

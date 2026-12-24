@@ -6,7 +6,7 @@ import n7.bondcast.home.HomeRoute
  * Вопрос своему серверу: заголовки и подпись — docs/telemetry.md.
  *
  * @param stamp с этой строки начинается то, что подписано в ответе: ответ на другой вопрос не подойдёт.
- * @param waitMs сколько сервер может молчать. @param body тело вопроса с этим nonce.
+ * @param waitMs сколько сервер может молчать. @param limitMs сколько ждать ответ целиком; null — пока он идёт. @param body тело вопроса с этим nonce.
  */
 public class ServerQuestion(
     public val path: String,
@@ -14,12 +14,15 @@ public class ServerQuestion(
     public val stamp: String,
     public val maxReply: Long,
     public val waitMs: Long = 15_000,
+    public val limitMs: Long? = null,
     public val body: (nonce: String) -> ByteArray,
 )
 
 public sealed interface ServerReply {
     /** Ответил свой сервер: подпись сошлась. */
-    public data class Own(val text: String) : ServerReply
+    public class Own(public val bytes: ByteArray) : ServerReply {
+        public val text: String get() = bytes.decodeToString()
+    }
 
     /** Отказ с этим кодом. Подписи у него нет. */
     public data class Refused(val code: Int) : ServerReply

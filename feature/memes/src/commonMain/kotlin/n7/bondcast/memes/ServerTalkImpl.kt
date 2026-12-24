@@ -16,6 +16,7 @@ import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.encodedPath
 import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.readByteArray
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
@@ -27,7 +28,12 @@ internal class ServerTalkImpl(
     private val nonce: () -> String = ::newNonce,
 ) : ServerTalk {
 
-    override suspend fun ask(server: MemeServer, question: ServerQuestion): ServerReply = try {
+    override suspend fun ask(server: MemeServer, question: ServerQuestion): ServerReply {
+        val limitMs = question.limitMs ?: return send(server, question)
+        return withTimeoutOrNull(limitMs) { send(server, question) } ?: ServerReply.Silent("не успел")
+    }
+
+    private suspend fun send(server: MemeServer, question: ServerQuestion): ServerReply = try {
         val nonce = nonce()
         val proof = MemeProof(server.password, nonce, now())
         http.preparePost {
@@ -44,8 +50,7 @@ internal class ServerTalkImpl(
         // подпись ещё не проверена: ответить мог кто угодно и сколько угодно
         val bytes = response.bodyAsChannel().readBuffer(question.maxReply + 1).readByteArray()
         if (bytes.size > question.maxReply) return ServerReply.Silent("ответ слишком длинный")
-        val text = bytes.decodeToString()
-        return if (proof.trusts(question.stamp, response.headers[MemeProof.SIGN], text)) ServerReply.Own(text) else ServerReply.Silent("чужая подпись")
+        return if (proof.trusts(question.stamp, response.headers[MemeProof.SIGN], bytes)) ServerReply.Own(bytes) else ServerReply.Silent("чужая подпись")
     }
 }
 

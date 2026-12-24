@@ -126,7 +126,7 @@ class PanelLinkTest {
 
     @Test
     fun `вопрос и ответ`() = runTest {
-        var reply: ServerReply = ServerReply.Own("""{"state":"ready","commands":[{"id":"1"}],"bound":["r"],"played":["o"]}""")
+        var reply: ServerReply = ServerReply.Own("""{"state":"ready","commands":[{"id":"1"}],"bound":["r"],"played":["o"]}""".encodeToByteArray())
         val asked = ArrayList<ServerQuestion>()
         val talk = PanelTalkImpl(object : ServerTalk {
             override suspend fun ask(server: MemeServer, question: ServerQuestion): ServerReply {
@@ -142,7 +142,7 @@ class PanelLinkTest {
         assertEquals(setOf("o"), ready.played)
         assertEquals(1, ready.commands.size)
         for (bad in listOf("""{"state":"panel"}""", "не json", """{"state":"ready","commands":[]}""")) {
-            reply = ServerReply.Own(bad)
+            reply = ServerReply.Own(bad.encodeToByteArray())
             assertIs<PanelReply.Trouble>(tell(), bad)
         }
         reply = ServerReply.Refused(409)

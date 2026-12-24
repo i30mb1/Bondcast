@@ -22,6 +22,7 @@ class StageLineTest {
     private inner class Important(private val test: TestScope, private val line: StageLine) : StageSource {
         val waiting = ArrayList<String>()
         val left = ArrayList<String>()
+        var lastsMs = 1_000L
         var behave: suspend () -> Unit = { delay(1_000) }
 
         init {
@@ -35,7 +36,7 @@ class StageLineTest {
 
         override fun take(): StageTurn? = waiting.takeIf { line.air != AirState.WAITING }?.removeFirstOrNull()?.let { name ->
             object : StageTurn {
-                override val durationMs = 1_000L
+                override val durationMs get() = lastsMs
                 override fun started() {
                     log += "$name@${test.currentTime}"
                 }
@@ -161,6 +162,27 @@ class StageLineTest {
         memes.air(AirState.LIVE)
         after(5_000)
         assertEquals(listOf("x@1000", "x Done@2000", "a@2300"), log)
+    }
+
+    @Test
+    fun `срок вырос по ходу - не завис пока не выйдет новый`() = lineTest {
+        important.behave = {
+            delay(1_000)
+            important.lastsMs = 20_000
+            delay(19_000)
+        }
+        important.add("x")
+        after(20_000)
+        assertEquals(listOf("x@0", "x Done@20000"), log)
+        important.lastsMs = 1_000
+        important.behave = {
+            delay(1_000)
+            important.lastsMs = 6_000
+            awaitCancellation()
+        }
+        important.add("y")
+        after(15_000)
+        assertEquals(listOf("y@20300", "y Hung@29300"), log.drop(2))
     }
 
     @Test
