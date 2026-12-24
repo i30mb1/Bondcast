@@ -30,7 +30,10 @@ public enum class OrderState {
     CLOSED,
 }
 
-/** @param canRefund баллы можно вернуть отсюда. Нет у чужих наград — там только сайт Twitch — и у законченных заказов. */
+/**
+ * @param canRefund баллы можно вернуть отсюда. Нет у чужих наград — там только сайт Twitch — и у законченных заказов.
+ * @param isAuto баллы вернуло само приложение: мем не сыграл.
+ */
 public data class RecentMeme(
     val orderId: String,
     val title: String,
@@ -38,6 +41,7 @@ public data class RecentMeme(
     val state: OrderState,
     val isOurs: Boolean,
     val canRefund: Boolean,
+    val isAuto: Boolean,
 )
 
 /** @param recent последние заказы мемов, новые первыми. @param queueUrl очередь заказов на сайте Twitch; null — не вошли. */

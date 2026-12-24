@@ -133,7 +133,7 @@ internal class RewardDeskImpl(
 
     private fun stateOf(channelId: String?, login: String?) = RewardsState(
         recent = if (channelId == null) emptyList() else journal.last(RECENT, channelId, onlyMemes = true).map {
-            RecentMeme(it.id, it.title, it.user, it.state, isOurs = it.managed == true, canRefund = it.canRefund)
+            RecentMeme(it.id, it.title, it.user, it.state, isOurs = it.managed == true, canRefund = it.canRefund, isAuto = it.auto)
         },
         queueUrl = login?.let { "https://www.twitch.tv/popout/moderator/$it/reward-queue" },
     )
@@ -235,7 +235,7 @@ internal class RewardDeskImpl(
     }
 
     private companion object {
-        const val RECENT = 10
+        const val RECENT = 30
 
         /** Больше панель за раз не примет. */
         const val TOLD = 100

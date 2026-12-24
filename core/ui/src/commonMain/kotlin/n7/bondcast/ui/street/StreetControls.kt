@@ -67,6 +67,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import n7.bondcast.DiscordColors
 import n7.bondcast.core.ui.generated.resources.Res
 import n7.bondcast.core.ui.generated.resources.close
+import n7.bondcast.core.ui.generated.resources.street_back
 import n7.bondcast.core.ui.generated.resources.street_close
 import n7.bondcast.core.ui.generated.resources.street_info
 import org.jetbrains.compose.resources.painterResource
@@ -426,7 +427,7 @@ public fun StreetTooltip(
     }
 }
 
-/** Окно настроек поверх эфира: по высоте содержимого, длинное прокручивается. */
+/** Окно настроек поверх эфира: по высоте содержимого, длинное прокручивается. @param onBack это страница внутри окна: стрелка к главной. */
 @Composable
 public fun StreetPanelScaffold(
     title: String,
@@ -434,6 +435,7 @@ public fun StreetPanelScaffold(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     info: String? = null,
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -450,6 +452,7 @@ public fun StreetPanelScaffold(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) StreetBackButton(onBack)
             if (leading != null) {
                 leading()
                 Spacer(Modifier.width(8.dp))
@@ -473,6 +476,22 @@ public fun StreetPanelScaffold(
         ) {
             content()
         }
+    }
+}
+
+/** Стрелка стоит левым краем там же, где заголовок окна без неё. */
+@Composable
+private fun StreetBackButton(onBack: () -> Unit) {
+    val description = stringResource(Res.string.street_back)
+    Box(
+        modifier = Modifier
+            .offset(x = (-10).dp)
+            .size(width = 40.dp, height = 44.dp)
+            .streetClickable(StreetShape, onClick = onBack)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        BackIcon(DiscordColors.textPrimary, Modifier.size(BackIconSize))
     }
 }
 

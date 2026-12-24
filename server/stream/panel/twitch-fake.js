@@ -48,6 +48,8 @@ function createFakeTwitch({ userId = '1', login = 'strimer', tokenSec = 14400 } 
     const access = String(headers.Authorization || '').split(' ')[1];
     if (url.host === 'id.twitch.tv') return id[url.pathname.split('/').at(-1)](body, access);
     tw.log.push(`${method} ${url.pathname.split('/').at(-1)}`);
+    if (tw.slow && method === 'GET') await new Promise((done) => { setTimeout(done, tw.slow); });
+    if (tw.isPoor) return no(403, 'The broadcaster must have partner or affiliate status.');
     if (headers['Client-Id'] !== CLIENT_ID || !tw.live.has(access)) return no(401, 'Invalid OAuth token');
     if (url.searchParams.get('broadcaster_id') !== userId) return no(401, 'broadcaster must match');
     return (url.pathname.endsWith('/redemptions') ? redemptions : rewards)(method, url.searchParams, body && JSON.parse(body));

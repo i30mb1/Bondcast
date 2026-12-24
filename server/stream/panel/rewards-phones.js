@@ -70,6 +70,8 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     return latest(all.filter(isAlive)) || latest(all);
   }
 
+  const wasPlayed = (id) => played.some((x) => x.id === id);
+
   function forget(device) {
     if (!phones.delete(device)) return;
     if (mainId === device) mainId = null;
@@ -81,7 +83,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     const phone = main();
     if (!phone || !isAlive(phone)) throw problem(NO_PHONE, 409);
     if (phone.access !== 'ready' || !phone.channel) throw problem(refusal('login'), 409);
-    if (!phone.list || phone.list.channel !== phone.channel.id) throw problem('Телефон ещё не прислал список наград — подождите немного', 409);
+    if (!phone.list || phone.list.channel !== phone.channel.id) throw problem('Список наград ещё не пришёл с Twitch — подождите немного', 409);
     return phone;
   }
 
@@ -195,7 +197,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
   }
 
   return {
-    open, close, poll, main, real, forget, need, isAlive, canTake, add, wake, putReward, dropReward, withChannel, channelOf,
+    open, close, poll, main, real, forget, wasPlayed, need, isAlive, canTake, add, wake, putReward, dropReward, withChannel, channelOf,
     has: (id) => commands.has(id), drop: (id) => commands.delete(id), list: () => [...phones.values()],
   };
 }

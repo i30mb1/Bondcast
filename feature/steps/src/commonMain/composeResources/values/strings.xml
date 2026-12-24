@@ -2,13 +2,10 @@
 <resources>
     <string name="steps_section_title">Steps</string>
 
-    <string name="steps_no_sensor">This device has no step sensor, so there is nothing to count. The frame won't be on the stream.</string>
-    <string name="steps_permission_hint">The phone will ask for access to physical activity: steps can't be counted without it.</string>
-    <string name="steps_denied">Access to steps is off, so the frame is not on the stream. Allow it for Bondcast in the device settings.</string>
-    <string name="steps_off_hint">Shows viewers how far you have walked.</string>
-    <string name="steps_drag_hint">Viewers see the counter. Drag the frame wherever you like.</string>
+    <string name="steps_no_sensor">No step sensor</string>
+    <string name="steps_denied">Allow step access in phone settings</string>
 
     <string name="steps_reset">Start from zero</string>
     <string name="steps_reset_again">Yes, from zero</string>
-    <string name="steps_reset_confirm">Tap again and the counter starts from zero. The old number can't be brought back.</string>
+    <string name="steps_reset_confirm">The old number cannot be restored</string>
 </resources>

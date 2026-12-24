@@ -68,6 +68,7 @@ import n7.bondcast.ui.components.LinkIcon
 import n7.bondcast.ui.components.LinkPanel
 import n7.bondcast.ui.components.NoticeCard
 import n7.bondcast.ui.components.OverlaysIcon
+import n7.bondcast.ui.components.MemesPage
 import n7.bondcast.ui.components.OverlaysPanel
 import n7.bondcast.ui.components.Rail
 import n7.bondcast.ui.components.RailButton
@@ -210,6 +211,12 @@ public fun StreamScreen(
         PanelSlot(panels, Panel.OBS) { ObsPanelHost(obsController, expert, panels::close) }
         PanelSlot(panels, Panel.VIEWERS) { ViewersPanel(twitchViewerCount ?: 0, twitchViewerNames, panels::close) }
         PanelSlot(panels, Panel.OVERLAYS) {
+            var page by rememberSaveable { mutableStateOf<MemesPage?>(null) }
+            val open = page
+            if (open != null && memes != null) {
+                MemesPageHost(memes, open, onBack = { page = null }, onClose = panels::close)
+                return@PanelSlot
+            }
             OverlaysPanel(expert, panels::close) {
                 if (showSteps) {
                     StepsOverlaySection(
@@ -221,7 +228,7 @@ public fun StreamScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin) { placing = true }
+                if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin, { page = it }) { placing = true }
             }
         }
         if (settings != null) {

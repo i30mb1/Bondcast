@@ -81,7 +81,7 @@ class PanelLinkTest {
             after(SECOND)
         }
         assertTrue(twitch.refunded.isNotEmpty())
-        assertEquals(10, home.desk.state.value.recent.size)
+        assertEquals(30, home.desk.state.value.recent.size)
         assertEquals(100, panel.told.last().orders.size)
     }
 

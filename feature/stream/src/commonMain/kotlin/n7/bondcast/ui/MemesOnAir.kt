@@ -31,9 +31,13 @@ import n7.bondcast.rewards.RewardDesk
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.ui.components.MemeOrders
+import n7.bondcast.ui.components.MemesPage
 import n7.bondcast.ui.components.MemesSection
+import n7.bondcast.ui.components.MyMemes
 import n7.bondcast.ui.street.ChipShape
 import n7.bondcast.ui.street.StreetChip
+import n7.bondcast.ui.street.StreetPanelScaffold
 import n7.bondcast.ui.street.streetBody
 import org.jetbrains.compose.resources.stringResource
 
@@ -101,6 +105,7 @@ internal fun MemesPanelHost(
     onUpdateSettings: (StreamSettings) -> Unit,
     controller: StreamController,
     onTwitchLogin: () -> Unit,
+    onPage: (MemesPage) -> Unit,
     onPlace: () -> Unit,
 ) {
     val state by memes.controller.state.collectAsState()
@@ -113,16 +118,38 @@ internal fun MemesPanelHost(
         volume = settings.memesVolume,
         onVolume = { onUpdateSettings(settings.copy(memesVolume = it)) },
         onPlace = onPlace,
+        onPage = onPage,
         login = memes.login,
         code = memes.code,
         loginFailed = memes.loginFailed,
         onLogin = onTwitchLogin,
         onAir = phase != StreamPhase.Idle,
         onRefresh = memes.onRefresh,
-        onTry = memes.controller::tryOut,
         onStop = memes.controller::stop,
-        rewards = rewards,
-        onRefund = memes.rewards::refund,
+        hasOrders = rewards.recent.isNotEmpty(),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** Страница мемов в том же окне: «назад» возвращает к «На кадре», крестик закрывает всё. */
+@Composable
+internal fun MemesPageHost(memes: MemesPart, page: MemesPage, onBack: () -> Unit, onClose: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val title = when (page) {
+        MemesPage.ORDERS -> Res.string.memes_orders
+        MemesPage.MINE -> Res.string.memes_mine
+    }
+    StreetPanelScaffold(stringResource(title), onClose, onBack = onBack) {
+        when (page) {
+            MemesPage.ORDERS -> {
+                val rewards by memes.rewards.state.collectAsState()
+                MemeOrders(rewards, memes.rewards::refund)
+            }
+
+            MemesPage.MINE -> {
+                val state by memes.controller.state.collectAsState()
+                MyMemes(state.items, state.playing?.title, memes.controller::tryOut, memes.controller::stop)
+            }
+        }
+    }
 }

@@ -1,6 +1,7 @@
 // Панель со своим входом в Twitch: награды меняются без телефона, а с телефоном команды идут ему.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -30,6 +31,8 @@ function stand(t, tw = createFakeTwitch()) {
   s.enter = async () => { await s.rewards.login.start(); tw.isApproved = true; await until(() => s.view().panel.state === 'ready' && s.view().rewards, 'не вошли'); };
   // Телефон: рассказывает и возвращает полученные команды; ничего не выполняет.
   s.tell = (more = {}) => s.rewards.poll({ device: PHONE, air: false, access: 'ready', channel: { id: '1', login: 'strimer' }, rewards: [], orders: [], results: [], ...more });
+  s.bind = (name, reward) => s.memes.add({ sha: crypto.createHash('sha256').update(name).digest('hex'), size: 3, kind: 'mp3', name, reward });
+  s.phoneState = () => s.view().phone.state;
   t.after(async () => { s.rewards.close(); await sleep(20); fs.rmSync(dir, { recursive: true, force: true }); });
   return s;
 }
@@ -173,6 +176,71 @@ test('выход: доступ отозван, снимок телефона н�
   s.tw.isApproved = true;
   await sleep(30);
   assert.equal(s.view().panel.state, 'out');
+});
+
+const boundTo = (s, name) => (s.memes.view().rewards.find((r) => r.meme && r.meme.files.some((f) => f.name === name)) || {}).id;
+const shown = (id, title) => ({ ...order('r'), id, title, enabled: true, managed: true });
+
+test('телефон завёл награду и ушёл: мем остаётся на ней, а не едет на похожую', async (t) => {
+  const s = stand(t);
+  s.tw.rewards = [{ id: 'a', title: 'Вжух', cost: 1, is_enabled: true, isOwn: true }];
+  await s.enter();
+  s.tw.rewards.push({ id: 'b', title: 'Вжух 2', cost: 1, is_enabled: true, isOwn: true });
+  s.tell({ rewards: [shown('a', 'Вжух'), shown('b', 'Вжух 2')] });
+  await s.bind('вжух2.mp3', 'b');
+  s.skew += 60_000;
+  await sleep(400);
+  assert.equal(s.phoneState(), 'offline');
+  assert.equal(boundTo(s, 'вжух2.mp3'), 'b');
+});
+
+test('в панели другой канал: мемы телефона на его награды не переезжают', async (t) => {
+  const s = stand(t, createFakeTwitch({ userId: '2', login: 'vtoroy' }));
+  s.tw.rewards = [{ id: 'x', title: 'Вжух', cost: 1, is_enabled: true, isOwn: true }];
+  s.tell({ rewards: [shown('a', 'Танец')] }).leave();
+  await s.bind('вжух.mp3', 'a');
+  s.skew += 60_000;
+  await sleep(250);
+  await s.enter();
+  await sleep(150);
+  assert.equal(boundTo(s, 'вжух.mp3'), 'a');
+  assert.deepEqual([s.view().channel, s.view().phone.channel], ['vtoroy', 'strimer']);
+});
+
+test('сбой Twitch не висит на странице, когда работает телефон; без списка наград менять нечего', async (t) => {
+  const s = stand(t);
+  s.tw.isPoor = true;
+  await s.rewards.login.start();
+  s.tw.isApproved = true;
+  await until(() => s.view().panel.why);
+  assert.match(s.view().panel.why, /компаньонам/);
+  assert.equal(s.view().isReady, false);
+  s.tell({ rewards: [shown('a', 'Танец')] });
+  assert.deepEqual([s.view().panel.why, s.view().isReady], [null, true]);
+});
+
+test('ответ Twitch, запрошенный до правки, её не откатывает', async (t) => {
+  const s = stand(t);
+  s.tw.rewards = [{ id: 'own', title: 'Вжух', cost: 100, is_enabled: true, isOwn: true }];
+  await s.enter();
+  s.tw.slow = 40;
+  s.skew += 11_000;
+  s.view();
+  await s.rewards.update({ id: 'own', cost: 777 });
+  await sleep(200);
+  assert.equal(s.view().rewards[0].cost, 777);
+});
+
+test('удаление помнит сыгранные, которых нет в последнем рассказе телефона', async (t) => {
+  const s = stand(t);
+  s.tw.rewards = [{ id: 'own', title: 'Вжух', cost: 100, is_enabled: true, isOwn: true }];
+  s.tell({ orders: [order('p', 'played')] }).leave();
+  s.tell({ orders: [] }).leave();
+  await sleep(250);
+  await s.enter();
+  s.tw.orders = [{ id: 'p', reward: 'own', status: 'UNFULFILLED' }];
+  await s.rewards.remove({ id: 'own' });
+  assert.equal(s.tw.orders[0].status, 'FULFILLED');
 });
 
 test('чужая ссылка вместо сайта Twitch на страницу не попадёт', async (t) => {

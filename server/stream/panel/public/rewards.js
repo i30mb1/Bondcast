@@ -110,9 +110,9 @@ function rewardsLines() {
     const { phone, panel } = rewardsView;
     const isHere = panel.state !== 'out' && panel.channel;
     if (isHere) lines.push(['ok', `Twitch подключён, канал ${panel.channel}`, true]);
-    if (phone.state !== 'online') lines.push(['', phone.state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
+    if (isHere && phone.channel && phone.channel !== panel.channel) lines.push(['wait', `На телефоне другой канал: ${phone.channel}. Мемы играют только на нём`]);
+    else if (phone.state !== 'online') lines.push(['', phone.state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
     else if (phone.access !== 'ready') lines.push(['wait', 'На телефоне нужно войти в Twitch, иначе мемы не сыграют']);
-    else if (isHere && phone.channel !== panel.channel) lines.push(['wait', `На телефоне другой канал: ${phone.channel}. Мемы играют только на нём`]);
     else lines.push(['ok', `Телефон на связи${isHere ? '' : `, канал ${phone.channel}`}`]);
   }
   // Что делать без наград и без мемов, сказано ниже: у «Новой награды» и у группы «Без мема».
@@ -357,10 +357,10 @@ function rewardsEdit(r) {
     const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
     sound.empty = isVideo ? 'Из видео' : 'Выбрать файл';
     sound.show();
-    let text = '';
-    if (isFull) text = `Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`;
-    else if (needsTwitch) text = 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт.';
-    note.textContent = text;
+    // Кнопка входа под окном не нажимается, поэтому та же просьба — и в нём.
+    const [say, button] = isFull ? [`Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`, ''] : (needsTwitch && rewardsTodo()) || ['', ''];
+    const text = button === 'login' ? 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт' : say;
+    memesSync(note, text ? [{ key: 'ask', data: { text, button, uri: rewardsView && rewardsView.panel.uri } }] : [], rewardsAskRow);
     note.hidden = !text;
   };
 

@@ -23,7 +23,9 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     files, log, now, times: { ...phonesModule.TIMES, ...times }, bound: () => memes.bound(), library: () => memes.version(),
     onSnapshot({ list }) {
       try {
-        if (list) memes.tellRewards(list.rewards);
+        // мемы играют на канале телефона: награды другого канала растащили бы его файлы
+        const phone = phones.real();
+        if (list && [null, list.channel].includes(phone && phones.channelOf(phone))) memes.tellRewards(list.rewards);
       } catch (e) {
         log('error', `список для мемов не записался: ${e.message}`);
       }
@@ -151,11 +153,12 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     const list = main && main.list && main.list.channel === phones.channelOf(main) ? main.list.rewards : null;
     const phone = phones.real();
     const panel = login.view();
+    const isPanel = Boolean(main && main.device === phonesModule.PANEL);
     const state = !phone ? 'never' : phones.isAlive(phone) ? 'online' : 'offline';
     return {
       phone: { state, access: phone ? phone.access : null, channel: phone && phone.channel ? phone.channel.login : null },
-      panel: { ...panel, why: panel.why || (desk.trouble() && refusal(desk.trouble())) },
-      isReady: Boolean(main && phones.isAlive(main) && main.access === 'ready' && main.channel),
+      panel: { ...panel, why: panel.why || (isPanel && desk.trouble() ? refusal(desk.trouble()) : null) },
+      isReady: Boolean(main && phones.isAlive(main) && main.access === 'ready' && main.channel && (list || !isPanel)),
       channel: main && main.channel ? main.channel.login : null,
       used: list ? list.length : 0,
       max: MAX_REWARDS,

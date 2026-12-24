@@ -90,6 +90,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
     }
     const old = tokens;
     code = null;
+    failed = '';
     keep({ ...fresh, userId: who.user_id, login: who.login });
     log('info', 'вошли в Twitch');
     if (old) revoke(old);

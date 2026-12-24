@@ -1,7 +1,6 @@
 package n7.bondcast.memes
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -101,12 +100,7 @@ internal class AndroidSpeaker(
     }
 
     private fun open(): AudioTrack = opened ?: AudioTrack.Builder()
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build(),
-        )
+        .setAudioAttributes(MEME_SOUND)
         .setAudioFormat(
             AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -129,7 +123,7 @@ internal class AndroidSpeaker(
      * позже. Наушники могли надеть и после открытия, поэтому зовём и перед каждым мемом.
      */
     private fun aim(track: AudioTrack) {
-        val speaker = if (audio.hasOnlyOwnOutputs()) {
+        val speaker = if (audio.playsFromSpeaker()) {
             null
         } else {
             audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }

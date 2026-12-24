@@ -17,17 +17,29 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
   let results = [];
   let trouble = null; // почему Twitch не отдал награды
   let askedAt = -Infinity;
+  let readAt = -Infinity; // когда Twitch отдал list
+  let edits = 0;
   let loading = null;
   let leave = () => {};
   let isRunning = false;
   let owner = null; // чей это всё канал
 
+  function isPhoneMain() {
+    const main = phones.main();
+    return Boolean(main && main.device !== PANEL && phones.isAlive(main) && main.access === 'ready');
+  }
+
   async function load() {
     const channel = login.channel();
     askedAt = now();
+    const before = edits;
     try {
       const fresh = await twitch.list();
-      if (channel !== null && login.channel()?.id === channel.id) list = fresh;
+      if (edits !== before) return await load(); // пока ждали, награду поменяли: ответ старше правки
+      if (channel !== null && login.channel()?.id === channel.id) {
+        list = fresh;
+        readAt = now();
+      }
       trouble = null;
     } catch (e) {
       trouble = e.code || 'twitch';
@@ -38,13 +50,15 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
 
   // Страница открыта: пока телефон молчит, свежий список приносит панель.
   function look() {
-    if (!login.channel() || loading || now() - askedAt < FRESH_MS) return;
-    const main = phones.main();
-    if (main && main.device !== PANEL && phones.isAlive(main) && main.access === 'ready') return;
-    reload().catch(() => {}).then(() => leave());
+    if (isPhoneMain()) trouble = null;
+    else if (login.channel() && !loading && now() - askedAt >= FRESH_MS) reload().catch(() => {}).then(() => leave());
   }
 
-  const put = (reward) => { list = [...(list || []).filter((r) => r.id !== reward.id), reward]; return reward; };
+  function edit(change) {
+    edits += 1;
+    if (list) list = change(list);
+  }
+  const put = (reward) => { edit((all) => [...all.filter((r) => r.id !== reward.id), reward]); return reward; };
 
   async function create(fields) {
     await reload();
@@ -84,7 +98,7 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
       if (reward.enabled) await twitch.change(id, { enabled: true }).catch(() => log('warn', 'награда осталась выключенной'));
       throw e;
     }
-    list = list.filter((r) => r.id !== id);
+    edit((all) => all.filter((r) => r.id !== id));
     return null;
   }
 
@@ -93,7 +107,7 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
       await new Promise((done) => { setTimeout(done, second); }); // свежий заказ виден у Twitch не сразу
       const open = await twitch.openOrders(id);
       if (!open.length) return;
-      const played = new Set(orders().filter((o) => PLAYED.includes(o.state)).map((o) => o.id));
+      const played = new Set(orders().filter((o) => PLAYED.includes(o.state)).map((o) => o.id).concat(open.filter(phones.wasPlayed)));
       await finish(id, open.filter((o) => !played.has(o)), true).catch((e) => { if (e.code !== 'closed') throw e; });
       await finish(id, open.filter((o) => played.has(o)), false);
     }
@@ -110,6 +124,7 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
 
   async function run(command) {
     try {
+      if (login.channel()?.id !== owner) throw refused('login'); // за это время вошли в другой канал
       return { id: command.id, ok: true, reward: await work[command.do](command) };
     } catch (e) {
       if (!e.code || e.code !== 'login') log('warn', `Twitch: ${e.message}`);
@@ -126,11 +141,16 @@ function createDesk({ phones, login, twitch, orders, log, now, second = 1000 }) 
         if ((channel && channel.id) !== owner) {
           owner = channel && channel.id;
           list = null;
+          readAt = -Infinity;
           ended = [];
           trouble = null;
-          if (channel) await reload().catch(() => {});
         }
-        const said = phones.poll({ device: PANEL, air: false, access: channel ? 'ready' : 'logged_out', channel, rewards: list, orders: ended, results });
+        // Старым списком мемы разъехались бы по чужим наградам: рассказываем только что прочитанный, а при телефоне — никакой.
+        const isFresh = () => list !== null && now() - readAt < FRESH_MS;
+        if (isPhoneMain()) list = null;
+        else if (channel && !isFresh()) await reload().catch(() => {});
+        if (login.channel()?.id !== channel?.id) continue;
+        const said = phones.poll({ device: PANEL, air: false, access: channel ? 'ready' : 'logged_out', channel, rewards: isFresh() ? list : null, orders: ended, results });
         results = [];
         if (!channel) {
           said.leave();
