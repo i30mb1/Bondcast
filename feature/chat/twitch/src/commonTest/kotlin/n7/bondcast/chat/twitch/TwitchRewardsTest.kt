@@ -35,7 +35,8 @@ class TwitchRewardsTest {
         twitch.close()
     }
 
-    private fun test(block: suspend CoroutineScope.() -> Unit): Unit = runBlocking { withTimeout(30_000, block) }
+    /** Обрыв без прощания iPhone иногда замечает только по ping: 15 с до него и 30 с ожидания ответа. */
+    private fun test(block: suspend CoroutineScope.() -> Unit): Unit = runBlocking { withTimeout(90_000, block) }
 
     private suspend fun open(): FakeTwitch.Connection {
         secrets.logIn(scopes = GRANTED)
