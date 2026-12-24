@@ -14,6 +14,7 @@ import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.memes.memeController
+import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.rewards.rewardDesk
@@ -74,7 +75,8 @@ internal class AppGraph(application: Application) {
         access = { if (application.mayUseLocalNetwork()) LocalAccess.GRANTED else LocalAccess.DENIED },
     )
     val linkWatch = LinkWatch(streamController)
-    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor)
+    private val stage = stage(application)
+    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor, stage)
     val memes = MemesOfStream(
         memeController,
         rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memeController),

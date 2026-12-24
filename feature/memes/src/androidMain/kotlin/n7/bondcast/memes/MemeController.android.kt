@@ -21,15 +21,28 @@ import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.util.concurrent.Executors
 
+public fun stage(context: Context): Stage {
+    val app = context.applicationContext
+    val time = NanoTime { System.nanoTime() }
+    return Stage(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+        speaker = MemeSpeakerAtFullVolume(
+            AndroidSpeaker(app, time, oneThread("memes-sound", Process.THREAD_PRIORITY_URGENT_AUDIO)),
+            AndroidPhoneVolume(app.getSystemService(AudioManager::class.java)),
+        ),
+        time = time,
+    )
+}
+
 public fun memeController(
     context: Context,
     settings: SettingsRepository,
     homeRoute: HomeRoute,
     overlays: OverlayCompositor,
+    stage: Stage,
 ): MemeController {
     val app = context.applicationContext
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
-    val time = NanoTime { System.nanoTime() }
+    val scope = stage.scope
     // не кэш: его система чистит сама. И мимо резервных копий — мемы всегда можно забрать с сервера заново
     val dir = File(app.noBackupFilesDir, "memes")
     val files = MemeFiles(FileSystem.SYSTEM, dir.toOkioPath(), freeBytes = { app.noBackupFilesDir.usableSpace })
@@ -39,12 +52,9 @@ public fun memeController(
     val player = MemePlayerImpl(
         files = files,
         decoder = AndroidPictureDecoder(),
-        speaker = MemeSpeakerAtFullVolume(
-            AndroidSpeaker(app, time, oneThread("memes-sound", Process.THREAD_PRIORITY_URGENT_AUDIO)),
-            AndroidPhoneVolume(app.getSystemService(AudioManager::class.java)),
-        ),
+        speaker = stage.speaker,
         overlays = overlays,
-        time = time,
+        time = stage.time,
         io = Dispatchers.IO,
         pictures = oneThread("memes-picture", Process.THREAD_PRIORITY_DEFAULT),
     )
@@ -52,7 +62,7 @@ public fun memeController(
         scope = scope,
         settings = settings.settings,
         library = { rewards -> MemeLibrary(scope, files, api, Dispatchers.IO, { settings.settings.first().memeServer() }, rewards) },
-        queue = { volume, tell -> MemeQueue(scope, player, volume, tell = tell) },
+        queue = { volume, tell -> MemeQueue(stage.line, player, volume, tell = tell) },
         player = player,
     )
 }

@@ -1,0 +1,149 @@
+package n7.bondcast.memes
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import n7.bondcast.settings.MemePlace
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** Мемы в одной очереди с теми, кто важнее их. */
+class StageLineTest {
+
+    private val log = ArrayList<String>()
+
+    private inner class Important(private val test: TestScope, private val line: StageLine) : StageSource {
+        val waiting = ArrayList<String>()
+        val left = ArrayList<String>()
+        var behave: suspend () -> Unit = { delay(1_000) }
+
+        init {
+            line.join(this, isFirst = true)
+        }
+
+        fun add(name: String) {
+            waiting += name
+            line.next()
+        }
+
+        override fun take(): StageTurn? = waiting.removeFirstOrNull()?.let { name ->
+            object : StageTurn {
+                override val durationMs = 1_000L
+                override fun started() {
+                    log += "$name@${test.currentTime}"
+                }
+
+                override suspend fun play() = behave()
+                override fun ended(end: TurnEnd) {
+                    log += "$name $end@${test.currentTime}"
+                }
+            }
+        }
+
+        override fun clear() {
+            left += waiting
+            waiting.clear()
+        }
+    }
+
+    private inner class MemesOnStage(private val test: TestScope) : MemePlayer {
+        override fun keepReady(on: Boolean) = Unit
+        override fun place(at: MemePlace) = Unit
+        override suspend fun firstFrame(meme: Meme): ByteArray? = null
+        override fun prepare(meme: Meme) = object : PreparedMeme {
+            override val timings = MemeTimings()
+            override fun close() = Unit
+            override suspend fun play(volume: Float) {
+                log += "${meme.reward}@${test.currentTime}"
+                delay(meme.durationMs)
+            }
+        }
+    }
+
+    private class Rig(val test: TestScope, val important: Important, val memes: MemeQueue) {
+        fun meme(id: String) {
+            memes.order(RewardOrder(id, id, id, "Вася", 1_000, 1_000, 1_000), Meme(id, id, 1_000, 0f, MemeFile("a".repeat(64), 1), null))
+        }
+
+        fun after(ms: Long) {
+            test.advanceTimeBy(ms)
+            test.runCurrent()
+        }
+    }
+
+    private fun lineTest(block: Rig.() -> Unit) = runTest {
+        val scope = ownScope()
+        val line = StageLine(scope)
+        val memes = MemeQueue(line, MemesOnStage(this), { 1f }, testScheduler.timeSource)
+        memes.air(AirState.LIVE)
+        Rig(this, Important(this, line), memes).block()
+        scope.cancel()
+    }
+
+    @Test
+    fun `важный ждёт конца мема и идёт вперёд остальных мемов`() = lineTest {
+        meme("a")
+        meme("b")
+        after(500)
+        important.add("x")
+        important.add("y")
+        after(10_000)
+        assertEquals(listOf("a@0", "x@1300", "x Done@2300", "y@2600", "y Done@3600", "b@3900"), log)
+    }
+
+    @Test
+    fun `мемы замолчали - важный продолжает`() = lineTest {
+        important.add("x")
+        meme("a")
+        after(500)
+        memes.stop()
+        memes.skip()
+        assertEquals(QueueState(), memes.state.value)
+        after(5_000)
+        assertEquals(listOf("x@0", "x Done@1000"), log)
+        // и обратно: оборванный мем уступает место сразу
+        meme("b")
+        after(500)
+        important.add("y")
+        memes.stop()
+        after(5_000)
+        assertEquals(listOf("b@5500", "y@6000", "y Done@7000"), log.drop(2))
+    }
+
+    @Test
+    fun `общий стоп обрывает любого и забывает всех`() = lineTest {
+        important.add("x")
+        important.add("y")
+        meme("a")
+        after(500)
+        memes.stopAll()
+        after(5_000)
+        assertEquals(listOf("x@0", "x Stopped@500"), log)
+        assertEquals(listOf("y"), important.left)
+        assertEquals(QueueState(), memes.state.value)
+        meme("b")
+        after(100)
+        assertEquals("b@5500", log.last())
+    }
+
+    @Test
+    fun `важный завис или сломался - мемы идут дальше`() = lineTest {
+        important.behave = { withContext(NonCancellable) { awaitCancellation() } }
+        important.add("x")
+        meme("a")
+        after(6_000)
+        assertEquals(listOf("x@0", "x Hung@4000", "a@4300"), log)
+        important.behave = { error("нет") }
+        important.add("y")
+        after(5_000)
+        assertEquals("y@6000", log[3])
+        assertEquals(true, log[4].startsWith("y Failed"))
+    }
+}

@@ -87,7 +87,7 @@ internal class MemeControllerImpl(
 
     override fun skip() = act { line.skip() }
 
-    override fun stop() = act { line.stop() }
+    override fun stop() = act { line.stopAll() }
 
     private fun changed(settings: StreamSettings) {
         val previous = known

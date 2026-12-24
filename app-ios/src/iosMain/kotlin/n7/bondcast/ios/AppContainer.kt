@@ -18,6 +18,7 @@ import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.Log
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.memes.memeController
+import n7.bondcast.memes.stage
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.rewards.rewardDesk
@@ -110,7 +111,8 @@ internal class AppContainer(bridge: MediaBridge) {
     )
 
     val linkWatch = LinkWatch(streamController)
-    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor)
+    private val stage = stage()
+    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage)
     val memes = MemesOfStream(
         memeController,
         rewardDesk(settingsRepository, homeRoute, twitchChat.rewards, memeController),

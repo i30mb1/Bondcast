@@ -27,9 +27,17 @@ import platform.posix.CLOCK_MONOTONIC_RAW
 import platform.posix.clock_gettime_nsec_np
 
 @OptIn(ExperimentalForeignApi::class)
-public fun memeController(settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor): MemeController {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+public fun stage(): Stage {
     val time = NanoTime { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW.toUInt()).toLong() }
+    return Stage(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+        speaker = IosSpeaker(time, newSingleThreadContext("memes-sound")),
+        time = time,
+    )
+}
+
+public fun memeController(settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor, stage: Stage): MemeController {
+    val scope = stage.scope
     val dir = ownDirectory("memes")
     val files = MemeFiles(FileSystem.SYSTEM, dir, freeBytes = { freeBytes(dir) })
     val api = MemeApiWithLogging(
@@ -38,9 +46,9 @@ public fun memeController(settings: SettingsRepository, homeRoute: HomeRoute, ov
     val player = MemePlayerImpl(
         files = files,
         decoder = IosPictureDecoder(),
-        speaker = IosSpeaker(time, newSingleThreadContext("memes-sound")),
+        speaker = stage.speaker,
         overlays = overlays,
-        time = time,
+        time = stage.time,
         io = Dispatchers.IO,
         pictures = newSingleThreadContext("memes-picture"),
     )
@@ -48,7 +56,7 @@ public fun memeController(settings: SettingsRepository, homeRoute: HomeRoute, ov
         scope = scope,
         settings = settings.settings,
         library = { rewards -> MemeLibrary(scope, files, api, Dispatchers.IO, { settings.settings.first().memeServer() }, rewards) },
-        queue = { volume, tell -> MemeQueue(scope, player, volume, tell = tell) },
+        queue = { volume, tell -> MemeQueue(stage.line, player, volume, tell = tell) },
         player = player,
     )
 }

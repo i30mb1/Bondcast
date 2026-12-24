@@ -13,6 +13,12 @@ internal class WavSound private constructor(val bytes: ByteArray, val offset: In
         const val SAMPLE_RATE = 48_000
         const val FRAME_BYTES = 2
 
+        /** Голые отсчёты, без заголовка. */
+        fun of(samples: ByteArray): WavSound {
+            require(samples.size >= FRAME_BYTES) { "звук пустой" }
+            return WavSound(samples, 0, samples.size / FRAME_BYTES * FRAME_BYTES)
+        }
+
         /** @throws IllegalArgumentException это не наш WAV. */
         fun parse(bytes: ByteArray): WavSound {
             require(bytes.size >= 12 && bytes.tag(0) == "RIFF" && bytes.tag(8) == "WAVE") { "не WAV" }
