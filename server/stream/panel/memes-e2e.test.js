@@ -23,7 +23,18 @@ const ffprobe = process.env.FFPROBE || 'ffprobe';
 const skip = [ffmpeg, ffprobe].every((bin) => spawnSync(bin, ['-version']).status === 0) ? false : 'нет ffmpeg';
 
 const REWARDS = [{ id: '92af127c-7326-4483-a52b-b0da0be61c01', title: 'Вжух «ёлка» 🔥', cost: 100, enabled: true }, { id: 'r2', title: 'Танец', cost: 500, enabled: false }];
-const listen = (server) => new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
+// Порт выбираем сами: Windows может выдать и такой, на который fetch не ходит (6000, 10080…).
+const listen = async (server, port = 0) => {
+  for (;;) {
+    const at = port || 20000 + Math.floor(Math.random() * 40000);
+    const isFree = await new Promise((resolve, reject) => {
+      const failed = (e) => { if (port || !['EADDRINUSE', 'EACCES'].includes(e.code)) reject(e); else resolve(false); };
+      server.once('error', failed);
+      server.listen(at, '127.0.0.1', () => { server.off('error', failed); resolve(true); });
+    });
+    if (isFree) return at;
+  }
+};
 const hmac = (password, ...parts) => parts.reduce((h, p) => h.update(p), crypto.createHmac('sha256', password)).digest('hex');
 
 async function stand(t) {

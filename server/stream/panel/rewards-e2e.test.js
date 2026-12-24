@@ -23,7 +23,18 @@ const hex = () => crypto.randomBytes(16).toString('hex');
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (done, what = 'не дождались') => { for (let i = 0; i < 600; i++) { if (await done()) return; await sleep(5); } assert.fail(what); };
 const hmac = (password, ...parts) => parts.reduce((h, p) => h.update(p), crypto.createHmac('sha256', password)).digest('hex');
-const listen = (server, port = 0) => new Promise((resolve) => { server.listen(port, '127.0.0.1', () => resolve(server.address().port)); });
+// Порт выбираем сами: Windows может выдать и такой, на который fetch не ходит (6000, 10080…).
+const listen = async (server, port = 0) => {
+  for (;;) {
+    const at = port || 20000 + Math.floor(Math.random() * 40000);
+    const isFree = await new Promise((resolve, reject) => {
+      const failed = (e) => { if (port || !['EADDRINUSE', 'EACCES'].includes(e.code)) reject(e); else resolve(false); };
+      server.once('error', failed);
+      server.listen(at, '127.0.0.1', () => { server.off('error', failed); resolve(true); });
+    });
+    if (isFree) return at;
+  }
+};
 const PNG = Buffer.from('\x89PNG\r\n\x1a\nкартинка', 'latin1');
 const TIMES = { tick: 10, hold: 200, alive: 400, taken: 600, resend: 40, command: 700, reload: 20, reloadLimit: 500, opened: 1e6, pause: 20, help: 250 };
 const CHANNEL = { id: '1', login: 'strimer' };
@@ -93,7 +104,8 @@ async function stand(t, { getImage = async () => PNG } = {}) {
   await start();
   s.stop = stop;
   s.start = start;
-  s.restart = async () => { await stop(); await start(); };
+  // fetch ещё помнит соединения с прежней панелью: первый запрос по такому обрывается, пусть это будет не запрос теста.
+  s.restart = async () => { await stop(); await start(); await until(() => fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)); };
 
   const remote = `http://127.0.0.1:${port}/api/rewards/remote`;
   s.remote = remote;

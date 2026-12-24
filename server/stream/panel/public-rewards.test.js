@@ -25,7 +25,7 @@ function page() {
     },
   });
   vm.runInContext(read('rewards.js'), ctx);
-  vm.runInContext(memesSrc.slice(0, memesSrc.indexOf('{\n  const drop =')), ctx);
+  vm.runInContext(memesSrc.slice(0, memesSrc.indexOf('\n{\n')), ctx);
   vm.runInContext('rewardsLock = () => {}; memesDraw = () => {};', ctx);
   env.run = (code) => vm.runInContext(code, ctx);
   env.view = (phone) => env.run(`rewardsTake(${JSON.stringify({ phone, used: 1, max: 50, rewards: [], orders: [], transfers: [] })})`);
@@ -34,16 +34,27 @@ function page() {
 
 const file = (look, more = {}) => ({ id: look, look, status: 'ready', error: null, cut: false, check: false, ...more });
 
-test('свои, старые с мемом и без мема — в разных списках', () => {
+test('награды с мемом и без мема — в разных группах, по алфавиту', () => {
   const p = page();
   const told = [{ id: '1', title: 'Б', managed: true }, { id: '2', title: 'В', managed: false }, { id: '3', title: 'Г', managed: false }, { id: '4', title: 'А', managed: true }];
-  const memes = [{ id: '2', title: 'старое имя', meme: { ms: 1 } }];
+  const memes = [{ id: '2', title: 'старое имя', meme: { ms: 1 } }, { id: '4', title: 'А', meme: { ms: 1 } }];
   const ids = (sorted) => Object.fromEntries(Object.entries(plain(sorted)).map(([k, v]) => [k, v.map((r) => r.id)]));
   const sort = p.run('rewardsSort');
-  assert.deepEqual(ids(sort(told, memes)), { own: ['4', '1'], old: ['2'], rest: ['3'] });
-  assert.equal(sort(told, memes).old[0].title, 'В');
+  assert.deepEqual(ids(sort(told, memes)), { on: ['4', '2'], off: ['1', '3'] });
+  assert.equal(sort(told, memes).on[1].title, 'В');
   // Телефон про награды ещё не рассказал: мемы всё равно видны.
-  assert.deepEqual(ids(sort(null, memes)), { own: [], old: ['2'], rest: [] });
+  assert.deepEqual(ids(sort(null, memes)), { on: ['4', '2'], off: [] });
+});
+
+test('файл на награду: на свободное место — к ней, на занятое — вместо прежнего', async () => {
+  const p = page();
+  p.answers['/api/memes'] = {};
+  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' } };
+  p.run('memesSay = () => {}; put = []; memesPut = async (file, name, target) => { put.push([name, target]); };');
+  const r = { id: 'r1', meme: { files: [file('video')] } };
+  await p.run('memesPutOn')(r, [{ name: 'Новый.MP4' }, { name: 'звук.mp3' }]);
+  await p.run('memesPutOn')({ id: 'r2', meme: null }, [{ name: 'кот.gif' }]);
+  assert.deepEqual(plain(p.run('put')), [['Новый.MP4', { replace: 'video' }], ['звук.mp3', { reward: 'r1' }], ['кот.gif', { reward: 'r2' }]]);
 });
 
 test('на сервер уходит только изменённое, пустое и дробное не проходит', () => {
@@ -57,14 +68,23 @@ test('на сервер уходит только изменённое, пуст
   for (const cost of [0, 1.5, NaN, -3]) assert.match(problem({ ...before, cost }), /Цена/);
 });
 
-test('строка награды — словами', () => {
+test('подпись на плитке: длина, а у звука без картинки — что это звук', () => {
   const p = page();
-  const meta = p.run('rewardsMeta');
-  const base = { cost: 3000, enabled: true, managed: true };
-  assert.equal(meta({ ...base, meme: null }), '3000 баллов · мема пока нет');
-  assert.equal(meta({ ...base, cooldownSec: 60, meme: { ms: 2300, hasSound: true, files: [file('audio'), file('image')] } }), '3000 баллов · звук и картинка · 2,3 с · раз в минуту');
-  assert.equal(meta({ ...base, cost: 1, managed: false, enabled: false, meme: { ms: 15000, hasSound: true, files: [file('video', { cut: true })] } }), '1 балл · видео со звуком · 15 с · выключена · обрезан до 15 секунд');
-  assert.deepEqual([0, 30, 60, 300, 7200].map(p.run('rewardsPause')), ['Без ограничения', '30 секунд', '1 минуту', '5 минут', '2 часа']);
+  const badge = p.run('rewardsBadge');
+  assert.equal(badge(null), '');
+  assert.equal(badge({ ms: 2300, files: [file('audio')] }), 'звук · 2,3 с');
+  assert.equal(badge({ ms: 4000, files: [file('audio'), file('image')] }), '4 с');
+  assert.equal(badge({ ms: null, files: [file('video', { status: 'queued' })] }), 'Готовлю…');
+  assert.deepEqual([0, 30, 60, 300, 7200].map(p.run('rewardsPause')), ['Без паузы', '30 секунд', '1 минуту', '5 минут', '2 часа']);
+});
+
+test('ссылка «Удалить на Twitch» ведёт на награды этого канала', () => {
+  const p = page();
+  p.run('memesNode = (tag, props) => props');
+  p.view({ state: 'online', access: 'ready', channel: 'kto_to' });
+  assert.equal(p.run('rewardsSiteLink("x").href'), 'https://dashboard.twitch.tv/u/kto_to/viewer-rewards/channel-points/rewards');
+  p.view({ state: 'never', access: null, channel: null });
+  assert.equal(p.run('rewardsSiteLink("x").href'), 'https://dashboard.twitch.tv/viewer-rewards/channel-points/rewards');
 });
 
 test('баллы, вернувшиеся сами, и вернувшиеся по кнопке — разные слова', () => {

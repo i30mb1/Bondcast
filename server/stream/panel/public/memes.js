@@ -10,6 +10,8 @@ const MEMES_SOUNDS = '.mp3,.wav,.ogg,.oga,.opus,.m4a';
 const MEMES_PICTURES = '.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm';
 const MEMES_SILENT = 'Панель не ответила — попробуйте ещё раз';
 
+const memesIsSound = (name) => MEMES_SOUNDS.split(',').some((end) => name.toLowerCase().endsWith(end));
+
 const memesEl = (id) => document.getElementById(id);
 const memesPlural = (n, one, few, many) => {
   const tens = n % 100;
@@ -72,7 +74,7 @@ function memesSync(box, items, build) {
   const keep = new Set([...next.values()].map((r) => r.node));
   for (const node of [...box.children]) {
     if (keep.has(node)) continue;
-    if (memesPlaying && memesPlaying.row === node) memesPlaying.stop();
+    if (memesPlaying && node.contains(memesPlaying.row)) memesPlaying.stop();
     node.remove();
   }
   [...next.values()].forEach(({ node }, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
@@ -199,12 +201,32 @@ function memesPickOne(accept, take) {
   memesEl('memesOne').accept = accept;
   memesEl('memesOne').click();
 }
-// Файл к награде или вместо другого. Кнопка стоит в строке списка, поэтому ход и ошибка — в плашке, а не наверху раздела.
-const memesPickFor = (target, accept = `${MEMES_SOUNDS},${MEMES_PICTURES}`) => memesPickOne(accept, (file) => memesRun(target.reward || target.replace, async () => {
-  memesSay(`Загружаю «${file.name}»…`);
-  await memesPut(file, file.name, target);
-  memesSay('');
-}, (error) => memesSay(`«${file.name}» не загрузился: ${error}`, true)));
+// Ход — в плашке: награда может стоять внизу длинного списка, далеко от верха раздела. Файлы для одного места идут по
+// очереди: пока грузится картинка, на ту же плитку могут бросить и звук. done() — что сказать в конце.
+async function memesPutTo(key, list, targetOf, done, failed = () => {}) {
+  while (memesJobs.has(key)) await new Promise((resolve) => { setTimeout(resolve, 100); });
+  const errors = [];
+  await memesRun(key, async () => {
+    for (const file of list) {
+      memesSay(`Загружаю «${file.name}»…`);
+      try {
+        await memesPut(file, file.name, targetOf(file));
+      } catch (e) {
+        errors.push(`«${file.name}» не загрузился: ${e.message}`);
+      }
+    }
+    failed(errors.join('. '));
+    memesSay(errors.length ? errors.join('. ') : done(), errors.length > 0);
+  });
+}
+// Файлы на награду. Такой же у неё уже есть — новый встаёт на его место. Ошибка остаётся и под плиткой: плашка на всех одна.
+const memesPutOn = (r, list) => memesPutTo(r.id, list, (file) => {
+  const now = (memesView && memesView.rewards && memesView.rewards.find((x) => x.id === r.id)) || r;
+  const old = now.meme && now.meme.files.find((f) => (f.look === 'audio') === memesIsSound(file.name));
+  return old ? { replace: old.id } : { reward: r.id };
+}, () => `Мем теперь на награде «${r.title}»`, (text) => { if (text) rewardsErrors.set(r.id, text); else rewardsErrors.delete(r.id); });
+const memesPickFor = (r) => memesPickOne(`${MEMES_SOUNDS},${MEMES_PICTURES}`, (file) => memesPutOn(r, [file]));
+const memesPickInstead = (f) => memesPickOne(`${MEMES_SOUNDS},${MEMES_PICTURES}`, (file) => memesPutTo(f.id, [file], () => ({ replace: f.id }), () => ''));
 
 // --- Действия ---
 
@@ -224,10 +246,10 @@ function memesPlay(row, sources, ms, button, volume) {
   const title = button.textContent;
   const box = memesNode('div', { className: 'meme-view' });
   const { sound, picture, isVideo } = sources;
-  const failed = () => { if (!box.querySelector('.meme-note')) box.append(memesNode('span', { className: 'meme-note', textContent: 'Браузер не умеет показать этот файл' })); };
+  const failed = (e) => { e.target.remove(); if (!box.querySelector('.meme-note')) box.append(memesNode('span', { className: 'meme-note', textContent: 'Браузер не умеет показать этот файл' })); };
   const media = [
     picture && (isVideo
-      ? memesNode('video', { src: picture, muted: Boolean(sound), loop: Boolean(sound), playsInline: true, controls: !sound, onerror: failed })
+      ? memesNode('video', { src: picture, muted: Boolean(sound), loop: Boolean(sound), playsInline: true, controls: !sound && !row.classList.contains('meme-face'), onerror: failed })
       : memesNode('img', { src: picture, alt: '', onerror: failed })),
     sound && memesNode('audio', { src: sound, controls: true, onerror: failed }),
   ].filter(Boolean);
@@ -243,7 +265,7 @@ function memesPlay(row, sources, ms, button, volume) {
   memesPlaying = { stop, row, setVolume: (v) => media.forEach((m) => { if ('volume' in m) m.volume = v; }) };
   box.append(...media);
   row.append(box);
-  button.textContent = 'Остановить';
+  button.textContent = button.dataset.stop || 'Остановить';
   memesPlaying.setVolume(volume);
   media.forEach((m) => { if (m.play) m.play().catch(() => {}); });
 }
@@ -255,21 +277,15 @@ function memesFileNotes(f) {
     f.status === 'queued' && ['', 'Готовлю…'],
     f.error && ['is-bad', f.error],
     f.cut && ['is-warn', 'Обрезан до 15 секунд'],
-    f.check && ['is-warn', 'Имя похоже, но не такое же — проверьте'],
   ].filter(Boolean).map(([tone, textContent]) => memesNode('span', { className: `meme-note ${tone}`, textContent }));
 }
 
-// reward — на какой награде файл, null — ни на какой.
-function memesFileLine(f, reward) {
-  const button = (text, act, onclick, className) => memesButton(text, onclick, className, { 'data-act': `${act} ${f.id}`, 'data-job': f.id, 'aria-label': `${text}: ${f.name}` });
+// Файл, который ни на какой награде.
+function memesFileLine(f) {
+  const button = (text, act, onclick) => memesButton(text, onclick, 'btn-ghost', { 'data-act': `${act} ${f.id}`, 'data-job': f.id, 'aria-label': `${text}: ${f.name}` });
   return memesNode('div', { className: 'meme-line meme-file' }, [
     memesNode('div', { className: 'meme-name' }, [memesNode('span', { textContent: f.name }), ...memesFileNotes(f)]),
-    memesNode('div', { className: 'meme-actions' }, [
-      f.check && button('Всё верно', 'right', () => memesPost('assign', { files: [f.id], reward })),
-      button('Заменить', 'replace', () => memesPickFor({ replace: f.id }), 'btn-ghost'),
-      reward ? button('Убрать', 'off', () => memesPost('assign', { files: [f.id], reward: null }), 'btn-ghost')
-        : button('Удалить', 'remove', () => memesPost('remove', { files: [f.id] }), 'btn-ghost'),
-    ]),
+    memesNode('div', { className: 'meme-actions' }, [button('Заменить', 'replace', () => memesPickInstead(f)), button('Удалить', 'remove', () => memesPost('remove', { files: [f.id] }))]),
   ]);
 }
 
@@ -310,7 +326,7 @@ function memesLooseRow({ title, meta, meme, choices }) {
       meme.hasSound && memesNode('label', { className: 'meme-volume' }, ['Громкость', volume]),
       play,
     ]),
-    ...meme.files.map((f) => memesFileLine(f, null)),
+    ...meme.files.map(memesFileLine),
   );
   return row;
 }
@@ -355,25 +371,39 @@ async function memesFetch() {
 }
 
 {
-  const drop = memesEl('memesDrop');
-  // Мимо зоны браузер открыл бы сам файл вместо панели, поэтому в этом разделе ловим всю страницу.
-  const over = (on) => (e) => {
-    if (!memesOpen() || !e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
+  // Мимо плитки браузер открыл бы сам файл вместо панели, поэтому в этом разделе ловим всю страницу.
+  const isOurs = (e) => memesOpen() && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  const tileOf = (e) => (e.target.closest && e.target.closest('.meme-tile')) || null;
+  let over = null;
+  const mark = (tile) => {
+    if (over === tile) return;
+    if (over) over.classList.remove('is-over');
+    if (tile) tile.classList.add('is-over');
+    over = tile;
+  };
+  document.addEventListener('dragover', (e) => { if (isOurs(e)) { e.preventDefault(); mark(tileOf(e)); } });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) mark(null); });
+  document.addEventListener('drop', (e) => {
+    if (!isOurs(e)) return;
     e.preventDefault();
-    drop.classList.toggle('is-over', on);
-  };
-  document.addEventListener('dragover', over(true));
-  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('is-over'); });
-  document.addEventListener('drop', (e) => { over(false)(e); if (e.defaultPrevented) memesDropped(e.dataTransfer); });
+    mark(null);
+    const list = [...e.dataTransfer.files];
+    const isFolder = [...e.dataTransfer.items].some((i) => { const entry = i.webkitGetAsEntry && i.webkitGetAsEntry(); return entry && entry.isDirectory; });
+    const tile = tileOf(e);
+    // У награды одно место под звук и одно под картинку.
+    const isMany = isFolder || list.filter((f) => memesIsSound(f.name)).length > 1 || list.filter((f) => !memesIsSound(f.name)).length > 1;
+    if (rewardsEditing) { rewardsEditing.drop(isMany ? [] : list); return; }
+    // На плитку — к этой награде. Мимо или целой пачкой — награды найдут имена файлов.
+    const r = tile && !isMany && memesView && memesView.rewards.find((x) => x.id === tile.dataset.reward);
+    if (r) memesPutOn(r, list);
+    else memesDropped(e.dataTransfer);
+  });
 
-  const picked = (input) => {
-    memesUpload([...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(-2, -1)[0] || '' })));
-    input.value = ''; // тот же файл можно выбрать ещё раз
-  };
   memesEl('memesPickFiles').onclick = () => memesEl('memesFiles').click();
-  memesEl('memesPickFolder').onclick = () => memesEl('memesFolder').click();
-  memesEl('memesFiles').onchange = (e) => picked(e.target);
-  memesEl('memesFolder').onchange = (e) => picked(e.target);
+  memesEl('memesFiles').onchange = (e) => {
+    memesUpload([...e.target.files].map((file) => ({ file, folder: '' })));
+    e.target.value = ''; // тот же файл можно выбрать ещё раз
+  };
   memesEl('memesOne').onchange = (e) => {
     const [file] = e.target.files;
     e.target.value = '';

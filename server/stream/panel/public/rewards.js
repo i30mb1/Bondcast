@@ -1,7 +1,6 @@
 // --- Награды канала Twitch: создать, изменить, перенести, вернуть баллы ---------------------
 // Вход в Twitch — только у телефона: панель передаёт ему команду и ждёт, что вышло. Телефон не на связи — показываем
 // последнее известное, а кнопки, которым нужен Twitch (data-twitch), не нажимаются. Файлы мемов и опрос — в memes.js.
-const REWARDS_SITE = 'https://dashboard.twitch.tv/viewer-rewards/channel-points/rewards';
 const REWARDS_MAX_TITLE = 45;
 const REWARDS_MAX_TEXT = 200;
 const REWARDS_MAX_MS = 15000; // длиннее телефон не играет
@@ -12,7 +11,6 @@ const REWARDS_HIDDEN_KEY = 'rewardsMovedSeen'; // законченные пер�
 let rewardsView = null;   // ответ GET /api/rewards
 let rewardsMisses = 0;    // сколько раз подряд не ответили; один пропуск — не беда
 let rewardsEditing = null; // открытая правка
-const rewardsOpened = new Set(); // старые награды, у которых раскрыт мем
 const rewardsTitles = new Map(); // новое название для застрявшего переноса, пока его печатают
 const rewardsErrors = new Map(); // что не вышло — в той же строке, где нажимали
 
@@ -20,7 +18,7 @@ const rewardsPoints = (n) => `${n} ${memesPlural(n, 'балл', 'балла', '�
 const rewardsPost = (what, body) => memesSendJson(`/api/rewards/${what}`, body);
 
 function rewardsPause(sec) {
-  if (!sec) return 'Без ограничения';
+  if (!sec) return 'Без паузы';
   const [n, ...words] = sec % 3600 === 0 ? [sec / 3600, 'час', 'часа', 'часов'] : sec % 60 === 0 ? [sec / 60, 'минуту', 'минуты', 'минут'] : [sec, 'секунду', 'секунды', 'секунд'];
   return `${n} ${memesPlural(n, ...words)}`;
 }
@@ -29,7 +27,7 @@ function rewardsPause(sec) {
 function rewardsSort(told, memes) {
   const memeOf = new Map(memes.map((r) => [r.id, r.meme]));
   const all = (told ? told.map((r) => ({ ...r, meme: memeOf.get(r.id) || null })) : [...memes]).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
-  return { own: all.filter((r) => r.managed), old: all.filter((r) => !r.managed && r.meme), rest: all.filter((r) => !r.managed && !r.meme) };
+  return { on: all.filter((r) => r.meme), off: all.filter((r) => !r.meme) };
 }
 
 // Только то, что поменяли: остальное могли в это время исправить на сайте Twitch.
@@ -41,20 +39,12 @@ function rewardsProblem({ title, cost }) {
   return '';
 }
 
-function rewardsMemeText(meme) {
-  if (!meme) return 'мема пока нет';
-  const looks = meme.files.map((f) => f.look);
-  const picture = looks.includes('video') ? 'видео' : 'картинка';
-  if (!looks.some((l) => l !== 'audio')) return 'звук';
-  if (looks.includes('audio')) return `звук и ${picture === 'видео' ? picture : 'картинка'}`;
-  return meme.hasSound ? `${picture} со звуком` : picture;
+// Подпись на картинке плитки: сколько длится и слышно ли, если смотреть не на что.
+function rewardsBadge(meme) {
+  if (!meme) return '';
+  if (meme.files.some((f) => f.status === 'queued')) return 'Готовлю…';
+  return [meme.files.every((f) => f.look === 'audio') ? 'звук' : '', meme.ms ? memesSeconds(meme.ms) : ''].filter(Boolean).join(' · ');
 }
-
-const rewardsMeta = (r) => [
-  rewardsPoints(r.cost), rewardsMemeText(r.meme), r.meme && r.meme.ms ? memesSeconds(r.meme.ms) : '', r.cooldownSec ? `раз в ${rewardsPause(r.cooldownSec).replace(/^1 /, '')}` : '',
-  r.enabled || r.managed ? '' : 'выключена', r.paused ? 'на паузе' : '',
-  r.meme && r.meme.files.some((f) => f.status === 'queued') ? 'готовлю…' : '', r.meme && r.meme.files.some((f) => f.cut) ? 'обрезан до 15 секунд' : '',
-].filter(Boolean).join(' · ');
 
 // Чем кончился заказ: [слова, хорошо ли].
 function rewardsOrderState({ state, auto }) {
@@ -91,16 +81,16 @@ function rewardsDrawState() {
   const told = Boolean(rewardsView && rewardsView.rewards);
   const lines = [];
   if (rewardsView) {
-    lines.push(state === 'online' ? ['ok', 'Телефон на связи'] : ['', state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
-    if (state === 'online') lines.push(access === 'ready' ? ['ok', `Twitch подключён${channel ? `: ${channel}` : ''}`] : ['wait', access === 'login' ? 'Нужно войти в Twitch заново' : 'Twitch не подключён']);
-    else if (channel) lines.push(['', `Twitch: ${channel}`]);
+    if (rewardsReady()) lines.push(['ok', `Телефон на связи${channel ? `, канал ${channel}` : ''}`]);
+    else if (state !== 'online') lines.push(['', state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
+    else lines.push(['wait', access === 'login' ? 'Нужно войти в Twitch заново' : 'Twitch не подключён']);
   }
-  // Пока наград нет, сервер просит открыть телефон — это уже сказано в rewardsTodo.
-  if (memesView && (memesView.rewards.length || !rewardsTodo())) {
+  // Что делать без наград и без мемов, сказано ниже: у «Новой награды» и у группы «Без мема».
+  if (told && !rewardsView.rewards.length) lines.push(['wait', 'Наград пока нет — нажмите «Новая награда»']);
+  else if (memesView && memesView.rewards.some((r) => r.meme)) {
     const { tone, text } = memesView.status;
     lines.push([tone, tone === 'ok' ? 'Все мемы уже на телефоне' : text]);
   }
-  if (told) lines.push([rewardsView.used >= rewardsView.max ? 'wait' : 'ok', `${rewardsView.used} из ${rewardsView.max} наград`]);
   memesEl('memesState').replaceChildren(...lines.map(([tone, textContent]) => memesNode('span', { className: 'status-line' }, [
     memesNode('span', { className: tone === 'busy' ? 'spinner' : `dot ${tone}` }), memesNode('span', { textContent }),
   ])));
@@ -133,106 +123,67 @@ function rewardsRun(key, work) {
 const rewardsNote = (text, tone = 'is-bad') => text && memesNode('span', { className: `meme-note ${tone}`, role: 'alert', textContent: text });
 const rewardsName = (title, meta, error) => memesNode('div', { className: 'meme-name' }, [memesNode('b', { textContent: title }), memesNode('span', { className: 'meme-text', textContent: meta }), rewardsNote(error)]);
 
-function rewardsSwatch(color) {
-  const node = memesNode('span', { className: 'meme-swatch', 'aria-hidden': 'true' });
-  node.style.background = color || 'var(--elevated)';
-  return node;
-}
-
-function rewardsPlayButton(row, r, volume) {
-  const play = memesButton('Проверить', () => memesPlay(row, memesSources(r.meme.files), r.meme.ms, play, volume()), '', { 'data-act': 'play', 'aria-label': `Проверить: ${r.title}` });
-  return play;
-}
-
 // Громкость берём из свежего списка: gainDb строку не перерисовывает.
 const rewardsVolumeOf = (id) => () => {
   const found = memesView && memesView.rewards.find((r) => r.id === id);
   return found && found.meme ? memesPercent(found.meme.gainDb) / 100 : 1;
 };
 
-// Файлы, про которые человеку надо что-то решить.
-const rewardsTrouble = (r) => (r.meme ? r.meme.files.filter((f) => f.error || f.check).map((f) => memesFileLine(f, r.id)) : []);
-
-function rewardsOwnRow({ r, error }) {
-  const row = memesNode('div', { className: 'meme-row' });
-  const toggle = memesButton('', () => rewardsRun(r.id, () => rewardsPost('update', { id: r.id, enabled: !r.enabled })), 'btn-ghost', {
-    'data-act': 'toggle', 'data-job': r.id, 'data-twitch': '', 'aria-pressed': String(r.enabled), 'aria-label': `${r.enabled ? 'Включена' : 'Выключена'}: ${r.title}`,
-  });
-  toggle.append(memesNode('span', { className: `dot ${r.enabled ? 'ok' : ''}` }), r.enabled ? 'Включена' : 'Выключена');
-  row.append(
-    memesNode('div', { className: 'meme-line' }, [
-      rewardsSwatch(r.color),
-      rewardsName(r.title, rewardsMeta(r), error),
-      memesNode('div', { className: 'meme-actions' }, [
-        toggle,
-        r.meme ? rewardsPlayButton(row, r, rewardsVolumeOf(r.id))
-          : memesButton('Добавить мем', () => memesPickFor({ reward: r.id }), '', { 'data-act': 'add', 'data-job': r.id, 'aria-label': `Добавить мем: ${r.title}` }),
-        memesButton('Изменить', () => rewardsEdit(r), '', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}` }),
-      ]),
-    ]),
-    ...rewardsTrouble(r),
-  );
-  return row;
+// Что зрители увидят в кадре. Смотреть не на что или браузер такое не показывает — иконка награды, нет и её — первая буква.
+function rewardsFace(r) {
+  const face = memesNode('span', { className: 'meme-face' });
+  face.style.setProperty('--tile', r.color || '#3d3d3d');
+  const letter = () => memesNode('span', { className: 'meme-letter', textContent: [...r.title.trim()][0] || '?' });
+  const icon = () => (r.image ? memesNode('img', { className: 'meme-icon', src: r.image, alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(letter()) }) : letter());
+  const picture = r.meme && r.meme.files.find((f) => f.look !== 'audio');
+  if (!picture) { face.append(icon()); return face; }
+  const src = `/api/memes/files/${encodeURIComponent(picture.id)}/source`;
+  const onerror = (e) => e.target.replaceWith(icon());
+  face.append(picture.look === 'video'
+    ? memesNode('video', { src: `${src}#t=0.5`, muted: true, playsInline: true, preload: 'metadata', tabIndex: -1, onerror })
+    : memesNode('img', { src, alt: '', loading: 'lazy', onerror }));
+  return face;
 }
 
-function rewardsOldRow({ r, error, isMoving }) {
-  const row = memesNode('div', { className: 'meme-row' });
-  const volume = memesVolume(row, r.title, r.meme);
-  const lacks = r.meme.files.some((f) => f.look === 'audio') ? ['Добавить картинку', MEMES_PICTURES] : ['Добавить звук', MEMES_SOUNDS];
-  const more = memesNode('div', { className: 'meme-more', hidden: !rewardsOpened.has(r.id) }, [
-    ...r.meme.files.map((f) => memesFileLine(f, r.id)),
-    memesNode('div', { className: 'meme-line' }, [
-      r.meme.files.length < 2 && memesButton(lacks[0], () => memesPickFor({ reward: r.id }, lacks[1]), '', { 'data-act': 'add', 'data-job': r.id }),
-      r.meme.hasSound && memesNode('label', { className: 'meme-volume' }, ['Громкость', volume]),
-    ]),
+// Плитка. Нажали на саму плитку: с мемом — всё про награду, без мема — сразу выбор файла. Файл можно и бросить сверху.
+function rewardsTile({ r, error, isMoving }) {
+  const face = rewardsFace(r);
+  const badge = rewardsBadge(r.meme);
+  const troubles = r.meme ? r.meme.files.filter((f) => f.error || f.check) : [];
+  const open = memesNode('button', {
+    type: 'button', className: 'meme-open', 'data-act': 'open', 'data-job': r.id, 'aria-label': `${r.meme ? 'Изменить' : 'Добавить мем'}: ${r.title}`, onclick: () => {
+      if (!r.meme) memesPickFor(r);
+      else if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
+    },
+  }, [face, memesNode('b', { textContent: r.title }), memesNode('span', { className: 'meme-note', textContent: [rewardsPoints(r.cost), r.enabled ? '' : 'выключена', r.paused ? 'на паузе' : '', isMoving ? 'переносится' : ''].filter(Boolean).join(' · ') })]);
+  if (badge) face.append(memesNode('span', { className: 'meme-badge', textContent: badge }));
+  if (!r.meme) face.append(memesNode('span', { className: 'meme-plus', 'aria-hidden': 'true', textContent: '+' }));
+  const corner = r.meme
+    ? memesButton('▶\uFE0E', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'data-stop': '■', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })
+    : r.managed && memesButton('✎', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
+  return memesNode('div', { className: `meme-tile${r.enabled ? '' : ' is-off'}`, 'data-reward': r.id }, [
+    open, corner,
+    ...troubles.map((f) => memesNode('span', { className: `meme-note ${f.error ? 'is-bad' : 'is-warn'}`, textContent: f.error || `Файл «${f.name}» — точно сюда?` })),
+    troubles.some((f) => f.check && !f.error) && memesButton('Да, сюда', () => memesPost('assign', { files: troubles.filter((f) => f.check).map((f) => f.id), reward: r.id }), '', { 'data-act': 'right', 'data-job': troubles.find((f) => f.check).id }),
+    rewardsNote(error),
   ]);
-  const troubles = rewardsTrouble(r);
-  const open = memesButton('Заменить мем', () => {
-    if (rewardsOpened.has(r.id)) rewardsOpened.delete(r.id);
-    else rewardsOpened.add(r.id);
-    show();
-  }, '', { 'data-act': 'open', 'aria-label': `Заменить мем: ${r.title}` });
-  // В раскрытом мемe те же строки есть целиком.
-  const show = () => {
-    const isOpen = rewardsOpened.has(r.id);
-    more.hidden = !isOpen;
-    troubles.forEach((t) => { t.hidden = isOpen; });
-    open.setAttribute('aria-expanded', String(isOpen));
-  };
-  row.append(
-    memesNode('div', { className: 'meme-line' }, [
-      rewardsSwatch(r.color),
-      rewardsName(r.title, rewardsMeta(r), error),
-      memesNode('div', { className: 'meme-actions' }, [
-        rewardsPlayButton(row, r, () => volume.value / 100),
-        open,
-        isMoving ? memesNode('span', { className: 'meme-text', textContent: 'Переносится' })
-          : memesButton('Перенести', () => rewardsMove([r.id], r.id), 'primary', { 'data-act': 'move', 'data-job': r.id, 'data-twitch': '', 'aria-label': `Перенести: ${r.title}` }),
-      ]),
-    ]),
-    ...troubles,
-    more,
-  );
-  show();
-  return row;
 }
-
-const rewardsRestRow = ({ r }) => memesNode('div', { className: 'meme-row' }, [memesNode('div', { className: 'meme-line' }, [
-  rewardsName(r.title, [rewardsPoints(r.cost), r.enabled ? '' : 'выключена'].filter(Boolean).join(' · ')),
-  memesButton('Добавить мем', () => memesPickFor({ reward: r.id }), '', { 'data-act': 'add', 'data-job': r.id, 'aria-label': `Добавить мем: ${r.title}` }),
-])]);
 
 // --- Новая награда и правка ---
 
 // Место для одного файла: что лежит сейчас, что выбрали взамен.
 function rewardsSlot(label, now, accept, redraw) {
-  const slot = { now, picked: null, removed: false };
+  const slot = { now, picked: null, removed: false, empty: 'Нет файла' };
   const name = memesNode('span', {});
-  const pick = memesButton('Выбрать', () => memesPickOne(accept, (file) => { slot.picked = file; slot.removed = false; slot.draw(); }), '', { 'data-job': 'editor' });
+  const cut = memesNode('span', { className: 'meme-note is-warn', textContent: 'Обрезан до 15 секунд' });
+  const pick = memesButton('Выбрать', () => memesPickOne(accept, (file) => slot.take(file)), '', { 'data-job': 'editor' });
   const remove = memesButton('Убрать', () => { slot.removed = !slot.picked; slot.picked = null; slot.draw(); pick.focus(); }, 'btn-ghost', { 'data-job': 'editor', 'aria-label': `Убрать: ${label}` });
+  slot.take = (file) => { slot.picked = file; slot.removed = false; slot.draw(); };
+  slot.file = () => slot.picked || (slot.removed ? null : slot.now);
+  slot.show = () => { const file = slot.file(); name.textContent = file ? file.name : slot.empty; cut.hidden = !(file && file.cut); };
   slot.draw = () => {
-    const file = slot.picked || (slot.removed ? null : slot.now);
-    name.textContent = file ? file.name : 'Не выбран';
+    const file = slot.file();
+    slot.show();
     pick.textContent = file ? 'Заменить' : 'Выбрать';
     pick.setAttribute('aria-label', `${pick.textContent}: ${label}`);
     remove.hidden = !file;
@@ -240,7 +191,7 @@ function rewardsSlot(label, now, accept, redraw) {
   };
   slot.node = memesNode('div', { className: 'meme-more meme-field' }, [
     memesNode('span', { className: 'meme-label', textContent: label }),
-    memesNode('div', { className: 'meme-line' }, [memesNode('div', { className: 'meme-name' }, [name]), pick, remove]),
+    memesNode('div', { className: 'meme-line' }, [memesNode('div', { className: 'meme-name' }, [name, cut]), pick, remove]),
   ]);
   return slot;
 }
@@ -250,12 +201,23 @@ const rewardsField = (id, label, input) => { input.id = id; return memesNode('di
 // r — награда для правки, null — новая.
 function rewardsEdit(r) {
   const box = memesEl('rewardsEditor');
-  if (memesJobs.has('editor')) { box.scrollIntoView({ block: 'start' }); return; }
+  if (rewardsEditing) return;
+  const isOurs = !r || Boolean(r.managed);
   if (memesPlaying) memesPlaying.stop();
   memesSay('');
+  if (!r && rewardsView && rewardsView.used >= rewardsView.max) {
+    rewardsEditing = { id: null, refresh() {}, drop() {} };
+    box.replaceChildren(
+      memesNode('h3', { className: 'meme-head', textContent: `Все ${rewardsView.max} мест заняты` }),
+      memesNode('div', { className: 'meme-text', textContent: 'Больше Twitch не разрешает. Удалите там ненужную награду, и можно будет создать новую.' }),
+      memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink('Удалить на Twitch ↗', 'btn primary'), memesButton('Закрыть', () => rewardsClose(), 'btn-ghost')]),
+    );
+    box.showModal();
+    return;
+  }
   const files = r && r.meme ? r.meme.files : [];
   const startVolume = r && r.meme ? Math.round(rewardsVolumeOf(r.id)() * 100) : 100;
-  const e = { id: r ? r.id : null, before: r ? { title: r.title, cost: r.cost, cooldownSec: r.cooldownSec || 0, prompt: r.prompt || '', color: (r.color || '').toUpperCase() } : REWARDS_NEW };
+  const e = { id: r ? r.id : null, before: r ? { title: r.title, cost: r.cost, cooldownSec: r.cooldownSec || 0, prompt: r.prompt || '', color: (r.color || '').toUpperCase(), enabled: r.enabled } : REWARDS_NEW };
   rewardsEditing = e;
 
   const heading = memesNode('h3', { className: 'meme-head', tabIndex: -1 });
@@ -284,23 +246,31 @@ function rewardsEdit(r) {
   const picture = rewardsSlot('Картинка, гифка или видео', files.find((f) => f.look !== 'audio') || null, MEMES_PICTURES, redraw);
   const slots = [sound, picture];
 
+  // Выключенную награду зрители на Twitch не видят.
+  const shown = memesNode('button', { type: 'button', className: 'switch sm', role: 'switch', 'aria-checked': String(!r || r.enabled), 'aria-label': 'Награда включена', onclick: () => {
+    shown.setAttribute('aria-checked', String(shown.getAttribute('aria-checked') !== 'true'));
+    e.refresh();
+  } });
+
   const volume = memesNode('input', { type: 'range', min: String(MEMES_MIN_PERCENT), max: '100', step: '5', value: String(startVolume), id: 'rewardsVolume' });
   const percent = memesNode('output', { textContent: `${volume.value}%` });
   volume.oninput = () => { percent.textContent = `${volume.value}%`; if (memesPlaying && memesPlaying.row === body) memesPlaying.setVolume(volume.value / 100); };
 
   const body = memesNode('div'); // сюда встаёт проба мема
   const play = memesButton('Проверить', () => {
-    const [s, p] = slots.map((slot) => slot.picked || (slot.removed ? null : slot.now));
+    const [s, p] = slots.map((slot) => slot.file());
     const url = (f) => f && (f instanceof File ? URL.createObjectURL(f) : `/api/memes/files/${encodeURIComponent(f.id)}/source`);
     memesPlay(body, { sound: url(s), picture: url(p), isVideo: Boolean(p) && (p instanceof File ? p.type.startsWith('video/') : p.look === 'video') }, REWARDS_MAX_MS, play, volume.value / 100);
   });
+
+  const loud = memesNode('div', { className: 'meme-line' }, [memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]), play]);
 
   const note = memesNode('div', { className: 'meme-ask' });
   const failed = memesNode('div', { className: 'flow-warn', role: 'alert' });
   const progress = memesNode('div', { className: 'status-line', role: 'status' });
   const step = (text) => progress.replaceChildren(...(text ? [memesNode('span', { className: 'spinner' }), memesNode('span', { textContent: text })] : []));
   const save = memesButton('', () => run(store), 'primary', { 'data-job': 'editor' });
-  const cancel = memesButton('Отмена', () => { if (!memesJobs.has('editor')) rewardsClose(); }, 'btn-ghost', { 'data-job': 'editor' });
+  const cancel = memesButton('Отмена', () => rewardsCancel(), 'btn-ghost', { 'data-job': 'editor' });
   const ask = memesButton('Удалить награду', () => { sure.hidden = false; ask.hidden = true; keep.focus(); }, 'meme-danger', { 'data-job': 'editor', 'data-twitch': '' });
   const keep = memesButton('Оставить', () => { sure.hidden = true; ask.hidden = false; ask.focus(); }, '', { 'data-job': 'editor' });
   const sure = memesNode('div', { className: 'meme-sure', hidden: true }, [
@@ -308,40 +278,50 @@ function rewardsEdit(r) {
     memesButton('Да, удалить', () => run(drop), 'meme-danger', { 'data-job': 'editor', 'data-twitch': '' }), keep,
   ]);
 
-  const fields = () => ({ title: title.value.trim(), cost: Number(cost.value), cooldownSec: Number(pause.value), prompt: prompt.value.trim(), color });
-  const changes = () => (e.id ? rewardsChanged(e.before, fields()) : fields());
+  const fields = () => ({ title: title.value.trim(), cost: Number(cost.value), cooldownSec: Number(pause.value), prompt: prompt.value.trim(), color, ...(e.id ? { enabled: shown.getAttribute('aria-checked') === 'true' } : {}) });
+  // У старой награды здесь меняется только мем: остальное Twitch разрешает менять на своём сайте.
+  const changes = () => (!isOurs ? {} : e.id ? rewardsChanged(e.before, fields()) : fields());
 
   // Опрос зовёт это каждые пару секунд: меняем только слова и доступность, поля не трогаем.
   e.refresh = () => {
     const isFull = !e.id && Boolean(rewardsView) && rewardsView.used >= rewardsView.max;
     const needsPhone = !rewardsReady() && Object.keys(changes()).length > 0;
-    heading.textContent = e.id ? 'Изменить награду' : 'Новая награда';
+    heading.textContent = isOurs ? (e.id ? 'Изменить награду' : 'Новая награда') : r.title;
     save.textContent = e.id ? 'Сохранить' : 'Создать на Twitch';
     save.disabled = isFull || needsPhone;
-    ask.hidden = !e.id || !sure.hidden;
-    play.hidden = slots.every((s) => !s.picked && (s.removed || !s.now));
+    ask.hidden = !isOurs || !e.id || !sure.hidden;
+    loud.hidden = slots.every((slot) => !slot.file());
+    const shot = picture.file();
+    const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
+    sound.empty = isVideo ? 'Из видео' : 'Нет файла';
+    sound.show();
     let text = '';
-    if (isFull) text = `Twitch разрешает не больше ${rewardsView.max} наград, и все места заняты. Удалите любую ненужную награду, тогда можно будет создать новую.`;
+    if (isFull) text = `Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`;
     else if (needsPhone) text = 'Сохранить можно, когда Bondcast открыт на телефоне и вошёл в Twitch. Написанное не пропадёт.';
     note.textContent = text;
     note.hidden = !text;
   };
 
-  async function run(work) {
+  // after — что сделать, когда всё сохранилось и окно закрылось.
+  async function run(work, after) {
+    if (memesJobs.has('editor')) return;
     failed.textContent = '';
-    const problem = work === store ? rewardsProblem(fields()) : '';
+    const problem = work === store && isOurs ? rewardsProblem(fields()) : '';
     if (problem) { failed.textContent = problem; (fields().title ? cost : title).focus(); return; }
     if (memesPlaying) memesPlaying.stop();
     let done = null;
     await memesRun('editor', async () => { done = await work(); }, (text) => { failed.textContent = text; });
     step('');
-    if (done) { memesSay(done); rewardsClose(); }
+    if (!done) return;
+    memesSay(after ? '' : done);
+    rewardsClose();
+    if (after) after();
   }
 
   async function drop() {
     step('Удаляю с Twitch…');
     await rewardsPost('delete', { id: e.id });
-    return `Награда «${e.before.title}» удалена с Twitch.${files.length ? ' Её мем остался в «Без награды».' : ''}`;
+    return `Награда «${e.before.title}» удалена с Twitch.${files.length ? ' Её мем остался в «Файлах без награды».' : ''}`;
   }
 
   async function store() {
@@ -355,7 +335,7 @@ function rewardsEdit(r) {
       step('Сохраняю на Twitch…');
       await rewardsPost('update', { id: e.id, ...changed });
     }
-    e.before = sent;
+    e.before = { ...e.before, ...sent };
     try {
       await storeMeme();
     } catch (error) {
@@ -387,49 +367,76 @@ function rewardsEdit(r) {
 
   for (const input of [title, cost, pause, prompt]) input.addEventListener('input', () => { failed.textContent = ''; e.refresh(); });
   for (const input of [title, cost, prompt]) input.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.isComposing) save.click(); };
+  // Файл бросили на открытое окно: звук — к звуку, остальное — к картинке.
+  e.drop = (list) => {
+    if (memesJobs.has('editor')) return;
+    failed.textContent = list.length ? '' : 'Сюда можно один звук и одну картинку или видео';
+    for (const file of list) (memesIsSound(file.name) ? sound : picture).take(file);
+  };
   slots.forEach((s) => s.draw());
   e.refresh();
-  box.replaceChildren(
-    heading,
-    memesNode('div', { className: 'meme-fields' }, [
-      rewardsField('rewardsTitle', 'Название на Twitch', title), rewardsField('rewardsCost', 'Цена, баллов', cost), rewardsField('rewardsPause', 'Не чаще, чем раз в', pause),
-    ]),
-    rewardsField('rewardsPrompt', 'Описание для зрителей', prompt),
+  const meme = [
     memesNode('div', { className: 'meme-fields is-wide' }, slots.map((s) => s.node)),
+    loud, body,
+  ];
+  const move = !isOurs && !rewardsMovingIds().has(r.id) && memesNode('div', { className: 'meme-more' }, [
     memesNode('div', { className: 'meme-line' }, [
-      memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]), play,
-      memesNode('div', { className: 'meme-colors', role: 'group', 'aria-label': 'Цвет награды' }, ['Цвет', ...swatches]),
+      memesNode('div', { className: 'meme-name meme-text' }, ['Название, цена и возврат баллов — ', rewardsSiteLink('на Twitch ↗'), '. Перенесите награду, и всё это будет здесь.']),
+      memesButton('Перенести сюда', () => run(store, () => rewardsMove([r.id], r.id)), '', { 'data-job': 'editor', 'data-twitch': '' }),
     ]),
-    body,
-    memesNode('div', { className: 'meme-text' }, ['Иконку награды Twitch разрешает менять только на ', rewardsSiteLink('своём сайте'), '.']),
-    sure, note, failed, progress,
+  ]);
+  box.replaceChildren(...[
+    heading,
+    isOurs && memesNode('div', { className: 'meme-fields' }, [rewardsField('rewardsTitle', 'Название на Twitch', title), rewardsField('rewardsCost', 'Цена, баллов', cost)]),
+    ...meme,
+    isOurs && e.id && memesNode('label', { className: 'switch-row' }, ['Зрители могут купить эту награду', shown]),
+    isOurs && memesNode('details', { className: 'nested' }, [
+      memesNode('summary', { textContent: 'Описание, пауза и цвет' }),
+      memesNode('div', { className: 'stack' }, [
+        memesNode('div', { className: 'meme-fields' }, [rewardsField('rewardsPrompt', 'Описание для зрителей', prompt), rewardsField('rewardsPause', 'Пауза между покупками', pause)]),
+        memesNode('div', { className: 'meme-colors', role: 'group', 'aria-label': 'Цвет награды' }, ['Цвет', ...swatches]),
+        memesNode('div', { className: 'meme-text' }, ['Иконку Twitch разрешает менять только на ', rewardsSiteLink('своём сайте'), '.']),
+      ]),
+    ]),
+    move, sure, note, failed, progress,
     memesNode('div', { className: 'meme-actions' }, [save, cancel, ask]),
-  );
-  box.hidden = false;
-  rewardsShowTab(false);
+  ].filter(Boolean));
+  box.showModal();
   rewardsLock();
-  box.scrollIntoView({ block: 'start' });
   (r ? heading : title).focus({ preventScroll: true });
 }
 
-// Возвращаем человека туда, откуда он открыл правку.
+function rewardsCancel() {
+  if (rewardsEditing && !memesJobs.has('editor')) rewardsClose();
+}
+
+// Возвращаем человека туда, откуда он открыл правку: плитку за это время могли перерисовать.
 function rewardsClose() {
   const { id } = rewardsEditing;
   if (memesPlaying) memesPlaying.stop();
   rewardsEditing = null;
-  memesEl('rewardsEditor').hidden = true;
+  memesEl('rewardsEditor').close();
   memesEl('rewardsEditor').replaceChildren();
-  const row = id && memesRows.get(memesEl('rewardsOwnList')).get(id);
-  const back = row ? row.node.querySelector('[data-act="edit"]') : memesEl('rewardsNew');
-  back.focus({ preventScroll: true });
-  back.scrollIntoView({ block: 'center' });
+  if (!id || !rewardsFocus(id)) memesEl('rewardsNew').focus();
 }
 
-const rewardsSiteLink = (text, className = '') => memesNode('a', { href: REWARDS_SITE, target: '_blank', rel: 'noopener', className, textContent: text });
+function rewardsFocus(id) {
+  const tile = document.querySelector(`.meme-tile[data-reward="${CSS.escape(id)}"] .meme-open`);
+  if (tile) tile.focus({ preventScroll: true });
+  return Boolean(tile);
+}
+
+// Сразу на страницу наград этого канала: в браузере может быть открыт и другой.
+function rewardsSiteLink(text, className = '') {
+  const { channel } = rewardsPhone();
+  const href = `https://dashboard.twitch.tv/${channel ? `u/${encodeURIComponent(channel)}/` : ''}viewer-rewards/channel-points/rewards`;
+  return memesNode('a', { href, target: '_blank', rel: 'noopener', className, textContent: text });
+}
 
 // --- Перенос ---
 
 const rewardsHidden = () => { try { return JSON.parse(localStorage.getItem(REWARDS_HIDDEN_KEY)) || []; } catch (e) { return []; } };
+const rewardsMovingIds = () => new Set((rewardsView ? rewardsView.transfers : []).filter((t) => t.step !== 'done').map((t) => t.id));
 const rewardsMoving = () => (rewardsView ? rewardsView.transfers.filter((t) => t.step !== 'done' || !rewardsHidden().includes(t.id)) : []);
 
 // key — строка, где нажали «Перенести»; у «Перенести все» строки нет.
@@ -442,9 +449,10 @@ async function rewardsMove(ids, key) {
   memesEl('rewardsMoveTitle').focus({ preventScroll: true });
 }
 
-const REWARDS_STEPS = { waiting_delete: 'Ждёт, пока вы удалите старую награду', creating: 'Старая удалена, создаю такую же…', done: 'Готово, теперь это награда Bondcast' };
+const REWARDS_STEPS = { creating: 'Старая удалена, создаю такую же…', done: 'Готово, теперь это награда Bondcast' };
 
-function rewardsMoveRow({ t, error }) {
+// one — переносится одна награда: её название и что делать уже сказаны в заголовке.
+function rewardsMoveRow({ t, one, error }) {
   const isStuck = t.step === 'needs_help';
   const title = isStuck && memesNode('input', { type: 'text', maxLength: REWARDS_MAX_TITLE, value: rewardsTitles.get(t.id) || t.title, autocomplete: 'off', 'aria-label': `Новое название для «${t.title}»`, 'data-act': 'title' });
   const retry = isStuck && memesButton('Повторить', () => rewardsRun(t.id, async () => {
@@ -454,11 +462,11 @@ function rewardsMoveRow({ t, error }) {
   }), 'primary btn-lg', { 'data-act': 'retry', 'data-job': t.id, 'data-twitch': '' });
   if (isStuck) title.oninput = () => rewardsTitles.set(t.id, title.value);
   if (isStuck) title.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) retry.click(); };
-  return memesNode('div', { className: 'meme-row' }, [
+  return memesNode('div', { className: `meme-row${isStuck ? ' is-wide' : ''}` }, [
     memesNode('div', { className: 'meme-line' }, [
       memesNode('div', { className: 'meme-name' }, [
-        memesNode('b', { textContent: t.title }),
-        !isStuck && memesNode('span', { className: t.step === 'done' ? 'meme-good' : 'meme-text', textContent: REWARDS_STEPS[t.step] || 'Переношу…' }),
+        !one && memesNode('b', { textContent: t.title }),
+        !isStuck && t.step !== 'waiting_delete' && memesNode('span', { className: t.step === 'done' ? 'meme-good' : 'meme-text', textContent: REWARDS_STEPS[t.step] || 'Переношу…' }),
         t.why && rewardsNote(t.why, isStuck ? 'is-bad' : 'is-warn'),
         rewardsNote(error),
       ]),
@@ -482,32 +490,25 @@ function rewardsDrawMove() {
   const name = one ? `«${all[0].title}»` : `${all.length} ${memesPlural(all.length, 'награда', 'награды', 'наград')}`;
   memesEl('rewardsMoveTitle').textContent = isDone ? `Перенос закончен: ${name}` : one ? `Перенос ${name} в Bondcast` : `Перенос в Bondcast: ${name}`;
 
-  // Шаги и кнопки зависят только от этих чисел: пока они те же, не перерисовываем — фокус может стоять на ссылке.
-  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, total: all.length, hasImage: done.some((t) => t.hasImage) } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
-    hasImage && memesNode('div', { className: 'meme-text' }, ['Мемы остались на своих местах. Иконку Twitch разрешает поставить только на ', rewardsSiteLink('своём сайте'), ': скачайте её здесь и загрузите там в настройках награды.']),
-  ] : [
-    memesNode('ol', { className: 'meme-steps' }, [
-      memesNode('li', { textContent: 'Название, цена, описание и цвет сохранены.' }),
-      memesNode('li', {}, [memesNode('b', { textContent: one ? 'Удалите старую награду на Twitch.' : 'Удалите старые награды на Twitch.' }), ' Это можете сделать только вы.']),
-      memesNode('li', { textContent: one ? 'Bondcast заметит удаление и сразу создаст такую же. Мем останется на ней.' : 'Bondcast заметит удаление и сразу создаст такие же. Мемы останутся на них.' }),
-    ]),
-    waiting && memesNode('span', { className: 'meme-note is-warn', textContent: one ? 'Если за эту награду кому-то надо вернуть баллы, сделайте это на Twitch до удаления.' : 'Если за эти награды кому-то надо вернуть баллы, сделайте это на Twitch до удаления.' }),
-    memesNode('b', { role: 'status', textContent: `Удалено ${all.length - waiting} из ${all.length}` }),
-  ]));
+  // Зависит только от этих чисел: пока они те же, не перерисовываем — фокус может стоять на ссылке.
+  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsPhone().channel, hasImage: done.some((t) => t.hasImage) } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
+    hasImage && memesNode('div', { className: 'meme-text' }, ['Осталась иконка: скачайте её здесь и поставьте ', rewardsSiteLink('на сайте Twitch', ''), '. Сами мы её поставить не можем.']),
+  ] : waiting ? [
+    memesNode('div', { className: 'meme-text', textContent: one ? 'Удалите её на Twitch, и здесь сразу появится такая же с тем же мемом.' : 'Удалите их на Twitch, и здесь сразу появятся такие же с теми же мемами.' }),
+    memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink(one ? 'Удалить на Twitch ↗' : `Удалить на Twitch ↗ — осталось ${waiting}`, 'btn primary btn-lg')]),
+    memesNode('span', { className: 'meme-note', textContent: 'Если за неё надо вернуть кому-то баллы, верните до удаления.'.replace('неё', one ? 'неё' : 'них') }),
+  ] : []));
 
   // «Телефон не на связи» уже сказано наверху раздела — не повторяем в каждой строке.
   const why = (t) => (t.step === 'needs_help' || rewardsReady() ? t.why : null);
-  memesSync(memesEl('rewardsMoveList'), all.map((t) => ({ key: t.id, data: { t: { ...t, why: why(t) }, error: rewardsErrors.get(t.id) } })), rewardsMoveRow);
+  // Готовое видно плиткой; строка нужна, только если к нему осталась иконка.
+  memesSync(memesEl('rewardsMoveList'), all.filter((t) => t.step !== 'done' || t.hasImage).map((t) => ({ key: t.id, data: { t: { ...t, why: why(t) }, one, error: rewardsErrors.get(t.id) } })), rewardsMoveRow);
 
-  memesSync(memesEl('rewardsMoveActions'), [
-    waiting && { key: 'site', data: {} }, done.length && { key: 'seen', data: { isDone } },
-  ].filter(Boolean), (data) => ('isDone' in data
-    ? memesButton(data.isDone ? 'Понятно' : 'Скрыть готовые', () => {
-      // Убираем из памяти те, о которых панель уже забыла.
-      localStorage.setItem(REWARDS_HIDDEN_KEY, JSON.stringify(rewardsView.transfers.filter((t) => t.step === 'done').map((t) => t.id)));
-      memesDraw();
-    }, 'btn-ghost', { 'data-act': 'seen' })
-    : rewardsSiteLink('Открыть награды на Twitch', 'btn primary')));
+  memesSync(memesEl('rewardsMoveActions'), done.length ? [{ key: 'seen', data: { isDone } }] : [], () => memesButton(isDone ? 'Понятно' : 'Скрыть готовые', () => {
+    // Убираем из памяти те, о которых панель уже забыла.
+    localStorage.setItem(REWARDS_HIDDEN_KEY, JSON.stringify(rewardsView.transfers.filter((t) => t.step === 'done').map((t) => t.id)));
+    memesDraw();
+  }, 'btn-ghost', { 'data-act': 'seen' }));
 }
 
 // --- Сыгранные мемы ---
@@ -525,7 +526,7 @@ function rewardsOrderRow({ o, queue, error }) {
     rewardsName(o.title, `${o.user}, ${rewardsPoints(o.cost)}`, error),
     memesNode('span', { className: isGood ? 'meme-good' : 'meme-text', textContent: text }),
     o.canRefund && memesButton('Вернуть баллы', () => rewardsRun(o.id, () => rewardsPost('refund', { orders: [o.id] })), '', { 'data-act': 'refund', 'data-job': o.id, 'data-twitch': '', 'aria-label': `Вернуть баллы: ${o.title}, ${o.user}` }),
-    queue && memesNode('a', { className: 'btn btn-ghost', href: queue, target: '_blank', rel: 'noopener', textContent: 'Очередь на Twitch', 'data-act': 'queue' }),
+    queue && memesNode('a', { className: 'btn btn-ghost', href: queue, target: '_blank', rel: 'noopener', textContent: 'Вернуть на Twitch ↗', 'data-act': 'queue' }),
   ])]);
 }
 
@@ -545,21 +546,22 @@ function rewardsDrawHistory() {
 function rewardsDraw() {
   rewardsDrawState();
   const told = rewardsView && rewardsView.rewards;
-  const { own, old, rest } = rewardsSort(told, memesView ? memesView.rewards : []);
-  const moving = new Set((rewardsView ? rewardsView.transfers : []).filter((t) => t.step !== 'done').map((t) => t.id));
-  const rows = (list, extra = () => ({})) => list.map((r) => ({ key: r.id, data: { r, error: rewardsErrors.get(r.id), ...extra(r) } }));
+  const held = document.activeElement && document.activeElement.closest('.meme-tile');
+  const { on, off } = rewardsSort(told, memesView ? memesView.rewards : []);
+  const moving = rewardsMovingIds();
+  const tiles = (list) => list.map((r) => ({ key: r.id, data: { r, error: rewardsErrors.get(r.id), isMoving: moving.has(r.id) } }));
 
-  memesSync(memesEl('rewardsOwnList'), rows(own), rewardsOwnRow);
-  memesEl('rewardsOwn').hidden = !own.length;
-  memesSync(memesEl('rewardsOldList'), rows(old, (r) => ({ isMoving: moving.has(r.id) })), rewardsOldRow);
-  memesEl('rewardsOld').hidden = !old.length;
-  const free = old.filter((r) => !moving.has(r.id));
-  memesEl('rewardsMoveAll').hidden = free.length < 2;
-  memesEl('rewardsMoveAll').textContent = `Перенести все: ${free.length}`;
-  memesEl('rewardsMoveAll').onclick = () => rewardsMove(free.map((r) => r.id));
-  memesSync(memesEl('memesRestList'), rows(rest), rewardsRestRow);
-  memesEl('memesRestTitle').textContent = `Награды без мема: ${rest.length}`;
-  memesEl('memesRest').hidden = !rest.length;
+  memesSync(memesEl('rewardsOnList'), tiles(on), rewardsTile);
+  memesEl('rewardsOn').hidden = !on.length;
+  memesSync(memesEl('rewardsOffList'), tiles(off), rewardsTile);
+  memesEl('rewardsOff').hidden = !off.length;
+  const old = told ? on.filter((r) => !r.managed && !moving.has(r.id)) : [];
+  memesEl('rewardsMoveAll').hidden = old.length < 2;
+  memesEl('rewardsMoveAll').textContent = 'Перенести их сюда';
+  memesEl('rewardsMoveNote').textContent = old.length < 2 ? '' : `${old.length} ${memesPlural(old.length, 'награда меняется', 'награды меняются', 'наград меняются')} только на Twitch`;
+  memesEl('rewardsMoveAll').onclick = () => rewardsMove(old.map((r) => r.id));
+  // Плитка с фокусом переехала в другую группу.
+  if (held && !held.isConnected && document.activeElement === document.body) rewardsFocus(held.dataset.reward);
 
   rewardsDrawMove();
   rewardsDrawHistory();
@@ -577,6 +579,14 @@ function rewardsShowTab(isHistory) {
 
 function rewardsStart() {
   memesEl('rewardsNew').onclick = () => rewardsEdit(null);
+  // Esc закрывает само окно: пока идёт сохранение, не даём. Второй Esc подряд Chrome отменить не разрешает — открываем снова.
+  const box = memesEl('rewardsEditor');
+  box.addEventListener('cancel', (e) => { e.preventDefault(); rewardsCancel(); });
+  box.addEventListener('close', () => {
+    if (!rewardsEditing || box.open) return;
+    if (memesJobs.has('editor')) box.showModal();
+    else rewardsClose();
+  });
   memesEl('memesTabList').onclick = () => rewardsShowTab(false);
   memesEl('memesTabHistory').onclick = () => rewardsShowTab(true);
 }
