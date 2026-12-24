@@ -179,23 +179,34 @@ test('тот же файл ещё раз — ничего нового, нова
   assert.deepEqual([s.disk('orig'), s.disk('ready'), s.disk('tmp')], [1, 1, 0]);
 });
 
-test('во весь кадр: телефон узнаёт, соседний и новый файл это помнят, звуку без картинки незачем', async (t) => {
+test('во весь кадр: помнит награда, а не файл; звуку без картинки незачем', async (t) => {
   const s = await stand(t);
   const told = () => s.memes.forPhone({ rewards: null, have: 0 });
   const { id } = await s.send('Вжух.mp3', mp3('1'));
   await settled(s.memes);
   const before = told();
   assert.equal('full' in before.memes[0], false);
-  await s.post('full', { files: [id], full: true });
+  await s.post('full', { reward: 'r1', full: true });
   assert.deepEqual(told(), before);
-  const picture = await s.send('Вжух.gif', gif('1'), { reward: 'r1' });
+  await s.send('Вжух.gif', gif('1'), { reward: 'r1' });
   await settled(s.memes);
   assert.equal(told().memes[0].full, true);
   assert.notEqual(told().version, before.version);
-  assert.equal(s.memes.view().rewards.find((r) => r.id === 'r1').meme.full, true);
-  await s.post('full', { files: [id, picture.id], full: false });
-  assert.equal('full' in told().memes[0], false);
-  for (const full of ['да', 1, null, undefined]) assert.equal((await s.post('full', { files: [id], full })).status, 400);
+  // Другая картинка на том же месте — по-прежнему во весь кадр, а прежняя на другой награде — как все.
+  const old = s.memes.view().rewards.find((r) => r.id === 'r1').meme.files.find((f) => f.name === 'Вжух.gif');
+  await s.send('другая.gif', gif('2'), { reward: 'r1' });
+  await s.post('assign', { files: [old.id], reward: 'r2' });
+  await settled(s.memes);
+  assert.deepEqual(told().memes.map((m) => [m.reward, Boolean(m.full)]), [['r1', true], ['r2', false]]);
+  // Переживает перезапуск и переезд на новую награду.
+  const again = open(s.dir);
+  assert.deepEqual(again.view().rewards.map((r) => r.full), [true, false]);
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(s.memes.view().rewards.map((r) => r.full), [false, true]);
+  await s.post('full', { reward: 'r2', full: false });
+  assert.equal(told().memes.some((m) => m.full), false);
+  for (const full of ['да', 1, null, undefined]) assert.equal((await s.post('full', { reward: 'r1', full })).status, 400);
+  assert.equal((await s.post('full', { reward: 'нет', full: true })).status, 404);
 });
 
 test('заменить и выбрать файл — по кнопке, имя не важно', async (t) => {

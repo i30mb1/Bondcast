@@ -55,6 +55,7 @@ import kotlinx.coroutines.withContext
 import n7.bondcast.DiscordColors
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.memes.MemeController
+import n7.bondcast.memes.largestMeme
 import n7.bondcast.memes.memePlaceAt
 import n7.bondcast.memes.rect
 import n7.bondcast.overlay.OverlaySize
@@ -122,7 +123,8 @@ internal fun MemePlacer(
                         val (move, zoom) = KEYS[event.key] ?: return@onKeyEvent false
                         if (event.type == KeyEventType.KeyDown) {
                             val center = place.on(shown, area, frame).center - frame.topLeft
-                            place = memePlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, place.size * zoom, shown.size, area)
+                            val size = (place.size * zoom).coerceAtMost(most(shown, area, place))
+                            place = memePlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, size, shown.size, area)
                         } else {
                             save()
                         }
@@ -132,27 +134,34 @@ internal fun MemePlacer(
                     .pointerInput(shown, frame) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
-                            val start = place.on(shown, area, frame)
-                            val pulled = (down.position - start.bottomRight).getDistance() < GRIP_TOUCH.toPx()
-                            val reach = (down.position - start.center).getDistance().coerceAtLeast(1f)
+                            val before = place
+                            val start = before.on(shown, area, frame)
+                            val fromCenter = (down.position - start.center).getDistance()
+                            val fromGrip = (down.position - start.bottomRight).getDistance()
+                            // у маленького мема кружок рядом с серединой, а взяли его за неё
+                            var pulled = fromGrip < GRIP_TOUCH.toPx() && fromGrip < fromCenter
                             // середина и размер копятся отдельно от места: оно остановится у края и прилипнет, а палец пойдёт дальше
                             var center = start.center - frame.topLeft
-                            val startSize = place.size
-                            var size = startSize
+                            var size = before.size
                             var moved = false
                             held = true
                             try {
                                 do {
                                     val event = awaitPointerEvent()
-                                    val fingers = event.changes.count { it.pressed }
-                                    if (pulled && fingers == 1 && event.changes.any { it.id == down.id && it.pressed }) {
-                                        val finger = event.changes.first { it.id == down.id }.position
-                                        size = startSize * (finger - start.center).getDistance() / reach
+                                    // жест забрала система: свайп «назад» от края не должен сдвинуть мем
+                                    if (event.changes.any { it.isConsumed }) {
+                                        place = before
+                                        moved = false
+                                        break
+                                    }
+                                    if (event.changes.count { it.pressed } > 1) pulled = false
+                                    if (pulled) {
+                                        size = before.size * (event.changes.first().position - start.center).getDistance() / fromCenter
                                     } else {
                                         center += event.calculatePan()
                                         size *= event.calculateZoom()
                                     }
-                                    size = size.coerceIn(MemePlace.MIN_SIZE, 1f)
+                                    size = size.coerceIn(MemePlace.MIN_SIZE, most(shown, area, before))
                                     if (event.changes.any { it.position != it.previousPosition }) {
                                         moved = true
                                         place = memePlaceAt(snapped(center.x, frame.width), snapped(center.y, frame.height), size, shown.size, area)
@@ -223,6 +232,9 @@ private fun SampleOnFrame(sample: Sample, frame: Rect, rect: () -> Rect, guides:
 
 private fun MemePlace.on(sample: Sample, area: OverlaySize, frame: Rect): Rect =
     rect(sample.size, area).let { Rect(it.left, it.top, it.right, it.bottom).translate(frame.topLeft) }
+
+/** Дальше пример не растёт, а остальные мемы росли бы, и этого не было бы видно. */
+private fun most(sample: Sample, area: OverlaySize, now: MemePlace): Float = maxOf(largestMeme(sample.size, area), now.size)
 
 private fun snapped(center: Float, whole: Float): Float = if (abs(center / whole - 0.5f) < SNAP) whole / 2f else center
 

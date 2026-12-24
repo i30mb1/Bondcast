@@ -159,10 +159,10 @@ function rewardsTile({ r, error, isMoving }) {
     },
   }, [face, memesNode('b', { textContent: r.title }), memesNode('span', { className: 'meme-note', textContent: [rewardsPoints(r.cost), r.enabled ? '' : 'выключена', r.paused ? 'на паузе' : '', isMoving ? 'переносится' : ''].filter(Boolean).join(' · ') })]);
   if (badge) face.append(memesNode('span', { className: 'meme-badge', textContent: badge }));
-  if (!r.meme) face.append(memesNode('span', { className: 'meme-plus', 'aria-hidden': 'true', textContent: '+' }));
+  if (!r.meme) face.append(memesNode('span', { className: 'meme-plus' }, [memesIcon('plus')]));
   const corner = r.meme
-    ? memesButton('▶\uFE0E', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'data-stop': '■', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })
-    : r.managed && memesButton('✎', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
+    ? memesIconButton('play', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })
+    : r.managed && memesIconButton('pen', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
   return memesNode('div', { className: `meme-tile${r.enabled ? '' : ' is-off'}`, 'data-reward': r.id }, [
     open, corner,
     ...troubles.map((f) => memesNode('span', { className: `meme-note ${f.error ? 'is-bad' : 'is-warn'}`, textContent: f.error || `Файл «${f.name}» — точно сюда?` })),
@@ -173,28 +173,41 @@ function rewardsTile({ r, error, isMoving }) {
 
 // --- Новая награда и правка ---
 
-// Место для одного файла: что лежит сейчас, что выбрали взамен.
+const rewardsUrl = (file) => (file instanceof File ? URL.createObjectURL(file) : `/api/memes/files/${encodeURIComponent(file.id)}/source`);
+const rewardsIsVideo = (file) => (file instanceof File ? file.type.startsWith('video/') : file.look === 'video');
+
+// Маленькая картинка файла. Браузер её не показывает — значок.
+function rewardsThumb(file) {
+  const onerror = (e) => e.target.replaceWith(memesIcon('image'));
+  return rewardsIsVideo(file)
+    ? memesNode('video', { src: `${rewardsUrl(file)}#t=0.5`, muted: true, playsInline: true, preload: 'metadata', tabIndex: -1, onerror })
+    : memesNode('img', { src: rewardsUrl(file), alt: '', onerror });
+}
+
+// Место для одного файла: что лежит сейчас, что выбрали взамен. Нажали на само место — выбор файла, крестик — убрать.
 function rewardsSlot(label, now, accept, redraw) {
-  const slot = { now, picked: null, removed: false, empty: 'Нет файла' };
-  const name = memesNode('span', {});
+  const isSound = accept === MEMES_SOUNDS;
+  const slot = { now, picked: null, removed: false, empty: 'Выбрать файл' };
+  const face = memesNode('span', { className: 'meme-thumb' });
+  const name = memesNode('b', {});
   const cut = memesNode('span', { className: 'meme-note is-warn', textContent: 'Обрезан до 15 секунд' });
-  const pick = memesButton('Выбрать', () => memesPickOne(accept, (file) => slot.take(file)), '', { 'data-job': 'editor' });
-  const remove = memesButton('Убрать', () => { slot.removed = !slot.picked; slot.picked = null; slot.draw(); pick.focus(); }, 'btn-ghost', { 'data-job': 'editor', 'aria-label': `Убрать: ${label}` });
+  const pick = memesNode('button', { type: 'button', className: 'meme-pick', 'data-job': 'editor', onclick: () => memesPickOne(accept, (file) => slot.take(file)) }, [
+    face, memesNode('span', { className: 'meme-name' }, [memesNode('span', { className: 'meme-note', textContent: label }), name, cut]),
+  ]);
+  const remove = memesIconButton('x', () => { slot.removed = !slot.picked; slot.picked = null; slot.draw(); pick.focus(); }, 'meme-x', { 'data-job': 'editor', 'aria-label': `Убрать: ${label}`, title: 'Убрать' });
   slot.take = (file) => { slot.picked = file; slot.removed = false; slot.draw(); };
   slot.file = () => slot.picked || (slot.removed ? null : slot.now);
   slot.show = () => { const file = slot.file(); name.textContent = file ? file.name : slot.empty; cut.hidden = !(file && file.cut); };
   slot.draw = () => {
     const file = slot.file();
     slot.show();
-    pick.textContent = file ? 'Заменить' : 'Выбрать';
-    pick.setAttribute('aria-label', `${pick.textContent}: ${label}`);
+    face.replaceChildren(file && !isSound ? rewardsThumb(file) : memesIcon(file ? 'note' : 'plus'));
+    pick.title = file ? 'Заменить' : '';
+    slot.node.classList.toggle('is-empty', !file);
     remove.hidden = !file;
-    redraw();
+    redraw(slot);
   };
-  slot.node = memesNode('div', { className: 'meme-more meme-field' }, [
-    memesNode('span', { className: 'meme-label', textContent: label }),
-    memesNode('div', { className: 'meme-line' }, [memesNode('div', { className: 'meme-name' }, [name, cut]), pick, remove]),
-  ]);
+  slot.node = memesNode('div', { className: 'meme-slot' }, [pick, remove]);
   return slot;
 }
 
@@ -243,7 +256,7 @@ function rewardsEdit(r) {
     } }, [dot]);
   });
 
-  const redraw = () => { if (memesPlaying && memesPlaying.row === body) memesPlaying.stop(); if (e.refresh) e.refresh(); };
+  const redraw = (slot) => { if (slot === picture) spotFaces.forEach((node) => node.replaceChildren(...(picture.file() ? [rewardsThumb(picture.file())] : []))); if (memesPlaying && memesPlaying.row === body) memesPlaying.stop(); if (e.refresh) e.refresh(); };
   const sound = rewardsSlot('Звук', files.find((f) => f.look === 'audio') || null, MEMES_SOUNDS, redraw);
   const picture = rewardsSlot('Картинка, гифка или видео', files.find((f) => f.look !== 'audio') || null, MEMES_PICTURES, redraw);
   const slots = [sound, picture];
@@ -261,19 +274,19 @@ function rewardsEdit(r) {
   const body = memesNode('div'); // сюда встаёт проба мема
   const play = memesButton('Проверить', () => {
     const [s, p] = slots.map((slot) => slot.file());
-    const url = (f) => f && (f instanceof File ? URL.createObjectURL(f) : `/api/memes/files/${encodeURIComponent(f.id)}/source`);
-    memesPlay(body, { sound: url(s), picture: url(p), isVideo: Boolean(p) && (p instanceof File ? p.type.startsWith('video/') : p.look === 'video') }, REWARDS_MAX_MS, play, volume.value / 100);
+    memesPlay(body, { sound: s && rewardsUrl(s), picture: p && rewardsUrl(p), isVideo: Boolean(p) && rewardsIsVideo(p) }, REWARDS_MAX_MS, play, volume.value / 100);
   });
 
   const loud = memesNode('div', { className: 'meme-line' }, [memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]), play]);
 
   // Общее место мемов выбирают на телефоне, здесь — только исключение из него.
-  const startFull = Boolean(r && r.meme && r.meme.full);
+  const spotFaces = [memesNode('i'), memesNode('i')];
+  let startFull = Boolean(((memesView && r && memesView.rewards.find((x) => x.id === r.id)) || {}).full);
   let onWhole = startFull;
   const spots = [[false, 'Как все мемы'], [true, 'Во весь кадр']].map(([full, name]) => memesNode('button', { type: 'button', className: 'meme-spot', 'aria-pressed': String(full === onWhole), onclick: () => {
     onWhole = full;
     spots.forEach((node, i) => node.setAttribute('aria-pressed', String(Boolean(i) === onWhole)));
-  } }, [memesNode('span', { className: full ? 'is-full' : '' }, [memesNode('i')]), name]));
+  } }, [memesNode('span', { className: full ? 'is-full' : '' }, [spotFaces[Number(full)]]), name]));
   const where = memesNode('div', { className: 'meme-field', role: 'group', 'aria-label': 'Где показывать' }, [
     memesNode('span', { className: 'meme-label', textContent: 'Где показывать' }),
     memesNode('div', { className: 'meme-line' }, spots),
@@ -309,7 +322,7 @@ function rewardsEdit(r) {
     const shot = picture.file();
     where.hidden = !shot;
     const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
-    sound.empty = isVideo ? 'Из видео' : 'Нет файла';
+    sound.empty = isVideo ? 'Из видео' : 'Выбрать файл';
     sound.show();
     let text = '';
     if (isFull) text = `Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`;
@@ -379,7 +392,10 @@ function rewardsEdit(r) {
     }
     const ids = slots.filter((s) => s.now).map((s) => s.now.id);
     if (ids.length && isChanged) await memesSendJson('/api/memes/gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
-    if (ids.length && (isChanged || onWhole !== startFull)) await memesSendJson('/api/memes/full', { files: ids, full: onWhole });
+    if (onWhole !== startFull) {
+      await memesSendJson('/api/memes/full', { reward: e.id, full: onWhole });
+      startFull = onWhole;
+    }
   }
 
   for (const input of [title, cost, pause, prompt]) input.addEventListener('input', () => { failed.textContent = ''; e.refresh(); });
@@ -403,7 +419,7 @@ function rewardsEdit(r) {
     ]),
   ]);
   box.replaceChildren(...[
-    heading,
+    memesNode('div', { className: 'meme-top' }, [heading, memesIconButton('x', () => rewardsCancel(), 'meme-x', { 'data-job': 'editor', 'aria-label': 'Закрыть', title: 'Закрыть' })]),
     isOurs && memesNode('div', { className: 'meme-fields' }, [rewardsField('rewardsTitle', 'Название на Twitch', title), rewardsField('rewardsCost', 'Цена, баллов', cost)]),
     ...meme,
     isOurs && e.id && memesNode('label', { className: 'switch-row' }, ['Зрители могут купить эту награду', shown]),

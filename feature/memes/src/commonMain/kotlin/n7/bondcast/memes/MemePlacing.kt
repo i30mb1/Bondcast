@@ -18,6 +18,10 @@ public fun MemePlace.rect(picture: OverlaySize, frame: OverlaySize): OverlayRect
     return OverlayRect(left, top, left + picture.width * scale, top + picture.height * scale)
 }
 
+/** Размер, после которого картинка уже не растёт: упёрлась в край кадра. */
+public fun largestMeme(picture: OverlaySize, frame: OverlaySize): Float =
+    maxOf(1f / WIDTH_PER_HEIGHT, frame.width.toFloat() * picture.height / (frame.height.toFloat() * picture.width)).coerceAtMost(1f)
+
 /** Место, при котором середина картинки — в точке ([centerX], [centerY]) кадра. У края картинка останавливается. */
 public fun memePlaceAt(centerX: Float, centerY: Float, size: Float, picture: OverlaySize, frame: OverlaySize): MemePlace {
     val place = MemePlace(size = size.coerceIn(MemePlace.MIN_SIZE, 1f))

@@ -29,6 +29,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   let files = [];
   let blobs = {};
+  let whole = new Set(); // награды, чей мем — во весь кадр
   let rewards = null; // null — телефон ещё не присылал
   let phone = null; // последний запрос телефона: { have, version, total, got }, got — sha256 файлов, отданных целиком
   let working = null;
@@ -36,13 +37,16 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   let held = new Set(); // награды в переносе (rewards-transfer.js): в списке их сейчас нет, но их файлы заняты
   const young = new Map(); // награды, созданные только что: телефон мог ещё не увидеть их в своём списке
 
-  const save = () => write('memes.json', { files, blobs });
+  const save = () => write('memes.json', { files, blobs, whole: [...whole] });
 
   function open() {
     if (opened) return;
     for (const d of ['orig', 'ready', 'tmp']) fs.mkdirSync(at(d), { recursive: true });
     const known = read('memes.json');
-    if (known) ({ files, blobs } = known);
+    if (known) {
+      ({ files, blobs } = known);
+      whole = new Set(known.whole);
+    }
     const told = read('rewards.json');
     if (told) ({ rewards, phone } = told);
     opened = true;
@@ -127,7 +131,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   function put(file, reward, { manual, check = false }) {
     const neighbour = reward && files.find((f) => f !== file && f.reward === reward);
-    Object.assign(file, { reward, manual, check }, neighbour ? { gainDb: neighbour.gainDb, full: Boolean(neighbour.full) } : {});
+    Object.assign(file, { reward, manual, check }, neighbour ? { gainDb: neighbour.gainDb } : {});
   }
 
   // Место занял другой файл по воле человека — прежний ждёт в «Без награды», сам он обратно не полезет.
@@ -202,11 +206,10 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     if (!blobs[sha] || blobs[sha].status === 'failed') blobs[sha] = fresh({ kind, size });
     let file = old;
     if (!old || old.sha !== sha || old.name !== name) {
-      file = { id: crypto.randomBytes(8).toString('hex'), sha, name, reward: null, manual: false, check: false, gainDb: 0, full: false };
+      file = { id: crypto.randomBytes(8).toString('hex'), sha, name, reward: null, manual: false, check: false, gainDb: 0 };
       if (old) {
         files.splice(files.indexOf(old), 1, file);
         file.gainDb = old.gainDb;
-        file.full = Boolean(old.full);
         files.push(old); // чтобы drop убрал его содержимое
         drop(old);
         if (old.reward && replace) putByHand(file, old.reward);
@@ -237,10 +240,10 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   // Во весь кадр или там же, где остальные: общее место выбирают на телефоне.
-  function full(ids, on) {
-    const list = pick(ids);
+  function full(reward, on) {
+    needReward(reward);
     if (typeof on !== 'boolean') throw problem('Непонятно, где показывать');
-    for (const file of list) file.full = on;
+    if (on) whole.add(reward); else whole.delete(reward);
     save();
   }
 
@@ -272,7 +275,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     const memes = [...(rewards || [])].sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((r) => {
       const group = files.filter((f) => f.reward === r.id);
       const meme = group.length ? build(group) : null;
-      return meme ? [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group[0].gainDb, sound: link(meme.sound), frames: link(meme.frames), ...(meme.frames && group[0].full ? { full: true } : {}) }] : [];
+      return meme ? [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group[0].gainDb, sound: link(meme.sound), frames: link(meme.frames), ...(meme.frames && whole.has(r.id) ? { full: true } : {}) }] : [];
     });
     return { version: sha256(JSON.stringify(memes)), memes };
   }
@@ -333,6 +336,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
       if (other) put(other, null, { manual: false });
       file.reward = to;
     }
+    if (from.some((id) => whole.delete(id))) whole.add(to);
     bind();
     save();
   }
@@ -390,7 +394,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   function groupView(group) {
     const meme = build(group);
-    return { files: group.map(fileView), gainDb: group[0].gainDb, full: Boolean(group[0].full), ms: meme ? meme.ms : null, hasSound: Boolean(meme && meme.sound) };
+    return { files: group.map(fileView), gainDb: group[0].gainDb, ms: meme ? meme.ms : null, hasSound: Boolean(meme && meme.sound) };
   }
 
   function looseWhy(f) {
@@ -416,7 +420,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
       busy: Object.values(blobs).some((b) => b.status === 'queued'),
       rewards: (rewards || []).map((r) => {
         const group = files.filter((f) => f.reward === r.id);
-        return { ...r, meme: group.length ? groupView(group) : null };
+        return { ...r, full: whole.has(r.id), meme: group.length ? groupView(group) : null };
       }),
       loose: loose.map(({ list: group }) => ({ title: baseName(group[0].name), why: looseWhy(group[0]), ...groupView(group) })),
     };
@@ -449,7 +453,7 @@ function mountMemes(app, memes) {
   app.get('/api/memes', reply(() => {}));
   app.post('/api/memes/assign', jsonOnly, reply(({ files, reward = null }) => memes.assign(files, reward)));
   app.post('/api/memes/gain', jsonOnly, reply(({ files, gainDb }) => memes.gain(files, gainDb)));
-  app.post('/api/memes/full', jsonOnly, reply(({ files, full }) => memes.full(files, full)));
+  app.post('/api/memes/full', jsonOnly, reply(({ reward, full }) => memes.full(reward, full)));
   app.post('/api/memes/remove', jsonOnly, reply(({ files }) => memes.remove(files)));
   // Чужой файл отдаём с типом, который узнали сами: страницей он не станет, даже если открыть ссылку прямо.
   app.get('/api/memes/files/:id/source', (req, res) => {

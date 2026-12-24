@@ -135,6 +135,7 @@ public fun StreamScreen(
     ScreenBrightness(brightness)
     if (stepsWanted) StepsSensor(stepsCounter)
     if (settings != null && stepsOn) StepsOnAir(settings, onUpdateSettings, stepsCounter, stepsOverlay, overlayCompositor)
+    if (settings?.chatEnabled == true) ChatConnected(chatController)
     PanelsBack(panels)
     var placing by rememberSaveable { mutableStateOf(false) }
 

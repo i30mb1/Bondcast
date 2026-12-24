@@ -35,4 +35,14 @@ class MemePlacingTest {
         assertEquals(MemePlace.FULL, memePlaceAt(100f, 100f, 3f, OverlaySize(640, 360), frame))
         assertEquals(MemePlace.MIN_SIZE, memePlaceAt(100f, 100f, 0f, shapes[0], frame).size)
     }
+
+    @Test
+    fun `дальше предела картинка не растёт а до него растёт`() {
+        for (shape in shapes) {
+            val most = largestMeme(shape, frame)
+            fun width(size: Float) = MemePlace(size = size).rect(shape, frame).let { it.right - it.left }
+            assertTrue(abs(width(most) - width(1f)) < 0.1f, "$shape растёт и после $most")
+            assertTrue(width(most * 0.95f) < width(most) - 0.01f, "$shape упёрся раньше $most")
+        }
+    }
 }

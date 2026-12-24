@@ -55,6 +55,9 @@ function memesNode(tag, props = {}, children = []) {
   node.append(...children.filter(Boolean));
   return node;
 }
+// Значки — картинки (.mi в стилях): знаки шрифта в каждом браузере стоят по-своему и не по середине.
+const memesIcon = (name) => memesNode('i', { className: `mi mi-${name}`, 'aria-hidden': 'true' });
+const memesIconButton = (name, onclick, className, attrs) => { const button = memesButton('', onclick, className, attrs); button.append(memesIcon(name)); return button; };
 const memesButton = (text, onclick, className = '', attrs = {}) => memesNode('button', { type: 'button', className, textContent: text, onclick, ...attrs });
 
 // Строку, в которой ничего не изменилось, не трогаем: в ней может играть звук или ехать ползунок.
@@ -226,7 +229,6 @@ const memesPutOn = (r, list) => memesPutTo(r.id, list, (file) => {
   return old ? { replace: old.id } : { reward: r.id };
 }, () => `Мем теперь на награде «${r.title}»`, (text) => { if (text) rewardsErrors.set(r.id, text); else rewardsErrors.delete(r.id); });
 const memesPickFor = (r) => memesPickOne(`${MEMES_SOUNDS},${MEMES_PICTURES}`, (file) => memesPutOn(r, [file]));
-const memesPickInstead = (f) => memesPickOne(`${MEMES_SOUNDS},${MEMES_PICTURES}`, (file) => memesPutTo(f.id, [file], () => ({ replace: f.id }), () => ''));
 
 // --- Действия ---
 
@@ -243,7 +245,7 @@ function memesPlay(row, sources, ms, button, volume) {
   const was = memesPlaying;
   if (was) was.stop();
   if (was && was.row === row) return;
-  const title = button.textContent;
+  const title = button.textContent; // пусто — кнопка со значком, его меняет is-playing
   const box = memesNode('div', { className: 'meme-view' });
   const { sound, picture, isVideo } = sources;
   const failed = (e) => { e.target.remove(); if (!box.querySelector('.meme-note')) box.append(memesNode('span', { className: 'meme-note', textContent: 'Браузер не умеет показать этот файл' })); };
@@ -257,7 +259,8 @@ function memesPlay(row, sources, ms, button, volume) {
     clearTimeout(timer);
     media.forEach((m) => { if (m.pause) m.pause(); });
     box.remove();
-    button.textContent = title;
+    button.classList.remove('is-playing');
+    if (title) button.textContent = title;
     memesPlaying = null;
   };
   // Дольше, чем на телефоне, мем не играет и здесь.
@@ -265,7 +268,8 @@ function memesPlay(row, sources, ms, button, volume) {
   memesPlaying = { stop, row, setVolume: (v) => media.forEach((m) => { if ('volume' in m) m.volume = v; }) };
   box.append(...media);
   row.append(box);
-  button.textContent = button.dataset.stop || 'Остановить';
+  button.classList.add('is-playing');
+  if (title) button.textContent = 'Остановить';
   memesPlaying.setVolume(volume);
   media.forEach((m) => { if (m.play) m.play().catch(() => {}); });
 }
@@ -280,38 +284,11 @@ function memesFileNotes(f) {
   ].filter(Boolean).map(([tone, textContent]) => memesNode('span', { className: `meme-note ${tone}`, textContent }));
 }
 
-// Файл, который ни на какой награде.
-function memesFileLine(f) {
-  const button = (text, act, onclick) => memesButton(text, onclick, 'btn-ghost', { 'data-act': `${act} ${f.id}`, 'data-job': f.id, 'aria-label': `${text}: ${f.name}` });
-  return memesNode('div', { className: 'meme-line meme-file' }, [
-    memesNode('div', { className: 'meme-name' }, [memesNode('span', { textContent: f.name }), ...memesFileNotes(f)]),
-    memesNode('div', { className: 'meme-actions' }, [button('Заменить', 'replace', () => memesPickInstead(f)), button('Удалить', 'remove', () => memesPost('remove', { files: [f.id] }))]),
-  ]);
-}
-
-// Ползунок «Громкость» мема, который уже в библиотеке: слышно сразу, запоминается, когда отпустили.
-function memesVolume(row, title, meme) {
-  const input = memesNode('input', { type: 'range', min: String(MEMES_MIN_PERCENT), max: '100', step: '5', 'aria-label': `Громкость: ${title}`, 'data-act': 'volume' });
-  input.value = String(memesPercent(meme.gainDb));
-  input.oninput = () => { if (memesPlaying && memesPlaying.row === row) memesPlaying.setVolume(input.value / 100); };
-  input.onchange = async () => {
-    memesChanges += 1;
-    try {
-      await memesSendJson('/api/memes/gain', { files: meme.files.map((f) => f.id), gainDb: memesGain(Number(input.value)) });
-    } catch (e) {
-      memesSay(e.message, true);
-    }
-    memesChanges += 1;
-    memesPoll(true);
-  };
-  return input;
-}
-
+// Файл, который ни на какой награде. Громкость и замена — в окне награды: здесь его только отдать награде или удалить.
 function memesLooseRow({ title, meta, meme, choices }) {
   const row = memesNode('div', { className: 'meme-row' });
   const ids = meme.files.map((f) => f.id);
-  const volume = memesVolume(row, title, meme);
-  const play = memesButton(meme.files.every((f) => f.look === 'audio') ? 'Послушать' : 'Посмотреть', () => memesPlay(row, memesSources(meme.files), meme.ms, play, volume.value / 100), '', { 'data-act': 'play' });
+  const play = memesButton(meme.files.every((f) => f.look === 'audio') ? 'Послушать' : 'Посмотреть', () => memesPlay(row, memesSources(meme.files), meme.ms, play, memesPercent(meme.gainDb) / 100), '', { 'data-act': 'play' });
   let choose = null;
   if (choices.length) {
     choose = memesNode('select', { 'aria-label': `Награда для «${title}»`, 'data-act': 'choose' }, [
@@ -319,15 +296,13 @@ function memesLooseRow({ title, meta, meme, choices }) {
     ]);
     choose.onchange = () => { if (choose.value) memesPost('assign', { files: ids, reward: choose.value }); };
   }
-  row.append(
-    memesNode('div', { className: 'meme-line' }, [
-      memesNode('div', { className: 'meme-name' }, [memesNode('b', { textContent: title }), meta && memesNode('span', { className: 'row-meta', textContent: meta })]),
-      choose,
-      meme.hasSound && memesNode('label', { className: 'meme-volume' }, ['Громкость', volume]),
-      play,
+  row.append(memesNode('div', { className: 'meme-line' }, [
+    memesNode('div', { className: 'meme-name' }, [
+      memesNode('b', { textContent: meme.files.map((f) => f.name).join(' + ') }), meta && memesNode('span', { className: 'row-meta', textContent: meta }), ...meme.files.flatMap(memesFileNotes),
     ]),
-    ...meme.files.map(memesFileLine),
-  );
+    choose, play,
+    memesButton('Удалить', () => memesPost('remove', { files: ids }), 'btn-ghost', { 'data-act': 'remove', 'data-job': ids[0], 'aria-label': `Удалить: ${title}` }),
+  ]));
   return row;
 }
 
