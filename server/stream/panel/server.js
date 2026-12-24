@@ -22,6 +22,10 @@ const { createEncoderFile } = require('./obs-encoder-file');
 const { createObsLink, mountObsLink, mountObsLinkReport } = require('./obs-link');
 const { createObsRemote, mountObsRemote } = require('./obs-remote');
 const { createObsCamera, mountObsCamera } = require('./obs-camera');
+const { createMemes, mountMemes } = require('./memes');
+const { createConverter } = require('./memes-convert');
+const { createMemesUpload, mountMemesUpload } = require('./memes-upload');
+const { mountMemesRemote } = require('./memes-remote');
 const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
@@ -468,10 +472,24 @@ app.post('/api/netcheck/report', async (req, res) => {
 
 mountObsLinkReport(app, { report: (...args) => obsLink.report(...args) }); // создаётся ниже
 mountObsRemote(app, { handle: (action) => obsRemote(action), getPassword: () => telemetry.getPassword() }); // тоже
+// Мемы за баллы Twitch (memes.js). Папка недоступна — без мемов, но панель работает.
+const memes = createMemes({
+  dir: path.join(process.env.DATA_DIR || '/data', 'memes'),
+  convert: createConverter({ ffmpeg: process.env.FFMPEG, ffprobe: process.env.FFPROBE }),
+  logger,
+});
+try {
+  memes.open();
+} catch (e) {
+  logger.log('panel', 'error', `мемы: папка не открылась: ${e.message}`);
+}
+mountMemesRemote(app, { memes, getPassword: () => telemetry.getPassword() });
 app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
 app.use('/api', ownPageOnly);
+mountMemes(app, memes);
+mountMemesUpload(app, createMemesUpload({ memes, logger }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {

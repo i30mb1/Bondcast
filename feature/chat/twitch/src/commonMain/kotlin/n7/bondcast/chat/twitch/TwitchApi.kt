@@ -137,6 +137,21 @@ internal class TwitchApi(
         return response.status.value
     }
 
+    /** Награды канала за баллы. null — их у канала нет вовсе: баллы доступны только партнёрам и компаньонам. */
+    suspend fun getRewards(accessToken: String, broadcasterId: String): List<TwitchReward>? {
+        val (code, text) = helixGet(HELIX_REWARDS, accessToken) { parameter("broadcaster_id", broadcasterId) }
+        if (code == 403) return null
+        if (code != 200) throw IOException("Twitch не отдал награды: $code")
+        return parseObject(text).optArray("data")?.objects().orEmpty().map { reward ->
+            TwitchReward(
+                id = reward.string("id"),
+                title = reward.optString("title"),
+                cost = reward.optInt("cost", 0),
+                enabled = reward.optString("is_enabled") == "true",
+            )
+        }
+    }
+
     /** Значки чата (set_id/version → url картинки): глобальные + канала. */
     suspend fun getGlobalBadges(accessToken: String): Map<String, String> {
         val (code, text) = helixGet(HELIX_BADGES_GLOBAL, accessToken)
@@ -207,7 +222,9 @@ internal class TwitchApi(
                 scopes = json.optArray("scope")?.strings() ?: emptySet(),
             )
         }
-        val message = json?.optString("message").orEmpty()
+        // сбой самого Twitch или чужая страница вместо ответа — это не отказ: из-за него нельзя выходить из аккаунта
+        if (json == null || code >= 500 || code == 429) throw IOException("Twitch не ответил про токен: $code")
+        val message = json.optString("message")
         return if (message.contains("authorization_pending")) TokenResult.Pending else TokenResult.Failed(message.ifBlank { "error $code" })
     }
 
@@ -221,6 +238,7 @@ internal class TwitchApi(
         const val HELIX_USERS = "https://api.twitch.tv/helix/users"
         const val HELIX_STREAM_KEY = "https://api.twitch.tv/helix/streams/key"
         const val HELIX_EVENTSUB = "https://api.twitch.tv/helix/eventsub/subscriptions"
+        const val HELIX_REWARDS = "https://api.twitch.tv/helix/channel_points/custom_rewards"
         const val HELIX_BADGES = "https://api.twitch.tv/helix/chat/badges"
         const val HELIX_BADGES_GLOBAL = "https://api.twitch.tv/helix/chat/badges/global"
         const val HELIX_CHATTERS = "https://api.twitch.tv/helix/chat/chatters"

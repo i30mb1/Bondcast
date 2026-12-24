@@ -4,7 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +30,7 @@ internal class TwitchSessionImpl(
     private var tokens: TwitchTokens? = store.load()
 
     private val _authState = MutableStateFlow<TwitchAuthState>(
-        tokens?.let { TwitchAuthState.LoggedIn(it.login) } ?: TwitchAuthState.LoggedOut,
+        tokens?.loggedIn() ?: TwitchAuthState.LoggedOut,
     )
     override val authState: StateFlow<TwitchAuthState> = _authState.asStateFlow()
 
@@ -38,7 +41,13 @@ internal class TwitchSessionImpl(
 
     override fun startDeviceLogin() {
         if (loginJob?.isActive == true) {
-            _authState.update { if (it is TwitchAuthState.AwaitingCode) it.copy(attempt = it.attempt + 1) else it }
+            _authState.update { state ->
+                when (state) {
+                    is TwitchAuthState.AwaitingCode -> state.nextAttempt()
+                    is TwitchAuthState.LoggedIn -> state.copy(again = state.again?.nextAttempt())
+                    else -> state
+                }
+            }
             return
         }
         loginJob = scope.launch { runDeviceLogin() }
@@ -96,12 +105,13 @@ internal class TwitchSessionImpl(
     }
 
     private suspend fun runDeviceLogin() {
-        val scopes = listOf(TwitchConfig.SCOPE_CHAT_READ, TwitchConfig.SCOPE_CHATTERS, TwitchConfig.SCOPE_STREAM_KEY)
+        val scopes = listOf(TwitchConfig.SCOPE_CHAT_READ, TwitchConfig.SCOPE_CHATTERS, TwitchConfig.SCOPE_STREAM_KEY, TwitchConfig.SCOPE_REDEMPTIONS)
         val device = runCatching { api.requestDeviceCode(scopes) }.getOrElse {
-            _authState.value = TwitchAuthState.Failed(it.message ?: "couldn't get a code")
+            loginFailed(it.message ?: "couldn't get a code")
             return
         }
-        _authState.value = TwitchAuthState.AwaitingCode(device.userCode, device.verificationUri)
+        val code = TwitchAuthState.AwaitingCode(device.userCode, device.verificationUri)
+        _authState.value = tokens?.loggedIn()?.copy(again = code) ?: code
         val deadline = nowMs() + device.expiresInSec * 1000L
         while (nowMs() < deadline) {
             delay(device.intervalSec * 1000L)
@@ -112,20 +122,27 @@ internal class TwitchSessionImpl(
                 }
 
                 is TokenResult.Failed -> {
-                    _authState.value = TwitchAuthState.Failed(result.message)
+                    loginFailed(result.message)
                     return
                 }
 
                 else -> Unit // Pending или сетевой сбой — ждём дальше
             }
         }
-        _authState.value = TwitchAuthState.Failed("code expired")
+        loginFailed("code expired")
+    }
+
+    /** Прежний вход, если он был, остаётся: ошибка вместо него выглядела бы как выход из аккаунта. */
+    private suspend fun loginFailed(message: String) {
+        // вышли из аккаунта, пока ждали ответа, — это не ошибка входа
+        currentCoroutineContext().ensureActive()
+        _authState.value = tokens?.loggedIn()?.copy(againFailed = true) ?: TwitchAuthState.Failed(message)
     }
 
     private suspend fun finishLogin(success: TokenResult.Success) {
         // сеть пропала ровно в этот момент — это не повод ронять приложение, просто вход не удался
         val validate = runCatching { api.validate(success.access) }.getOrNull() ?: run {
-            _authState.value = TwitchAuthState.Failed("token validation failed")
+            loginFailed("token validation failed")
             return
         }
         val fresh = TwitchTokens(
@@ -136,37 +153,61 @@ internal class TwitchSessionImpl(
             scopes = success.scopes.ifEmpty { validate.scopes },
             expiresAtMs = nowMs() + success.expiresInSec * 1000L,
         )
-        store.save(fresh)
-        tokens = fresh
-        _authState.value = TwitchAuthState.LoggedIn(fresh.login)
+        // обновление прежнего токена могло быть в пути: оно не должно затереть новый вход
+        val old = refreshMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            tokens.also {
+                store.save(fresh)
+                tokens = fresh
+                _authState.value = fresh.loggedIn()
+            }
+        }
+        // вошли другим — прежнему аккаунту приложение больше ни к чему. У того же отзывать нельзя: на старом токене его подписки
+        if (old != null && old.userId != fresh.userId) scope.launch { runCatching { api.revokeAccess(old, nowMs()) } }
     }
 
-    private suspend fun freshAccessToken(): String? = refreshMutex.withLock {
+    /**
+     * В своей области, а не в области того, кто спросил: награды и подписки часто начинают заново и отменяют прежний запрос.
+     * Обновление на полпути отменять нельзя — прежний refresh-токен Twitch уже погасил, а новый пропал бы, и с ним весь вход.
+     */
+    private suspend fun freshAccessToken(): String? = scope.async { refreshIfOld() }.await()
+
+    private suspend fun refreshIfOld(): String? = refreshMutex.withLock {
         val current = tokens ?: return null
         if (nowMs() < current.expiresAtMs - SKEW_MS) return current.accessToken
         // null — сеть недоступна: токены оставляем и пробуем в следующий раз. Разлогиниваем только
         // когда Twitch сам отверг refresh-токен (Failed) — иначе любой обрыв в метро выкидывал из аккаунта
         val result = runCatching { api.refresh(current.refreshToken) }.getOrNull() ?: return null
+        if (tokens !== current) {
+            // пока ждали ответа, из аккаунта вышли: свежий токен никто, кроме нас, не отзовёт
+            if (result is TokenResult.Success) scope.launch { runCatching { api.revoke(result.access) } }
+            return null
+        }
         when (result) {
             is TokenResult.Success -> {
-                val validate = runCatching { api.validate(result.access) }.getOrNull()
-                val rotated = TwitchTokens(
+                val rotated = current.copy(
                     accessToken = result.access,
                     refreshToken = result.refresh, // одноразовый — обязательно перезаписываем
-                    userId = validate?.userId ?: current.userId,
-                    login = validate?.login ?: current.login,
                     scopes = result.scopes.ifEmpty { current.scopes },
                     expiresAtMs = nowMs() + result.expiresInSec * 1000L,
                 )
+                // сразу: прежний refresh-токен уже погашен, и закрой систему приложение сейчас — вход бы пропал
                 store.save(rotated)
                 tokens = rotated
+                val login = runCatching { api.validate(result.access) }.getOrNull()?.login
+                // имя канала могли сменить; а пока спрашивали — и выйти из аккаунта
+                if (login != null && login != rotated.login && tokens === rotated) {
+                    val renamed = rotated.copy(login = login)
+                    store.save(renamed)
+                    tokens = renamed
+                }
                 rotated.accessToken
             }
 
             else -> {
                 store.clear()
                 tokens = null
-                _authState.value = TwitchAuthState.LoggedOut
+                _authState.update { (it as? TwitchAuthState.LoggedIn)?.again ?: TwitchAuthState.LoggedOut }
                 null
             }
         }
@@ -177,6 +218,10 @@ internal class TwitchSessionImpl(
         const val MAX_CHATTERS_PAGES = 10
     }
 }
+
+private fun TwitchTokens.loggedIn() = TwitchAuthState.LoggedIn(login, scopes)
+
+private fun TwitchAuthState.AwaitingCode.nextAttempt() = copy(attempt = attempt + 1)
 
 /** Абсолютное время в мс — как System.currentTimeMillis() до KMP: expiresAtMs хранится в нём. */
 private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()

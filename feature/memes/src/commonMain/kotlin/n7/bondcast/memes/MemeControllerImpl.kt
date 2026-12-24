@@ -1,0 +1,101 @@
+package n7.bondcast.memes
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import n7.bondcast.settings.StreamSettings
+
+/**
+ * Сводит библиотеку, очередь и настройки. Всё состояние живёт в одном потоке [scope], поэтому замков нет.
+ *
+ * @param scope с SupervisorJob и диспетчером, который выполняет по одной задаче за раз и по порядку.
+ */
+internal class MemeControllerImpl(
+    private val scope: CoroutineScope,
+    private val settings: Flow<StreamSettings>,
+    private val library: (rewards: () -> List<RewardInfo>?) -> MemeLibrary,
+    private val queue: (volume: () -> Float) -> MemeQueue,
+    private val player: MemePlayer,
+) : MemeController {
+
+    private val current = MutableStateFlow(MemesState())
+    override val state: StateFlow<MemesState> = current.asStateFlow()
+
+    private var known = StreamSettings()
+    private var rewards: List<RewardInfo>? = null
+    private var air = AirState.OFF
+    private val memes = library { rewards }
+    private val line = queue { known.memesVolume }
+
+    init {
+        scope.launch {
+            known = settings.first()
+            settings.collect(::changed)
+        }
+        scope.launch {
+            combine(memes.content, line.state) { content, queue ->
+                MemesState(
+                    library = content.state,
+                    items = content.memes.map { MemeItem(it.reward, it.title) },
+                    playing = queue.playing,
+                    waiting = queue.waiting,
+                    dropped = queue.dropped,
+                )
+            }.collect { current.value = it }
+        }
+        scope.launch { memes.content.collect { warmUp() } }
+    }
+
+    override fun order(order: RewardOrder) = act {
+        if (known.memesEnabled) line.order(order, find(order.rewardId))
+    }
+
+    override fun air(state: AirState) = act {
+        air = state
+        memes.hold(state != AirState.OFF)
+        line.air(state)
+        warmUp()
+    }
+
+    override fun rewards(all: List<RewardInfo>?) = act {
+        val isNew = all != null && all != rewards
+        rewards = all
+        if (isNew) update()
+    }
+
+    override fun refresh(allowMetered: Boolean) = act { update(allowMetered) }
+
+    override fun tryOut(rewardId: String) = act { find(rewardId)?.let(line::probe) }
+
+    override fun stop() = act { line.stop() }
+
+    private fun changed(settings: StreamSettings) {
+        val previous = known
+        known = settings
+        if (!settings.memesEnabled) {
+            line.stop()
+            memes.cancel()
+        }
+        warmUp()
+        // включили мемы или отсканировали код другого сервера. Домашний адрес меняется и сам — это не повод
+        val isServerNew = settings.memeServer()?.copy(home = null) != previous.memeServer()?.copy(home = null)
+        if (isServerNew || !previous.memesEnabled) update()
+    }
+
+    private fun update(allowMetered: Boolean = false) {
+        if (known.memesEnabled) memes.refresh(allowMetered)
+    }
+
+    private fun warmUp() = player.keepReady(known.memesEnabled && air != AirState.OFF && memes.content.value.memes.isNotEmpty())
+
+    private fun find(rewardId: String): Meme? = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+
+    private fun act(block: () -> Unit) {
+        scope.launch { block() }
+    }
+}

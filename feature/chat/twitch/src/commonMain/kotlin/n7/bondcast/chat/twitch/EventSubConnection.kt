@@ -3,6 +3,7 @@ package n7.bondcast.chat.twitch
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -38,7 +40,7 @@ public sealed interface EventSubState {
 }
 
 /**
- * Один WebSocket EventSub на все фичи (чат сейчас, channel points потом). Держит
+ * Один WebSocket EventSub на все фичи: чат и заказы за баллы. Держит
  * декларативный реестр подписок и идемпотентно переигрывает их при обрыве, крутит
  * реконнект с backoff (как ObsController). Плавный session_reconnect — без пере-создания.
  * Соединение принадлежит одному пользователю: чужих подписок Twitch в нём не принимает, поэтому
@@ -65,16 +67,24 @@ public class EventSubConnection internal constructor(
     private val _state = MutableStateFlow<EventSubState>(EventSubState.Idle)
     public val state: StateFlow<EventSubState> = _state.asStateFlow()
 
-    private var sessionJob: Job? = null
+    private val sessionJob = MutableStateFlow<Job?>(null)
 
+    /** Зовут и чат, и награды, порой разом: соединение всё равно одно. */
     public fun start() {
-        if (sessionJob?.isActive == true) return
-        sessionJob = scope.launch { followUser() }
+        val fresh = scope.launch(start = CoroutineStart.LAZY) { followUser() }
+        while (true) {
+            val current = sessionJob.value
+            if (current != null && !current.isCompleted) {
+                fresh.cancel()
+                return
+            }
+            if (sessionJob.compareAndSet(current, fresh)) break
+        }
+        fresh.start()
     }
 
     public fun stop() {
-        sessionJob?.cancel()
-        sessionJob = null
+        sessionJob.getAndUpdate { null }?.cancel()
         _state.value = EventSubState.Idle
     }
 

@@ -35,6 +35,11 @@ function obsSignature(password, nonce, body) {
   return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-obs\n${nonce}\n${body}`).digest('hex');
 }
 
+// То же для списка мемов: файлы телефон сверяет уже по sha256 из него.
+function memesSignature(password, nonce, body) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-memes\n${nonce}\n${body}`).digest('hex');
+}
+
 // null — заголовки неверны. Смещение и время остаются и строкой: подписана именно она.
 function parseHeaders(headers) {
   const session = headers['x-bondcast-session'];
@@ -55,4 +60,4 @@ function streamHash(name) {
   return crypto.createHash('sha256').update(String(name), 'utf8').digest('hex').slice(0, 8);
 }
 
-module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, parseHeaders, verify, streamHash };
+module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, parseHeaders, verify, streamHash };

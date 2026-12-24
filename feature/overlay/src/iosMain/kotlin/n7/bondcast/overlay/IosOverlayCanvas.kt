@@ -15,6 +15,7 @@ import platform.CoreGraphics.CGContextRestoreGState
 import platform.CoreGraphics.CGContextRotateCTM
 import platform.CoreGraphics.CGContextSaveGState
 import platform.CoreGraphics.CGContextScaleCTM
+import platform.CoreGraphics.CGContextSetInterpolationQuality
 import platform.CoreGraphics.CGContextSetLineWidth
 import platform.CoreGraphics.CGContextSetRGBFillColor
 import platform.CoreGraphics.CGContextSetRGBStrokeColor
@@ -25,6 +26,7 @@ import platform.CoreGraphics.CGPathRelease
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.kCGInterpolationMedium
 import platform.CoreText.CTLineCreateWithAttributedString
 import platform.CoreText.CTLineGetImageBounds
 import platform.Foundation.CFBridgingRetain
@@ -133,6 +135,16 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         UIGraphicsPushContext(context)
         string.drawAtPoint(CGPointMake(centerX - width / 2.0, top), withAttributes = attrs)
         UIGraphicsPopContext()
+    }
+
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+        CGContextSaveGState(context)
+        CGContextSetInterpolationQuality(context, kCGInterpolationMedium)
+        // через UIKit: он знает, что ось Y перевёрнута, а CGContextDrawImage положил бы картинку вверх ногами
+        UIGraphicsPushContext(context)
+        (picture as ImagePicture).image.drawInRect(rect(left, top, right, bottom))
+        UIGraphicsPopContext()
+        CGContextRestoreGState(context)
     }
 
     private fun addRoundRect(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {

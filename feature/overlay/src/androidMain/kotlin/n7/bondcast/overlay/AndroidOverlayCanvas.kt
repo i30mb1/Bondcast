@@ -3,6 +3,7 @@ package n7.bondcast.overlay
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 
 /**
@@ -18,6 +19,8 @@ public class AndroidOverlayCanvas : OverlayCanvas {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pictureBounds = RectF()
     private val bounds = Rect()
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
 
@@ -71,6 +74,11 @@ public class AndroidOverlayCanvas : OverlayCanvas {
         val paint = textPaint(sizePx, bold)
         paint.color = color
         canvas.drawText(text, centerX, y, paint)
+    }
+
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+        pictureBounds.set(left, top, right, bottom)
+        canvas.drawBitmap((picture as BitmapPicture).bitmap, null, pictureBounds, this.picture)
     }
 
     private fun textPaint(sizePx: Float, isBold: Boolean): Paint = text.apply {

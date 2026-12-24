@@ -14,8 +14,14 @@ internal data class EventSubSubscription(
     val key: String get() = "$userId:$type:$version:$condition"
 }
 
-/** Входящее уведомление: тип подписки + сырое тело события. */
+/**
+ * Входящее уведомление: тип подписки + сырое тело события.
+ *
+ * @param messageId у повторной доставки тот же. @param sentAtMs когда отправил Twitch, по его часам; null — не сказал.
+ */
 internal data class EventSubNotification(
     val type: String,
     val event: JsonObject,
+    val messageId: String = "",
+    val sentAtMs: Long? = null,
 )

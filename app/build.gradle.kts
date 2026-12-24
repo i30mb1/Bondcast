@@ -96,6 +96,7 @@ dependencies {
     implementation(project(":feature:thermal"))
     implementation(project(":feature:obs"))
     implementation(project(":feature:overlay"))
+    implementation(project(":feature:memes"))
     implementation(project(":feature:steps"))
     implementation(project(":feature:stream"))
     implementation(project(":feature:telemetry"))

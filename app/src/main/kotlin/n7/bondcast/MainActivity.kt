@@ -35,15 +35,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import n7.bondcast.camerax.AndroidCameraHost
+import n7.bondcast.chat.twitch.RewardsAccess
 import n7.bondcast.chat.twitch.TwitchAuthState
+import n7.bondcast.chat.twitch.pendingCode
 import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.ui.MemesLogin
+import n7.bondcast.ui.MemesPart
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 
@@ -127,18 +132,20 @@ private fun App(graph: AppGraph, autostart: Boolean) {
 
     val twitchAuth by graph.twitchChat.session.authState.collectAsState()
     val twitchStatus = when (val auth = twitchAuth) {
-        is TwitchAuthState.LoggedIn -> stringResource(R.string.app_twitch_logged_in, auth.login)
+        // код повторного входа важнее, чем «вошёл»: его сейчас вводят
+        is TwitchAuthState.LoggedIn -> auth.again?.let { stringResource(R.string.app_twitch_awaiting_code, it.userCode, it.verificationUri) }
+            ?: stringResource(R.string.app_twitch_logged_in, auth.login)
         is TwitchAuthState.AwaitingCode -> stringResource(R.string.app_twitch_awaiting_code, auth.userCode, auth.verificationUri)
         is TwitchAuthState.Failed -> stringResource(R.string.app_twitch_login_failed, auth.message)
         TwitchAuthState.LoggedOut -> stringResource(R.string.app_twitch_logged_out)
     }
     // на этапе кода откроем страницу активации в браузере
-    LaunchedEffect(twitchAuth) {
-        val auth = twitchAuth
-        if (auth is TwitchAuthState.AwaitingCode) {
+    val twitchCode = twitchAuth.pendingCode
+    LaunchedEffect(twitchCode) {
+        if (twitchCode != null) {
             runCatching {
                 context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(auth.verificationUri))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(twitchCode.verificationUri))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
@@ -152,6 +159,12 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     }
 
     val localNetwork = rememberLocalNetworkAccess()
+    // открыли приложение или только что пустили в домашнюю сеть — пора узнать, нет ли новых мемов
+    LifecycleStartEffect(graph, localNetwork.allowed) {
+        graph.refreshMemes()
+        onStopOrDispose { }
+    }
+    val memes = rememberMemesPart(graph, twitchAuth)
     val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings
     if (currentSettings != null && !currentSettings.onboardingCompleted) {
@@ -214,6 +227,27 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             twitchViewerNames = twitchViewers?.names ?: emptyList(),
             cameraHost = AndroidCameraHost,
             serverTrouble = serverTrouble,
+            memes = memes,
+        )
+    }
+}
+
+@Composable
+private fun rememberMemesPart(graph: AppGraph, auth: TwitchAuthState): MemesPart {
+    val access by graph.twitchChat.rewards.access.collectAsState()
+    val code = auth.pendingCode?.userCode
+    val failed = auth is TwitchAuthState.Failed || auth is TwitchAuthState.LoggedIn && auth.againFailed
+    return remember(graph, access, code, failed) {
+        MemesPart(
+            controller = graph.memes,
+            login = when (access) {
+                RewardsAccess.LOGGED_OUT -> MemesLogin.LOGGED_OUT
+                RewardsAccess.NEEDS_LOGIN -> MemesLogin.NEEDS_LOGIN
+                RewardsAccess.READY -> MemesLogin.READY
+            },
+            code = code,
+            loginFailed = failed,
+            onRefresh = graph::refreshMemes,
         )
     }
 }

@@ -11,6 +11,7 @@ import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.receiveParameters
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -54,6 +55,36 @@ internal class FakeTwitch {
     @Volatile
     var account = SELF
 
+    /** Какие права даёт вход. */
+    @Volatile
+    var scopes = listOf("user:read:chat")
+
+    /** Человек ещё не подтвердил код; null — подтверждает сразу, иначе — ответ Twitch вместо токена. */
+    @Volatile
+    var tokenRefusal: String? = null
+
+    /** Twitch сломан: ответ с этим кодом вместо токена. */
+    @Volatile
+    var tokenOutage: HttpStatusCode? = null
+
+    /** Держит ответ с токеном: просьба дошла, прежний refresh-токен погашен, а новый ещё в пути. */
+    val tokenAllowed = MutableStateFlow(true)
+
+    /** Сколько раз просили токен. */
+    val tokenAsked = MutableStateFlow(0)
+
+    /** Держит проверку токена. */
+    val validateAllowed = MutableStateFlow(true)
+
+    val validateAsked = MutableStateFlow(0)
+
+    /** Отозванные токены. */
+    val revoked = MutableStateFlow<List<String>>(emptyList())
+
+    /** Ответ на список наград: код и тело. */
+    @Volatile
+    var rewards: Pair<HttpStatusCode, String> = HttpStatusCode.OK to """{"data":[]}"""
+
     /** Код отказа на подписку этого типа; null — принять. */
     @Volatile
     var refusal: (type: String) -> HttpStatusCode? = { null }
@@ -91,10 +122,20 @@ internal class FakeTwitch {
                     ContentType.Application.Json,
                 )
             }
+            post("/oauth2/revoke") {
+                revoked.update { it + call.receiveParameters()["token"].orEmpty() }
+                call.respondText("")
+            }
             post("/oauth2/token") {
-                call.respondText("""{"access_token":"$TOKEN$account","refresh_token":"r","expires_in":3600,"scope":["user:read:chat"]}""", ContentType.Application.Json)
+                tokenAsked.update { it + 1 }
+                tokenAllowed.first { it }
+                tokenOutage?.let { return@post call.respondText("<html>502</html>", ContentType.Text.Html, it) }
+                tokenRefusal?.let { return@post call.respondText("""{"status":400,"message":"$it"}""", ContentType.Application.Json, HttpStatusCode.BadRequest) }
+                call.respondText("""{"access_token":"$TOKEN$account","refresh_token":"r","expires_in":3600,"scope":[${scopes.joinToString { "\"$it\"" }}]}""", ContentType.Application.Json)
             }
             get("/oauth2/validate") {
+                validateAsked.update { it + 1 }
+                validateAllowed.first { it }
                 call.respondText("""{"login":"${if (account == SELF) "streamer" else "user$account"}","user_id":"$account","scopes":["user:read:chat"],"expires_in":3600}""", ContentType.Application.Json)
             }
             get("/helix/users") {
@@ -107,16 +148,23 @@ internal class FakeTwitch {
                     ContentType.Application.Json,
                 )
             }
+            get("/helix/channel_points/custom_rewards") {
+                val (status, body) = rewards
+                call.respondText(body, ContentType.Application.Json, status)
+            }
             get("/helix/chat/badges") { call.respondText("""{"data":[]}""", ContentType.Application.Json) }
             post("/helix/eventsub/subscriptions") {
                 val body = parseObject(call.receiveText())
                 val request = body.obj("transport").string("session_id") to body.string("type")
+                val condition = body.obj("condition")
+                // у заказов за баллы в условии только канал, и он должен быть своим
+                val subscriber = condition.optString("user_id").ifEmpty { condition.string("broadcaster_user_id") }
                 val user = call.request.headers["Authorization"].orEmpty().removePrefix("Bearer $TOKEN")
                 asked.update { it + request }
                 owners.update { if (request.first in it) it else it + (request.first to user) }
                 val status = when {
                     // websocket transport cannot have subscriptions created by different users
-                    owners.value[request.first] != user || body.obj("condition").string("user_id") != user -> HttpStatusCode.BadRequest
+                    owners.value[request.first] != user || subscriber != user -> HttpStatusCode.BadRequest
                     else -> refusal(request.second) ?: HttpStatusCode.Accepted
                 }
                 if (status == HttpStatusCode.Accepted) subscriptions.update { it + request }
@@ -215,6 +263,16 @@ internal class FakeTwitch {
         fun ban(userId: String) = event("channel.chat.clear_user_messages", """"target_user_id":"$userId"""")
 
         fun clear() = event("channel.chat.clear", """"broadcaster_user_login":"streamer"""")
+
+        /** Поля — из примера уведомления в документации Twitch. */
+        fun redemption(id: String, reward: String = "r1", redeemedAt: String = "2026-12-24T10:15:28.5Z", sentAt: String = "2026-12-24T10:15:30.123456789Z") =
+            """{"metadata":{"message_id":"m-$id","message_type":"notification","message_timestamp":"$sentAt",""" +
+                """"subscription_type":"$REDEMPTION","subscription_version":"1"},"payload":{"subscription":{"id":"sub","type":"$REDEMPTION","version":"1"},""" +
+                """"event":{"id":"$id","broadcaster_user_id":"$SELF","broadcaster_user_login":"streamer","broadcaster_user_name":"Streamer",""" +
+                """"user_id":"42","user_login":"lena","user_name":"Лена","user_input":"","status":"unfulfilled",""" +
+                """"reward":{"id":"$reward","title":"Вжух","cost":100,"prompt":""},"redeemed_at":"$redeemedAt"}}}"""
+
+        const val REDEMPTION = "channel.channel_points_custom_reward_redemption.add"
 
         fun event(type: String, fields: String, channel: String = SELF) =
             """{"metadata":{"message_id":"n","message_type":"notification","subscription_type":"$type"},""" +

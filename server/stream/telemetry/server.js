@@ -5,6 +5,7 @@ const { createIngest } = require('./ingest');
 const { createApi } = require('./api');
 const { createRecorder } = require('./recorder');
 const { createObsRemote, askPanel } = require('./obs-remote');
+const panelMemes = require('./memes');
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const PUBLIC_PORT = Number(process.env.PUBLIC_PORT) || 5000;
@@ -27,7 +28,12 @@ async function main() {
   });
   const panel = process.env.PANEL_OBS || 'http://panel:8081/api/obs/remote';
   const obsRemote = createObsRemote({ ask: (action) => askPanel(panel, store.getPassword(), action) });
-  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote });
+  const memesUrl = process.env.PANEL_MEMES || 'http://panel:8081/api/memes/remote';
+  const memes = panelMemes.createMemes({
+    askList: (ask) => panelMemes.askPanel(`${memesUrl}/list`, store.getPassword(), ask),
+    openFile: (ask) => panelMemes.openPanel(`${memesUrl}/file`, store.getPassword(), ask),
+  });
+  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote, memes });
   const api = createApi({ store, recorder, log });
   ingest.listen(PUBLIC_PORT);
   api.listen(INTERNAL_PORT);

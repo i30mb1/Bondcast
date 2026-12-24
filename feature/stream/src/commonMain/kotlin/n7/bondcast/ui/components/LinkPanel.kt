@@ -146,7 +146,7 @@ private fun Picture(picture: ViewerPicture) {
 @Composable
 private fun OneNetwork(carried: Long) {
     Note(stringResource(Res.string.link_one_network))
-    if (carried > 0) Note(stringResource(Res.string.network_carried, bytes(carried)))
+    if (carried > 0) Note(stringResource(Res.string.network_carried, bytesText(carried)))
 }
 
 /** Эфира нет: итог прошедшего, а до первого — что тут будет. */
@@ -156,7 +156,7 @@ private fun Finished(view: LinkView, reached: Boolean) {
         when {
             view.summary.rows.isNotEmpty() -> stringResource(Res.string.link_after)
             !reached -> stringResource(Res.string.link_idle)
-            view.singleBytes > 0 -> stringResource(Res.string.link_after_one, bytes(view.singleBytes))
+            view.singleBytes > 0 -> stringResource(Res.string.link_after_one, bytesText(view.singleBytes))
             else -> stringResource(Res.string.link_after_unknown)
         },
     )
@@ -187,7 +187,7 @@ private fun Networks(rows: List<NetworkRow>, held: Boolean, onAir: Boolean, expe
 @Composable
 private fun NetworkLine(row: NetworkRow, held: Boolean, onAir: Boolean, expert: Boolean) {
     val name = stringResource(row.network.words.name)
-    val carried = if (row.bytes == 0L || onAir && !expert && row.network != Transport.CELLULAR) null else bytes(row.bytes)
+    val carried = if (row.bytes == 0L || onAir && !expert && row.network != Transport.CELLULAR) null else bytesText(row.bytes)
     val status = when (row.state) {
         NetworkState.WORKS -> stringResource(Res.string.network_percent, row.percent)
         NetworkState.SPARE -> stringResource(Res.string.network_state_spare)
@@ -238,7 +238,7 @@ private fun Note(text: String) {
 
 /** Десятичные мегабайты — в них же считает трафик и сам телефон, и оператор. */
 @Composable
-private fun bytes(count: Long): String = when {
+internal fun bytesText(count: Long): String = when {
     count < MB -> stringResource(Res.string.unit_mb_less)
     count < GB -> stringResource(Res.string.unit_mb, (count / MB).toInt())
     else -> stringResource(Res.string.unit_gb, formatDecimal(count.toDouble() / GB, 1))

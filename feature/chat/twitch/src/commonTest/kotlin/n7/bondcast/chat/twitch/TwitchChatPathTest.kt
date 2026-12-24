@@ -415,7 +415,7 @@ class TwitchChatPathTest {
     }
 }
 
-private class MemorySecrets : SecretStore {
+internal class MemorySecrets : SecretStore {
     private val values = mutableMapOf<String, String>()
     override fun read(key: String): String? = values[key]
     override fun write(key: String, value: String) {
@@ -426,8 +426,8 @@ private class MemorySecrets : SecretStore {
         values.remove(key)
     }
 
-    fun logIn(expiresAtMs: Long = Long.MAX_VALUE) =
-        TokenStoreImpl(this).save(TwitchTokens(FakeTwitch.TOKEN + FakeTwitch.SELF, "refresh", FakeTwitch.SELF, "streamer", emptySet(), expiresAtMs))
+    fun logIn(expiresAtMs: Long = Long.MAX_VALUE, scopes: Set<String> = emptySet()) =
+        TokenStoreImpl(this).save(TwitchTokens(FakeTwitch.TOKEN + FakeTwitch.SELF, "refresh", FakeTwitch.SELF, "streamer", scopes, expiresAtMs))
 }
 
 private class MemoryStore : DataStore<Preferences> {

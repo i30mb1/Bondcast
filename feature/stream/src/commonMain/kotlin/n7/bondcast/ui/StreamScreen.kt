@@ -107,6 +107,8 @@ public fun StreamScreen(
     twitchViewerNames: List<String>,
     cameraHost: CameraHost,
     serverTrouble: ServerTrouble?,
+    /** null — на этой платформе мемов нет. */
+    memes: MemesPart? = null,
 ) {
     val panels = rememberPanels()
     val tuning = rememberCameraTuning()
@@ -116,6 +118,8 @@ public fun StreamScreen(
     val stepsWanted = settings?.stepsOverlayEnabled == true
     val stepsStatus by stepsCounter.status.collectAsState()
     val stepsOn = stepsStatus.onAir(stepsWanted)
+    // без датчика шагов в окне нет — кроме тех, кто их включал: там написано, почему их не видно
+    val showSteps = stepsCounter.available || stepsWanted
     // с этими настройками эфир и пойдёт: у новичка числа «Эксперта» не действуют
     val air = settings?.forAir()
 
@@ -147,7 +151,7 @@ public fun StreamScreen(
         val missing = settings?.missingDestination
         var refused by rememberSaveable { mutableStateOf(false) }
         val airSince by controller.airSinceEpochMs.collectAsState()
-        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels)
+        Status(phase, airSince, twitchViewerCount, linkWatch, serverTrouble, missing.takeIf { refused }, onOpenSettings, panels, memes)
 
         GoLiveButton(
             streaming = onAir,
@@ -185,8 +189,7 @@ public fun StreamScreen(
             HeatRailButton(heat, mitigations, expert, panels)
             if (settings?.usesObs == true) ObsRailButton(obsController, panels)
             RailButton(stringResource(Res.string.rail_chat), panels.isOpen(Panel.CHAT), { panels.toggle(Panel.CHAT) }) { ChatIcon(color = it) }
-            // без датчика кнопки нет — кроме тех, кто шаги включал: в окне написано, почему их не видно
-            if (stepsCounter.available || stepsWanted) {
+            if (showSteps || memes != null) {
                 RailButton(stringResource(Res.string.rail_overlays), panels.isOpen(Panel.OVERLAYS), { panels.toggle(Panel.OVERLAYS) }) {
                     OverlaysIcon(color = it)
                 }
@@ -201,14 +204,17 @@ public fun StreamScreen(
         PanelSlot(panels, Panel.VIEWERS) { ViewersPanel(twitchViewerCount ?: 0, twitchViewerNames, panels::close) }
         PanelSlot(panels, Panel.OVERLAYS) {
             OverlaysPanel(expert, panels::close) {
-                StepsOverlaySection(
-                    wanted = stepsWanted,
-                    status = stepsStatus,
-                    onEnabled = { on -> settings?.let { onUpdateSettings(it.copy(stepsOverlayEnabled = on)) } },
-                    // база — сырое показание датчика на момент нажатия, дальше вычитаем её
-                    onReset = { settings?.let { onUpdateSettings(it.copy(stepsBaseline = stepsCounter.rawSteps.value)) } },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (showSteps) {
+                    StepsOverlaySection(
+                        wanted = stepsWanted,
+                        status = stepsStatus,
+                        onEnabled = { on -> settings?.let { onUpdateSettings(it.copy(stepsOverlayEnabled = on)) } },
+                        // база — сырое показание датчика на момент нажатия, дальше вычитаем её
+                        onReset = { settings?.let { onUpdateSettings(it.copy(stepsBaseline = stepsCounter.rawSteps.value)) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin)
             }
         }
         if (settings != null) {
@@ -221,7 +227,7 @@ public fun StreamScreen(
     }
 }
 
-/** Наклейка, а под ней — записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
+/** Наклейка, а под ней — играющий мем и записка или карточка с поломкой. Окно слева встаёт на то же место, и под ним их не видно. */
 @Composable
 private fun BoxScope.Status(
     phase: StreamPhase,
@@ -232,6 +238,7 @@ private fun BoxScope.Status(
     missing: MissingDestination?,
     onOpenSettings: () -> Unit,
     panels: PanelManager,
+    memes: MemesPart?,
 ) {
     if (panels.anyOpen && !panels.isOpen(Panel.CHAT)) return
     Column(
@@ -254,6 +261,7 @@ private fun BoxScope.Status(
             viewerCount = viewers,
             onViewersClick = { panels.toggle(Panel.VIEWERS) },
         )
+        if (memes != null) MemePlaque(memes.controller)
         // про поломку сервера важнее, чем про сети: записка подождёт или устареет
         when {
             missing != null && phase == StreamPhase.Idle -> DestinationCard(missing, onOpenSettings)
@@ -295,7 +303,7 @@ private fun BoxScope.Frame(
         PreviewOff(onAir, onRestore = { mitigations.setPreviewEnabled(true) }, Modifier.align(Alignment.Center))
     }
     if (panels.anyOpen) Box(Modifier.fillMaxSize().pointerInput(panels) { detectTapGestures { panels.close() } })
-    // хваты выше подложки: рамку шагов двигают и при открытом окне «Оверлеи», оно само это и предлагает
+    // хваты выше подложки: рамку шагов двигают и при открытом окне «На кадре», оно само это и предлагает
     if (preview && camera?.id != USB_CAMERA_ID) handles(aspect)
 }
 

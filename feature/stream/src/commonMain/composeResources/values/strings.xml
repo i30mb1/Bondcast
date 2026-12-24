@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- OverlaysPanel.kt -->
-    <string name="overlays_panel_title">Overlays</string>
+    <string name="overlays_panel_title">On the picture</string>
     <string name="overlays_info_main">Everything burned into the frame itself. Baked-in overlays reach viewers on any platform and survive recording — no browser source on the receiving side.</string>
 
     <!-- StickerBadge / GoLiveButton (Sticker.kt) -->
@@ -74,7 +74,7 @@
     <string name="rail_heat_hot">Phone is getting hot</string>
     <string name="rail_obs">OBS remote</string>
     <string name="rail_chat">Chat</string>
-    <string name="rail_overlays">Overlays</string>
+    <string name="rail_overlays">On the picture</string>
     <string name="rail_settings">Settings</string>
     <string name="link_title">Connection</string>
     <string name="link_title_good">Great connection</string>
@@ -148,4 +148,39 @@
     <string name="picture_spoken">What viewers see: %1$s</string>
     <string name="network_percent">%1$d%</string>
     <string name="network_percent_spoken">carries %1$d percent of the stream</string>
+
+    <!-- MemesOnAir.kt / MemesSection.kt -->
+    <string name="memes_title">Memes for points</string>
+    <string name="memes_off_hint">A viewer spends channel points, and the phone shows a meme in the picture and plays its sound.</string>
+    <string name="memes_login_hint">Sign in to Twitch: that is where viewer orders come from.</string>
+    <string name="memes_login_again_hint">Twitch only shares channel point orders after a new sign-in. The current one keeps working.</string>
+    <string name="memes_login_failed">Could not sign in. Check the internet and try again.</string>
+    <string name="memes_login">Sign in to Twitch</string>
+    <string name="memes_login_again">Sign in to Twitch again</string>
+    <string name="memes_login_code">Confirm the sign-in on the Twitch page that opened. Code: %1$s</string>
+    <string name="memes_login_open">Open the page again</string>
+    <string name="memes_volume">Volume</string>
+    <string name="memes_library_empty">No memes yet. Add sounds and pictures in the server panel on the computer.</string>
+    <string name="memes_library_ready">%1$d ready</string>
+    <string name="memes_library_asking">Checking for new ones…</string>
+    <string name="memes_library_loading">Downloaded %1$d of %2$d</string>
+    <string name="memes_library_metered">Memes are not downloaded yet, and you are on mobile data.</string>
+    <string name="memes_library_on_air">Memes do not download during a stream: it needs the network.</string>
+    <string name="memes_download">Download %1$s</string>
+    <string name="memes_refresh">Refresh</string>
+    <string name="memes_failed_no_server">Memes live on your server, and it is not connected. Scan the QR code from its panel in settings.</string>
+    <string name="memes_failed_no_answer">The server is not answering. Check that the computer with the server is on.</string>
+    <string name="memes_failed_password">The server password has changed. Scan the code from the panel again in settings.</string>
+    <string name="memes_failed_old_server">This server version does not know about memes yet. Update it on the computer.</string>
+    <string name="memes_failed_panel_off">The server answers, but its panel does not. Restart the server on the computer.</string>
+    <string name="memes_failed_no_space">The phone is low on space. Free some up and tap Refresh.</string>
+    <string name="memes_failed_too_big">The memes do not fit: the phone keeps up to 500 MB. Remove some in the server panel.</string>
+    <string name="memes_failed_broken">A file arrived damaged. Tap Refresh.</string>
+    <string name="memes_dropped">Not played this stream: %1$d. There were more orders than time to show them.</string>
+    <string name="memes_waiting">%1$d more waiting</string>
+    <string name="memes_stop">Stop</string>
+    <string name="memes_stop_spoken">Stop the meme and clear the queue</string>
+    <string name="memes_try">Try the memes</string>
+    <string name="memes_try_hide">Hide the list</string>
+    <string name="memes_try_spoken">Play “%1$s”</string>
 </resources>

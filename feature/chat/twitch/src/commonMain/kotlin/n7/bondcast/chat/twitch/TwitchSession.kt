@@ -14,10 +14,28 @@ public sealed interface TwitchAuthState {
      */
     public data class AwaitingCode(val userCode: String, val verificationUri: String, val attempt: Int = 0) : TwitchAuthState
 
-    public data class LoggedIn(val login: String) : TwitchAuthState
+    /**
+     * @param scopes на что человек согласился при входе. У входа из прежних версий новых прав нет.
+     * @param again идёт повторный вход, ради нового права: код показать надо, а прежний вход тем временем работает.
+     * @param againFailed повторный вход сорвался, прежний на месте.
+     */
+    public data class LoggedIn(
+        val login: String,
+        val scopes: Set<String> = emptySet(),
+        val again: AwaitingCode? = null,
+        val againFailed: Boolean = false,
+    ) : TwitchAuthState
 
     public data class Failed(val message: String) : TwitchAuthState
 }
+
+/** Код, который сейчас надо ввести на сайте, — и при первом входе, и при повторном. */
+public val TwitchAuthState.pendingCode: TwitchAuthState.AwaitingCode?
+    get() = when (this) {
+        is TwitchAuthState.AwaitingCode -> this
+        is TwitchAuthState.LoggedIn -> again
+        else -> null
+    }
 
 /** Кто сейчас в чате канала: общее число + имена (Twitch не отдаёт список зрителей видео — только чата). */
 public data class TwitchChatters(
@@ -27,7 +45,7 @@ public data class TwitchChatters(
 
 /**
  * Единый авторитет по токену Twitch (Device Code Flow). Владеет access/refresh,
- * обновляет их прозрачно и переиспользуется будущими фичами (channel points и т.д.).
+ * обновляет их прозрачно; им пользуются чат, зрители и награды за баллы.
  */
 public interface TwitchSession {
 
@@ -38,7 +56,10 @@ public interface TwitchSession {
 
     public val login: String?
 
-    /** Запускает DCF-логин: обновит [authState] на AwaitingCode, затем LoggedIn/Failed. */
+    /**
+     * Запускает DCF-логин: обновит [authState] на AwaitingCode, затем LoggedIn/Failed. Уже вошли — прежний вход работает, пока
+     * новый не удастся, и остаётся, если его бросили.
+     */
     public fun startDeviceLogin()
 
     public fun logout()

@@ -19,6 +19,7 @@ const ICONS = {
   redo: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 3.8v4.4h-4.4"/>',
   close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8 13.5a4.2 4.2 0 0 0 8 0"/><path d="M9 9.3v.4"/><path d="M15 9.3v.4"/>',
   chart: '<path d="M4 4v13.5a2 2 0 0 0 2 2h14"/><path d="M7.5 14l3.5-4.5 3.2 3L19 6.5"/>',
 };
 
@@ -183,6 +184,7 @@ const SECTIONS = [
   { id: 'subs', icon: 'captions', title: 'Субтитры', sep: true, group: 'Функции', feature: true },
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
+  { id: 'memes', icon: 'smile', title: 'Мемы за баллы' },
   { id: 'telemetry', icon: 'chart', title: 'Данные об эфире', sep: true },
   { id: 'logs', icon: 'logs', title: 'Логи' },
 ];

@@ -396,6 +396,35 @@
   details.nested ol, details.nested ul { margin: 0; padding-left: 20px; }
   details.nested li + li { margin-top: 6px; }
 
+  /* --- Мемы за баллы (memes.js) --- */
+  .meme-drop {
+    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 16px; text-align: center;
+    border: 1px dashed #4a4a4a; border-radius: var(--r-l); background: var(--input-bg); transition: border-color .15s ease, background .15s ease;
+  }
+  .meme-drop b { font-size: var(--fs-m); }
+  .meme-drop.is-over { border-color: var(--accent); background: var(--accent-dim); }
+  .meme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .meme-drop .meme-actions { justify-content: center; margin-top: 8px; }
+  .meme-row { padding: 12px 0; border-top: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; }
+  .meme-row:first-child { border-top: none; padding-top: 0; }
+  .meme-row:last-child { padding-bottom: 0; }
+  .meme-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .meme-name { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+  .meme-name b { display: block; font-size: var(--fs-m); }
+  .meme-file { color: var(--text-secondary); }
+  .meme-note { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+  .meme-note.is-warn { color: var(--warn); }
+  .meme-note.is-bad { color: var(--danger); }
+  .meme-volume { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-muted); }
+  .meme-volume input { width: 96px; }
+  .meme-row select {
+    height: var(--h-s); max-width: 100%; padding: 0 10px; border-radius: var(--r-s); border: 1px solid var(--divider);
+    background: var(--input-bg); color: var(--text); font: inherit;
+  }
+  .meme-view { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .meme-view img, .meme-view video { display: block; max-width: 100%; max-height: 260px; border-radius: var(--r-s); background: #000; }
+  .meme-view audio { width: 100%; max-width: 420px; }
+
   .flow-warn { font-size: var(--fs-s); color: var(--danger); }
   @keyframes bc-spin { to { transform: rotate(360deg); } }
   .spinner {
@@ -831,6 +860,38 @@
     </div>
   </div>
 
+  <!-- ======================= Мемы за баллы =======================
+       Строки рисует memes.js: имена файлов и наград — чужой текст, разметкой они не становятся. -->
+  <div class="section-panel" data-section-panel="memes">
+    <div class="feature-card">
+      <div class="feature-card-head">
+        <div class="feature-card-icon" data-icon="smile"></div>
+        <div class="feature-card-title">
+          <b>Мемы за баллы</b>
+          <div class="row-meta">Зритель тратит баллы Twitch — телефон играет мем в эфире</div>
+        </div>
+      </div>
+      <div class="feature-card-body">
+        <div class="status-line" id="memesStatus"><span class="spinner"></span>Загружаю…</div>
+        <div class="meme-drop" id="memesDrop">
+          <b>Перетащите файлы или папку</b>
+          <div class="row-meta">Назовите файлы как награды: «Вжух.mp3» и «Вжух.gif» станут одним мемом</div>
+          <div class="meme-actions">
+            <button type="button" class="primary" id="memesPickFiles">Выбрать файлы</button>
+            <button type="button" id="memesPickFolder">Выбрать папку</button>
+          </div>
+        </div>
+        <div class="stack-s" id="memesUploads" aria-live="polite" hidden></div>
+      </div>
+    </div>
+    <div class="card" id="memesBound" hidden><div class="section-title">Награды с мемом</div><div id="memesBoundList"></div></div>
+    <div class="card" id="memesLoose" hidden><div class="section-title">Без награды</div><div id="memesLooseList"></div></div>
+    <details class="nested card" id="memesRest" hidden><summary id="memesRestTitle"></summary><div id="memesRestList"></div></details>
+    <input type="file" id="memesFiles" multiple hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm">
+    <input type="file" id="memesFolder" webkitdirectory hidden>
+    <input type="file" id="memesOne" hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm">
+  </div>
+
   <!-- ======================= Данные об эфире =======================
        Содержимое рисует telemetry.js: эфиры и графики, запись видео, пароль и порт. -->
   <div class="section-panel" data-section-panel="telemetry">
@@ -896,6 +957,7 @@
 <script src="app.js"></script>
 <script src="obs-picture.js"></script>
 <script src="telemetry.js"></script>
+<script src="memes.js"></script>
 <script src="now.js"></script>
 </body>
 </html>

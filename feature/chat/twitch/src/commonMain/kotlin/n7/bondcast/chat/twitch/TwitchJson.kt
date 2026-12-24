@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.longOrNull
+import kotlin.time.Instant
 
 /*
  * Чтение JSON Twitch в духе org.json, которым модуль пользовался до KMP: get* — обязательное
@@ -48,6 +49,9 @@ internal fun JsonObject.optInt(key: String, fallback: Int): Int = (get(key) as? 
 internal fun JsonObject.long(key: String): Long = getValue(key).jsonPrimitive.long
 
 internal fun JsonObject.optLong(key: String, fallback: Long): Long = (get(key) as? JsonPrimitive)?.longOrNull ?: fallback
+
+/** Время вида 2026-12-24T10:15:30.123456789Z — в мс от 1970; нет поля или там не время — null. */
+internal fun JsonObject.optTimeMs(key: String): Long? = Instant.parseOrNull(optString(key))?.toEpochMilliseconds()
 
 /** Массив строк (scopes): элементы-не строки пропускаются. */
 internal fun JsonArray.strings(): Set<String> = mapNotNullTo(LinkedHashSet()) { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }

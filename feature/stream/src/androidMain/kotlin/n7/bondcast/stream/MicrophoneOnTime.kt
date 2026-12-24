@@ -6,7 +6,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.NoiseSuppressor
 import android.util.Log
@@ -20,7 +19,9 @@ import java.nio.ByteBuffer
 
 /**
  * Микрофон, у которого время куска — это время его первого отсчёта, см. [SoundClock]. Всё остальное как у штатного
- * MicrophoneSource из StreamPack 3.2.0: тот же микрофон, буфер, подавление эха и шума. Унаследоваться от него нельзя, он закрыт.
+ * MicrophoneSource из StreamPack 3.2.0: тот же микрофон, буфер, подавление шума. Унаследоваться от него нельзя, он закрыт.
+ *
+ * Подавления эха нет намеренно: оно вырезало бы из эфира мемы, которые играет динамик этого же телефона.
  */
 internal class MicrophoneOnTime : IAudioSourceInternal {
     private var record: AudioRecord? = null
@@ -64,7 +65,6 @@ internal class MicrophoneOnTime : IAudioSourceInternal {
         frameBytes = format.frameSizeInBytes
         sampleRate = config.sampleRate
         effects = listOfNotNull(
-            effect { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId) else null },
             effect { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(record.audioSessionId) else null },
         )
     }
