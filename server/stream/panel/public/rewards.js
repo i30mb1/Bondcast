@@ -27,6 +27,8 @@ function rewardsPause(sec) {
 
 // За эту награду телефон что-то играет: мем или само сообщение зрителя.
 const rewardsPlays = (r) => Boolean(r.meme || r.speak);
+// Читать нечего: Twitch не просит зрителя написать текст.
+const rewardsNoText = (r) => Boolean(r.speak) && r.input === false;
 
 // Список наград — с Twitch, мемы — из библиотеки. Twitch ещё не рассказал, какие награды наши, — все считаем старыми.
 function rewardsSort(told, memes) {
@@ -126,7 +128,8 @@ function rewardsLines() {
   if (rewardsView && rewardsView.rewards && !rewardsView.rewards.length) lines.push(['wait', 'Наград пока нет — нажмите «Новая награда»']);
   else if (memesView && memesView.rewards.some(rewardsPlays)) {
     const { tone, text } = memesView.status;
-    lines.push([tone, tone === 'ok' ? 'Все мемы уже на телефоне' : text]);
+    const isLater = tone === 'wait' && rewardsView && rewardsView.phone.air;
+    lines.push([tone, tone === 'ok' ? 'Все мемы уже на телефоне' : isLater ? 'Телефон в эфире: новые мемы заберёт после него, а чтение вслух меняется сразу' : text]);
   }
   return lines;
 }
@@ -208,6 +211,10 @@ function rewardsTile({ r, error, isMoving }) {
     open, corner,
     ...troubles.map((f) => memesNode('span', { className: `meme-note ${f.error ? 'is-bad' : 'is-warn'}`, textContent: f.error || `Файл «${f.name}» — точно сюда?` })),
     troubles.some((f) => f.check && !f.error) && memesButton('Да, сюда', () => memesPost('assign', { files: troubles.filter((f) => f.check).map((f) => f.id), reward: r.id }), '', { 'data-act': 'right', 'data-job': troubles.find((f) => f.check).id }),
+    rewardsNoText(r) && memesNode('span', { className: 'meme-note is-warn', textContent: 'Читать нечего: зрителя не просят написать текст' }),
+    rewardsNoText(r) && (r.managed
+      ? memesButton('Просить', () => rewardsRun(r.id, () => rewardsPost('update', { id: r.id, input: true })), '', { 'data-act': 'text', 'data-job': r.id, 'data-twitch': '' })
+      : memesNode('span', { className: 'meme-note' }, [rewardsSiteLink('Включить на\u00a0Twitch\u00a0↗')])),
     rewardsNote(error),
   ]);
 }
@@ -335,14 +342,22 @@ function rewardsEdit(r) {
   ]);
 
   let startSpeak = Boolean(r && r.speak);
-  const speak = memesNode('button', { type: 'button', className: 'switch sm', role: 'switch', 'aria-checked': String(startSpeak), 'aria-label': 'Читать сообщение вслух', onclick: () => {
-    speak.setAttribute('aria-checked', String(speak.getAttribute('aria-checked') !== 'true'));
-    e.refresh();
-  } });
-  const isAloud = () => speak.getAttribute('aria-checked') === 'true';
+  const flip = (label, isOn) => {
+    const node = memesNode('button', { type: 'button', className: 'switch sm', role: 'switch', 'aria-checked': String(isOn), 'aria-label': label, onclick: () => {
+      node.setAttribute('aria-checked', String(node.getAttribute('aria-checked') !== 'true'));
+      e.refresh();
+    } });
+    return node;
+  };
+  const isOn = (node) => node.getAttribute('aria-checked') === 'true';
+  const speak = flip('Читать сообщение вслух', startSpeak);
+  const isAloud = () => isOn(speak);
+  // Чтению текст нужен всегда, поэтому строка видна только без него. Просили ради чтения — вместе с ним и перестанем.
+  const asks = flip('Просить у зрителя текст', Boolean(e.before.input) && !startSpeak);
+  const asking = memesNode('label', { className: 'switch-row' }, ['Просить у зрителя текст', asks]);
   // Чужой награде запрос текста отсюда не включить.
   const noText = memesNode('div', { className: 'meme-text' }, ['Включите у этой награды запрос текста у зрителя ', rewardsSiteLink('на Twitch\u00a0↗'), '.']);
-  const aloud = memesNode('div', { className: 'stack-s' }, [memesNode('label', { className: 'switch-row' }, ['Читать сообщение вслух', speak]), noText]);
+  const aloud = memesNode('div', { className: 'stack-s' }, [memesNode('label', { className: 'switch-row' }, ['Читать сообщение вслух', speak]), asking, noText]);
 
   const note = memesNode('div', { className: 'meme-ask' });
   const failed = memesNode('div', { className: 'flow-warn', role: 'alert' });
@@ -357,7 +372,8 @@ function rewardsEdit(r) {
     memesButton('Да, удалить', () => run(drop), 'meme-danger', { 'data-job': 'editor', 'data-twitch': '' }), keep,
   ]);
 
-  const fields = () => ({ title: title.value.trim(), cost: Number(cost.value), cooldownSec: Number(pause.value), prompt: prompt.value.trim(), color, ...(isAloud() ? { input: true } : {}), ...(e.id ? { enabled: shown.getAttribute('aria-checked') === 'true' } : {}) });
+  const wantsText = () => isAloud() || isOn(asks);
+  const fields = () => ({ title: title.value.trim(), cost: Number(cost.value), cooldownSec: Number(pause.value), prompt: prompt.value.trim(), color, ...(e.id || wantsText() ? { input: wantsText() } : {}), ...(e.id ? { enabled: shown.getAttribute('aria-checked') === 'true' } : {}) });
   // У старой награды здесь меняется только мем: остальное Twitch разрешает менять на своём сайте.
   const changes = () => (!isOurs ? {} : e.id ? rewardsChanged(e.before, fields()) : fields());
 
@@ -372,7 +388,9 @@ function rewardsEdit(r) {
     loud.hidden = slots.every((slot) => !slot.file());
     const shot = picture.file();
     where.hidden = !shot;
-    noText.hidden = isOurs || !isAloud() || r.input !== false;
+    asking.hidden = !isOurs || isAloud() || !e.before.input;
+    // Из свежего списка: запрос текста могли включить на Twitch, пока окно открыто.
+    noText.hidden = isOurs || !rewardsNoText({ ...((rewardsView && rewardsView.rewards) || []).find((x) => x.id === r.id), speak: isAloud() });
     const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
     sound.empty = isVideo ? 'Из видео' : 'Выбрать файл';
     sound.show();
@@ -428,6 +446,11 @@ function rewardsEdit(r) {
   }
 
   async function storeMeme() {
+    // Раньше файлов: чтению они не нужны, а не загрузиться могут.
+    if (isAloud() !== startSpeak) {
+      await memesSendJson('/api/memes/speak', { reward: e.id, speak: isAloud() });
+      startSpeak = isAloud();
+    }
     let isChanged = Number(volume.value) !== startVolume;
     for (const slot of slots) {
       const { picked, now } = slot;
@@ -447,10 +470,6 @@ function rewardsEdit(r) {
     if (onWhole !== startFull) {
       await memesSendJson('/api/memes/full', { reward: e.id, full: onWhole });
       startFull = onWhole;
-    }
-    if (isAloud() !== startSpeak) {
-      await memesSendJson('/api/memes/speak', { reward: e.id, speak: isAloud() });
-      startSpeak = isAloud();
     }
   }
 

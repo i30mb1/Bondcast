@@ -54,6 +54,20 @@ test('награда, которая читает вслух, — среди и�
   const said = p.run('rewardsPlaysText');
   assert.equal(said({ meme: null, speak: true }), 'Читает сообщение вслух');
   assert.equal(said({ meme: { hasSound: true, files: [file('audio')] }, speak: true }), 'Картинки нет, есть звук. Читает сообщение вслух');
+  // Что просят у зрителя, знает только Twitch: пока он не рассказал, не пугаем.
+  assert.deepEqual([{ speak: true, input: false }, { speak: true, input: true }, { speak: true }, { speak: false, input: false }].map(p.run('rewardsNoText')), [true, false, false, false]);
+});
+
+test('новое телефон заберёт после эфира — сказано почему', () => {
+  const p = page();
+  const said = (air, tone) => {
+    p.view({ state: 'online', access: 'ready', channel: 'kto_to', air });
+    p.run(`rewardsView.rewards = null; memesView = { rewards: [{ id: '1', speak: true }], status: { tone: '${tone}', text: 'Телефон ещё не забрал новое' } }`);
+    return plain(p.run('rewardsLines()')).at(-1)[1];
+  };
+  assert.equal(said(false, 'wait'), 'Телефон ещё не забрал новое');
+  assert.match(said(true, 'wait'), /^Телефон в эфире/);
+  assert.equal(said(true, 'ok'), 'Все мемы уже на телефоне');
 });
 
 test('файл на награду: на свободное место — к ней, на занятое — вместо прежнего', async () => {

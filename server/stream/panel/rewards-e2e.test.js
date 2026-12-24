@@ -209,7 +209,7 @@ const kinds = (phone) => phone.got.map((c) => c.do).filter((x) => x !== 'reload'
 
 test('создать, изменить, вернуть баллы, удалить', async (t) => {
   const s = await stand(t);
-  assert.deepEqual(await s.get(), { phone: { state: 'never', access: null, channel: null }, panel: { state: 'out', channel: null, code: null, uri: null, why: null }, isReady: false, channel: null, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
+  assert.deepEqual(await s.get(), { phone: { state: 'never', air: false, access: null, channel: null }, panel: { state: 'out', channel: null, code: null, uri: null, why: null }, isReady: false, channel: null, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
   assert.deepEqual(await s.post('create', { title: 'Бум', cost: 300 }), { status: 409, error: 'Войдите в Twitch здесь или откройте Bondcast на телефоне' });
 
   const tw = fakeTwitch([reward('r1', 'Вжух')]);
@@ -253,7 +253,7 @@ test('телефон выключен — раздел показывает по
   await until(async () => (await s.get()).phone.state === 'offline');
   await s.restart();
   const seen = await s.get();
-  assert.deepEqual(seen.phone, { state: 'offline', access: 'ready', channel: 'strimer' });
+  assert.deepEqual(seen.phone, { state: 'offline', air: false, access: 'ready', channel: 'strimer' });
   assert.deepEqual([seen.used, seen.rewards[0].title, seen.orders[0].id], [1, 'Вжух', 'o1']);
   assert.equal((await s.post('update', { id: 'r1', cost: 5 })).status, 409);
   assert.equal((await s.post('transfer', { ids: ['r1'] })).status, 409);
@@ -317,7 +317,7 @@ test('перенос: настройки, картинка и мем перее�
 test('награда, которая читает вслух: текст у зрителя просим и у своей, и у перенесённой', async (t) => {
   const s = await stand(t);
   const tw = fakeTwitch([reward('r1', 'Озвучить текст')]);
-  s.phone(tw);
+  const phone = s.phone(tw);
   await s.online();
   await s.post('create', { title: 'Своя', cost: 100, input: true });
   assert.equal(tw.rewards.at(-1).input, true);
@@ -326,6 +326,8 @@ test('награда, которая читает вслух: текст у зр
   assert.equal(tw.rewards.at(-1).input, true);
 
   s.memes.speak('r1', true);
+  // Телефон узнаёт сразу, хотя списка мемов посреди эфира не берёт.
+  await until(() => phone.answers.at(-1).speak.includes('r1'));
   await s.post('transfer', { ids: ['r1'] });
   tw.rewards = tw.rewards.filter((r) => r.id !== 'r1');
   await until(async () => (await s.transfer('r1')).step === 'done');

@@ -21,7 +21,7 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
   const log = (level, text) => logger.log('panel', level, `награды: ${text}`);
   const files = createJsonFiles({ dir, log });
   const phones = phonesModule.createPhones({
-    files, log, now, times: { ...phonesModule.TIMES, ...times }, bound: () => memes.bound(), library: () => memes.version(),
+    files, log, now, times: { ...phonesModule.TIMES, ...times }, bound: () => memes.bound(), spoken: () => memes.spoken(), library: () => memes.version(),
     onSnapshot({ list }) {
       try {
         // мемы играют на канале телефона: награды другого канала растащили бы его файлы
@@ -158,7 +158,7 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     const isPanel = Boolean(main && main.device === phonesModule.PANEL);
     const state = !phone ? 'never' : phones.isAlive(phone) ? 'online' : 'offline';
     return {
-      phone: { state, access: phone ? phone.access : null, channel: phone && phone.channel ? phone.channel.login : null },
+      phone: { state, air: state === 'online' && phone.air, access: phone ? phone.access : null, channel: phone && phone.channel ? phone.channel.login : null },
       panel: { ...panel, why: panel.why || (isPanel && desk.trouble() ? refusal(desk.trouble()) : null) },
       isReady: Boolean(main && phones.isAlive(main) && main.access === 'ready' && main.channel && (list || !isPanel)),
       channel: main && main.channel ? main.channel.login : null,

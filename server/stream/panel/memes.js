@@ -446,7 +446,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   return {
     open, check, add, assign, gain, full, speak, isSpoken: (id) => spoken.has(id), remove, view, source, forPhone, ready, delivered, used, maxTotal,
-    tellRewards, addReward, forgetReward, moveReward, bound, version, hold: (ids) => { held = new Set(ids); }, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
+    tellRewards, addReward, forgetReward, moveReward, bound, spoken: () => [...spoken], version, hold: (ids) => { held = new Set(ids); }, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
   };
 }
 

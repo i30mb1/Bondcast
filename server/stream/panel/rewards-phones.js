@@ -14,7 +14,7 @@ const PLAYED = ['played', 'closed'];
 const FINISHED = ['played', 'closed', 'refunded'];
 const PANEL = 'panel'; // так себя зовёт сама панель, когда вошла в Twitch (rewards-desk.js)
 
-function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
+function createPhones({ files, log, now, times, bound, spoken, library, onSnapshot }) {
   const phones = new Map();
   let played = []; // { id, device, channel }, новые в конце: телефон из эфира уже спит, а другой спрашивает, что вернуть
   let mainId = null;
@@ -109,7 +109,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     answer(device, work) {
       const p = phones.get(device);
       p.library = library();
-      return { state: 'ready', commands: work, bound: bound(), library: p.library, played: playedFor(p) };
+      return { state: 'ready', commands: work, bound: bound(), speak: spoken(), library: p.library, played: playedFor(p) };
     },
   });
 
