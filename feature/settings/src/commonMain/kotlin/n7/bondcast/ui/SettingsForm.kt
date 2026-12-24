@@ -92,9 +92,10 @@ internal class SettingsForm(private val initial: StreamSettings) {
     val bitrateValid: Boolean get() = savedBitrate.inside(BITRATES) != null
     val latencyValid: Boolean get() = latency.inside(20..8_000) != null
 
-    fun build(): StreamSettings {
+    /** @param now что сохранено сейчас: чего на экране нет, тем временем могла поменять панель. */
+    fun build(now: StreamSettings = initial): StreamSettings {
         val server = host.trim().ifEmpty { initial.serverAddresses().host }
-        return initial.copy(
+        return now.copy(
             host = server,
             port = port.port() ?: initial.port,
             streamName = streamName.trim().ifEmpty { initial.streamName },

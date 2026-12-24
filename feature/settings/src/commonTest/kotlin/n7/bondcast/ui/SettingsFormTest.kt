@@ -117,6 +117,13 @@ class SettingsFormTest {
     }
 
     @Test
+    fun `чего на экране нет остаётся как поменяла панель`() {
+        val now = saved.copy(donationsEnabled = false, donationsVoice = false, memesVolume = 0.2f)
+        val built = SettingsForm(saved).apply { streamName = "kitchen" }.build(now)
+        assertEquals(now.copy(streamName = "kitchen"), built)
+    }
+
+    @Test
     fun `набранное переживает поворот`() {
         val form = SettingsForm(saved).apply { host = "198.51.100.7"; telemetryEnabled = true; expertMode = false }
         val turned = SettingsForm(saved).apply { restore(form.save()) }

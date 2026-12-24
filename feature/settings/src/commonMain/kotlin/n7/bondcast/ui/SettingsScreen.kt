@@ -71,7 +71,7 @@ public fun SettingsScreen(
 
     val twitchLoginNeeded = stringResource(Res.string.settings_twitch_login_needed)
     fun saveAndBack() {
-        val saved = form.build()
+        val saved = form.build(now = initial)
         if (saved.missingDestination == MissingDestination.TWITCH_KEY) toast(twitchLoginNeeded)
         onSave(saved)
         onBack()
