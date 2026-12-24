@@ -139,7 +139,7 @@ async function runObsCamera(action, name = obsCameraStream()) {
   renderFlowList();
   try {
     obsCameraResult = action === 'undo'
-      ? await obsCameraPost('/api/obs/camera/undo')
+      ? await obsCameraPost('/api/obs/camera/undo', { name })
       : await obsCameraPost('/api/obs/camera', { name, over: action === 'over' });
   } catch (e) {
     obsCameraResult = { ok: false, message: e.message };

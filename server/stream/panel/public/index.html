@@ -638,6 +638,11 @@
   .live-slot { background: var(--step); border: 1px solid var(--divider); border-radius: var(--r-s); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .live-slot-head { display: flex; align-items: center; gap: 8px; }
   .live-slot > button { width: 100%; }
+  .live-obs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-s); }
+  .live-obs-txt { flex: 1 1 80px; min-width: 0; overflow-wrap: anywhere; }
+  .live-obs-txt .meta { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+  .live-obs .live-obs-long { flex-basis: 100%; }
+  .live-obs-long ~ button { flex: 1 1 auto; }
   .live-slot-info { flex: 1; min-width: 0; }
   .live-slot-info b { display: block; word-break: break-all; }
   .live-slot-info .meta { font-size: var(--fs-xs); color: var(--text-muted); display: block; }
@@ -1116,6 +1121,7 @@
 <script src="preview-tracks.js"></script>
 <script src="copy-text.js"></script>
 <script src="obs-camera.js"></script>
+<script src="live-obs.js"></script>
 <script src="source.js"></script>
 <script src="app.js"></script>
 <script src="obs-picture.js"></script>

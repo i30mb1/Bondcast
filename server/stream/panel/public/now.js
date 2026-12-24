@@ -205,7 +205,7 @@ async function nowAddCamera(over) {
   }
   // Менять могло быть и нечего (камера уже стояла) — тогда и возвращать нечего.
   const camera = await fetch(`/api/obs/camera?name=${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => null);
-  if (camera && camera.canUndo) nowUndo = { action: 'undo-camera', label: 'Вернуть как было', until: Date.now() + NOW_UNDO_MS };
+  if (camera && camera.canUndo) nowUndo = { action: 'undo-camera', name, label: 'Вернуть как было', until: Date.now() + NOW_UNDO_MS };
   pollObsCamera(true);
 }
 
@@ -228,7 +228,7 @@ const NOW_ACTIONS = {
   'add-camera': () => nowAddCamera(false),
   'over-camera': () => nowAddCamera(true),
   'undo-camera': async () => {
-    await nowPost('/api/obs/camera/undo');
+    await nowPost('/api/obs/camera/undo', { name: (nowUndo && nowUndo.name) || '' });
     nowUndo = null;
     pollObsCamera(true);
   },
