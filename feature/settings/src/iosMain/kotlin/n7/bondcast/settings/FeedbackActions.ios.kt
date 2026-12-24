@@ -9,6 +9,7 @@ import n7.bondcast.feature.settings.generated.resources.Res
 import n7.bondcast.feature.settings.generated.resources.settings_feedback_copied
 import n7.bondcast.feature.settings.generated.resources.settings_feedback_subject
 import n7.bondcast.ui.rememberToast
+import n7.bondcast.ui.topViewController
 import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
@@ -16,12 +17,8 @@ import platform.Foundation.dataWithContentsOfFile
 import platform.MessageUI.MFMailComposeResult
 import platform.MessageUI.MFMailComposeViewController
 import platform.MessageUI.MFMailComposeViewControllerDelegateProtocol
-import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
 import platform.UIKit.UIPasteboard
-import platform.UIKit.UIViewController
-import platform.UIKit.UIWindow
-import platform.UIKit.UIWindowScene
 import platform.darwin.NSObject
 import platform.Foundation.NSError
 
@@ -104,14 +101,4 @@ private fun deviceSummary(): String {
         appendLine("устройство: ${device.model}")
         append("${device.systemName} ${device.systemVersion}")
     }
-}
-
-private fun topViewController(): UIViewController? {
-    val window = UIApplication.sharedApplication.connectedScenes
-        .filterIsInstance<UIWindowScene>()
-        .flatMap { scene -> scene.windows.filterIsInstance<UIWindow>() }
-        .firstOrNull { it.isKeyWindow() }
-    var top = window?.rootViewController
-    while (top?.presentedViewController != null) top = top.presentedViewController
-    return top
 }
