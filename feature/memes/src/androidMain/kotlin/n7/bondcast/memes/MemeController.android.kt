@@ -1,6 +1,7 @@
 package n7.bondcast.memes
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Process
@@ -38,7 +39,10 @@ public fun memeController(
     val player = MemePlayerImpl(
         files = files,
         decoder = AndroidPictureDecoder(),
-        speaker = AndroidSpeaker(app, time, oneThread("memes-sound", Process.THREAD_PRIORITY_URGENT_AUDIO)),
+        speaker = MemeSpeakerAtFullVolume(
+            AndroidSpeaker(app, time, oneThread("memes-sound", Process.THREAD_PRIORITY_URGENT_AUDIO)),
+            AndroidPhoneVolume(app.getSystemService(AudioManager::class.java)),
+        ),
         overlays = overlays,
         time = time,
         io = Dispatchers.IO,

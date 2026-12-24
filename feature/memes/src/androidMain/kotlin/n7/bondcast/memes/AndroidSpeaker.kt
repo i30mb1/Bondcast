@@ -47,7 +47,6 @@ internal class AndroidSpeaker(
 
     override suspend fun play(sound: WavSound, volume: Float, clock: MemeClock): Unit = withContext(thread) {
         turn.withLock {
-            if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) Log.w(TAG, "громкость мультимедиа в телефоне на нуле: мема не слышно")
             val asked = time.now()
             try {
                 val tape = Tape(sound, open().also(::aim))
@@ -130,8 +129,11 @@ internal class AndroidSpeaker(
      * позже. Наушники могли надеть и после открытия, поэтому зовём и перед каждым мемом.
      */
     private fun aim(track: AudioTrack) {
-        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val speaker = if (outputs.all { it.type in OWN_OUTPUTS }) null else outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        val speaker = if (audio.hasOnlyOwnOutputs()) {
+            null
+        } else {
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        }
         if (track.preferredDevice?.id != speaker?.id) track.setPreferredDevice(speaker)
     }
 
@@ -175,15 +177,6 @@ internal class AndroidSpeaker(
 
     private companion object {
         const val TAG = "Memes"
-
-        /** Выходы самого телефона. Всё остальное — наушники, колонка или телевизор. */
-        val OWN_OUTPUTS = setOf(
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE,
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
-            AudioDeviceInfo.TYPE_TELEPHONY,
-            AudioDeviceInfo.TYPE_REMOTE_SUBMIX,
-        )
 
         /** Полсекунды звука: телефон в эфире занят, и доливать вовремя получается не всегда. */
         const val BUFFER_BYTES = WavSound.SAMPLE_RATE * WavSound.FRAME_BYTES / 2
