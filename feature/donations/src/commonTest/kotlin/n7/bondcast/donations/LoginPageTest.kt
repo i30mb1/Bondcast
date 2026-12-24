@@ -6,9 +6,14 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Url
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.InetSocketAddress
+import io.ktor.network.sockets.aSocket
+import io.ktor.utils.io.core.use
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -23,13 +28,20 @@ import kotlin.time.Duration.Companion.milliseconds
 class LoginPageTest {
 
     private val browser = HttpClient()
-    private val port = (20_000..50_000).random()
+    private val port = freePort()
     private val here = "http://127.0.0.1:$port/donations"
 
     @AfterTest
     fun stop() = browser.close()
 
     private fun check(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(5_000, block) }
+
+    /** Свободный прямо сейчас: наугад попадали бы и на занятый, и на закрытый системой. */
+    private fun freePort(): Int = runBlocking {
+        SelectorManager(Dispatchers.Default).use { selector ->
+            aSocket(selector).tcp().bind("127.0.0.1", 0).use { (it.localAddress as InetSocketAddress).port }
+        }
+    }
 
     private suspend fun CoroutineScope.start(): Pair<Url, Deferred<LoginAnswer>> {
         val opened = CompletableDeferred<String>()

@@ -12,7 +12,7 @@ public const val NAME_LIMIT: Int = 25
  * @param limit предел длины вместе с многоточием.
  */
 public fun cleanText(raw: String, limit: Int): String =
-    masked(withoutLinks(visible(raw.take(MAX_RAW)))).withShortRuns().trim().cutTo(limit)
+    masked(withoutLinks(visible(raw.take(MAX_RAW)).take(MAX_SEEN).dropLastWhile { it.isHighSurrogate() })).withShortRuns().trim().cutTo(limit)
 
 /** Только то, что видно глазу. Любые пробелы и переносы — один пробел. */
 private fun visible(text: String): String = buildString(text.length) {
@@ -93,8 +93,11 @@ private fun Int.isEmoji() = this in 0x2190..0x2BFF || this == EMOJI_STYLE || thi
 
 private fun Int.isKeycap() = this in '0'.code..'9'.code || this == '#'.code || this == '*'.code
 
-/** Втрое больше показанного: образцы на злом тексте замедляются вместе с квадратом его длины. */
+/** Втрое больше показанного: часть знаков невидимые. */
 private const val MAX_RAW = 600
+
+/** С запасом на убранные ссылки. Образцы на злом тексте замедляются вместе с квадратом его длины. */
+private const val MAX_SEEN = 300
 private const val MAX_RUN = 3
 private const val MAX_MARKS = 2
 

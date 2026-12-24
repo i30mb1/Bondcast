@@ -75,7 +75,7 @@ private class Letters(private val text: String) {
 }
 
 private fun whole(letters: Letters): List<IntRange> = ROOTS.flatMap { root ->
-    root.pattern.findAll(letters.folded).filter { root.isReal(it, letters.folded) }.map { letters.range(it.rootStart, it.range.last) }
+    root.findAll(letters.folded).filter { root.isReal(it, letters.folded) }.map { letters.range(it.rootStart, it.range.last) }
 }
 
 /** Слова, разбитые знаками. Проверяем каждую склейку, у которой корень начинается с её первой буквы и проходит через разрыв. */
@@ -98,7 +98,7 @@ private fun broken(letters: Letters): List<IntRange> {
             // два отдельных слова по букве — ещё не слово по буквам
             if (spaces > 0 && next - first < 2) continue
             for (root in ROOTS) {
-                val match = root.pattern.matchAt(glued, 0)?.takeIf { root.isReal(it, glued) } ?: continue
+                val match = root.matchAt(glued, 0)?.takeIf { root.isReal(it, glued) } ?: continue
                 if (match.range.last < firstLength) continue
                 val isLong = match.value.count { it.isLetterOrDigit() } >= MIN_GLUED
                 if (isLong || letters.isSpelled(match, glued, pieces.subList(first, next + 1))) found += letters.range(origin[match.rootStart], origin[match.range.last])
@@ -133,12 +133,45 @@ private fun Letters.joint(left: IntRange, right: IntRange): Joint {
 private fun Letters.isOneLetter(piece: IntRange): Boolean = piece.all { folded[it] == folded[piece.first] }
 
 /** @property alphabet в найденном должна быть хоть одна его буква: у русских корней — русская, у английских — латинская. */
-private class Root(alphabet: String, prefix: String, body: String, private val looksLike: Map<Char, String>) {
+internal class Root(alphabet: String, prefix: String, body: String, private val looksLike: Map<Char, String>) {
 
     private val alphabet = alphabet.toSet()
 
     /** Первая группа — приставка: она остаётся. */
     val pattern = Regex("(${expand(prefix)})${expand(body)}")
+
+    private val onlyAtStart = prefix.startsWith('<')
+    private val firstLetters: Set<Char> = starts(prefix + body).flatMap { looksLike[it].orEmpty().ifEmpty { it.toString() }.toList() }.toSet()
+
+    /**
+     * То же, что [Regex.findAll], но образец примеряем только там, где он может начаться. На iPhone образцы раз в сто медленнее,
+     * чем на Android, и злой текст держал бы очередь секундами.
+     */
+    fun findAll(text: String): List<MatchResult> {
+        val found = ArrayList<MatchResult>()
+        var at = 0
+        while (at < text.length) {
+            val match = matchAt(text, at)
+            if (match != null) found += match
+            at = if (match == null) at + 1 else match.range.last + 1
+        }
+        return found
+    }
+
+    fun matchAt(text: CharSequence, at: Int): MatchResult? =
+        if (text[at] !in firstLetters || onlyAtStart && at > 0 && text[at - 1].isLetter()) null else pattern.matchAt(text, at)
+
+    /** С каких букв образца может начаться найденное. */
+    private fun starts(pattern: String): Set<Char> {
+        val rest = pattern.removePrefix("<")
+        val (first, end) = when {
+            rest.isEmpty() -> return emptySet()
+            rest.startsWith("(?:") -> rest.indexOf(')').let { end -> rest.substring(3, end).split('|').flatMap(::starts) to end + 1 }
+            rest[0] == '[' -> rest.indexOf(']').let { end -> rest.substring(1, end).toList() to end + 1 }
+            else -> listOf(rest[0]) to 1
+        }
+        return first.toSet() + if (rest.getOrNull(end) == '?') starts(rest.substring(end + 1)) else emptySet()
+    }
 
     /** Марка машины «Е61» — не слово. Смотрим и на следующий знак: у «e6ать» сам корень наполовину из цифр. */
     fun isReal(match: MatchResult, text: CharSequence): Boolean {
@@ -212,7 +245,7 @@ private val LATIN_LIKE: Map<Char, String> = LATIN.associateWith { it.toString() 
 )
 
 /** Образцы: `<` и `>` — начало и конец слова, буква — любая похожая и растянутая. */
-private val ROOTS: List<Root> = listOf(
+internal val ROOTS: List<Root> = listOf(
     "<(?:на|по|о|а|до|ни|за|от|ото|при|вы|пере|не|об|обо|рас|раз|под|без|с|одно)?" to "ху[йяеюи]",
     "" to "ху(?:йн|яр)",
     "<" to "хули>",
