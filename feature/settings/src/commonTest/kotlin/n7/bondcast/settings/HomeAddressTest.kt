@@ -87,6 +87,20 @@ class HomeAddressTest {
     }
 
     @Test
+    fun `выключенные мемы и их громкость запоминаются`() = runTest {
+        assertEquals(true to 1f, saved().let { it.memesEnabled to it.memesVolume })
+        repository.save(both.copy(memesEnabled = false, memesVolume = 0.4f))
+        assertEquals(false to 0.4f, saved().let { it.memesEnabled to it.memesVolume })
+    }
+
+    @Test
+    fun `место мемов запоминается`() = runTest {
+        assertEquals(MemePlace(), saved().memesPlace)
+        repository.save(both.copy(memesPlace = MemePlace(1f, 0.25f, 0.3f)))
+        assertEquals(MemePlace(1f, 0.25f, 0.3f), saved().memesPlace)
+    }
+
+    @Test
     fun `запоздалая новость не портит другие настройки`() = runTest {
         // уже отсканировали код другого сервера
         repository.save(both.copy(telemetryPassword = "другой"))

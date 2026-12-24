@@ -88,7 +88,10 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
     /// приложение могло заснуть с невыполненным «отпустить», и на возврате оно убрало бы уже нужную камеру.
     @Locked private var isInBackground = false
-    @Locked private var isCameraReleased = false
+    @Locked private var isCameraReleased = false {
+        didSet { onCameraAway?(KotlinBoolean(bool: isCameraReleased)) }
+    }
+    private var onCameraAway: ((KotlinBoolean) -> Void)?
 
     override init() {
         insetPicture = InsetPicture()
@@ -706,17 +709,27 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     func stats() -> BridgeStats? { cachedStats }
 
-    func setOverlay(image: UIImage?, left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32) {
-        overlay.stamp.show(
-            image?.cgImage,
-            at: CGPoint(x: CGFloat(left), y: CGFloat(top)),
-            frame: CGSize(width: Int(frameWidth), height: Int(frameHeight))
-        )
-        mirrorPreview()
+    func setOverlay(
+        pixels: UnsafeMutableRawPointer?, rowBytes: Int32, width: Int32, height: Int32,
+        left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32
+    ) {
+        let hadPicture = overlay.stamp.hasPicture
+        overlay.stamp.show(pixels.map {
+            OverlayStamp.Picture(
+                pixels: UnsafeRawPointer($0), rowBytes: Int(rowBytes), width: Int(width), height: Int(height),
+                left: Int(left), top: Int(top), frameWidth: Int(frameWidth), frameHeight: Int(frameHeight)
+            )
+        })
+        // во время мема картинка новая двадцать раз в секунду, а зеркало от неё меняется, только когда она появилась или ушла
+        if overlay.stamp.hasPicture != hadPicture { mirrorPreview() }
     }
 
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
         onDisconnected = listener
+    }
+
+    func setOnCameraAway(listener: @escaping (KotlinBoolean) -> Void) {
+        onCameraAway = listener
     }
 
     // MARK: - Внутреннее
@@ -788,6 +801,9 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let target = mixer
         guard microphoneMixer !== target else { return }
         await detachMicrophone()
+        // Bluetooth-гарнитура пишет на 16–24 кГц, а на время мема микрофоном становится телефон. Без своей частоты кодер
+        // начинал бы заново дважды на каждый мем, а HaishinKit каждый раз дописывал бы в таблицу MPEG-TS ещё одну дорожку.
+        await target.setAudioMixerSettings(AudioMixerSettings(sampleRate: 48_000))
         do {
             try await target.attachAudio(AVCaptureDevice.default(for: .audio))
             microphoneMixer = target

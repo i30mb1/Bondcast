@@ -15,6 +15,8 @@ kotlin {
             api(project(":feature:camera"))
             implementation(project(":feature:chat:impl"))
             api(project(":feature:overlay"))
+            api(project(":feature:memes"))
+            api(project(":feature:rewards"))
             implementation(project(":feature:steps"))
             implementation(libs.kotlinx.coroutines.core)
         }

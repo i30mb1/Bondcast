@@ -31,10 +31,6 @@ import n7.bondcast.ui.components.ChatOverlay
  */
 @Composable
 internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWidth: () -> Dp) {
-    DisposableEffect(chat) {
-        chat.setActive(true)
-        onDispose { chat.setActive(false) }
-    }
     val messages by chat.messages.collectAsState()
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, top = 66.dp),
@@ -57,6 +53,15 @@ internal fun ChatOnAir(chat: ChatController, settings: StreamSettings, goLiveWid
                 .heightIn(max = MAX_HEIGHT)
                 .fillMaxHeight(),
         )
+    }
+}
+
+/** Чат на связи. Отдельно от [ChatOnAir]: сообщения с экрана убирают на время, а переподключение их стёрло бы. */
+@Composable
+internal fun ChatConnected(chat: ChatController) {
+    DisposableEffect(chat) {
+        chat.setActive(true)
+        onDispose { chat.setActive(false) }
     }
 }
 

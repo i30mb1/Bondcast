@@ -3,6 +3,7 @@ package n7.bondcast.ui.street
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +130,27 @@ public fun StreetStepperRow(
             modifier = Modifier.widthIn(min = 36.dp),
         )
         StepButton("+", stringResource(Res.string.street_more, label), moreEnabled, onMore)
+    }
+}
+
+/** Строка, за которой открывается страница. @param value что про неё сказать справа. */
+@Composable
+public fun StreetNavRow(label: String, modifier: Modifier = Modifier, value: String = "", onClick: () -> Unit) {
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT).streetClickable(StreetShape, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        StreetRowLabel(label, Modifier.weight(1f))
+        if (value.isNotEmpty()) Text(value, color = DiscordColors.textSecondary, style = streetBody)
+        Canvas(Modifier.size(width = 8.dp, height = 14.dp)) {
+            val path = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, size.height / 2)
+                lineTo(0f, size.height)
+            }
+            drawPath(path, DiscordColors.textSecondary, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 

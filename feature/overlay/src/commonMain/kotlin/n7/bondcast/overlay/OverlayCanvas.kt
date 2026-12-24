@@ -47,6 +47,15 @@ public interface OverlayCanvas {
 
     /** Строка с базовой линией на [y]; [centerX] — центр строки по горизонтали. */
     public fun drawTextCentered(text: String, centerX: Float, y: Float, sizePx: Float, bold: Boolean, color: Int)
+
+    /** Картинка целиком, растянутая в прямоугольник со сглаживанием. */
+    public fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float)
+}
+
+/** Готовая к рисованию картинка своей платформы: Android — `BitmapPicture`, iOS — `ImagePicture`. */
+public interface OverlayPicture {
+    public val width: Int
+    public val height: Int
 }
 
 public data class InkBounds(public val top: Float, public val bottom: Float) {

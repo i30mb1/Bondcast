@@ -118,6 +118,8 @@ internal class EventSubSocket(
                 EventSubNotification(
                     type = payload.obj("subscription").string("type"),
                     event = payload.obj("event"),
+                    messageId = metadata.optString("message_id"),
+                    sentAtMs = metadata.optTimeMs("message_timestamp"),
                 ),
             )
 

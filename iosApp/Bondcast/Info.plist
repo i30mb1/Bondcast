@@ -66,7 +66,7 @@
 		молча не пускает в локальную сеть, и подключение к 192.168.x.x не проходит.
 	-->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Bondcast connects to your streaming server and OBS on your home network to send the stream and switch scenes.</string>
+	<string>Bondcast connects to your streaming server and OBS on your home network to send the stream, download your memes and switch scenes.</string>
 	<!--
 		Звук в фоне: заблокировал экран или ответил на звонок — микрофон и соединение не
 		обрываются. Камера в фоне работает, пока видно окошко «картинки в картинке».

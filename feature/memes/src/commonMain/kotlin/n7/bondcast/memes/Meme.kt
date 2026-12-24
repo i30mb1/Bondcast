@@ -1,0 +1,103 @@
+package n7.bondcast.memes
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/** Файл мема. Имя на диске — [sha256]: другого имени у него нет. */
+internal data class MemeFile(val sha256: String, val size: Long)
+
+/** Есть хотя бы одно из двух: [sound] или [frames]. @param full во весь кадр, где бы ни стояли остальные. */
+internal data class Meme(
+    val reward: String,
+    val title: String,
+    val durationMs: Long,
+    val gainDb: Float,
+    val sound: MemeFile?,
+    val frames: MemeFile?,
+    val full: Boolean = false,
+) {
+    val files: List<MemeFile> get() = listOfNotNull(sound, frames)
+}
+
+internal data class MemeList(val version: String, val memes: List<Meme>) {
+    /** Разные мемы могут ссылаться на один файл — на диске он один. */
+    val files: List<MemeFile> get() = memes.flatMap { it.files }.distinctBy { it.sha256 }
+}
+
+/** Список мемов в JSON: в том же виде приходит с сервера и лежит на диске. */
+internal object MemeListJson {
+
+    private const val MAX_DURATION_MS = 60_000L
+    private const val MAX_SOUND_BYTES = 5L * 1024 * 1024
+
+    private val hash = Regex("[0-9a-f]{64}")
+
+    /** Непохожий на правду мем пропускаем, остальные — в деле. null — это не список. */
+    fun read(json: JsonObject): MemeList? {
+        val memes = json["memes"] as? JsonArray ?: return null
+        return MemeList(json.text("version").orEmpty(), memes.mapNotNull(::meme).distinctBy { it.reward })
+    }
+
+    fun read(text: String): MemeList? = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()?.let(::read)
+
+    fun write(list: MemeList): String = buildJsonObject {
+        put("version", list.version)
+        putJsonArray("memes") {
+            list.memes.forEach { meme ->
+                addJsonObject {
+                    put("reward", meme.reward)
+                    put("title", meme.title)
+                    put("durationMs", meme.durationMs)
+                    put("gainDb", meme.gainDb)
+                    put("full", meme.full)
+                    mapOf("sound" to meme.sound, "frames" to meme.frames).forEach { (key, file) ->
+                        if (file == null) put(key, JsonNull) else putJsonObject(key) {
+                            put("sha256", file.sha256)
+                            put("size", file.size)
+                        }
+                    }
+                }
+            }
+        }
+    }.toString()
+
+    private fun meme(element: JsonElement): Meme? {
+        val json = element as? JsonObject ?: return null
+        val sound = file(json["sound"], MAX_SOUND_BYTES)
+        val frames = file(json["frames"], FramePack.MAX_BYTES)
+        if (sound == null && frames == null) return null
+        return Meme(
+            reward = json.text("reward")?.takeIf { it.isNotEmpty() } ?: return null,
+            title = json.text("title").orEmpty(),
+            durationMs = (json["durationMs"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_DURATION_MS } ?: return null,
+            gainDb = (json["gainDb"] as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() } ?: 0f,
+            sound = sound,
+            frames = frames,
+            full = (json["full"] as? JsonPrimitive)?.booleanOrNull == true,
+        )
+    }
+
+    /** sha256 станет именем файла, поэтому ничего, кроме шестнадцатеричных знаков. */
+    private fun file(element: JsonElement?, maxBytes: Long): MemeFile? {
+        val json = element as? JsonObject ?: return null
+        val sha256 = json.text("sha256")?.takeIf(hash::matches) ?: return null
+        val size = (json["size"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..maxBytes } ?: return null
+        return MemeFile(sha256, size)
+    }
+
+    private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+}

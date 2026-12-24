@@ -13,14 +13,17 @@ import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
+import n7.bondcast.memes.memeController
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.service.StreamService
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.stream.LinkWatch
+import n7.bondcast.stream.MemesOfStream
 import n7.bondcast.stream.ServerTroubles
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamForeground
@@ -71,6 +74,19 @@ internal class AppGraph(application: Application) {
         access = { if (application.mayUseLocalNetwork()) LocalAccess.GRANTED else LocalAccess.DENIED },
     )
     val linkWatch = LinkWatch(streamController)
+    private val memeController = memeController(application, settingsRepository, homeRoute, overlayCompositor)
+    val memes = MemesOfStream(
+        memeController,
+        rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memeController),
+        twitchChat.rewards,
+        streamController,
+        settingsRepository,
+    ).apply { start() }
+
+    init {
+        // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия
+        twitchChat.voting.start()
+    }
 }
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph

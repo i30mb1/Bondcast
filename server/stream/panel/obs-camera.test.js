@@ -369,6 +369,117 @@ test('OBS закрыт: состояние есть, правок нет', async
   assert.deepEqual(obs.calls, []);
 });
 
+test('убрать: своё исчезает совсем, и добавить можно снова', async (t) => {
+  const obs = stand(t);
+  obs.input('Эфир', 'Фон', 'image_source');
+  await obs.camera().add('phone');
+  const cam = obs.camera(); // панель перезапустили
+  assert.deepEqual(await cam.remove('phone'), { ok: true, message: 'Убрал из сцены «Эфир»' });
+  assert.deepEqual(obs.order(), ['Фон']);
+  assert.ok(!obs.inputs[INPUT_NAME]);
+  const v = await cam.view('phone');
+  assert.deepEqual([v.state, v.canUndo], ['none', false]);
+  assert.equal((await cam.add('phone')).ok, true);
+  assert.deepEqual(obs.order(), ['Фон', INPUT_NAME]);
+});
+
+test('убрать камеру, которую человек добавил или подвинул сам: прячем, показать можно', async (t) => {
+  const obs = stand(t);
+  obs.input('Эфир', 'Моя', 'ffmpeg_source', { is_local_file: false, input: URL });
+  const cam = obs.camera();
+  assert.deepEqual(await cam.remove('phone'), { ok: true, message: 'Скрыл в сцене «Эфир»' });
+  assert.deepEqual(obs.order(), ['(Моя)']);
+  assert.equal((await cam.view('phone')).hidden, true);
+  assert.equal(obs.dropped[0].layerOnly, true);
+  await cam.add('phone');
+  assert.deepEqual(obs.order(), ['Моя']);
+
+  const moved = stand(t);
+  const cam2 = moved.camera();
+  await cam2.add('phone');
+  moved.scenes['Эфир'][0].t.positionX = 300;
+  await cam2.remove('phone');
+  assert.deepEqual(moved.order(), [`(${INPUT_NAME})`]);
+});
+
+test('убирается камера нужного эфира, а не последняя добавленная', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  await cam.add('phone');
+  await cam.add('friend', { over: true });
+  await cam.remove('phone');
+  assert.deepEqual(obs.order(), [`${INPUT_NAME} 2`]);
+  assert.equal((await cam.view('friend')).state, 'ready');
+});
+
+test('камера в двух сценах: убираем из открытой, в другой остаётся', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  await cam.add('phone');
+  obs.scenes['Дом'] = [];
+  obs.program = 'Дом';
+  await cam.add('phone');
+  await cam.remove('phone');
+  assert.deepEqual([obs.order('Эфир'), obs.order('Дом')], [[INPUT_NAME], []]);
+});
+
+test('убрать нечего, внутри группы и при закрытом OBS — ничего не трогаем', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  assert.deepEqual(await cam.remove('phone'), { ok: true, message: 'В сцене «Эфир» камеры уже нет' });
+  obs.groups['Группа'] = [];
+  obs.put('Эфир', 'Группа');
+  obs.input('Группа', 'Моя', 'ffmpeg_source', { is_local_file: false, input: URL });
+  assert.match((await cam.remove('phone')).message, /внутри «Группа»/);
+  assert.deepEqual(obs.order('Группа'), ['Моя']);
+  obs.connected = false;
+  await assert.rejects(cam.remove('phone'), /OBS закрыт/);
+});
+
+test('убрать из одной сцены не портит камеру в другой', async (t) => {
+  const obs = stand(t);
+  obs.scenes['Дом'] = [];
+  obs.input('Дом', 'Моя', 'ffmpeg_source', { is_local_file: false, input: 'http://192.168.1.77:8080/live/phone.flv' }, { t: { sourceWidth: 0, sourceHeight: 0 } });
+  const cam = obs.camera();
+  await cam.add('phone');
+  assert.deepEqual(obs.order('Эфир'), ['Моя']);
+  await cam.remove('phone');
+  assert.deepEqual([obs.order('Эфир'), obs.order('Дом')], [[], ['Моя']]);
+  assert.equal(obs.inputs['Моя'].settings.input, URL, 'исправленная ссылка остаётся');
+});
+
+test('сцена сменилась, пока человек думал, — ничего не трогаем', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  await cam.add('phone');
+  assert.match((await cam.remove('phone', 'Парк')).message, /теперь открыта сцена «Эфир»/);
+  assert.deepEqual(obs.order(), [INPUT_NAME]);
+  assert.equal((await cam.remove('phone', 'Эфир')).ok, true);
+});
+
+test('отмена — про свой эфир, а не про добавленный следом', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  await cam.add('phone');
+  await cam.add('friend', { over: true });
+  assert.equal((await cam.undo('phone')).ok, true);
+  assert.deepEqual(obs.order(), [`${INPUT_NAME} 2`]);
+  assert.equal((await cam.view('phone')).canUndo, false);
+});
+
+test('после «Убрать» и «Показать» камера там же, где её поставил человек', async (t) => {
+  const obs = stand(t);
+  const cam = obs.camera();
+  obs.fail.CreateInput = Object.assign(new Error('молчит'), { noAnswer: true, after: true });
+  await assert.rejects(cam.add('phone'));
+  Object.assign(obs.scenes['Эфир'][0], { on: true });
+  Object.assign(obs.scenes['Эфир'][0].t, { positionX: 1400, boundsWidth: 480 });
+  await cam.remove('phone');
+  await cam.add('phone');
+  const [item] = obs.scenes['Эфир'];
+  assert.deepEqual([item.on, item.t.positionX, item.t.boundsWidth], [true, 1400, 480]);
+});
+
 test('страница и «Сейчас» спрашивают разом — OBS отвечает один раз', async (t) => {
   const obs = stand(t);
   const cam = createObsCamera({

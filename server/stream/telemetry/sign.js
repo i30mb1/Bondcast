@@ -3,6 +3,8 @@ const crypto = require('crypto');
 
 // Id эфира становится именем файла, поэтому проверка строгая: ни точек, ни слешей.
 const ID_RE = /^[a-z0-9-]{8,40}$/;
+// Просьба телефона, а не эфир: в имя файла это слово не попадает, поэтому и короче восьми знаков можно.
+const REWARDS_ID = 'rewards';
 const NUMBER_RE = /^\d{1,15}$/;
 const SIGN_RE = /^[0-9a-f]{64}$/;
 
@@ -35,13 +37,23 @@ function obsSignature(password, nonce, body) {
   return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-obs\n${nonce}\n${body}`).digest('hex');
 }
 
+// То же для списка мемов: файлы телефон сверяет уже по sha256 из него.
+function memesSignature(password, nonce, body) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-memes\n${nonce}\n${body}`).digest('hex');
+}
+
+// То же для команд о наградах: чужой не подсунет телефону «удали награду».
+function rewardsSignature(password, nonce, body) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-rewards\n${nonce}\n${body}`).digest('hex');
+}
+
 // null — заголовки неверны. Смещение и время остаются и строкой: подписана именно она.
 function parseHeaders(headers) {
   const session = headers['x-bondcast-session'];
   const offset = headers['x-bondcast-offset'];
   const time = headers['x-bondcast-time'];
   const sign = headers['x-bondcast-sign'];
-  if (!ID_RE.test(session || '') || !NUMBER_RE.test(offset || '') || !NUMBER_RE.test(time || '') || !SIGN_RE.test(sign || '')) return null;
+  if ((session !== REWARDS_ID && !ID_RE.test(session || '')) || !NUMBER_RE.test(offset || '') || !NUMBER_RE.test(time || '') || !SIGN_RE.test(sign || '')) return null;
   return { session, offset, time, sign };
 }
 
@@ -55,4 +67,6 @@ function streamHash(name) {
   return crypto.createHash('sha256').update(String(name), 'utf8').digest('hex').slice(0, 8);
 }
 
-module.exports = { ID_RE, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, parseHeaders, verify, streamHash };
+module.exports = {
+  ID_RE, REWARDS_ID, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, rewardsSignature, parseHeaders, verify, streamHash,
+};

@@ -40,10 +40,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import n7.bondcast.camerax.AndroidCameraHost
 import n7.bondcast.chat.twitch.TwitchAuthState
+import n7.bondcast.chat.twitch.pendingCode
 import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.ui.rememberMemesPart
+import n7.bondcast.ui.rememberVotingPart
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 
@@ -127,18 +130,20 @@ private fun App(graph: AppGraph, autostart: Boolean) {
 
     val twitchAuth by graph.twitchChat.session.authState.collectAsState()
     val twitchStatus = when (val auth = twitchAuth) {
-        is TwitchAuthState.LoggedIn -> stringResource(R.string.app_twitch_logged_in, auth.login)
+        // код повторного входа важнее, чем «вошёл»: его сейчас вводят
+        is TwitchAuthState.LoggedIn -> auth.again?.let { stringResource(R.string.app_twitch_awaiting_code, it.userCode, it.verificationUri) }
+            ?: stringResource(R.string.app_twitch_logged_in, auth.login)
         is TwitchAuthState.AwaitingCode -> stringResource(R.string.app_twitch_awaiting_code, auth.userCode, auth.verificationUri)
         is TwitchAuthState.Failed -> stringResource(R.string.app_twitch_login_failed, auth.message)
         TwitchAuthState.LoggedOut -> stringResource(R.string.app_twitch_logged_out)
     }
     // на этапе кода откроем страницу активации в браузере
-    SideEffect(twitchAuth) {
-        val auth = twitchAuth
-        if (auth is TwitchAuthState.AwaitingCode) {
+    val twitchCode = twitchAuth.pendingCode
+    SideEffect(twitchCode) {
+        if (twitchCode != null) {
             runCatching {
                 context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(auth.verificationUri))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(twitchCode.verificationUri))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
@@ -152,6 +157,8 @@ private fun App(graph: AppGraph, autostart: Boolean) {
     }
 
     val localNetwork = rememberLocalNetworkAccess()
+    val memes = rememberMemesPart(graph.memes, twitchAuth, refreshOn = localNetwork.allowed)
+    val voting = rememberVotingPart(graph.twitchChat.voting, twitchAuth)
     val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings
     if (currentSettings != null && !currentSettings.onboardingCompleted) {
@@ -214,6 +221,8 @@ private fun App(graph: AppGraph, autostart: Boolean) {
             twitchViewerNames = twitchViewers?.names ?: emptyList(),
             cameraHost = AndroidCameraHost,
             serverTrouble = serverTrouble,
+            memes = memes,
+            voting = voting,
         )
     }
 }

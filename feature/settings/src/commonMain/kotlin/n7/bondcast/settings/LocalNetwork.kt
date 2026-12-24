@@ -3,10 +3,21 @@ package n7.bondcast.settings
 /**
  * Пойдёт ли приложение в домашнюю сеть с этими настройками. Android 17 без отдельного разрешения
  * туда не пускает, причём молча: соединение просто зависает. Спрашиваем только тех, кому это нужно, —
- * с одним внешним адресом и с Twitch напрямую разрешение ни к чему.
+ * с одним внешним адресом разрешение ни к чему.
  */
 public val StreamSettings.usesLocalNetwork: Boolean
-    get() = needsLocalNetwork || homeServer != null
+    get() = needsLocalNetwork || homeServer != null || memesAtHome
+
+/**
+ * Мемы забирают со своего сервера и тогда, когда эфир идёт в Twitch напрямую. Без пароля сервер телефону ничего не отдаст,
+ * поэтому и доступ просить незачем.
+ */
+private val StreamSettings.memesAtHome: Boolean
+    get() {
+        if (!twitchDirectEnabled || !memesEnabled || telemetryPassword.isBlank()) return false
+        val own = copy(twitchDirectEnabled = false)
+        return own.homeServer != null || own.telemetryAddress?.let { isLocalNetworkHost(it.host) } == true
+    }
 
 /**
  * Без домашней сети не обойтись: сервер или пульт OBS только там. Если есть и внешний адрес, отказ ничего не ломает,

@@ -70,6 +70,12 @@ public data class StreamSettings(
      * сюда текущее показание датчика.
      */
     val stepsBaseline: Int = 0,
+    /** Мемы за баллы канала Twitch. */
+    val memesEnabled: Boolean = true,
+    /** Громкость мемов из динамика, 0..1. */
+    val memesVolume: Float = 1f,
+    /** Где в кадре показывать мемы: одно место на все. */
+    val memesPlace: MemePlace = MemePlace(),
     val onboardingCompleted: Boolean = false,
     /** Переключатель «Новичок/Эксперт» в настройках — показывать ли продвинутые поля. */
     val expertMode: Boolean = false,

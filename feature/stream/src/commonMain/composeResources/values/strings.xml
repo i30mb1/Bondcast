@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- OverlaysPanel.kt -->
-    <string name="overlays_panel_title">Overlays</string>
+    <string name="overlays_panel_title">On the picture</string>
     <string name="overlays_info_main">Everything burned into the frame itself. Baked-in overlays reach viewers on any platform and survive recording — no browser source on the receiving side.</string>
 
     <!-- StickerBadge / GoLiveButton (Sticker.kt) -->
@@ -74,7 +74,7 @@
     <string name="rail_heat_hot">Phone is getting hot</string>
     <string name="rail_obs">OBS remote</string>
     <string name="rail_chat">Chat</string>
-    <string name="rail_overlays">Overlays</string>
+    <string name="rail_overlays">On the picture</string>
     <string name="rail_settings">Settings</string>
     <string name="link_title">Connection</string>
     <string name="link_title_after">Stream ended</string>
@@ -137,4 +137,84 @@
     <string name="picture_spoken">What viewers see: %1$s</string>
     <string name="network_percent">%1$d%</string>
     <string name="network_percent_spoken">carries %1$d percent of the stream</string>
+
+    <!-- MemesOnAir.kt / MemesSection.kt -->
+    <string name="memes_title">Memes for points</string>
+    <string name="twitch_login_again_hint">Twitch asks you to sign in again</string>
+    <string name="twitch_login_failed">Could not sign in</string>
+    <string name="twitch_login">Sign in to Twitch</string>
+    <string name="twitch_login_code">Twitch code: %1$s</string>
+    <string name="twitch_login_open">Open Twitch</string>
+    <string name="memes_volume">Volume</string>
+    <string name="memes_place">Place in the picture</string>
+    <string name="memes_place_hint">Drag with your finger. Pinch or pull the dot to resize</string>
+    <string name="memes_place_reset">As it was</string>
+    <string name="memes_place_done">Done</string>
+    <string name="memes_place_spoken">Example meme. Arrows move it, plus and minus resize it</string>
+    <string name="memes_place_sample">Meme</string>
+    <string name="memes_library_empty">No memes yet. Add them in the panel on the computer</string>
+    <string name="memes_library_loading">Downloading memes: %1$d of %2$d</string>
+    <string name="memes_library_metered">Memes are not downloaded to save data</string>
+    <string name="memes_library_on_air">Memes are not downloaded during a stream</string>
+    <string name="memes_library_asking">Checking…</string>
+    <string name="memes_download">Download %1$s</string>
+    <string name="memes_refresh">Try again</string>
+    <string name="memes_failed_no_server">Server is not connected: scan the code from its panel</string>
+    <string name="memes_failed_no_answer">The server computer is not answering</string>
+    <string name="memes_failed_password">Server password changed: scan the code from the panel</string>
+    <string name="memes_failed_old_server">Update the server on the computer</string>
+    <string name="memes_failed_panel_off">Restart the server on the computer</string>
+    <string name="memes_failed_no_space">The phone is low on space</string>
+    <string name="memes_failed_too_big">Memes are over 500 MB: remove some in the panel</string>
+    <string name="memes_failed_broken">Memes did not download fully</string>
+    <string name="memes_dropped">No time to play: %1$d</string>
+    <string name="memes_waiting">%1$d more waiting</string>
+    <string name="memes_stop">Stop</string>
+    <string name="memes_stop_spoken">Stop the meme and clear the queue</string>
+    <string name="memes_orders">Orders</string>
+    <string name="memes_orders_empty">No orders yet</string>
+    <string name="memes_order_missed">Did not play, returned</string>
+    <string name="memes_mine">My memes</string>
+    <string name="memes_stop_one_spoken">Stop “%1$s”</string>
+    <string name="memes_try_spoken">Play “%1$s”</string>
+    <string name="memes_order_waiting">Waiting</string>
+    <string name="memes_order_failed">Did not play</string>
+    <string name="memes_order_refunding">Returning…</string>
+    <string name="memes_order_refunded">Returned</string>
+    <string name="memes_order_closed">Spent</string>
+    <string name="memes_refund">Return</string>
+    <string name="memes_refund_spoken">Return points for “%1$s”, viewer %2$s</string>
+    <string name="memes_twitch_queue">On Twitch</string>
+
+    <!-- VotingOnAir.kt / VotePages.kt -->
+    <string name="vote_title">Channel Points vote</string>
+    <string name="vote_page">Vote</string>
+    <string name="vote_row_open">Running</string>
+    <string name="vote_question">Question</string>
+    <string name="vote_question_hint">Who wins the bet?</string>
+    <string name="vote_option">Answer %1$d</string>
+    <string name="vote_yes">Yes</string>
+    <string name="vote_no">No</string>
+    <string name="vote_add_option">Add answer</string>
+    <string name="vote_remove_option">Remove: %1$s</string>
+    <string name="vote_minutes">Open %1$d min</string>
+    <string name="vote_start">Start</string>
+    <string name="vote_wait">Waiting for Twitch…</string>
+    <string name="vote_left">%1$s left</string>
+    <string name="vote_left_long">%1$s left</string>
+    <string name="vote_lock">Stop taking points</string>
+    <string name="vote_cancel">Cancel and refund everyone</string>
+    <string name="vote_who_won">Who won?</string>
+    <string name="vote_sure">Give the points to everyone who picked “%1$s”?</string>
+    <string name="vote_sure_hint">This can't be undone</string>
+    <string name="vote_give">Give the points</string>
+    <string name="vote_other">Another answer</string>
+    <string name="vote_given">Points went to everyone who picked “%1$s”</string>
+    <string name="vote_returned">Everyone got their points back</string>
+    <string name="vote_failed_no_points">Channel Points are off on Twitch</string>
+    <string name="vote_failed_busy">Another vote is already running on Twitch</string>
+    <string name="vote_failed_rejected">Twitch rejected the text. Try other words</string>
+    <string name="vote_failed_gone">This vote is already over</string>
+    <string name="vote_failed_offline">Twitch isn't responding. Try again</string>
+    <string name="vote_failed_bad">Twitch didn't accept the vote</string>
 </resources>

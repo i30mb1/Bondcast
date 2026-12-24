@@ -19,5 +19,14 @@ public object TwitchConfig {
     /** Скоуп чтения ключа трансляции (helix/streams/key) — для Twitch-напрямую в настройках. */
     public const val SCOPE_STREAM_KEY: String = "channel:read:stream_key"
 
+    /** Скоуп наград и заказов за баллы канала — для мемов. */
+    public const val SCOPE_REDEMPTIONS: String = "channel:manage:redemptions"
+
+    /** Скоуп голосования за баллы: «Прогнозы» Twitch. */
+    public const val SCOPE_PREDICTIONS: String = "channel:manage:predictions"
+
+    /** О чём просим при входе — всё сразу, чтобы вход был один. */
+    internal val LOGIN_SCOPES: List<String> = listOf(SCOPE_CHAT_READ, SCOPE_CHATTERS, SCOPE_STREAM_KEY, SCOPE_REDEMPTIONS, SCOPE_PREDICTIONS)
+
     public val isConfigured: Boolean get() = CLIENT_ID.isNotBlank()
 }

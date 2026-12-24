@@ -43,6 +43,22 @@ class LocalNetworkTest {
     }
 
     @Test
+    fun `с Twitch напрямую домашняя сеть нужна только мемам`() {
+        val direct = StreamSettings(host = "192.168.1.5", telemetryPassword = "k7m2pqrs", twitchDirectEnabled = true)
+        assertTrue(direct.usesLocalNetwork)
+        // эфир выйдет и без неё, пугать отказом нечем
+        assertFalse(direct.needsLocalNetwork)
+        assertFalse(direct.copy(memesEnabled = false).usesLocalNetwork)
+        // без пароля сервер мемы не отдаст
+        assertFalse(direct.copy(telemetryPassword = "").usesLocalNetwork)
+        val outside = direct.copy(host = "8.8.8.8")
+        assertFalse(outside.usesLocalNetwork)
+        assertTrue(outside.copy(homeHost = "192.168.1.5").usesLocalNetwork)
+        assertTrue(outside.copy(bondingEnabled = true, srtlaHost = "192.168.1.5").usesLocalNetwork)
+        assertFalse(direct.copy(host = "").usesLocalNetwork)
+    }
+
+    @Test
     fun `без сервера доступ к домашней сети не просим`() {
         assertFalse(StreamSettings().usesLocalNetwork)
     }

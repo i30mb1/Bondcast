@@ -66,14 +66,14 @@ Source: "..\srtla-rec\*"; DestDir: "{app}\srtla-rec"; Flags: ignoreversion recur
 Source: "..\telemetry\*"; DestDir: "{app}\telemetry"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.test.js,\test-util.js"
 ; node_modules намеренно не копируется - ставится внутри Docker-образа панели
 ; через npm install (см. panel/Dockerfile), таскать его сюда незачем. Тесты - тоже.
-Source: "..\panel\*"; DestDir: "{app}\panel"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\node_modules\*,*.test.js"
+Source: "..\panel\*"; DestDir: "{app}\panel"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\node_modules\*,*.test.js,\twitch-fake.js"
 ; asr-obs (субтитры) - должен остаться sibling'ом srs/srtla-rec/panel: docker-compose.yml
 ; ссылается на него как на "./asr-obs" (build-контекст аср-worker), а панель монтирует
 ; его же как build-context на "/build-context/asr-obs" - оба пути ломаются, если это
 ; не прямой подкаталог {app}. __pycache__/voices/host_samples - локальный сгенерированный
 ; мусор (см. server/stream/asr-obs/.gitignore), таскать незачем - voices/ панель создаёт
 ; сама при первом старте (см. server.js), тащить чужие эталоны голосов в установщике не нужно.
-Source: "..\asr-obs\*"; DestDir: "{app}\asr-obs"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*,\host_samples\*,\voices\*,\overlay_style.json,\reference.npy,\host_name.txt"
+Source: "..\asr-obs\*"; DestDir: "{app}\asr-obs"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\__pycache__\*,\app\__pycache__\*,\host_samples\*,\voices\*,\overlay_style.json,\overlay\style.json,\reference.npy,\host_name.txt"
 ; enhance (улучшение картинки на NVIDIA) - тот же расклад, что у asr-obs: sibling
 ; srs/srtla-rec/panel, панель монтирует его как "/build-context/enhance" и собирает образ
 ; по кнопке.

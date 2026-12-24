@@ -1,7 +1,6 @@
 package n7.bondcast.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,8 +57,7 @@ public fun StepsOverlaySection(
         modifier = modifier
             .fillMaxWidth()
             .background(DiscordColors.plate, ChipShape)
-            .padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
         StreetSwitchRow(
             label = stringResource(Res.string.steps_section_title),
@@ -68,24 +66,17 @@ public fun StepsOverlaySection(
             onCheckedChange = { on -> if (on && !permission.granted) permission.request() else onEnabled(on) },
             leading = { StepsIcon(color = Color.White) },
         )
-        Text(
-            text = stringResource(
-                when {
-                    !sensorAvailable -> Res.string.steps_no_sensor
-                    status == StepsStatus.NO_ACCESS || (permission.denied && !counting) -> Res.string.steps_denied
-                    confirming -> Res.string.steps_reset_confirm
-                    !permission.granted && !counting -> Res.string.steps_permission_hint
-                    enabled -> Res.string.steps_drag_hint
-                    else -> Res.string.steps_off_hint
-                },
-            ),
-            color = DiscordColors.textSecondary,
-            style = streetBody,
-        )
+        val trouble = when {
+            !sensorAvailable -> Res.string.steps_no_sensor
+            status == StepsStatus.NO_ACCESS || (permission.denied && !counting) -> Res.string.steps_denied
+            confirming -> Res.string.steps_reset_confirm
+            else -> null
+        }
+        if (trouble != null) Text(stringResource(trouble), Modifier.padding(vertical = 4.dp), color = DiscordColors.textSecondary, style = streetBody)
         if (sensorAvailable && enabled) {
             StreetOutlineButton(
                 text = stringResource(if (confirming) Res.string.steps_reset_again else Res.string.steps_reset),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
                 strong = confirming,
             ) {
                 if (confirming) onReset()

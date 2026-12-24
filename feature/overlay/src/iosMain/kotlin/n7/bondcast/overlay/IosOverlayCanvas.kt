@@ -7,6 +7,7 @@ import kotlinx.cinterop.useContents
 import platform.CoreFoundation.CFAttributedStringRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreGraphics.CGContextAddPath
+import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextFillEllipseInRect
 import platform.CoreGraphics.CGContextFillPath
 import platform.CoreGraphics.CGContextFillRect
@@ -15,6 +16,7 @@ import platform.CoreGraphics.CGContextRestoreGState
 import platform.CoreGraphics.CGContextRotateCTM
 import platform.CoreGraphics.CGContextSaveGState
 import platform.CoreGraphics.CGContextScaleCTM
+import platform.CoreGraphics.CGContextSetInterpolationQuality
 import platform.CoreGraphics.CGContextSetLineWidth
 import platform.CoreGraphics.CGContextSetRGBFillColor
 import platform.CoreGraphics.CGContextSetRGBStrokeColor
@@ -25,6 +27,7 @@ import platform.CoreGraphics.CGPathRelease
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.kCGInterpolationMedium
 import platform.CoreText.CTLineCreateWithAttributedString
 import platform.CoreText.CTLineGetImageBounds
 import platform.Foundation.CFBridgingRetain
@@ -133,6 +136,17 @@ internal class IosOverlayCanvas(private val context: CGContextRef) : OverlayCanv
         UIGraphicsPushContext(context)
         string.drawAtPoint(CGPointMake(centerX - width / 2.0, top), withAttributes = attrs)
         UIGraphicsPopContext()
+    }
+
+    override fun drawPicture(picture: OverlayPicture, left: Float, top: Float, right: Float, bottom: Float) {
+        val image = (picture as ImagePicture).image ?: return
+        CGContextSaveGState(context)
+        CGContextSetInterpolationQuality(context, kCGInterpolationMedium)
+        // у CGContextDrawImage ось Y смотрит вверх, а холст перевёрнут — без этого картинка легла бы вверх ногами
+        CGContextTranslateCTM(context, left.toDouble(), bottom.toDouble())
+        CGContextScaleCTM(context, 1.0, -1.0)
+        CGContextDrawImage(context, CGRectMake(0.0, 0.0, (right - left).toDouble(), (bottom - top).toDouble()), image)
+        CGContextRestoreGState(context)
     }
 
     private fun addRoundRect(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {

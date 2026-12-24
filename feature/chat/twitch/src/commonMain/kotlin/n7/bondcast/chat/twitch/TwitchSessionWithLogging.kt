@@ -35,6 +35,11 @@ internal class TwitchSessionWithLogging(
 
     override suspend fun accessToken(): String? = origin.accessToken()
 
+    override suspend fun accessTokenInsteadOf(rejected: String): String? {
+        Log.w(TAG, "Twitch отверг токен, обновляем")
+        return origin.accessTokenInsteadOf(rejected)
+    }
+
     override suspend fun resolveUserId(login: String?): String? = origin.resolveUserId(login)
 
     override suspend fun streamKey(): String? = origin.streamKey()

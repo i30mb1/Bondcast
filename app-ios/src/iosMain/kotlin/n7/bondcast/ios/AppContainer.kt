@@ -3,6 +3,7 @@ package n7.bondcast.ios
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -16,14 +17,17 @@ import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.Log
 import n7.bondcast.logging.sessionLog
+import n7.bondcast.memes.memeController
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
 import n7.bondcast.steps.stepsCounter
 import n7.bondcast.stream.LocalAccess
 import n7.bondcast.settings.forAir
 import n7.bondcast.stream.LinkWatch
+import n7.bondcast.stream.MemesOfStream
 import n7.bondcast.stream.ServerTroubles
 import kotlinx.coroutines.flow.map
 import n7.bondcast.stream.StreamController
@@ -106,6 +110,20 @@ internal class AppContainer(bridge: MediaBridge) {
     )
 
     val linkWatch = LinkWatch(streamController)
+    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor)
+    val memes = MemesOfStream(
+        memeController,
+        rewardDesk(settingsRepository, homeRoute, twitchChat.rewards, memeController),
+        twitchChat.rewards,
+        streamController,
+        settingsRepository,
+        cameraAway = MutableStateFlow(false).also { away -> bridge.setOnCameraAway { away.value = it } },
+    ).apply { start() }
+
+    init {
+        // начатое на сайте Twitch видно и здесь, поэтому слушаем сразу, а не с первого открытия
+        twitchChat.voting.start()
+    }
 
     // настройки нужны насосу синхронно (размер кадра), поэтому держим их последнее значение
     private val settingsState = settingsRepository.settings

@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import n7.bondcast.AppTheme
+import n7.bondcast.chat.twitch.TwitchAuthState
 import n7.bondcast.home.HomeRoute
 import n7.bondcast.home.HomeServer
 import n7.bondcast.obs.ObsController
@@ -37,6 +38,7 @@ import n7.bondcast.stream.StreamForeground
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
+import n7.bondcast.ui.rememberVotingPart
 
 /**
  * Экраны приложения с подставными сетями, чатом, шагами и нагревом: снимки всех состояний и замер нагрузки интерфейса.
@@ -85,6 +87,7 @@ internal class DemoGraph(val scene: DemoScene) {
     val stepsOverlay = StepsOverlay().apply { position = OverlayPoint(scene.stepsX, scene.stepsY) }
     val camera = DemoCamera(stepsOverlay.takeIf { scene.steps >= 0 })
     val telemetry = DemoTelemetry(scene)
+    val voting = DemoVoting(scene, scope).takeIf { scene.vote.isNotEmpty() }?.apply { start() }
     val compositor = overlayCompositor()
     val obs = ObsController(
         settings,
@@ -186,6 +189,7 @@ private fun DemoApp(graph: DemoGraph) {
             twitchViewerNames = viewerNames,
             cameraHost = graph.camera,
             serverTrouble = scene.trouble?.let { ServerTrouble.valueOf(it) },
+            voting = graph.voting?.let { rememberVotingPart(it, TwitchAuthState.LoggedOut) },
         )
     }
 }

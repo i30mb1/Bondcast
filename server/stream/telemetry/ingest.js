@@ -2,13 +2,16 @@
 // Правила ответа — docs/telemetry.md. До проверки подписи сервер ничего не пишет и
 // ничего о себе не говорит: ни что за эфиры лежат, ни сколько места осталось.
 const http = require('http');
-const { homeSignature, obsSignature, parseHeaders, verify } = require('./sign');
+const { REWARDS_ID, homeSignature, obsSignature, memesSignature, rewardsSignature, parseHeaders, verify } = require('./sign');
 const { homeAddresses } = require('./home');
 
 const MAX_BODY = 256 * 1024;
 const PING_ID = 'ping-check';
 const HOME_ID = 'home-check';
 const OBS_ID = 'obs-remote';
+const MEMES_LIST_ID = 'memes-list';
+const MEMES_FILE_ID = 'memes-file';
+const OWN_IDS = [PING_ID, HOME_ID, OBS_ID, MEMES_LIST_ID, MEMES_FILE_ID, REWARDS_ID]; // это просьбы, а не эфиры
 const MAX_COMMAND = 2 * 1024;
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const MAX_CONNECTIONS = 100;
@@ -63,7 +66,7 @@ function readBody(req) {
   });
 }
 
-function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '', obsRemote = null }) {
+function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '', obsRemote = null, memes = null, rewards = null }) {
   const r = { ...RATES, ...rates };
   const takeAddress = createBuckets(r.address, now);
   const takeShared = createBuckets(r.shared, now);
@@ -112,7 +115,11 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
     const isPing = req.url === '/v1/ping';
     const isHome = req.url === '/v1/home';
     const isObs = req.url === '/v1/obs' && obsRemote !== null;
-    if (req.method !== 'POST' || (!isPing && !isHome && !isObs && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
+    const isMemes = req.url === '/v1/memes' && memes !== null;
+    const isMemesFile = req.url === '/v1/memes/file' && memes !== null;
+    const isRewards = req.url === '/v1/rewards' && rewards !== null;
+    const isAsk = isPing || isHome || isObs || isMemes || isMemesFile || isRewards;
+    if (req.method !== 'POST' || (!isAsk && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
     const head = parseHeaders(req.headers);
     if (!head) return refuse(req, res, 400);
     if (Number(req.headers['content-length']) > MAX_BODY) return refuse(req, res, 413);
@@ -147,7 +154,24 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
       if (seen && seen.repeated) return reply(res, 409);
       return seen ? reply(res, 200, seen.body, { 'X-Bondcast-Sign': obsSignature(store.getPassword(), seen.nonce, seen.body) }) : reply(res, 400);
     }
-    if (body.length === 0 || [PING_ID, HOME_ID, OBS_ID].includes(head.session)) return reply(res, 400);
+    if (isMemes) {
+      if (head.session !== MEMES_LIST_ID || offset !== 0) return reply(res, 400);
+      const seen = await memes.list(body);
+      if (res.destroyed) return undefined;
+      return seen.status ? reply(res, seen.status) : reply(res, 200, seen.body, { 'X-Bondcast-Sign': memesSignature(store.getPassword(), seen.nonce, seen.body) });
+    }
+    if (isMemesFile) {
+      if (head.session !== MEMES_FILE_ID) return reply(res, 400);
+      const refused = await memes.file(body, offset, res);
+      return refused && !res.destroyed ? reply(res, refused) : undefined;
+    }
+    if (isRewards) {
+      if (head.session !== REWARDS_ID || offset !== 0) return reply(res, 400);
+      const seen = await rewards.poll(body, res);
+      if (res.destroyed) return undefined;
+      return seen.status ? reply(res, seen.status) : reply(res, 200, seen.body, { 'X-Bondcast-Sign': rewardsSignature(store.getPassword(), seen.nonce, seen.body) });
+    }
+    if (body.length === 0 || OWN_IDS.includes(head.session)) return reply(res, 400);
     if (!takeSession(head.session)) return reply(res, 429);
     const { status, size } = await store.append({ id: head.session, offset, sentAt: Number(head.time), receivedAt, body, from: address });
     return status === 200 || status === 409 ? reply(res, status, { size }) : reply(res, status);

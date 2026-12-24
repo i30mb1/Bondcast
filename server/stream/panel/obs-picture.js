@@ -697,15 +697,17 @@ function createObsPicture({
   }
 
   // Камеру убирает «Вернуть как было» в obs-camera.js: слой под ней остался бы на экране один, а
-  // запас про неё — без хозяина. inputUuid — когда источник удаляют совсем.
-  async function dropTraces({ scene, sceneUuid, itemId, inputUuid }) {
+  // запас про неё — без хозяина. inputUuid — когда источник удаляют совсем, layerOnly — когда камеру
+  // только прячут: про её размер и настройки помним дальше.
+  async function dropTraces({ scene, sceneUuid, itemId, inputUuid, layerOnly = false }) {
     const here = (e) => (e.sceneUuid && sceneUuid ? e.sceneUuid === sceneUuid : e.scene === scene);
     const layers = state.entries.filter((e) => e.kind === 'layer' && e.cameraId === itemId && here(e));
     for (const entry of layers) {
+      if (scene) entry.scene = scene; // сцену могли переименовать: нашли её по uuid, а слой ищется по имени
       const id = await layerItemId(entry);
       if (id != null) await change('RemoveSceneItem', { sceneName: entry.scene, sceneItemId: id });
     }
-    const about = (e) => layers.includes(e) || (e.kind === 'transform' && e.itemId === itemId && here(e))
+    const about = (e) => layers.includes(e) || (!layerOnly && e.kind === 'transform' && e.itemId === itemId && here(e))
       || (inputUuid && e.kind === 'input' && e.inputUuid === inputUuid);
     forget(state.entries.filter(about));
   }

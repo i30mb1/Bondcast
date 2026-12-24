@@ -1,4 +1,4 @@
 "NSCameraUsageDescription" = "Bondcast streams the camera picture to your own server or your Twitch channel and reads the setup QR code.";
 "NSMicrophoneUsageDescription" = "Bondcast streams sound from the microphone to your own server or your Twitch channel, so your viewers can hear you.";
 "NSMotionUsageDescription" = "Bondcast counts your steps to show the number on the video when you turn on the step counter.";
-"NSLocalNetworkUsageDescription" = "Bondcast connects to your streaming server and OBS on your home network to send the stream and switch scenes.";
+"NSLocalNetworkUsageDescription" = "Bondcast connects to your streaming server and OBS on your home network to send the stream, download your memes and switch scenes.";

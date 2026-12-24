@@ -11,6 +11,7 @@ const ICONS = {
   captions: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 10.6a2.4 2.4 0 1 0 0 2.8"/><path d="M17.2 10.6a2.4 2.4 0 1 0 0 2.8"/>',
   sparkle: '<path d="M12 3.5l1.9 5 5 1.9-5 1.9-1.9 5-1.9-5-5-1.9 5-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
   scene: '<path d="M3 7h4l10 10h4"/><path d="M17.5 4.5L21 8l-3.5 3.5"/><path d="M3 17h4"/><path d="M17.5 13.5L21 17l-3.5 3.5"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><path d="M12 14.5v2"/>',
   logs: '<path d="M12 4v11"/><path d="M7.5 11.5L12 16l4.5-4.5"/><path d="M4.5 19.5h15"/>',
   swap: '<path d="M4 8h15"/><path d="M15.5 4.5L19 8l-3.5 3.5"/><path d="M20 16H5"/><path d="M8.5 12.5L5 16l3.5 3.5"/>',
   users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M17.5 14.6c2 .3 3.2 1.8 3.6 4.4"/>',
@@ -19,6 +20,7 @@ const ICONS = {
   redo: '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 3.8v4.4h-4.4"/>',
   close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8 13.5a4.2 4.2 0 0 0 8 0"/><path d="M9 9.3v.4"/><path d="M15 9.3v.4"/>',
   chart: '<path d="M4 4v13.5a2 2 0 0 0 2 2h14"/><path d="M7.5 14l3.5-4.5 3.2 3L19 6.5"/>',
 };
 
@@ -183,7 +185,9 @@ const SECTIONS = [
   { id: 'subs', icon: 'captions', title: 'Субтитры', sep: true, group: 'Функции', feature: true },
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
+  { id: 'memes', icon: 'smile', title: 'Мемы и голосование' },
   { id: 'telemetry', icon: 'chart', title: 'Данные об эфире', sep: true },
+  { id: 'door', icon: 'lock', title: 'Вход с других устройств' },
   { id: 'logs', icon: 'logs', title: 'Логи' },
 ];
 
@@ -200,6 +204,8 @@ let latestStreams = [];
 let navReady = false;
 // Сколько проблем нашлось в OBS — пишет obs-picture.js, показывает меню слева.
 let pictureNavWhy = '';
+// Открыта ли панель другим устройствам — читает door.js.
+let doorState = null;
 
 function hasLiveStream() {
   return latestStreams.length > 0;
@@ -325,6 +331,7 @@ function navWhyText(section, feature) {
     if (everLive) return 'нет сигнала';
   }
   if (section.id === 'picture') return pictureNavWhy;
+  if (section.id === 'door') return doorState && doorState.open ? 'открыт, с паролем' : '';
   return '';
 }
 
@@ -1854,8 +1861,7 @@ function labelForServerStream(name) {
   return 'стрим';
 }
 
-// Только «кто в эфире» и «посмотреть». Ссылка для OBS отсюда ушла в раздел
-// «Картинка в OBS» — она была и там, и тут, двумя разными кнопками.
+// «Кто в эфире», «посмотреть» и «есть ли он в OBS» с кнопкой (live-obs.js).
 function renderServerStreams(streams) {
   const slots = streams
     .map(
@@ -1869,9 +1875,7 @@ function renderServerStreams(streams) {
         </div>
       </div>
       <button type="button" class="server-watch-stream" data-name="${escapeHtml(s.name)}">Смотреть</button>
-      ${s.name !== currentStreamName && s.name !== inviteStreamName && obsPlayUrl(s.name)
-        ? `<button type="button" class="copy-addr" data-value="${escapeHtml(obsPlayUrl(s.name))}">Ссылка для OBS</button>`
-        : ''}
+      ${liveObsHtml(s.name)}
       ${srtHealthHtml(s.srtHealth)}
     </div>`,
     )
