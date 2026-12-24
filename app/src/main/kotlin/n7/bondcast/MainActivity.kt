@@ -45,6 +45,7 @@ import n7.bondcast.settings.needsLocalNetwork
 import n7.bondcast.settings.usesLocalNetwork
 import n7.bondcast.stream.ServerTrouble
 import n7.bondcast.stream.StreamPhase
+import n7.bondcast.ui.DonationsOnScreen
 import n7.bondcast.ui.rememberMemesPart
 import n7.bondcast.ui.rememberVotingPart
 import n7.bondcast.ui.SettingsScreen
@@ -158,6 +159,7 @@ private fun App(graph: AppGraph, autostart: Boolean) {
 
     val localNetwork = rememberLocalNetworkAccess()
     val memes = rememberMemesPart(graph.memes, twitchAuth, refreshOn = localNetwork.allowed)
+    DonationsOnScreen(graph.donationsPart)
     val voting = rememberVotingPart(graph.twitchChat.voting, twitchAuth)
     val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings

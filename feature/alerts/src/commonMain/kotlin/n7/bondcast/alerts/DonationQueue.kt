@@ -11,7 +11,7 @@ import n7.bondcast.memes.StageTurn
 import n7.bondcast.memes.TurnEnd
 import kotlin.time.TimeSource
 
-/** Номера донатов: кто играет и кто ждёт. */
+/** Номера донатов: кто играет и кто ждёт очереди. Ждущих начала эфира в [waiting] нет. */
 internal data class DonationQueueState(val playing: Long? = null, val waiting: List<Long> = emptyList())
 
 /**
@@ -32,8 +32,11 @@ internal class DonationQueue(
     private val time: TimeSource,
 ) : StageSource {
 
-    /** @param isAsked попросил стример: такой играет и вне эфира, для него самого. @param number каким по счёту встал. */
-    private class Entry(val donation: CleanDonation, val isAsked: Boolean, val number: Int)
+    /**
+     * @param isAsked играет и вне эфира, для самого стримера. @param isOwed пришёл сам, и зритель должен его увидеть: после показа
+     * вне эфира ждёт эфира. @param number каким по счёту встал.
+     */
+    private class Entry(val donation: CleanDonation, var isAsked: Boolean, val isOwed: Boolean, val number: Int)
 
     private val current = MutableStateFlow(DonationQueueState())
     val state: StateFlow<DonationQueueState> = current.asStateFlow()
@@ -57,19 +60,21 @@ internal class DonationQueue(
 
     fun isBusy(id: Long): Boolean = onStage?.id == id || waiting.any { it.donation.id == id }
 
-    /** Новый донат. Выключены — остаётся только в списке. */
-    fun add(donation: CleanDonation) {
+    /** Новый донат. Выключены — остаётся только в списке. @param isStreamerHere стример смотрит в приложение: сыграть ему и без эфира. */
+    fun add(donation: CleanDonation, isStreamerHere: Boolean) {
         if (!isOn) return Log.i(TAG, "донат ${donation.id}: донаты выключены, только в список")
-        put(donation, isAsked = false)
+        put(donation, isAsked = isStreamerHere && air == AirState.OFF, isOwed = true)
     }
 
     /** Сыграть из списка, даже если донаты выключены: об этом попросил сам стример. */
     fun replay(donation: CleanDonation) {
-        if (!isBusy(donation.id)) put(donation, isAsked = true)
+        if (!isBusy(donation.id)) return put(donation, isAsked = true, isOwed = false)
+        waiting.firstOrNull { it.donation.id == donation.id }?.isAsked = true
+        line.next()
     }
 
-    private fun put(donation: CleanDonation, isAsked: Boolean) {
-        waiting += Entry(donation, isAsked, count++)
+    private fun put(donation: CleanDonation, isAsked: Boolean, isOwed: Boolean) {
+        waiting += Entry(donation, isAsked, isOwed, count++)
         line.next()
     }
 
@@ -135,16 +140,21 @@ internal class DonationQueue(
     override fun take(): StageTurn? {
         val entry = playable() ?: return null
         waiting -= entry
+        // вернётся в очередь — уже ради зрителя
+        entry.isAsked = false
         return Turn(entry)
     }
 
     /** Кого можно играть при таком эфире. */
-    private fun playable(): Entry? = if (air == AirState.WAITING) null else waiting.firstOrNull { it.isAsked || air != AirState.OFF }
+    private fun playable(): Entry? = if (air == AirState.WAITING) null else waiting.firstOrNull(::isInLine)
+
+    /** Эфира нет — ждать очереди нечего, если только не просили. */
+    private fun isInLine(entry: Entry) = entry.isAsked || air != AirState.OFF
 
     override fun moved() = publish()
 
     private fun publish() {
-        current.value = DonationQueueState(onStage?.id, waiting.map { it.donation.id })
+        current.value = DonationQueueState(onStage?.id, waiting.filter(::isInLine).map { it.donation.id })
         val next = playable()
         // пока связи нет, следующему не готовим: компьютер не ответит, и донат достался бы голосу телефона
         speeches.keep(setOfNotNull(onStage?.id, (next ?: waiting.firstOrNull())?.donation?.id))
@@ -207,7 +217,7 @@ internal class DonationQueue(
 
         override fun ended(end: TurnEnd) {
             count(air)
-            val isBack = isAgain && !isDelivered && !isDropped
+            val isBack = (isAgain || entry.isOwed && !isForViewers) && !isDelivered && !isDropped
             val mark = when {
                 isDelivered && performance.isCardUp -> DonationMark.SHOWN
                 isForViewers && performance.isHeard && (isDelivered || end == TurnEnd.Done) -> DonationMark.HEARD

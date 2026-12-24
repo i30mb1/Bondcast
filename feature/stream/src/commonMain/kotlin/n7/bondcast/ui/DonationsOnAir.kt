@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -50,6 +51,15 @@ public class DonationsPart(internal val desk: DonationDesk) {
 
     /** Донаты в этой сборке есть; пока приложение живо, не меняется. */
     internal val isAvailable = desk.state.value.isAvailable
+}
+
+/** Звать, пока приложение открыто, на любом экране. */
+@Composable
+public fun DonationsOnScreen(donations: DonationsPart) {
+    LifecycleStartEffect(donations) {
+        donations.desk.onScreen(true)
+        onStopOrDispose { donations.desk.onScreen(false) }
+    }
 }
 
 /** Что играет сейчас: тот же донат словами, карточку в кадре частично закрывают кнопки. Нет доната — нет и плашки. */
