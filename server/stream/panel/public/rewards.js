@@ -26,14 +26,15 @@ function rewardsPause(sec) {
 }
 
 // За эту награду телефон что-то играет: мем или само сообщение зрителя.
-const rewardsPlays = (r) => Boolean(r.meme || r.speak);
+const rewardsPlays = (r) => Boolean(r.meme || r.face || r.speak);
 // Читать нечего: Twitch не просит зрителя написать текст.
 const rewardsNoText = (r) => Boolean(r.speak) && r.input === false;
 
 // Список наград — с Twitch, мемы — из библиотеки. Twitch ещё не рассказал, какие награды наши, — все считаем старыми.
 function rewardsSort(told, memes) {
   const known = new Map(memes.map((r) => [r.id, r]));
-  const all = (told ? told.map((r) => ({ ...r, meme: (known.get(r.id) || {}).meme || null, speak: Boolean((known.get(r.id) || {}).speak) })) : [...memes]).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+  const mine = (r) => { const { meme = null, face = null, speak = false } = known.get(r.id) || {}; return { ...r, meme, face, speak }; };
+  const all = (told || memes).map(mine).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
   return { on: all.filter(rewardsPlays), off: all.filter((r) => !rewardsPlays(r)) };
 }
 
@@ -62,7 +63,15 @@ function rewardsMemeText(meme) {
 }
 
 const REWARDS_ALOUD = 'Читает сообщение вслух';
-const rewardsPlaysText = ({ meme, speak }) => [meme && rewardsMemeText(meme), speak && REWARDS_ALOUD].filter(Boolean).join('. ');
+// Эффекты на лицах рисует телефон: файл им не нужен.
+const REWARDS_FACES = { vomit: 'Рвота', rainbow: 'Радуга' };
+
+function rewardsHasText(r) {
+  if (!r.face) return rewardsMemeText(r.meme);
+  return `${REWARDS_FACES[r.face.look]} на лицах, ${r.meme && r.meme.hasSound ? 'есть звук' : 'звука нет'}`;
+}
+
+const rewardsPlaysText = (r) => [(r.meme || r.face) && rewardsHasText(r), r.speak && REWARDS_ALOUD].filter(Boolean).join('. ');
 
 function rewardsBadge(meme) {
   const text = rewardsMemeText(meme);
@@ -181,7 +190,7 @@ function rewardsFace(r) {
   face.style.setProperty('--tile', r.color || '#3d3d3d');
   const letter = () => memesNode('span', { className: 'meme-letter', textContent: [...r.title.trim()][0] || '?' });
   const icon = () => (r.image ? memesNode('img', { className: 'meme-icon', src: r.image, alt: '', loading: 'lazy', onerror: (e) => e.target.replaceWith(letter()) }) : letter());
-  const picture = r.meme && r.meme.files.find((f) => f.look !== 'audio');
+  const picture = !r.face && r.meme && r.meme.files.find((f) => f.look !== 'audio');
   if (!picture) { face.append(icon()); return face; }
   const src = `/api/memes/files/${encodeURIComponent(picture.id)}/source`;
   const onerror = (e) => e.target.replaceWith(icon());
@@ -201,12 +210,13 @@ function rewardsTile({ r, error, isMoving }) {
       else if (!memesJobs.has(r.id)) rewardsEdit(r); // меняется файл: окно запомнило бы прежний
     },
   }, [face, memesNode('b', { textContent: r.title }), memesNode('span', { className: 'meme-note', textContent: [rewardsPoints(r.cost), r.enabled ? '' : 'выключена', r.paused ? 'на паузе' : '', isMoving ? 'переносится' : ''].filter(Boolean).join(' · ') })]);
-  if (r.meme) face.append(rewardsBadge(r.meme));
+  if (r.face) face.append(memesNode('span', { className: 'meme-badge', title: rewardsHasText(r), textContent: REWARDS_FACES[r.face.look] }));
+  else if (r.meme) face.append(rewardsBadge(r.meme));
   if (r.speak) face.append(memesNode('span', { className: 'meme-has is-top', title: REWARDS_ALOUD }, [memesIcon('voice')]));
   if (!rewardsPlays(r)) face.append(memesNode('span', { className: 'meme-plus' }, [memesIcon('plus')]));
-  const corner = r.meme
+  const corner = r.meme && !r.face
     ? memesIconButton('play', () => memesPlay(face, memesSources(r.meme.files), r.meme.ms, corner, rewardsVolumeOf(r.id)()), 'meme-corner', { 'data-act': 'play', 'aria-label': `Проверить: ${r.title}`, title: 'Проверить' })
-    : !r.speak && memesIconButton('pen', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
+    : !rewardsPlays(r) && memesIconButton('pen', () => rewardsEdit(r), 'meme-corner is-top', { 'data-act': 'edit', 'aria-label': `Изменить: ${r.title}`, title: 'Изменить' });
   return memesNode('div', { className: `meme-tile${r.enabled ? '' : ' is-off'}`, 'data-reward': r.id }, [
     open, corner,
     ...troubles.map((f) => memesNode('span', { className: `meme-note ${f.error ? 'is-bad' : 'is-warn'}`, textContent: f.error || `Файл «${f.name}» — точно сюда?` })),
@@ -321,7 +331,7 @@ function rewardsEdit(r) {
 
   const body = memesNode('div'); // сюда встаёт проба мема
   const play = memesButton('Проверить', () => {
-    const [s, p] = slots.map((slot) => slot.file());
+    const [s, p] = slots.map((slot) => (chosen.look && slot === picture ? null : slot.file()));
     memesPlay(body, { sound: s && rewardsUrl(s), picture: p && rewardsUrl(p), isVideo: Boolean(p) && rewardsIsVideo(p) }, REWARDS_MAX_MS, play, volume.value / 100);
   });
 
@@ -358,6 +368,17 @@ function rewardsEdit(r) {
   // Чужой награде запрос текста отсюда не включить.
   const noText = memesNode('div', { className: 'meme-text' }, ['Включите у этой награды запрос текста у зрителя ', rewardsSiteLink('на Twitch\u00a0↗'), '.']);
   const aloud = memesNode('div', { className: 'stack-s' }, [memesNode('label', { className: 'switch-row' }, ['Читать сообщение вслух', speak]), asking, noText]);
+  // Что увидят зрители: свой файл или эффект на лицах.
+  let startFace = JSON.stringify(((memesView && r && memesView.rewards.find((x) => x.id === r.id)) || {}).face || null);
+  const chosen = { look: null, everyone: true, ...JSON.parse(startFace) };
+  const faceNow = () => (chosen.look ? { look: chosen.look, everyone: chosen.everyone } : null);
+  const choice = (label, key, all) => {
+    const buttons = all.map(([value, name]) => memesNode('button', { type: 'button', textContent: name, onclick: () => { chosen[key] = value; if (memesPlaying) memesPlaying.stop(); e.refresh(); } }));
+    const show = () => buttons.forEach((node, i) => { const isIt = all[i][0] === chosen[key]; node.classList.toggle('active', isIt); node.setAttribute('aria-pressed', String(isIt)); });
+    return { show, node: memesNode('div', { className: 'meme-field', role: 'group', 'aria-label': label }, [memesNode('span', { className: 'meme-label', textContent: label }), memesNode('div', { className: 'seg' }, buttons)]) };
+  };
+  const looks = choice('Что увидят зрители', 'look', [[null, 'Свой файл'], ...Object.entries(REWARDS_FACES)]);
+  const whose = choice('У кого', 'everyone', [[true, 'У всех в кадре'], [false, 'У одного']]);
 
   const note = memesNode('div', { className: 'meme-ask' });
   const failed = memesNode('div', { className: 'flow-warn', role: 'alert' });
@@ -385,14 +406,20 @@ function rewardsEdit(r) {
     save.textContent = e.id ? 'Сохранить' : 'Создать на Twitch';
     save.disabled = isFull || needsTwitch;
     ask.hidden = !isOurs || !e.id || !sure.hidden;
-    loud.hidden = slots.every((slot) => !slot.file());
-    const shot = picture.file();
+    const isFace = Boolean(chosen.look);
+    looks.show();
+    whose.show();
+    whose.node.hidden = !isFace;
+    picture.node.hidden = isFace;
+    // эффект рисует телефон — здесь его не сыграть, а звук послушать можно
+    loud.hidden = isFace ? !sound.file() : slots.every((slot) => !slot.file());
+    const shot = isFace ? null : picture.file();
     where.hidden = !shot;
     asking.hidden = !isOurs || isAloud() || !e.before.input;
     // Из свежего списка: запрос текста могли включить на Twitch, пока окно открыто.
     noText.hidden = isOurs || !rewardsNoText({ ...((rewardsView && rewardsView.rewards) || []).find((x) => x.id === r.id), speak: isAloud() });
     const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
-    sound.empty = isVideo ? 'Из видео' : 'Выбрать файл';
+    sound.empty = isVideo ? 'Из видео' : isFace ? 'Можно без звука' : 'Выбрать файл';
     sound.show();
     // Кнопка входа под окном не нажимается, поэтому та же просьба — и в нём.
     const [say, button] = isFull ? [`Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`, ''] : (needsTwitch && rewardsTodo()) || ['', ''];
@@ -467,6 +494,11 @@ function rewardsEdit(r) {
     }
     const ids = slots.filter((s) => s.now).map((s) => s.now.id);
     if (ids.length && isChanged) await memesSendJson('/api/memes/gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
+    const face = JSON.stringify(faceNow());
+    if (face !== startFace) {
+      await memesSendJson('/api/memes/face', { reward: e.id, look: null, ...faceNow() });
+      startFace = face;
+    }
     if (onWhole !== startFull) {
       await memesSendJson('/api/memes/full', { reward: e.id, full: onWhole });
       startFull = onWhole;
@@ -484,6 +516,7 @@ function rewardsEdit(r) {
   slots.forEach((s) => s.draw());
   e.refresh();
   const meme = [
+    looks.node, whose.node,
     memesNode('div', { className: 'meme-fields is-wide' }, slots.map((s) => s.node)),
     loud, body, where, aloud,
   ];

@@ -232,6 +232,28 @@ test('читать вслух: файл не нужен, с мемом — по�
   assert.equal((await s.post('speak', { reward: 'нет', speak: true })).status, 404);
 });
 
+test('эффект на лицах: файл не нужен, свой звук остаётся, картинка не мешает', async (t) => {
+  const s = await stand(t);
+  const told = () => s.memes.forPhone({ rewards: null, have: 0 }).memes;
+  await s.post('face', { reward: 'r1', look: 'vomit', everyone: true });
+  assert.deepEqual(told(), [{ reward: 'r1', title: 'Вжух', durationMs: 5000, gainDb: 0, sound: null, frames: null, face: { look: 'vomit', everyone: true } }]);
+  assert.deepEqual(s.memes.bound(), ['r1']);
+  await s.send('Вжух.mp4', mp4('1'));
+  await settled(s.memes);
+  assert.equal(told()[0].sound.size > 0, true);
+  assert.equal(told()[0].frames, null);
+  assert.equal(told()[0].durationMs, 5000);
+  // Переживает перезапуск и переезд, а выключенный возвращает картинку.
+  assert.deepEqual(open(s.dir).view().rewards[0].face, { look: 'vomit', everyone: true });
+  s.memes.moveReward(['r1'], 'r2');
+  assert.deepEqual(s.memes.view().rewards.map((r) => Boolean(r.face)), [false, true]);
+  await s.post('face', { reward: 'r2', look: null });
+  assert.equal(Boolean(told()[0].frames), true);
+  assert.equal('face' in told()[0], false);
+  for (const body of [{ look: 'нет', everyone: true }, { look: 'vomit' }, {}]) assert.equal((await s.post('face', { reward: 'r1', ...body })).status, 400);
+  assert.equal((await s.post('face', { reward: 'нет', look: 'vomit', everyone: true })).status, 404);
+});
+
 test('заменить и выбрать файл — по кнопке, имя не важно', async (t) => {
   const s = await stand(t);
   const { id } = await s.send('Вжух.gif', gif('1'));

@@ -42,6 +42,8 @@ test('награды с мемом и без мема — в разных гру
   const sort = p.run('rewardsSort');
   assert.deepEqual(ids(sort(told, memes)), { on: ['4', '2'], off: ['1', '3'] });
   assert.equal(sort(told, memes).on[1].title, 'В');
+  // Эффекту на лицах файл не нужен.
+  assert.deepEqual(ids(sort(told, [{ id: '3', title: 'Г', meme: null, face: { look: 'vomit', everyone: true } }])), { on: ['3'], off: ['4', '1', '2'] });
   // Телефон про награды ещё не рассказал: мемы всё равно видны.
   assert.deepEqual(ids(sort(null, memes)), { on: ['4', '2'], off: [] });
 });

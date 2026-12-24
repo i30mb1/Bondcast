@@ -21,15 +21,25 @@ public enum class FacePart {
     FOREHEAD,
 }
 
-/** Лицо в пикселях вертикального кадра эфира. [points] — x и y подряд, по [FacePart.ordinal]. */
+/**
+ * Лицо в пикселях вертикального кадра эфира. [points] — x и y подряд, по [FacePart.ordinal], а за ними, если платформа умеет, вся сетка
+ * MediaPipe: x, y и глубина каждой из [MESH_POINTS] точек. Одним массивом — чтобы сглаживание вело их вместе.
+ */
 public class Face(public val id: Int, internal val points: FloatArray) {
 
     init {
-        require(points.size == SIZE) { "точек ${points.size / 2}, нужно ${SIZE / 2}" }
+        require(points.size == SIZE || points.size == SIZE + MESH_POINTS * 3) { "чисел ${points.size}, нужно $SIZE или с сеткой" }
     }
 
     public fun x(part: FacePart): Float = points[part.ordinal * 2]
     public fun y(part: FacePart): Float = points[part.ordinal * 2 + 1]
+
+    public val hasMesh: Boolean get() = points.size > SIZE
+
+    /** Сетка в [to]: x, y вниз и глубина (меньше — ближе к камере), в тех же пикселях. */
+    public fun copyMesh(to: FloatArray) {
+        points.copyInto(to, 0, SIZE, points.size)
+    }
 
     public val eyesX: Float get() = (x(FacePart.EYE_LEFT) + x(FacePart.EYE_RIGHT)) / 2
     public val eyesY: Float get() = (y(FacePart.EYE_LEFT) + y(FacePart.EYE_RIGHT)) / 2
@@ -73,13 +83,15 @@ public class Face(public val id: Int, internal val points: FloatArray) {
 
     public companion object {
         internal val SIZE: Int = FacePart.entries.size * 2
+        public const val MESH_POINTS: Int = 478
 
         /**
          * Собрать лицо из точек платформы. Парные точки можно дать в любом порядке: в зеркальном кадре и у перевёрнутого
          * телефона стороны меняются местами, и здесь они встают как на картинке.
          */
-        public fun of(id: Int = 0, point: (FacePart) -> Pair<Float, Float>): Face {
-            val points = FloatArray(SIZE)
+        public fun of(id: Int = 0, mesh: FloatArray? = null, point: (FacePart) -> Pair<Float, Float>): Face {
+            val points = FloatArray(SIZE + (mesh?.size ?: 0))
+            mesh?.copyInto(points, SIZE)
             for (part in FacePart.entries) {
                 val (x, y) = point(part)
                 points[part.ordinal * 2] = x

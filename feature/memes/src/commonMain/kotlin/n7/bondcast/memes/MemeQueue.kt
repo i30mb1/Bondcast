@@ -51,7 +51,8 @@ internal class MemeQueue(
         /** Мем отыграл, или его и не было: осталось только сообщение. */
         var isMemeOver = meme.isOnlySpeech
         val isProbe get() = order == null
-        val durationMs get() = (if (isMemeOver) 0 else meme.durationMs) + (message?.durationMs ?: 0)
+        private val memeMs = meme.durationMs + if (meme.face != null) FaceStage.SEARCH_MS else 0
+        val durationMs get() = (if (isMemeOver) 0 else memeMs) + (message?.durationMs ?: 0)
 
         fun close() {
             prepared?.close()
@@ -178,7 +179,7 @@ internal class MemeQueue(
 
     /** Дойдёт ли мем до зрителя прямо сейчас. Пробу смотрит сам стример. */
     private fun canPlay(entry: Entry): Boolean =
-        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && (entry.meme.sound != null || entry.message != null)
+        entry.isProbe || air == AirState.LIVE || air == AirState.NO_PICTURE && (entry.message != null || entry.meme.isHeardAlone)
 
     override fun take(): StageTurn? {
         val entry = waiting.firstOrNull(::canPlay) ?: return null
@@ -204,7 +205,6 @@ internal class MemeQueue(
         private val waitedMs = entry.at.elapsedNow().inWholeMilliseconds
         private val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null || message != null)
 
-
         /** Мем кончился без связи: сообщение ушло бы в никуда. */
         private var isCutOff = false
         override val durationMs: Long get() = entry.durationMs
@@ -218,8 +218,8 @@ internal class MemeQueue(
         }
 
         override suspend fun play() {
-            // без камеры немой мем — просто тишина перед сообщением
-            val isUnseen = message != null && meme.sound == null && air == AirState.NO_PICTURE
+            // без камеры немой мем — просто тишина перед сообщением, а эффекту не найти лица
+            val isUnseen = message != null && !meme.isHeardAlone && air == AirState.NO_PICTURE
             val isPlayed = prepared != null && !isUnseen && playMeme(prepared)
             isCutOff = message != null && !entry.isProbe && air == AirState.WAITING
             if (!isCutOff) message?.play(volume(), withCard = air != AirState.NO_PICTURE, withChime = !isPlayed)
@@ -277,6 +277,7 @@ internal class MemeQueue(
             if (order == null) "проба" else "от Twitch ${order.receivedAtMs - order.sentAtMs} мс, в очереди $waitedMs мс",
             meme?.sound?.let { "звук ${timings.soundMs?.let { ms -> "через $ms мс" } ?: "не начался"}" },
             meme?.frames?.let { "кадр ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не показан"}" },
+            meme?.face?.let { "лицо ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не нашлось"}" },
             entry.message?.let { "сообщение ${if (it.isDelivered) "дошло" else "не дошло"}" },
             problem,
         )

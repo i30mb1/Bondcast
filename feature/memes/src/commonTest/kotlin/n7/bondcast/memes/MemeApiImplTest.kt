@@ -120,6 +120,8 @@ class MemeApiImplTest {
             meme("r10", duration = 0).dropLast(1) + ""","speak":true}""",
             meme("r11", sound = good).dropLast(1) + ""","speak":true}""",
             meme("r12", duration = 0).dropLast(1) + ""","speak":"да"}""",
+            meme("r13").dropLast(1) + ""","face":{"look":"vomit","everyone":true}}""",
+            meme("r14").dropLast(1) + ""","face":{"everyone":true}}""",
             "7",
         )
         val list = assertIs<ListReply.Known>(listed("""{"state":"ready","version":"v","memes":[${memes.joinToString(",")}]}""")).list
@@ -130,6 +132,7 @@ class MemeApiImplTest {
             Meme("r9", "Вжух", 2300, -1.5f, null, file, full = true),
             Meme("r10", "Вжух", 0, -1.5f, null, null, speak = true),
             Meme("r11", "Вжух", 2300, -1.5f, file, null, speak = true),
+            Meme("r13", "Вжух", 2300, -1.5f, null, null, face = FaceMeme("vomit", true)),
         )
         assertEquals(expected, list.memes)
         assertEquals(listOf(file), list.files)

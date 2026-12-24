@@ -42,6 +42,7 @@ public fun memeController(
     overlays: OverlayCompositor,
     stage: Stage,
     messages: ViewerMessages,
+    faces: FaceStage? = null,
 ): MemeController {
     val app = context.applicationContext
     val scope = stage.scope
@@ -59,6 +60,7 @@ public fun memeController(
         time = stage.time,
         io = Dispatchers.IO,
         pictures = oneThread("memes-picture", Process.THREAD_PRIORITY_DEFAULT),
+        faces = faces,
     )
     return MemeControllerImpl(
         scope = scope,

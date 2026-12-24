@@ -545,6 +545,18 @@ class MemeQueueTest {
     }
 
     @Test
+    fun `камеры нет — эффект на лицах сообщение не держит а с камерой играет до него`() = queueTest(AirState.NO_PICTURE) {
+        val onFace = meme("лицо", 1_000).copy(face = FaceMeme("vomit", everyone = true))
+        order("лицо", meme = onFace, message = message("v1"))
+        after(5_000)
+        assertEquals(listOf("v1@0 перезвон"), log)
+        queue.air(AirState.LIVE)
+        order("лицо", meme = onFace, message = message("v2"))
+        after(5_000)
+        assertEquals(listOf("лицо@5000", "v2@6000 карточка"), log.drop(1))
+    }
+
+    @Test
     fun `проба читает и вне эфира`() = queueTest(AirState.OFF) {
         val first = message("v1")
         queue.probe(onlySpeech("a"), first)

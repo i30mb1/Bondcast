@@ -13,6 +13,8 @@ const MAX_FILES = 1000;
 const MIN_GAIN_DB = -20; // громче подготовленного нельзя: там уже потолок
 const GIF_MIN_MS = 3000;
 const YOUNG_MS = 30 * 1000;
+const FACE_LOOKS = new Set(['vomit', 'rainbow']); // рисует телефон, файл не нужен
+const FACE_MS = 5000;
 const SHA_RE = /^[0-9a-f]{64}$/;
 
 const TYPES = {
@@ -31,6 +33,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   let blobs = {};
   let whole = new Set(); // награды, чей мем — во весь кадр
   let spoken = new Set(); // награды, у которых телефон читает сообщение зрителя вслух
+  let faces = new Map(); // награда → эффект на лицах { look, everyone }
   let rewards = null; // null — телефон ещё не присылал
   let phone = null; // последний запрос телефона: { have, version, total, got }, got — sha256 файлов, отданных целиком
   let working = null;
@@ -38,7 +41,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   let held = new Set(); // награды в переносе (rewards-transfer.js): в списке их сейчас нет, но их файлы заняты
   const young = new Map(); // награды, созданные только что: телефон мог ещё не увидеть их в своём списке
 
-  const save = () => write('memes.json', { files, blobs, whole: [...whole], spoken: [...spoken] });
+  const save = () => write('memes.json', { files, blobs, whole: [...whole], spoken: [...spoken], faces: [...faces] });
 
   function open() {
     if (opened) return;
@@ -48,6 +51,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
       ({ files, blobs } = known);
       whole = new Set(known.whole);
       spoken = new Set(known.spoken);
+      faces = new Map(known.faces);
     }
     const told = read('rewards.json');
     if (told) ({ rewards, phone } = told);
@@ -257,6 +261,15 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     save();
   }
 
+  // Эффект на лицах вместо картинки; свой звук у награды остаётся. look: null — снова обычный мем.
+  function face(reward, look, everyone) {
+    needReward(reward);
+    if (look !== null && !FACE_LOOKS.has(look)) throw problem('Такого эффекта нет');
+    if (look !== null && typeof everyone !== 'boolean') throw problem('Непонятно, у кого показывать');
+    if (look) faces.set(reward, { look, everyone }); else faces.delete(reward);
+    save();
+  }
+
   function remove(ids) {
     pick(ids).forEach(drop);
     bind();
@@ -266,11 +279,12 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   // --- Мем из файлов ---
 
   // null — играть пока нечего. Отдельный звук важнее звука видео.
-  function build(group) {
+  function build(group, face) {
     const made = group.map((f) => ({ slot: slotOf(f), blob: blobs[f.sha] })).filter((m) => m.blob.status === 'ready');
     const picture = made.find((m) => m.slot === 'picture');
     const separate = made.find((m) => m.slot === 'sound');
     const sound = (separate || picture || { blob: {} }).blob.sound || null;
+    if (face) return { sound, frames: null, ms: Math.max(FACE_MS, sound ? sound.ms : 0) };
     const frames = picture ? picture.blob.frames : null;
     if (!sound && !frames) return null;
     let ms;
@@ -284,10 +298,12 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     const link = (r) => r && { sha256: r.sha256, size: r.size };
     const memes = [...(rewards || [])].sort((a, b) => (a.id < b.id ? -1 : 1)).flatMap((r) => {
       const group = files.filter((f) => f.reward === r.id);
-      const meme = group.length ? build(group) : null;
-      const more = spoken.has(r.id) ? { speak: true } : {};
-      if (!meme) return more.speak ? [{ reward: r.id, title: r.title, durationMs: 0, gainDb: 0, sound: null, frames: null, ...more }] : [];
-      return [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group[0].gainDb, sound: link(meme.sound), frames: link(meme.frames), ...(meme.frames && whole.has(r.id) ? { full: true } : {}), ...more }];
+      const face = faces.get(r.id);
+      const meme = build(group, face);
+      const speak = spoken.has(r.id) ? { speak: true } : {};
+      if (!meme) return speak.speak ? [{ reward: r.id, title: r.title, durationMs: 0, gainDb: 0, sound: null, frames: null, ...speak }] : [];
+      const extra = { ...(face ? { face } : {}), ...(meme.frames && whole.has(r.id) ? { full: true } : {}), ...speak };
+      return [{ reward: r.id, title: r.title, durationMs: meme.ms, gainDb: group.length ? group[0].gainDb : 0, sound: link(meme.sound), frames: link(meme.frames), ...extra }];
     });
     return { version: sha256(JSON.stringify(memes)), memes };
   }
@@ -350,12 +366,16 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     }
     if (from.some((id) => whole.delete(id))) whole.add(to);
     if (from.some((id) => spoken.delete(id))) spoken.add(to);
+    for (const id of from.filter((x) => faces.has(x))) {
+      faces.set(to, faces.get(id));
+      if (id !== to) faces.delete(id);
+    }
     bind();
     save();
   }
 
   // Что не сыграло у этих наград, телефон возвращает баллами. Списка наград не спрашиваем: он мог прийти от другого канала.
-  const bound = () => [...new Set([...files.map((f) => f.reward).filter(Boolean), ...spoken])];
+  const bound = () => [...new Set([...files.map((f) => f.reward).filter(Boolean), ...faces.keys(), ...spoken])];
 
   // Что телефону пора забрать; null — файлы ещё готовятся: звать его к каждому из полусотни незачем.
   const version = () => (Object.values(blobs).some((b) => b.status === 'queued') ? null : list().version);
@@ -433,7 +453,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
       busy: Object.values(blobs).some((b) => b.status === 'queued'),
       rewards: (rewards || []).map((r) => {
         const group = files.filter((f) => f.reward === r.id);
-        return { ...r, full: whole.has(r.id), speak: spoken.has(r.id), meme: group.length ? groupView(group) : null };
+        return { ...r, full: whole.has(r.id), speak: spoken.has(r.id), face: faces.get(r.id) || null, meme: group.length ? groupView(group) : null };
       }),
       loose: loose.map(({ list: group }) => ({ title: baseName(group[0].name), why: looseWhy(group[0]), ...groupView(group) })),
     };
@@ -445,7 +465,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   return {
-    open, check, add, assign, gain, full, speak, isSpoken: (id) => spoken.has(id), remove, view, source, forPhone, ready, delivered, used, maxTotal,
+    open, check, add, assign, gain, full, face, speak, isSpoken: (id) => spoken.has(id), remove, view, source, forPhone, ready, delivered, used, maxTotal,
     tellRewards, addReward, forgetReward, moveReward, bound, spoken: () => [...spoken], version, hold: (ids) => { held = new Set(ids); }, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
   };
 }
@@ -468,6 +488,7 @@ function mountMemes(app, memes) {
   app.post('/api/memes/gain', jsonOnly, reply(({ files, gainDb }) => memes.gain(files, gainDb)));
   app.post('/api/memes/full', jsonOnly, reply(({ reward, full }) => memes.full(reward, full)));
   app.post('/api/memes/speak', jsonOnly, reply(({ reward, speak }) => memes.speak(reward, speak)));
+  app.post('/api/memes/face', jsonOnly, reply(({ reward, look, everyone }) => memes.face(reward, look, everyone)));
   app.post('/api/memes/remove', jsonOnly, reply(({ files }) => memes.remove(files)));
   // Чужой файл отдаём с типом, который узнали сами: страницей он не станет, даже если открыть ссылку прямо.
   app.get('/api/memes/files/:id/source', (req, res) => {

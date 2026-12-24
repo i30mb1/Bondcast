@@ -23,8 +23,9 @@ public class FaceTracker {
         val updated = ArrayList<Track>(faces.size)
         for (face in faces.sortedByDescending { it.radius }) {
             val same = free.minByOrNull { it.distanceTo(face) }?.takeIf { it.distanceTo(face) < MAX_JUMP }
-            if (same == null) {
-                updated += Track(nextId++, face.points.copyOf(), FloatArray(Face.SIZE), timeNs)
+            // сетка появилась или пропала — сглаживать нечего
+            if (same == null || same.points.size != face.points.size) {
+                updated += Track(nextId++, face.points.copyOf(), FloatArray(face.points.size), timeNs)
             } else {
                 free -= same
                 updated += same.next(face, timeNs)

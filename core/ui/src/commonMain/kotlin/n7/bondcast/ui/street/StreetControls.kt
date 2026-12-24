@@ -125,12 +125,13 @@ public fun StreetOutlineButton(
     text: String,
     modifier: Modifier = Modifier,
     strong: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = modifier
             .heightIn(min = 44.dp)
-            .streetClickable(ChipShape, onClick = onClick)
+            .streetClickable(ChipShape, enabled, onClick = onClick)
             .border(2.dp, if (strong) DiscordColors.yellow else DiscordColors.outline, ChipShape)
             .padding(vertical = 8.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -138,7 +139,11 @@ public fun StreetOutlineButton(
         Text(
             text = text.upper(),
             style = streetChip,
-            color = if (strong) DiscordColors.yellow else DiscordColors.textPrimary,
+            color = when {
+                !enabled -> DiscordColors.disabled
+                strong -> DiscordColors.yellow
+                else -> DiscordColors.textPrimary
+            },
             textAlign = TextAlign.Center,
         )
     }
