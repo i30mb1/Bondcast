@@ -149,8 +149,8 @@ internal fun VotePageHost(part: VotingPart, onLogin: () -> Unit, onBack: () -> U
     }
     DisposableEffect(voting) { onDispose { voting.forgetTrouble() } }
     // тот же человек вошёл ещё раз: просьба войти больше ни к чему
-    LaunchedEffect(part.code) {
-        if (part.code == null && voting.state.value.trouble == VoteTrouble.LOGIN) voting.forgetTrouble()
+    LaunchedEffect(part.code, part.loginFailed) {
+        if (part.code == null && !part.loginFailed && voting.state.value.trouble == VoteTrouble.LOGIN) voting.forgetTrouble()
     }
     val title = if (vote?.status == VoteStatus.LOCKED) Res.string.vote_who_won else Res.string.vote_page
     StreetPanelScaffold(stringResource(title), onClose, onBack = onBack) {

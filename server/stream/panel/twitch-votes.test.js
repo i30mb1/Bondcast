@@ -118,6 +118,14 @@ test('старый вход знает только награды: просим
   assert.equal(s.tw.log.length, 0);
 });
 
+test('вход пропал посреди голосования: просим войти, а не говорим «закончилось»', async () => {
+  const s = await stand();
+  await s.votes.open(FORM);
+  s.login.logout();
+  await assert.rejects(s.votes.finish({ id: 'v1', winner: 'o0' }), /заново/);
+  assert.equal(s.tw.votes[0].status, 'ACTIVE');
+});
+
 test('вошли другим — чужое голосование не показываем', async () => {
   const s = await stand();
   await s.votes.open(FORM);

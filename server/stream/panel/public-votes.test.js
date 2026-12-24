@@ -57,6 +57,16 @@ test('пропавший ответ панели не убирает голос�
   assert.deepEqual([p.run('votesView.access'), p.run('votesMisses')], ['ready', 1]);
 });
 
+test('ошибка нового вопроса не пропадает вместе с прошлым итогом, а чужая перемена её снимает', async () => {
+  const p = page();
+  p.run("memesOpen = () => true; votesView = { access: 'ready', vote: { id: 'v1', status: 'RESOLVED' } }; votesError = 'поменяйте слова'");
+  await p.run('votesPoll()');
+  assert.equal(p.run('votesError'), 'поменяйте слова');
+  p.run("votesPolledAt = 0; votesView = { access: 'ready', vote: { id: 'v2', status: 'ACTIVE' } }");
+  await p.run('votesPoll()');
+  assert.equal(p.run('votesError'), '');
+});
+
 test('пустой вопрос и одинаковые ответы на сервер не уходят', async () => {
   const p = page();
   p.run("answers = ['Да', 'Нет']");

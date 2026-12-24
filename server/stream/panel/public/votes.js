@@ -177,7 +177,8 @@ async function votesFetch() {
   if (view) votesView = view;
 }
 
-const votesMoment = () => { const vote = votesView && votesView.vote; return vote ? `${vote.id} ${vote.status}` : ''; };
+// итог, ушедший с экрана сам, — не перемена: под ним уже могли начать новое
+const votesMoment = () => { const vote = votesView && votesView.vote; return votesIsLive(vote) ? `${vote.id} ${vote.status}` : ''; };
 
 async function votesPoll() {
   if (!memesOpen() || votesPolling || votesBusy || Date.now() - votesPolledAt < VOTES_POLL_MS) return;

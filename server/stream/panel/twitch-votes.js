@@ -138,8 +138,9 @@ function createVotes({ login, fetch, log, now = Date.now }) {
 
   async function end(status, id, winner) {
     sameOwner();
+    if (!login.can(SCOPE)) throw problem(WORDS.login, 409);
     // панель только что запустили: о голосовании знает пока только Twitch
-    if ((!isLive() || vote.id !== id) && login.can(SCOPE)) await reload();
+    if (!isLive() || vote.id !== id) await reload();
     if (!isLive() || vote.id !== id) throw problem(WORDS[trouble || 'gone'], 422);
     if (winner !== undefined && !vote.options.some((o) => o.id === winner)) throw problem(WORDS.bad);
     return send({ LOCKED: 'закончить приём', RESOLVED: 'отдать баллы', CANCELED: 'вернуть всем' }[status], 'PATCH', { id, status, ...(winner ? { winning_outcome_id: winner } : {}) },
