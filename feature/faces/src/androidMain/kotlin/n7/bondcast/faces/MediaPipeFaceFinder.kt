@@ -75,5 +75,14 @@ private val MESH = mapOf(
 )
 
 /** Открыт для приложения проб. */
-public fun List<NormalizedLandmark>.toFace(width: Float, height: Float, left: Float = 0f, top: Float = 0f): Face =
-    Face.of { part -> get(MESH.getValue(part)).let { left + it.x() * width to top + it.y() * height } }
+public fun List<NormalizedLandmark>.toFace(width: Float, height: Float, left: Float = 0f, top: Float = 0f): Face {
+    val mesh = FloatArray(Face.MESH_POINTS * 3)
+    for (i in 0 until Face.MESH_POINTS) {
+        val point = get(i)
+        mesh[i * 3] = left + point.x() * width
+        mesh[i * 3 + 1] = top + point.y() * height
+        // глубина у MediaPipe — в долях ширины
+        mesh[i * 3 + 2] = point.z() * width
+    }
+    return Face.of(mesh = mesh) { part -> MESH.getValue(part).let { mesh[it * 3] to mesh[it * 3 + 1] } }
+}
