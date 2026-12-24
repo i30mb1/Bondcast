@@ -97,13 +97,14 @@
 
 ### Очередь
 
+- Очередь одна с донатами (`StageLine`), донаты идут вперёд ждущих мемов: [donations.md](donations.md).
 - По одному, пауза 300 мс. Повтор id заказа (последние 500) — пропустить.
 - Возраст проверяется один раз, при получении: `message_timestamp − redeemed_at` больше 2 минут — не играть.
 - Ожидание по монотонным часам. Предел очереди — 2 минуты звучания; лишнее отбросить и показать стримеру.
 - Играть только в `LIVE`. При переподключении и замершей картинке ждать до 60 с, дольше — отбросить. Камеры в эфире нет
   (iPhone свёрнут без окошка) — мемы со звуком играют, немые так же ждут. Вне эфира — только проба.
 - Мем не может повесить очередь: ошибка или «длительность + 3 с» — следующий.
-- «Стоп» обрывает текущий и чистит очередь.
+- «Стоп» обрывает то, что звучит, — мем или донат — и чистит очередь; ждавшие донаты остаются в своём списке. Выключенные мемы донатам не мешают.
 
 ### Кадр и звук
 
@@ -155,8 +156,9 @@ public interface MemeController {
     public fun tryOut(rewardId: String)
     public fun stop()
 }
-// androidMain
-public fun memeController(context: Context, settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor): MemeController
+// androidMain. Сцена — динамик и общая очередь — одна на приложение
+public fun stage(context: Context): Stage
+public fun memeController(context: Context, settings: SettingsRepository, homeRoute: HomeRoute, overlays: OverlayCompositor, stage: Stage): MemeController
 ```
 
 `feature/overlay`: `public interface OverlayPicture { width; height }` и
