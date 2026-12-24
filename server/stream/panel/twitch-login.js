@@ -78,7 +78,7 @@ function createTwitchLogin({ files, log, now, fetch, onChange, second = 1000 }) 
       }
       if (fresh === false || (!fresh && now() > until)) {
         code = null;
-        failed = 'Код больше не действует — войдите ещё раз';
+        failed = tokens ? '' : 'Код больше не действует — войдите ещё раз';
         return;
       }
     }

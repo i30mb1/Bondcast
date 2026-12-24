@@ -155,7 +155,8 @@
     <string name="memes_library_empty">Мемов пока нет. Добавь их в панели на компьютере</string>
     <string name="memes_library_loading">Скачиваю мемы: %1$d из %2$d</string>
     <string name="memes_library_metered">Мемы не скачаны, интернет мобильный</string>
-    <string name="memes_library_on_air">Скачаются после эфира</string>
+    <string name="memes_library_on_air">Во время эфира мемы не скачиваются</string>
+    <string name="memes_library_asking">Проверяю…</string>
     <string name="memes_download">Скачать %1$s</string>
     <string name="memes_refresh">Повторить</string>
     <string name="memes_failed_no_server">Сервер не подключён: отсканируй код из его панели</string>

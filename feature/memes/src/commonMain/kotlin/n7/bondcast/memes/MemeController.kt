@@ -127,6 +127,9 @@ public interface MemeController {
     /** Картинка для примера, когда мемам выбирают место, WebP. null — мемов с картинкой пока нет. */
     public suspend fun sample(): ByteArray?
 
+    /** Оборвать только играющий мем, очередь идёт дальше. */
+    public fun skip()
+
     /** Оборвать текущий мем и забыть очередь. */
     public fun stop()
 }

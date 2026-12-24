@@ -271,6 +271,23 @@ class MemeQueueTest {
     }
 
     @Test
+    fun `пропуск обрывает только играющий мем`() = queueTest {
+        order("a", id = "a")
+        order("b", id = "b")
+        after(500)
+        queue.skip()
+        after(100)
+        assertEquals(1, state.waiting)
+        after(5_000)
+        assertEquals(listOf("a STARTED", "a STOPPED", "b STARTED", "b PLAYED"), fates)
+        assertEquals(0, player.open)
+        queue.skip()
+        order("c", id = "c")
+        after(5_000)
+        assertEquals("c PLAYED", fates.last())
+    }
+
+    @Test
     fun `стоп и конец эфира говорят об оставшихся разное`() = queueTest {
         order("a", id = "a")
         order("b", id = "b")

@@ -85,6 +85,8 @@ internal class MemeControllerImpl(
     override suspend fun sample(): ByteArray? =
         memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full }?.let { player.firstFrame(it) }
 
+    override fun skip() = act { line.skip() }
+
     override fun stop() = act { line.stop() }
 
     private fun changed(settings: StreamSettings) {

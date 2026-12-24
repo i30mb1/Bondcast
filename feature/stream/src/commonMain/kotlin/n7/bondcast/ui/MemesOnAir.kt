@@ -148,7 +148,7 @@ internal fun MemesPageHost(memes: MemesPart, page: MemesPage, onBack: () -> Unit
 
             MemesPage.MINE -> {
                 val state by memes.controller.state.collectAsState()
-                MyMemes(state.items, state.playing?.title, memes.controller::tryOut, memes.controller::stop)
+                MyMemes(state.items, state.playing?.title, memes.controller::tryOut, memes.controller::skip)
             }
         }
     }

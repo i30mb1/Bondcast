@@ -188,6 +188,7 @@ internal class FakeMemes : MemeController {
     }
     override suspend fun sample(): ByteArray? = null
     override fun tryOut(rewardId: String) = Unit
+    override fun skip() = Unit
     override fun stop() = Unit
 }
 

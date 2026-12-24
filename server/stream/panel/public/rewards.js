@@ -92,14 +92,15 @@ function rewardsTodo() {
   return [rewardsReady() ? 'Войдите в Twitch здесь, и награды можно будет менять без телефона' : 'Войдите в Twitch, и награды можно будет менять прямо здесь', 'login'];
 }
 
-const rewardsTwitch = (what) => memesRun('twitch', () => rewardsPost(`twitch/${what}`, {}));
+const rewardsTwitch = (what, failed) => memesRun('twitch', () => rewardsPost(`twitch/${what}`, {}), failed);
 
-function rewardsAskRow({ text, button, uri }) {
+// failed — куда писать ошибку: из окна правки плашку страницы не видно.
+function rewardsAskRow({ text, button, uri }, failed) {
   return memesNode('div', { className: 'meme-line' }, [
     memesNode('span', { className: 'meme-name', textContent: text }),
-    button === 'login' && memesButton('Войти в Twitch', () => rewardsTwitch('login'), 'primary', { 'data-act': 'login', 'data-job': 'twitch' }),
+    button === 'login' && memesButton('Войти в Twitch', () => rewardsTwitch('login', failed), 'primary', { 'data-act': 'login', 'data-job': 'twitch' }),
     button === 'code' && memesNode('a', { className: 'btn primary', href: uri, target: '_blank', rel: 'noopener', textContent: 'Открыть Twitch ↗', 'data-act': 'login' }),
-    button === 'code' && memesButton('Отмена', () => rewardsTwitch('cancel'), 'btn-ghost', { 'data-act': 'cancel', 'data-job': 'twitch' }),
+    button === 'code' && memesButton('Отмена', () => rewardsTwitch('cancel', failed), 'btn-ghost', { 'data-act': 'cancel', 'data-job': 'twitch' }),
   ]);
 }
 
@@ -359,8 +360,8 @@ function rewardsEdit(r) {
     sound.show();
     // Кнопка входа под окном не нажимается, поэтому та же просьба — и в нём.
     const [say, button] = isFull ? [`Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`, ''] : (needsTwitch && rewardsTodo()) || ['', ''];
-    const text = button === 'login' ? 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт' : say;
-    memesSync(note, text ? [{ key: 'ask', data: { text, button, uri: rewardsView && rewardsView.panel.uri } }] : [], rewardsAskRow);
+    const text = button === 'login' && !rewardsView.panel.why ? 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт' : say;
+    memesSync(note, text ? [{ key: 'ask', data: { text, button, uri: rewardsView && rewardsView.panel.uri } }] : [], (data) => rewardsAskRow(data, (problem) => { failed.textContent = problem; }));
     note.hidden = !text;
   };
 

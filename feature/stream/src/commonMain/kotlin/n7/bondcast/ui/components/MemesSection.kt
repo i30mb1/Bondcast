@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -89,7 +93,7 @@ internal fun MemesSection(
             state.playing?.let { playing ->
                 MemePlaying(playing, state.waiting, onStop, Modifier.padding(vertical = 4.dp).fillMaxWidth().background(DiscordColors.panel, ChipShape))
             }
-            Library(state.library, onAir, onRefresh)
+            Library(state.library, hasMemes = state.items.isNotEmpty(), onAir, onRefresh)
             if (state.dropped > 0) Note(stringResource(Res.string.memes_dropped, state.dropped))
             Volume(volume, onVolume)
         }
@@ -131,20 +135,34 @@ private fun Volume(volume: Float, onVolume: (Float) -> Unit) {
 
 /** Всё скачано — сказать нечего: новое телефон забирает сам. Во время эфира библиотека не качается, поэтому и кнопок тогда нет. */
 @Composable
-private fun Library(library: LibraryState, onAir: Boolean, onRefresh: (Boolean) -> Unit) {
+private fun Library(library: LibraryState, hasMemes: Boolean, onAir: Boolean, onRefresh: (Boolean) -> Unit) {
+    // спросили кнопкой — видно, что ответа ещё ждём; сам телефон спрашивает молча
+    var isAsked by remember { mutableStateOf(false) }
     when (library) {
-        is LibraryState.Ready -> return
-        LibraryState.Empty -> Note(stringResource(Res.string.memes_library_empty))
-        is LibraryState.Loading -> if (library.total > 0) Note(stringResource(Res.string.memes_library_loading, library.done, library.total))
-        is LibraryState.NeedsConsent -> Note(stringResource(Res.string.memes_library_metered))
-        is LibraryState.Failed -> Note(stringResource(library.reason.text), DiscordColors.yellow)
-    }
-    when {
-        onAir -> if (library is LibraryState.NeedsConsent) Note(stringResource(Res.string.memes_library_on_air))
-        library is LibraryState.NeedsConsent ->
-            StreetOutlineButton(stringResource(Res.string.memes_download, bytes(library.bytes)), ButtonPlace) { onRefresh(true) }
+        is LibraryState.Ready -> Unit
+        // в эфире телефон и сам не знает, есть ли мемы на сервере
+        LibraryState.Empty -> Note(stringResource(if (onAir) Res.string.memes_library_on_air else Res.string.memes_library_empty))
+        is LibraryState.Loading -> when {
+            library.total > 0 -> Note(stringResource(Res.string.memes_library_loading, library.done, library.total))
+            isAsked || !hasMemes -> Note(stringResource(Res.string.memes_library_asking))
+        }
 
-        library is LibraryState.Failed -> StreetOutlineButton(stringResource(Res.string.memes_refresh), ButtonPlace) { onRefresh(false) }
+        is LibraryState.NeedsConsent -> if (onAir) {
+            Note(stringResource(Res.string.memes_library_on_air))
+        } else {
+            Note(stringResource(Res.string.memes_library_metered))
+            StreetOutlineButton(stringResource(Res.string.memes_download, bytes(library.bytes)), ButtonPlace) { onRefresh(true) }
+        }
+
+        is LibraryState.Failed -> {
+            Note(stringResource(library.reason.text), DiscordColors.yellow)
+            if (!onAir) {
+                StreetOutlineButton(stringResource(Res.string.memes_refresh), ButtonPlace) {
+                    isAsked = true
+                    onRefresh(false)
+                }
+            }
+        }
     }
 }
 
@@ -200,7 +218,7 @@ private val RecentMeme.fate: StringResource?
 
 /** Нажали на мем — он сыграл, нажали ещё раз — замолчал. */
 @Composable
-internal fun MyMemes(items: List<MemeItem>, playing: String?, onTry: (rewardId: String) -> Unit, onStop: () -> Unit) {
+internal fun MyMemes(items: List<MemeItem>, playing: String?, onTry: (rewardId: String) -> Unit, onSkip: () -> Unit) {
     PageCard {
         for (item in items) {
             key(item.rewardId) {
@@ -210,11 +228,11 @@ internal fun MyMemes(items: List<MemeItem>, playing: String?, onTry: (rewardId: 
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
-                        .streetClickable(StreetShape) { if (isPlaying) onStop() else onTry(item.rewardId) }
+                        .streetClickable(StreetShape) { if (isPlaying) onSkip() else onTry(item.rewardId) }
                         .clearAndSetSemantics {
                             contentDescription = spoken
                             role = Role.Button
-                            onClick { if (isPlaying) onStop() else onTry(item.rewardId); true }
+                            onClick { if (isPlaying) onSkip() else onTry(item.rewardId); true }
                         }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,

@@ -39,6 +39,7 @@ internal class MemeQueue(
 
         /** С каких пор ждёт возвращения эфира; null — ждёт только своей очереди. */
         var heldSince: TimeMark? = null
+        var isSkipped = false
         val isProbe get() = order == null
     }
 
@@ -54,6 +55,7 @@ internal class MemeQueue(
     /** Играющий мем вместе с паузой после него. */
     private var busy: Job? = null
     private var sounding: Job? = null
+    private var onStage: Entry? = null
     private var expiry: Job? = null
 
     /** @param meme null — к этой награде мема нет. */
@@ -124,6 +126,12 @@ internal class MemeQueue(
         next()
     }
 
+    /** Оборвать только играющий мем: те, кто ждёт, сыграют дальше. */
+    fun skip() {
+        onStage?.isSkipped = true
+        sounding?.cancel()
+    }
+
     fun stop() = clear(MemeFate.STOPPED)
 
     /** @param fate что сказать о тех, кто ждал. Играющий оборван в любом случае. */
@@ -156,6 +164,7 @@ internal class MemeQueue(
         val meme = entry.meme
         val waitedMs = entry.at.elapsedNow().inWholeMilliseconds
         val prepared = entry.prepared ?: player.prepare(meme)
+        onStage = entry
         val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null)
         current.update { it.copy(playing = onAir) }
         entry.order?.let { order ->
@@ -176,7 +185,12 @@ internal class MemeQueue(
                 }
                 problem = if (isOver == null) "завис" else work.getCompletionExceptionOrNull()?.let { "не сыграл, ${it.message}" }
                 // сломался на полпути — зритель своё уже получил, и сами баллы за это не возвращаем
-                fate = if (problem == null || prepared.timings != MemeTimings()) MemeFate.PLAYED else MemeFate.FAILED
+                fate = when {
+                    problem == null -> MemeFate.PLAYED
+                    entry.isSkipped -> MemeFate.STOPPED
+                    prepared.timings != MemeTimings() -> MemeFate.PLAYED
+                    else -> MemeFate.FAILED
+                }
             } finally {
                 work.cancel()
                 prepared.close()

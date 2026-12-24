@@ -189,7 +189,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   function needReward(id) {
-    if (!rewards || !rewards.some((r) => r.id === id)) throw problem('Такой награды уже нет — обновите список в телефоне', 404);
+    if (!rewards || !rewards.some((r) => r.id === id)) throw problem('Телефон не знает этой награды: её удалили или на телефоне другой канал Twitch', 404);
   }
 
   // До загрузки: незачем принимать сотню мегабайт, если награды или файла уже нет.
