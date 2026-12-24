@@ -45,7 +45,8 @@ private fun resampled(sound: FloatArray, rate: Int): FloatArray {
         val first = (at / up).toInt() - REACH + 1
         val weight = weights[(at % up).toInt()]
         var sum = 0f
-        for (k in weight.indices) sum += weight[k] * (sound.getOrNull(first + k) ?: 0f)
+        // за краями тишина. Границы заранее: getOrNull заворачивал бы в объект каждое число, а их миллионы
+        for (k in maxOf(0, -first)..minOf(weight.lastIndex, sound.lastIndex - first)) sum += weight[k] * sound[first + k]
         sum
     }
 }
