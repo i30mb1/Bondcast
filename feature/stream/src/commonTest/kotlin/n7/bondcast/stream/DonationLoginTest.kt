@@ -53,8 +53,8 @@ class DonationLoginTest {
             closeByHand = onClosed
         }
 
-        override fun close() {
-            calls += "close"
+        override fun close(isBack: Boolean) {
+            calls += if (isBack) "back" else "close"
         }
     }
 
@@ -71,7 +71,7 @@ class DonationLoginTest {
         assertEquals(listOf("open 1"), browser.calls)
         desk.answers.last().complete(DonationsLogin.DONE)
         runCurrent()
-        assertEquals(listOf("open 1", "close"), browser.calls)
+        assertEquals(listOf("open 1", "back"), browser.calls)
         assertFalse(login.isFailed.value)
     }
 
@@ -81,6 +81,17 @@ class DonationLoginTest {
         login.start(browser)
         runCurrent()
         desk.answers.last().complete(DonationsLogin.REFUSED)
+        runCurrent()
+        assertEquals(listOf("open 1", "back"), browser.calls)
+        assertFalse(login.isFailed.value)
+    }
+
+    @Test
+    fun `страницу забыли - ошибки нет и приложение вперёд не лезет`() = runTest {
+        val login = login()
+        login.start(browser)
+        runCurrent()
+        desk.answers.last().complete(DonationsLogin.ABANDONED)
         runCurrent()
         assertEquals(listOf("open 1", "close"), browser.calls)
         assertFalse(login.isFailed.value)

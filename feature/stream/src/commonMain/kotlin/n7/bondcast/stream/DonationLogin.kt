@@ -22,8 +22,8 @@ internal interface LoginBrowser {
     /** @param onClosed человек закрыл страницу сам. Android об этом не узнаёт и не зовёт. */
     fun open(url: String, onClosed: () -> Unit)
 
-    /** Вход кончился: убрать страницу, человек снова в приложении. */
-    fun close()
+    /** Вход кончился: убрать страницу. @param isBack человек закончил на сайте и ждёт приложение; иначе он давно занят другим. */
+    fun close(isBack: Boolean)
 }
 
 /** Вход в DonationAlerts с экрана эфира. Живёт вместе с приложением: поворот и закрытое окно его не обрывают. */
@@ -34,7 +34,7 @@ internal class DonationLogin(
 ) {
     private val failed = MutableStateFlow(false)
 
-    /** Последний вход не удался. Отказ на сайте и закрытая страница — не поломка: человек сам так решил. */
+    /** Последний вход не удался. Отказ на сайте, закрытая и забытая страница — не поломка: человек сам так решил. */
     val isFailed: StateFlow<Boolean> = failed.asStateFlow()
 
     /** Адрес возврата один, поэтому новый вход ждёт, пока прошлый его освободит. */
@@ -52,10 +52,13 @@ internal class DonationLogin(
             val login = coroutineContext.job
             turn.withLock {
                 failed.value = false
+                var isBack = false
                 try {
-                    failed.value = desk.login { url -> browser.open(url, onClosed = { login.cancel() }) } == DonationsLogin.FAILED
+                    val end = desk.login { url -> browser.open(url, onClosed = { login.cancel() }) }
+                    failed.value = end == DonationsLogin.FAILED
+                    isBack = end != DonationsLogin.ABANDONED
                 } finally {
-                    browser.close()
+                    browser.close(isBack)
                 }
             }
         }

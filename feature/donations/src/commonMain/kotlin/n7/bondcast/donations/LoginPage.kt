@@ -19,12 +19,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.logging.Log
 import kotlin.random.Random
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 internal sealed interface LoginAnswer {
     data class Key(val token: String) : LoginAnswer
     data object Refused : LoginAnswer
+
+    /** Время вышло, а человек так и не вернулся. */
+    data object Abandoned : LoginAnswer
+
+    /** Страница не открылась. */
     data object Nothing : LoginAnswer
 }
 
@@ -32,9 +38,9 @@ internal sealed interface LoginAnswer {
  * Куда DonationAlerts возвращает человека после входа: страница, которую телефон на это время открывает сам себе. Ключ
  * приходит в части адреса после решётки, её видит только сама страница, она его и передаёт.
  *
- * @param port тот же, что у панели: адрес возврата у приложения в DonationAlerts один на всех.
+ * @param port тот же, что у панели: адрес возврата у приложения в DonationAlerts один на всех. @param wait сколько ждём человека.
  */
-internal class LoginPage(private val appId: String, private val port: Int = 8081) {
+internal class LoginPage(private val appId: String, private val port: Int = 8081, private val wait: Duration = 10.minutes) {
 
     suspend fun ask(open: (url: String) -> Unit): LoginAnswer {
         // чужая страница могла бы подсунуть ключ от своего аккаунта, но этого слова она не знает
@@ -47,7 +53,7 @@ internal class LoginPage(private val appId: String, private val port: Int = 8081
                     // браузер открывает соединения и про запас, поэтому ни одно не должно задерживать остальные
                     launch { while (true) server.accept().let { launch { serve(it, word, answer) } } }
                     open(address(word))
-                    withTimeoutOrNull(WAIT) { answer.await() }.also { coroutineContext.cancelChildren() } ?: LoginAnswer.Nothing
+                    withTimeoutOrNull(wait) { answer.await() }.also { coroutineContext.cancelChildren() } ?: LoginAnswer.Abandoned
                 }
             }
         } catch (e: CancellationException) {
@@ -120,7 +126,6 @@ internal class LoginPage(private val appId: String, private val port: Int = 8081
         const val WORD_LENGTH = 32
         const val MAX_LINE = 16_384
         val LETTERS = ('a'..'z') + ('0'..'9')
-        val WAIT = 10.minutes
         val REQUEST = 20.seconds
 
         val PAGE = """

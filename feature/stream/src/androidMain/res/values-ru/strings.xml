@@ -7,4 +7,7 @@
     <string name="stream_camera_main_numbered">"Осн %1$d"</string>
     <string name="stream_camera_ultra">"Ультра"</string>
     <string name="stream_camera_tele">"Теле"</string>
+
+    <!-- LoginService.kt -->
+    <string name="stream_donations_login">"Вход в DonationAlerts"</string>
 </resources>

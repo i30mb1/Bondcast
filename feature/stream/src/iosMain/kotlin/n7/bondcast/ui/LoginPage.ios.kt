@@ -35,7 +35,7 @@ private class SafariPage : LoginBrowser {
         }
     }
 
-    override fun close() = onMain {
+    override fun close(isBack: Boolean) = onMain {
         page?.dismissViewControllerAnimated(true, completion = null)
         page = null
     }

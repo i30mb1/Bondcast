@@ -55,6 +55,7 @@ internal class DonationAlertsImpl(
     override suspend fun login(open: (url: String) -> Unit): DonationsLogin = when (val answer = page.ask(open)) {
         is LoginAnswer.Key -> DonationsLogin.DONE.also { remember(answer.token) }
         LoginAnswer.Refused -> DonationsLogin.REFUSED
+        LoginAnswer.Abandoned -> DonationsLogin.ABANDONED
         LoginAnswer.Nothing -> DonationsLogin.FAILED
     }
 

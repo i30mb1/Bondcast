@@ -17,6 +17,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Браузер — настоящие запросы к странице возврата. */
 class LoginPageTest {
@@ -64,6 +65,12 @@ class LoginPageTest {
         val (url, answer) = start()
         browser.post(here) { setBody("access_token=k&state=${url.parameters["state"]}") }
         assertEquals(LoginAnswer.Key("k"), answer.await())
+    }
+
+    @Test
+    fun `никто не вернулся - это не поломка и порт свободен`() = check {
+        assertEquals(LoginAnswer.Abandoned, LoginPage("42", port, wait = 100.milliseconds).ask { })
+        start().second.cancelAndJoin()
     }
 
     @Test

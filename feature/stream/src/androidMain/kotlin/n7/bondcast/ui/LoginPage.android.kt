@@ -20,9 +20,13 @@ private class BrowserTab(private val activity: Activity) : LoginBrowser {
 
     override fun open(url: String, onClosed: () -> Unit) {
         activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).putExtras(Bundle().apply { putBinder(TAB, null) }))
+        // не пустили — войти всё равно можно, только быстрее минуты
+        runCatching { LoginService.start(activity) }
     }
 
-    override fun close() {
+    override fun close(isBack: Boolean) {
+        LoginService.stop(activity)
+        if (!isBack) return
         // страница у браузера, а не поверх нас — система может и не пустить: тогда человек вернётся сам, страница об этом просит
         runCatching {
             activity.startActivity(
