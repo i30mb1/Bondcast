@@ -59,6 +59,7 @@ OBS ──RTMP:1935 или SRT:10080──────────────�
 | [`telemetry/`](telemetry/server.js) | Данные об эфире: принимает с телефона, что происходит со связью, и по переключателю пишет пришедшее видео. См. [«Данные об эфире»](#данные-об-эфире) |
 | [`asr-obs/`](asr-obs/README.md) | Опционально: субтитры «ведущий/гость» (`asr-worker` + `overlay`), GPU, поднимается по кнопке в панели |
 | [`enhance/`](enhance/README.md) | Опционально: улучшение картинки на NVIDIA RTX (`enhance-worker`), панель сама переключает OBS на улучшенный поток |
+| [`voice/`](voice/README.md) | Опционально: голос для сообщений зрителей на NVIDIA (`voice-worker`), ставится через панель. См. [docs/voice.md](../../docs/voice.md) |
 | [`installer/`](installer/setup.iss) | Inno Setup-скрипт, собирает всё вышеперечисленное в один `BondcastStream-Setup.exe` |
 | [`index.html`](index.html) | Лендинг со ссылкой на скачивание установщика |
 | `logs/` | Логи всего стека, пишет панель ([`panel/logger.js`](panel/logger.js)). В git не попадает |
