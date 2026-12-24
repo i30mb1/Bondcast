@@ -201,6 +201,7 @@ internal class ShaderStage(
         // как и слой оверлеев: сколько довернёт сама CameraX и сколько — мы. Иначе «вниз» для эффекта — вбок экрана
         val turn = ((info?.rotationDegrees ?: 0) + flip()) % 360
         val work = workSize(size, turn)
+        if (work.width != picture?.width || work.height != picture?.height) Log.i(TAG, "эффекту кадр $work из $size, поворот $turn")
         val picture = picture.fitting(work).also { picture = it }
         Matrix.multiplyMM(upright, 0, toOutput, 0, turnMatrix(turn), 0)
         cameraOnly.draw(picture.frame, work.width, work.height, upright, cameraTexture, overlayTexture)

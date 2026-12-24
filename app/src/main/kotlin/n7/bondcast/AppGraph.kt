@@ -6,6 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import n7.bondcast.alerts.donationDesk
 import n7.bondcast.alerts.donationsPanel
@@ -14,7 +15,9 @@ import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.donations.donationAlerts
+import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceShader
+import n7.bondcast.faces.FaceTarget
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
@@ -62,6 +65,19 @@ internal class AppGraph(application: Application) {
     val overlayCompositor = overlayCompositor()
     private val faceShader = FaceShader(application)
     private val frameShaders = FrameShaders().apply { current = faceShader }
+
+    /** Только для проверок с компьютера, см. [LaunchOverride]. */
+    suspend fun tryFace(look: String) {
+        var played = 0
+        repeat(15) {
+            if (played == 3) return
+            runCatching { faceShader.play(FaceLook.valueOf(look.uppercase()), FaceTarget.MAIN) { Log.i("TryFace", "$look пошёл") } }
+                .onSuccess { played++ }
+                .onFailure { Log.i("TryFace", "$look: ${it.message}") }
+            delay(1000)
+        }
+    }
+
     val stepsCounter = stepsCounter(application)
     val stepsOverlay = StepsOverlay()
     val twitchChat = twitchChat(application)

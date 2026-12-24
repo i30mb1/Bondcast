@@ -66,6 +66,7 @@ internal class MainActivity : ComponentActivity() {
                 if (autostart) graph.streamController.start()
             }
         }
+        override?.face?.let { look -> lifecycleScope.launch { graph.tryFace(look) } }
         setContent {
             AppTheme {
                 App(graph = graph, autostart = autostart && seed == null)
