@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,7 +40,7 @@ class TwitchRewardsTest {
     private suspend fun open(): FakeTwitch.Connection {
         secrets.logIn(scopes = GRANTED)
         rewards.start()
-        return twitch.connections.receive().also { twitch.awaitSubscribed(it, count = 1) }
+        return twitch.connections.receive().also { twitch.awaitSubscribed(it, count = 4) }
     }
 
     @Test
@@ -57,10 +58,14 @@ class TwitchRewardsTest {
                 redeemedAtMs = Instant.parse("2026-12-24T10:15:28.500Z").toEpochMilliseconds(),
                 sentAtMs = Instant.parse("2026-12-24T10:15:30.123Z").toEpochMilliseconds(),
                 receivedAtMs = got.receivedAtMs,
+                cost = 100,
             ),
             got,
         )
-        assertEquals(listOf(FakeTwitch.REDEMPTION), twitch.asked.value.map { it.second })
+        assertEquals(
+            listOf(FakeTwitch.REDEMPTION) + listOf("add", "update", "remove").map { "channel.channel_points_custom_reward.$it" },
+            twitch.asked.value.map { it.second },
+        )
     }
 
     @Test
@@ -74,18 +79,25 @@ class TwitchRewardsTest {
 
     @Test
     fun `список наград приходит и обновляется по просьбе`() = test {
-        twitch.rewards = HttpStatusCode.OK to
-            """{"data":[{"id":"r1","title":"Вжух","cost":100,"is_enabled":true},{"id":"r2","title":"Бум","cost":50,"is_enabled":false}]}"""
+        val image = parseObject("""{"url_1x":"https://a/1","url_2x":"https://a/2","url_4x":"https://a/4"}""")
+        twitch.points.add("r1", "Вжух")
+        twitch.points.add("r2", "Бум", isOurs = false, "is_enabled" to JsonPrimitive(false), "image" to image)
         open()
-        assertEquals(listOf(TwitchReward("r1", "Вжух", 100, true), TwitchReward("r2", "Бум", 50, false)), rewards.rewards.first { it != null })
-        twitch.rewards = HttpStatusCode.OK to """{"data":[]}"""
+        assertEquals(
+            listOf(
+                TwitchReward("r1", "Вжух", 100, true, managed = true, color = "#00E5CB"),
+                TwitchReward("r2", "Бум", 100, false, managed = false, color = "#00E5CB", image = "https://a/4"),
+            ),
+            rewards.rewards.first { it != null },
+        )
+        twitch.points.rewards.value = emptyList()
         rewards.refresh()
         rewards.rewards.first { it?.isEmpty() == true }
     }
 
     @Test
     fun `у канала нет баллов — список неизвестен а не пуст`() = test {
-        twitch.rewards = HttpStatusCode.Forbidden to """{"status":403,"message":"must be affiliate"}"""
+        twitch.points.outage = HttpStatusCode.Forbidden to """{"status":403,"message":"The broadcaster is not a partner or affiliate"}"""
         open()
         delay(500)
         assertNull(rewards.rewards.value)
@@ -93,11 +105,45 @@ class TwitchRewardsTest {
 
     @Test
     fun `сбой списка повторяется сам`() = test {
-        twitch.rewards = HttpStatusCode.ServiceUnavailable to "{}"
+        twitch.points.outage = HttpStatusCode.ServiceUnavailable to "{}"
         open()
         delay(300)
-        twitch.rewards = HttpStatusCode.OK to """{"data":[]}"""
+        twitch.points.outage = null
         rewards.rewards.first { it?.isEmpty() == true }
+    }
+
+    @Test
+    fun `события о наградах правят список без лишних вопросов`() = test {
+        twitch.points.add("r1", "Вжух")
+        twitch.points.add("r2", "Бум", isOurs = false)
+        val line = open()
+        rewards.rewards.first { it?.size == 2 }
+        val asked = twitch.points.requests.value.size
+
+        line.send(FakeTwitch.rewardChanged("update", "r1", "Вжух 2", 300))
+        val changed = rewards.rewards.first { all -> all?.first()?.title == "Вжух 2" }!!.first()
+        assertEquals(TwitchReward("r1", "Вжух 2", 300, true, managed = true, color = "#FA1ED2", cooldownSec = 30, maxPerStream = 7), changed)
+        line.send(FakeTwitch.rewardChanged("remove", "r2", "Бум"))
+        rewards.rewards.first { it?.size == 1 }
+        assertEquals(asked, twitch.points.requests.value.size)
+
+        // своя ли новая награда, знает только Helix
+        twitch.points.add("r3", "Гонг")
+        line.send(FakeTwitch.rewardChanged("add", "r3", "Гонг"))
+        assertTrue(rewards.rewards.first { all -> all?.any { it.id == "r3" } == true }!!.single { it.id == "r3" }.managed)
+    }
+
+    @Test
+    fun `отказ в подписках на награды не мешает заказам`() = test {
+        twitch.refusal = { type -> HttpStatusCode.Forbidden.takeIf { type != FakeTwitch.REDEMPTION } }
+        secrets.logIn(scopes = GRANTED)
+        rewards.start()
+        val line = twitch.connections.receive()
+        twitch.asked.first { it.size == 4 }
+        rewards.connections.first { it == 1 }
+        val order = async(start = CoroutineStart.UNDISPATCHED) { rewards.orders.first() }
+        line.send(FakeTwitch.redemption("o1"))
+        assertEquals("o1", order.await().id)
     }
 
     @Test
@@ -106,22 +152,23 @@ class TwitchRewardsTest {
         secrets.logIn(scopes = GRANTED)
         rewards.start()
         val first = twitch.connections.receive()
-        twitch.asked.first { it.size == 1 }
+        twitch.asked.first { it.size == 4 }
         delay(2_000)
-        assertEquals(1, twitch.asked.value.size)
+        assertEquals(4, twitch.asked.value.size)
         twitch.refusal = { null }
         first.drop()
-        twitch.awaitSubscribed(twitch.connections.receive(), count = 1)
+        twitch.awaitSubscribed(twitch.connections.receive(), count = 4)
     }
 
     @Test
     fun `после обрыва подписка создаётся заново`() = test {
         open().drop()
         val line = twitch.connections.receive()
-        twitch.awaitSubscribed(line, count = 1)
+        twitch.awaitSubscribed(line, count = 4)
         val order = async(start = CoroutineStart.UNDISPATCHED) { rewards.orders.first() }
         line.send(FakeTwitch.redemption("o3"))
         assertEquals("o3", order.await().id)
+        rewards.connections.first { it == 2 }
     }
 
     @Test
@@ -136,7 +183,7 @@ class TwitchRewardsTest {
         session.startDeviceLogin()
         rewards.access.first { it == RewardsAccess.READY }
         val line = twitch.connections.receive()
-        twitch.awaitSubscribed(line, count = 1)
+        twitch.awaitSubscribed(line, count = 4)
         // у того же аккаунта прежний токен не отзываем
         assertTrue(twitch.revoked.value.isEmpty())
     }
@@ -152,7 +199,7 @@ class TwitchRewardsTest {
 
         twitch.scopes = GRANTED.toList()
         session.startDeviceLogin()
-        twitch.awaitSubscribed(twitch.connections.receive(), count = 1)
+        twitch.awaitSubscribed(twitch.connections.receive(), count = 4)
         rewards.rewards.first { it != null }
     }
 
@@ -161,7 +208,7 @@ class TwitchRewardsTest {
         secrets.logIn(scopes = GRANTED)
         repeat(50) { launch(Dispatchers.Default) { eventSub.start() } }
         rewards.start()
-        twitch.awaitSubscribed(twitch.connections.receive(), count = 1)
+        twitch.awaitSubscribed(twitch.connections.receive(), count = 4)
         delay(500)
         assertEquals(1, twitch.opened.value)
     }

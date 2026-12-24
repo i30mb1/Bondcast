@@ -183,4 +183,14 @@
     <string name="memes_try">Try the memes</string>
     <string name="memes_try_hide">Hide the list</string>
     <string name="memes_try_spoken">Play “%1$s”</string>
+    <string name="memes_recent">Recent memes</string>
+    <string name="memes_order_waiting">Waiting</string>
+    <string name="memes_order_played">Played</string>
+    <string name="memes_order_failed">Did not play</string>
+    <string name="memes_order_refunding">Returning points…</string>
+    <string name="memes_order_refunded">Points returned</string>
+    <string name="memes_order_closed">Points spent</string>
+    <string name="memes_refund">Return points</string>
+    <string name="memes_refund_spoken">Return points for “%1$s”, viewer %2$s</string>
+    <string name="memes_twitch_queue">Queue on Twitch</string>
 </resources>

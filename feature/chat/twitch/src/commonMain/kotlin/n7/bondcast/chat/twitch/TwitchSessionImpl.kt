@@ -66,6 +66,8 @@ internal class TwitchSessionImpl(
 
     override suspend fun accessToken(): String? = freshAccessToken()
 
+    override suspend fun accessTokenInsteadOf(rejected: String): String? = freshAccessToken(rejected)
+
     override suspend fun resolveUserId(login: String?): String? {
         if (login.isNullOrBlank()) return userId
         val token = freshAccessToken() ?: return null
@@ -170,11 +172,12 @@ internal class TwitchSessionImpl(
      * В своей области, а не в области того, кто спросил: награды и подписки часто начинают заново и отменяют прежний запрос.
      * Обновление на полпути отменять нельзя — прежний refresh-токен Twitch уже погасил, а новый пропал бы, и с ним весь вход.
      */
-    private suspend fun freshAccessToken(): String? = scope.async { refreshIfOld() }.await()
+    private suspend fun freshAccessToken(rejected: String? = null): String? = scope.async { refreshIfOld(rejected) }.await()
 
-    private suspend fun refreshIfOld(): String? = refreshMutex.withLock {
+    /** @param rejected токен, который Twitch не принял. Пока ждали очереди, его могли уже сменить: второй раз не обновляем. */
+    private suspend fun refreshIfOld(rejected: String?): String? = refreshMutex.withLock {
         val current = tokens ?: return null
-        if (nowMs() < current.expiresAtMs - SKEW_MS) return current.accessToken
+        if (current.accessToken != rejected && nowMs() < current.expiresAtMs - SKEW_MS) return current.accessToken
         // null — сеть недоступна: токены оставляем и пробуем в следующий раз. Разлогиниваем только
         // когда Twitch сам отверг refresh-токен (Failed) — иначе любой обрыв в метро выкидывал из аккаунта
         val result = runCatching { api.refresh(current.refreshToken) }.getOrNull() ?: return null

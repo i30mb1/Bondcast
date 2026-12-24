@@ -67,6 +67,9 @@ public interface TwitchSession {
     /** Валидный access-токен (обновит при необходимости) или null, если не залогинен. */
     public suspend fun accessToken(): String?
 
+    /** Twitch отверг [rejected], хотя срок не вышел: новый токен взамен. null — обновить не удалось. */
+    public suspend fun accessTokenInsteadOf(rejected: String): String?
+
     /** id пользователя по логину; login == null — сам залогиненный. */
     public suspend fun resolveUserId(login: String?): String?
 

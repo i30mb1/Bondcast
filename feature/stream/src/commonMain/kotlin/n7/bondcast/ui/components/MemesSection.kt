@@ -24,7 +24,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,8 @@ import n7.bondcast.memes.LibraryFailure
 import n7.bondcast.memes.LibraryState
 import n7.bondcast.memes.MemeItem
 import n7.bondcast.memes.MemesState
+import n7.bondcast.rewards.OrderState
+import n7.bondcast.rewards.RewardsState
 import n7.bondcast.ui.MemePlaying
 import n7.bondcast.ui.MemesLogin
 import n7.bondcast.ui.street.ChipShape
@@ -63,6 +67,8 @@ internal fun MemesSection(
     onRefresh: (allowMetered: Boolean) -> Unit,
     onTry: (rewardId: String) -> Unit,
     onStop: () -> Unit,
+    rewards: RewardsState,
+    onRefund: (orderId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -80,6 +86,8 @@ internal fun MemesSection(
         )
         if (!enabled) {
             Note(stringResource(Res.string.memes_off_hint))
+            // мемы выключили, а баллы за прошлые вернуть можно
+            RecentMemes(rewards, onRefund)
             return@Column
         }
         Login(login, code, loginFailed, onLogin)
@@ -89,6 +97,7 @@ internal fun MemesSection(
         Volume(volume, onVolume)
         Library(state.library, onAir, onRefresh)
         if (state.dropped > 0) Note(stringResource(Res.string.memes_dropped, state.dropped))
+        RecentMemes(rewards, onRefund)
         if (state.items.isNotEmpty()) TryOut(state.items, onTry)
     }
 }
@@ -154,6 +163,50 @@ private fun Library(library: LibraryState, onAir: Boolean, onRefresh: (Boolean) 
         else -> StreetOutlineButton(stringResource(Res.string.memes_refresh), Modifier.fillMaxWidth()) { onRefresh(false) }
     }
 }
+
+@Composable
+private fun RecentMemes(rewards: RewardsState, onRefund: (String) -> Unit) {
+    if (rewards.recent.isEmpty()) return
+    val uriHandler = LocalUriHandler.current
+    Text(stringResource(Res.string.memes_recent), color = DiscordColors.textPrimary, style = streetBody, modifier = Modifier.semantics { heading() })
+    for (meme in rewards.recent) {
+        key(meme.orderId) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = listOf(meme.title, meme.userName).filter { it.isNotBlank() }.joinToString(" · "),
+                        color = DiscordColors.textPrimary,
+                        style = streetBody,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Note(stringResource(meme.state.text))
+                }
+                val queueUrl = rewards.queueUrl
+                if (meme.canRefund) {
+                    val spoken = stringResource(Res.string.memes_refund_spoken, meme.title, meme.userName)
+                    StreetOutlineButton(stringResource(Res.string.memes_refund), Modifier.semantics { contentDescription = spoken }) { onRefund(meme.orderId) }
+                } else if (!meme.isOurs && queueUrl != null) {
+                    StreetOutlineButton(stringResource(Res.string.memes_twitch_queue)) { runCatching { uriHandler.openUri(queueUrl) } }
+                }
+            }
+        }
+    }
+}
+
+private val OrderState.text: StringResource
+    get() = when (this) {
+        OrderState.WAITING -> Res.string.memes_order_waiting
+        OrderState.PLAYED -> Res.string.memes_order_played
+        OrderState.FAILED -> Res.string.memes_order_failed
+        OrderState.REFUNDING -> Res.string.memes_order_refunding
+        OrderState.REFUNDED -> Res.string.memes_order_refunded
+        OrderState.CLOSED -> Res.string.memes_order_closed
+    }
 
 /** Список свёрнут: мемов бывают десятки, а проверяют их редко. */
 @Composable

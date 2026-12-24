@@ -50,7 +50,7 @@ internal class AndroidSpeaker(
             if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) Log.w(TAG, "громкость мультимедиа в телефоне на нуле: мема не слышно")
             val asked = time.now()
             try {
-                val tape = Tape(sound, open())
+                val tape = Tape(sound, open().also(::aim))
                 // службу звука могли перезапустить, пока дорожка ждала: открываем новую
                 val ready = if (tape.fill()) tape else Tape(sound, reopen()).also { check(it.fill()) { "дорожка не принимает звук" } }
                 ready.track.setVolume(volume)
@@ -120,11 +120,20 @@ internal class AndroidSpeaker(
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setBufferSizeInBytes(BUFFER_BYTES)
         .build()
-        .also { track ->
-            val speaker = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            if (speaker != null) track.setPreferredDevice(speaker)
-            opened = track
+        .also {
+            opened = it
+            aim(it)
         }
+
+    /**
+     * Динамик называем, только когда звук мог бы уйти в наушники: от этого система открывает дорожку заново, и мем начинается
+     * позже. Наушники могли надеть и после открытия, поэтому зовём и перед каждым мемом.
+     */
+    private fun aim(track: AudioTrack) {
+        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val speaker = if (outputs.all { it.type in OWN_OUTPUTS }) null else outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        if (track.preferredDevice?.id != speaker?.id) track.setPreferredDevice(speaker)
+    }
 
     private fun reopen(): AudioTrack {
         drop()
@@ -166,6 +175,15 @@ internal class AndroidSpeaker(
 
     private companion object {
         const val TAG = "Memes"
+
+        /** Выходы самого телефона. Всё остальное — наушники, колонка или телевизор. */
+        val OWN_OUTPUTS = setOf(
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE,
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            AudioDeviceInfo.TYPE_TELEPHONY,
+            AudioDeviceInfo.TYPE_REMOTE_SUBMIX,
+        )
 
         /** Полсекунды звука: телефон в эфире занят, и доливать вовремя получается не всегда. */
         const val BUFFER_BYTES = WavSound.SAMPLE_RATE * WavSound.FRAME_BYTES / 2

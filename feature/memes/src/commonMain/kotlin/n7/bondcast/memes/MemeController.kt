@@ -1,5 +1,6 @@
 package n7.bondcast.memes
 
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Награда канала. */
@@ -76,11 +77,40 @@ public data class MemesState(
     val dropped: Int = 0,
 )
 
+/** Что стало с заказом. */
+public enum class MemeFate {
+    /** Мем начался: с этой секунды заказ сыгран, чем бы ни кончилось. */
+    STARTED,
+    PLAYED,
+
+    /** Не сыграл или не доиграл, потому что так решил стример: нажал «Стоп» или выключил мемы. */
+    STOPPED,
+
+    /** Файлов этой награды на телефоне нет. */
+    NO_MEME,
+
+    /** Эфира нет или он так и не вернулся. */
+    NO_AIR,
+    TOO_OLD,
+    QUEUE_FULL,
+
+    /** Мем сломан или завис, и зритель от него ничего не получил. */
+    FAILED,
+}
+
+public data class MemeOutcome(val orderId: String, val rewardId: String, val fate: MemeFate)
+
 /** Мемы за баллы канала. Методы не ждут и не бросают, звать можно из любого потока. */
 public interface MemeController {
     public val state: StateFlow<MemesState>
 
+    /** Судьба каждого заказа из [order]: либо сразу отказ, либо [MemeFate.STARTED] и чем кончилось. */
+    public val outcomes: SharedFlow<MemeOutcome>
+
     public fun order(order: RewardOrder)
+
+    /** Больше не играть этот заказ. false — поздно: он уже играет или сыграл. Судьбы у снятого заказа не будет. */
+    public suspend fun withdraw(orderId: String): Boolean
 
     /** Во время эфира библиотека не качается, а заказы играют; вне эфира — наоборот. */
     public fun air(state: AirState)

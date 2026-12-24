@@ -48,10 +48,13 @@ public fun memeController(
         scope = scope,
         settings = settings.settings,
         library = { rewards -> MemeLibrary(scope, files, api, Dispatchers.IO, { settings.settings.first().memeServer() }, rewards) },
-        queue = { volume -> MemeQueue(scope, player, volume) },
+        queue = { volume, tell -> MemeQueue(scope, player, volume, tell = tell) },
         player = player,
     )
 }
+
+/** Разговор со своим сервером для остальных: тот же HTTP, та же подпись и тот же выбор адреса, что у мемов. */
+public fun serverTalk(homeRoute: HomeRoute): ServerTalk = ServerTalkWithHomeAddress(ServerTalkImpl(HttpClient(OkHttp) { memesDefaults() }), homeRoute)
 
 private fun Context.isUnmetered(): Boolean {
     val connectivity = getSystemService(ConnectivityManager::class.java)

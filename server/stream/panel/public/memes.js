@@ -1,11 +1,14 @@
 // --- Мемы за баллы Twitch ----------------------------------------------------------------
 // Что к чему привязано и готово ли, решает сервер (panel/memes.js), здесь — показать и нажать. Имена файлов и наград
-// пришли от людей, поэтому строки собираем узлами с textContent, а не разметкой.
-const MEMES_POLL_MS = 4000;
+// пришли от людей, поэтому строки собираем узлами с textContent, а не разметкой. Сами награды — в rewards.js.
+const MEMES_POLL_MS = 2500;
 const MEMES_BUSY_MS = 1000; // файлы готовятся — человек смотрит и ждёт
 const MEMES_MAX_FILE = 100 * 1024 * 1024;
 const MEMES_MIN_PERCENT = 10;
 const MEMES_JUNK_RE = /^(\.|Thumbs\.db$|desktop\.ini$)/i;
+const MEMES_SOUNDS = '.mp3,.wav,.ogg,.oga,.opus,.m4a';
+const MEMES_PICTURES = '.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm';
+const MEMES_SILENT = 'Панель не ответила — попробуйте ещё раз';
 
 const memesEl = (id) => document.getElementById(id);
 const memesPlural = (n, one, few, many) => {
@@ -31,13 +34,15 @@ function memesNames(list) {
 }
 
 let memesView = null;
-let memesQueue = [];     // { file, name, target }
+let memesQueue = [];     // { file, name }
 let memesRejected = [];  // { name, error }
 let memesSending = null; // { name, done, total }
-let memesPolling = false;
+let memesPolling = null; // идущий запрос
 let memesPolledAt = 0;
+let memesChanges = 0;    // ответ, спрошенный до нажатия, уже устарел
 let memesPlaying = null; // { stop }
-let memesTarget = null;  // куда пойдёт файл из окна «Выбрать файл»
+let memesPicked = null;  // кому отдать файл из окна «Выбрать файл»
+const memesJobs = new Set(); // что сейчас выполняется: второе нажатие ничего не делает
 
 function memesNode(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -48,9 +53,10 @@ function memesNode(tag, props = {}, children = []) {
   node.append(...children.filter(Boolean));
   return node;
 }
-const memesButton = (text, onclick, className = '') => memesNode('button', { type: 'button', className, textContent: text, onclick });
+const memesButton = (text, onclick, className = '', attrs = {}) => memesNode('button', { type: 'button', className, textContent: text, onclick, ...attrs });
 
 // Строку, в которой ничего не изменилось, не трогаем: в ней может играть звук или ехать ползунок.
+// Изменилась — фокус переходит на ту же кнопку (data-act) новой строки.
 const memesRows = new WeakMap();
 function memesSync(box, items, build) {
   const old = memesRows.get(box) || new Map();
@@ -60,6 +66,9 @@ function memesSync(box, items, build) {
     const known = old.get(key);
     next.set(key, known && known.json === json ? known : { json, node: build(data) });
   }
+  const held = box.contains(document.activeElement) ? document.activeElement : null;
+  const caret = held && held.type === 'text' ? [held.selectionStart, held.selectionEnd] : null;
+  const heldKey = held && [...old.keys()].find((key) => old.get(key).node.contains(held));
   const keep = new Set([...next.values()].map((r) => r.node));
   for (const node of [...box.children]) {
     if (keep.has(node)) continue;
@@ -68,30 +77,76 @@ function memesSync(box, items, build) {
   }
   [...next.values()].forEach(({ node }, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
   memesRows.set(box, next);
+  if (!held || document.activeElement === held) return;
+  const row = next.get(heldKey);
+  const again = held.isConnected ? held : row && ([...row.node.querySelectorAll('[data-act]')].find((n) => n.dataset.act === held.dataset.act) || row.node.querySelector('button'));
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (caret && again.type === 'text') again.setSelectionRange(...caret);
+}
+
+function memesSay(text, bad = false) {
+  memesEl('memesSay').classList.toggle('is-bad', bad);
+  memesEl('memesSay').hidden = !text;
+  memesEl('memesSayText').textContent = text;
+}
+
+async function memesAsk(url, options) {
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || MEMES_SILENT);
+    return data;
+  } catch (e) {
+    throw e instanceof TypeError ? new Error(MEMES_SILENT) : e;
+  }
+}
+const memesSendJson = (url, body) => memesAsk(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+// Пока дело key не кончилось и страница не узнала, что вышло, его кнопки не нажимаются.
+async function memesRun(key, work, failed = (text) => memesSay(text, true)) {
+  if (memesJobs.has(key)) return;
+  memesJobs.add(key);
+  memesChanges += 1;
+  rewardsLock();
+  try {
+    await work();
+  } catch (e) {
+    failed(e.message);
+  }
+  memesChanges += 1;
+  await memesPoll(true);
+  memesJobs.delete(key);
+  memesDraw();
 }
 
 // --- Загрузка: по одному файлу ---
 
-function memesUpload(list, target = {}) {
+function memesUpload(list) {
   memesRejected = [];
-  const added = memesNames(list).map((item) => ({ ...item, target }));
+  const added = memesNames(list);
   memesQueue.push(...added);
   if (memesSending) memesSending.total += added.length;
   else memesSend();
 }
 
+// target — { reward } или { replace }; пусто — награду найдёт имя.
+async function memesPut(file, name, target) {
+  if (file.size > MEMES_MAX_FILE) throw new Error('Файл больше 100 МБ');
+  const { id } = await memesAsk(`/api/memes/files?${new URLSearchParams({ name, ...target })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
+  return id;
+}
+
 async function memesSend() {
   memesSending = { name: '', done: 0, total: memesQueue.length };
   while (memesQueue.length) {
-    const { file, name, target } = memesQueue.shift();
+    const { file, name } = memesQueue.shift();
     memesSending.name = name;
     memesRenderUploads();
     try {
-      if (file.size > MEMES_MAX_FILE) throw new Error('Файл больше 100 МБ');
-      const res = await fetch(`/api/memes/files?${new URLSearchParams({ name, ...target })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Панель не приняла файл');
+      await memesPut(file, name);
     } catch (e) {
-      memesRejected.push({ name, error: e instanceof TypeError ? 'Панель не ответила — попробуйте ещё раз' : e.message });
+      memesRejected.push({ name, error: e.message });
     }
     memesSending.done += 1;
     memesPoll(true);
@@ -138,41 +193,43 @@ async function memesDropped(transfer) {
   }
 }
 
-function memesPickOne(target) {
-  memesTarget = target;
+// Окно выбора одного файла; что с ним делать, решает take.
+function memesPickOne(accept, take) {
+  memesPicked = take;
+  memesEl('memesOne').accept = accept;
   memesEl('memesOne').click();
 }
+// Файл к награде или вместо другого. Кнопка стоит в строке списка, поэтому ход и ошибка — в плашке, а не наверху раздела.
+const memesPickFor = (target, accept = `${MEMES_SOUNDS},${MEMES_PICTURES}`) => memesPickOne(accept, (file) => memesRun(target.reward || target.replace, async () => {
+  memesSay(`Загружаю «${file.name}»…`);
+  await memesPut(file, file.name, target);
+  memesSay('');
+}, (error) => memesSay(`«${file.name}» не загрузился: ${error}`, true)));
 
 // --- Действия ---
 
-async function memesPost(what, body) {
-  try {
-    const res = await fetch(`/api/memes/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Панель не ответила');
-    memesRender(data);
-  } catch (e) {
-    memesRejected = [{ name: 'Не получилось', error: e instanceof TypeError ? 'Панель не ответила — попробуйте ещё раз' : e.message }];
-    memesRenderUploads();
-    memesPoll(true);
-  }
+const memesPost = (what, body) => memesRun(body.files[0], () => memesSendJson(`/api/memes/${what}`, body));
+
+function memesSources(files) {
+  const url = (f) => f && `/api/memes/files/${encodeURIComponent(f.id)}/source`;
+  const picture = files.find((f) => f.look !== 'audio');
+  return { sound: url(files.find((f) => f.look === 'audio')), picture: url(picture), isVideo: Boolean(picture) && picture.look === 'video' };
 }
 
-function memesPlay(row, meme, button, volume) {
+// row — где показать, sources — { sound, picture, isVideo }.
+function memesPlay(row, sources, ms, button, volume) {
   const was = memesPlaying;
   if (was) was.stop();
   if (was && was.row === row) return;
   const title = button.textContent;
   const box = memesNode('div', { className: 'meme-view' });
-  const url = (f) => `/api/memes/files/${encodeURIComponent(f.id)}/source`;
-  const sound = meme.files.find((f) => f.look === 'audio');
-  const picture = meme.files.find((f) => f.look !== 'audio');
+  const { sound, picture, isVideo } = sources;
   const failed = () => { if (!box.querySelector('.meme-note')) box.append(memesNode('span', { className: 'meme-note', textContent: 'Браузер не умеет показать этот файл' })); };
   const media = [
-    picture && (picture.look === 'video'
-      ? memesNode('video', { src: url(picture), muted: Boolean(sound), loop: Boolean(sound), playsInline: true, controls: !sound, onerror: failed })
-      : memesNode('img', { src: url(picture), alt: '', onerror: failed })),
-    sound && memesNode('audio', { src: url(sound), controls: true, onerror: failed }),
+    picture && (isVideo
+      ? memesNode('video', { src: picture, muted: Boolean(sound), loop: Boolean(sound), playsInline: true, controls: !sound, onerror: failed })
+      : memesNode('img', { src: picture, alt: '', onerror: failed })),
+    sound && memesNode('audio', { src: sound, controls: true, onerror: failed }),
   ].filter(Boolean);
   const stop = () => {
     clearTimeout(timer);
@@ -182,7 +239,7 @@ function memesPlay(row, meme, button, volume) {
     memesPlaying = null;
   };
   // Дольше, чем на телефоне, мем не играет и здесь.
-  const timer = meme.ms ? setTimeout(stop, meme.ms + 500) : 0;
+  const timer = ms ? setTimeout(stop, ms + 500) : 0;
   memesPlaying = { stop, row, setVolume: (v) => media.forEach((m) => { if ('volume' in m) m.volume = v; }) };
   box.append(...media);
   row.append(box);
@@ -193,34 +250,55 @@ function memesPlay(row, meme, button, volume) {
 
 // --- Строки ---
 
-function memesFileLine(f, loose) {
-  const notes = [];
-  if (f.status === 'queued') notes.push(['', 'Готовлю…']);
-  if (f.error) notes.push(['is-bad', f.error]);
-  if (f.cut) notes.push(['is-warn', 'Обрезан до 15 секунд']);
-  if (f.check) notes.push(['is-warn', 'Имя похоже, но не такое же — проверьте']);
+function memesFileNotes(f) {
+  return [
+    f.status === 'queued' && ['', 'Готовлю…'],
+    f.error && ['is-bad', f.error],
+    f.cut && ['is-warn', 'Обрезан до 15 секунд'],
+    f.check && ['is-warn', 'Имя похоже, но не такое же — проверьте'],
+  ].filter(Boolean).map(([tone, textContent]) => memesNode('span', { className: `meme-note ${tone}`, textContent }));
+}
+
+// reward — на какой награде файл, null — ни на какой.
+function memesFileLine(f, reward) {
+  const button = (text, act, onclick, className) => memesButton(text, onclick, className, { 'data-act': `${act} ${f.id}`, 'data-job': f.id, 'aria-label': `${text}: ${f.name}` });
   return memesNode('div', { className: 'meme-line meme-file' }, [
-    memesNode('div', { className: 'meme-name' }, [memesNode('span', { textContent: f.name }), ...notes.map(([tone, textContent]) => memesNode('span', { className: `meme-note ${tone}`, textContent }))]),
+    memesNode('div', { className: 'meme-name' }, [memesNode('span', { textContent: f.name }), ...memesFileNotes(f)]),
     memesNode('div', { className: 'meme-actions' }, [
-      f.check && memesButton('Всё верно', () => memesPost('assign', { files: [f.id], reward: f.reward })),
-      memesButton('Заменить', () => memesPickOne({ replace: f.id }), 'btn-ghost'),
-      loose ? memesButton('Удалить', () => memesPost('remove', { files: [f.id] }), 'btn-ghost')
-        : memesButton('Убрать', () => memesPost('assign', { files: [f.id], reward: null }), 'btn-ghost'),
+      f.check && button('Всё верно', 'right', () => memesPost('assign', { files: [f.id], reward })),
+      button('Заменить', 'replace', () => memesPickFor({ replace: f.id }), 'btn-ghost'),
+      reward ? button('Убрать', 'off', () => memesPost('assign', { files: [f.id], reward: null }), 'btn-ghost')
+        : button('Удалить', 'remove', () => memesPost('remove', { files: [f.id] }), 'btn-ghost'),
     ]),
   ]);
 }
 
-function memesRow({ title, meta, meme, choices, loose }) {
+// Ползунок «Громкость» мема, который уже в библиотеке: слышно сразу, запоминается, когда отпустили.
+function memesVolume(row, title, meme) {
+  const input = memesNode('input', { type: 'range', min: String(MEMES_MIN_PERCENT), max: '100', step: '5', 'aria-label': `Громкость: ${title}`, 'data-act': 'volume' });
+  input.value = String(memesPercent(meme.gainDb));
+  input.oninput = () => { if (memesPlaying && memesPlaying.row === row) memesPlaying.setVolume(input.value / 100); };
+  input.onchange = async () => {
+    memesChanges += 1;
+    try {
+      await memesSendJson('/api/memes/gain', { files: meme.files.map((f) => f.id), gainDb: memesGain(Number(input.value)) });
+    } catch (e) {
+      memesSay(e.message, true);
+    }
+    memesChanges += 1;
+    memesPoll(true);
+  };
+  return input;
+}
+
+function memesLooseRow({ title, meta, meme, choices }) {
   const row = memesNode('div', { className: 'meme-row' });
   const ids = meme.files.map((f) => f.id);
-  const play = memesButton(meme.files.every((f) => f.look === 'audio') ? 'Послушать' : 'Посмотреть', () => memesPlay(row, meme, play, volume.value / 100));
-  const volume = memesNode('input', { type: 'range', min: String(MEMES_MIN_PERCENT), max: '100', step: '5', 'aria-label': `Громкость: ${title}` });
-  volume.value = String(memesPercent(meme.gainDb));
-  volume.oninput = () => { if (memesPlaying && memesPlaying.row === row) memesPlaying.setVolume(volume.value / 100); };
-  volume.onchange = () => memesPost('gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
+  const volume = memesVolume(row, title, meme);
+  const play = memesButton(meme.files.every((f) => f.look === 'audio') ? 'Послушать' : 'Посмотреть', () => memesPlay(row, memesSources(meme.files), meme.ms, play, volume.value / 100), '', { 'data-act': 'play' });
   let choose = null;
-  if (choices && choices.length) {
-    choose = memesNode('select', { 'aria-label': `Награда для «${title}»` }, [
+  if (choices.length) {
+    choose = memesNode('select', { 'aria-label': `Награда для «${title}»`, 'data-act': 'choose' }, [
       memesNode('option', { value: '', textContent: 'Выбрать награду…' }), ...choices.map((r) => memesNode('option', { value: r.id, textContent: r.taken ? `${r.title} (заменить)` : r.title })),
     ]);
     choose.onchange = () => { if (choose.value) memesPost('assign', { files: ids, reward: choose.value }); };
@@ -231,59 +309,49 @@ function memesRow({ title, meta, meme, choices, loose }) {
       choose,
       meme.hasSound && memesNode('label', { className: 'meme-volume' }, ['Громкость', volume]),
       play,
-    ].filter(Boolean)),
-    ...meme.files.map((f) => memesFileLine(f, loose)),
+    ]),
+    ...meme.files.map((f) => memesFileLine(f, null)),
   );
   return row;
 }
 
-const memesRewardMeta = (r) => [`${r.cost} ${memesPlural(r.cost, 'балл', 'балла', 'баллов')}`, r.meme && r.meme.ms ? memesSeconds(r.meme.ms) : '', r.enabled ? '' : 'выключена в Twitch'].filter(Boolean).join(' · ');
+function memesDrawLoose() {
+  const { rewards, loose } = memesView;
+  const choices = rewards.map((r) => ({ id: r.id, title: r.title, taken: Boolean(r.meme) })).sort((a, b) => a.taken - b.taken);
+  memesSync(memesEl('memesLooseList'), loose.map((g) => ({
+    key: g.files[0].id, data: { title: g.title, meta: [g.why, g.ms ? memesSeconds(g.ms) : ''].filter(Boolean).join(' · '), meme: g, choices },
+  })), memesLooseRow);
+  memesEl('memesLoose').hidden = !loose.length;
+}
 
-function memesRender(view) {
-  memesView = view;
-  const { status } = view;
-  const line = memesEl('memesStatus');
-  line.replaceChildren(memesNode('span', { className: status.tone === 'busy' ? 'spinner' : `dot ${status.tone}` }), memesNode('span', { textContent: status.text }));
-
-  const bound = view.rewards.filter((r) => r.meme);
-  memesSync(memesEl('memesBoundList'), bound.map((r) => ({
-    key: r.id,
-    data: { title: r.title, meta: memesRewardMeta(r), meme: { ...r.meme, files: r.meme.files.map((f) => ({ ...f, reward: r.id })) } },
-  })), memesRow);
-  memesEl('memesBound').hidden = !bound.length;
-
-  const choices = view.rewards.map((r) => ({ id: r.id, title: r.title, taken: Boolean(r.meme) })).sort((a, b) => a.taken - b.taken);
-  memesSync(memesEl('memesLooseList'), view.loose.map((g) => ({
-    key: g.files[0].id, data: { title: g.title, meta: [g.why, g.ms ? memesSeconds(g.ms) : ''].filter(Boolean).join(' · '), meme: g, choices, loose: true },
-  })), memesRow);
-  memesEl('memesLoose').hidden = !view.loose.length;
-
-  const rest = view.rewards.filter((r) => !r.meme);
-  memesEl('memesRestTitle').textContent = `Награды без мема: ${rest.length}`;
-  memesSync(memesEl('memesRestList'), rest.map((r) => ({ key: r.id, data: r })), (r) => memesNode('div', { className: 'meme-row' }, [
-    memesNode('div', { className: 'meme-line' }, [
-      memesNode('div', { className: 'meme-name' }, [memesNode('b', { textContent: r.title }), memesNode('span', { className: 'row-meta', textContent: memesRewardMeta(r) })]),
-      memesButton('Выбрать файл', () => memesPickOne({ reward: r.id })),
-    ]),
-  ]));
-  memesEl('memesRest').hidden = !rest.length;
+function memesDraw() {
+  if (memesView) memesDrawLoose();
+  rewardsDraw();
+  rewardsLock();
 }
 
 // --- Опрос ---
 
 const memesOpen = () => uiState.section === 'memes' && !document.hidden;
 
+// force — нужен ответ, спрошенный после этой минуты: идущий запрос мог уйти раньше.
 async function memesPoll(force = false) {
   const wait = memesView && memesView.busy ? MEMES_BUSY_MS : MEMES_POLL_MS;
-  if (!memesOpen() || memesPolling || (!force && Date.now() - memesPolledAt < wait)) return;
-  memesPolling = true;
+  if (!memesOpen() || (!force && (memesPolling || Date.now() - memesPolledAt < wait))) return undefined;
+  if (memesPolling) await memesPolling;
+  if (!memesPolling) memesPolling = memesFetch();
+  return memesPolling;
+}
+
+async function memesFetch() {
   memesPolledAt = Date.now();
-  try {
-    const res = await fetch('/api/memes');
-    if (res.ok) memesRender(await res.json());
-  } catch (e) { /* панель не ответила — об этом страница говорит сама */ } finally {
-    memesPolling = false;
-  }
+  const asked = memesChanges;
+  const [memes, rewards] = await Promise.all(['/api/memes', '/api/rewards'].map((url) => memesAsk(url).catch(() => null)));
+  memesPolling = null;
+  if (asked !== memesChanges) return;
+  if (memes) memesView = memes;
+  rewardsTake(rewards);
+  memesDraw();
 }
 
 {
@@ -298,15 +366,21 @@ async function memesPoll(force = false) {
   document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('is-over'); });
   document.addEventListener('drop', (e) => { over(false)(e); if (e.defaultPrevented) memesDropped(e.dataTransfer); });
 
-  const picked = (input, target) => {
-    memesUpload([...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(-2, -1)[0] || '' })), target);
+  const picked = (input) => {
+    memesUpload([...input.files].map((file) => ({ file, folder: (file.webkitRelativePath || '').split('/').slice(-2, -1)[0] || '' })));
     input.value = ''; // тот же файл можно выбрать ещё раз
   };
   memesEl('memesPickFiles').onclick = () => memesEl('memesFiles').click();
   memesEl('memesPickFolder').onclick = () => memesEl('memesFolder').click();
   memesEl('memesFiles').onchange = (e) => picked(e.target);
   memesEl('memesFolder').onchange = (e) => picked(e.target);
-  memesEl('memesOne').onchange = (e) => { if (memesTarget) picked(e.target, memesTarget); };
+  memesEl('memesOne').onchange = (e) => {
+    const [file] = e.target.files;
+    e.target.value = '';
+    if (file) memesPicked(file);
+  };
+  memesEl('memesSayOk').onclick = () => memesSay('');
+  rewardsStart();
 
   document.addEventListener('sectionchange', () => { if (memesOpen()) memesPoll(true); else if (memesPlaying) memesPlaying.stop(); });
   document.addEventListener('visibilitychange', () => memesPoll(true));

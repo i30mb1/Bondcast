@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
@@ -12,17 +11,17 @@ import kotlinx.coroutines.launch
 import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.TwitchReward
-import n7.bondcast.chat.twitch.TwitchRewardOrder
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
 import n7.bondcast.logging.sessionLog
 import n7.bondcast.memes.RewardInfo
-import n7.bondcast.memes.RewardOrder
 import n7.bondcast.memes.memeController
+import n7.bondcast.memes.memeServer
 import n7.bondcast.obs.ObsController
 import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.rewards.rewardDesk
 import n7.bondcast.service.StreamService
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.steps.StepsOverlay
@@ -81,6 +80,7 @@ internal class AppGraph(application: Application) {
     )
     val linkWatch = LinkWatch(streamController)
     val memes = memeController(application, settingsRepository, homeRoute, overlayCompositor)
+    val rewardDesk = rewardDesk(application, settingsRepository, homeRoute, twitchChat.rewards, memes)
 
     init {
         connectMemes()
@@ -92,24 +92,21 @@ internal class AppGraph(application: Application) {
         memes.refresh(allowMetered)
     }
 
-    /** Мемы не знают ни о Twitch, ни об эфире: заказы, награды и состояние эфира приносим им отсюда. */
+    /** Мемы не знают ни о Twitch, ни об эфире. Заказы и состояние эфира приносит им [rewardDesk], список наград — мы. */
     private fun connectMemes() {
         val rewards = twitchChat.rewards
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        // UNDISPATCHED: слушаем заказы раньше, чем на них подпишемся
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { rewards.orders.collect { memes.order(it.forMemes()) } }
+        rewardDesk.start()
         scope.launch { rewards.rewards.collect { all -> memes.rewards(all?.map { it.forMemes() }) } }
-        scope.launch { streamController.memesAir.collect(memes::air) }
+        scope.launch { streamController.memesAir.collect(rewardDesk::air) }
         scope.launch {
-            // выключенным мемам соединение с Twitch ни к чему
-            settingsRepository.settings.first { it.memesEnabled }
+            // без мемов соединение с Twitch нужно только панели: награды она меняет через телефон
+            settingsRepository.settings.first { it.memesEnabled || it.memeServer() != null }
             rewards.start()
         }
     }
 }
 
 private fun TwitchReward.forMemes() = RewardInfo(id, title, cost, enabled)
-
-private fun TwitchRewardOrder.forMemes() = RewardOrder(id, rewardId, rewardTitle, userName, redeemedAtMs, sentAtMs, receivedAtMs)
 
 internal fun Context.appGraph(): AppGraph = (applicationContext as BondcastApp).graph

@@ -23,13 +23,14 @@ class MemeQueueTest {
         val log = ArrayList<String>()
         var open = 0
         var behave: suspend (Meme) -> Unit = { delay(it.durationMs) }
+        var heard = MemeTimings()
 
         override fun keepReady(on: Boolean) = Unit
 
         override fun prepare(meme: Meme): PreparedMeme {
             open++
             return object : PreparedMeme {
-                override val timings = MemeTimings()
+                override val timings get() = heard
                 override suspend fun play(volume: Float) {
                     log += "${meme.reward}@${test.currentTime}"
                     try {
@@ -47,7 +48,7 @@ class MemeQueueTest {
         }
     }
 
-    private class Rig(val test: TestScope, val scope: CoroutineScope, val player: FakePlayer, val queue: MemeQueue) {
+    private class Rig(val test: TestScope, val scope: CoroutineScope, val player: FakePlayer, val queue: MemeQueue, val fates: List<String>) {
         val log get() = player.log
         val state get() = queue.state.value
         private var number = 0
@@ -64,9 +65,10 @@ class MemeQueueTest {
     private fun queueTest(air: AirState = AirState.LIVE, block: suspend Rig.() -> Unit) = runTest {
         val scope = ownScope()
         val player = FakePlayer(this)
-        val queue = MemeQueue(scope, player, { 1f }, testScheduler.timeSource)
+        val fates = ArrayList<String>()
+        val queue = MemeQueue(scope, player, { 1f }, testScheduler.timeSource) { order, fate -> fates += "${order.id} $fate" }
         queue.air(air)
-        Rig(this, scope, player, queue).block()
+        Rig(this, scope, player, queue, fates).block()
         scope.cancel()
     }
 
@@ -239,6 +241,72 @@ class MemeQueueTest {
         after(10_000)
         assertEquals(listOf("a@0", "p@1300", "b@2600"), log)
         assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `у каждого заказа своя судьба а у пробы её нет`() = queueTest {
+        player.behave = { if (it.reward == "битый") error("битый") else delay(it.durationMs) }
+        order("нет", meme = null, id = "нет")
+        order("старый", ageMs = 120_001, id = "старый")
+        order("a", id = "a")
+        order("a", id = "a")
+        order("битый", id = "битый")
+        queue.probe(meme("p"))
+        after(10_000)
+        assertEquals(listOf("нет NO_MEME", "старый TOO_OLD", "a STARTED", "a PLAYED", "битый STARTED", "битый FAILED"), fates)
+    }
+
+    @Test
+    fun `сломался на полпути — зритель уже получил своё`() = queueTest {
+        player.behave = { error("битый") }
+        player.heard = MemeTimings(soundMs = 40)
+        order("a", id = "a")
+        after(1_000)
+        assertEquals(listOf("a STARTED", "a PLAYED"), fates)
+    }
+
+    @Test
+    fun `стоп и конец эфира говорят об оставшихся разное`() = queueTest {
+        order("a", id = "a")
+        order("b", id = "b")
+        after(100)
+        queue.stop()
+        after(100)
+        assertEquals(listOf("a STARTED", "b STOPPED", "a STOPPED"), fates)
+        order("c", id = "c")
+        order("d", id = "d")
+        after(100)
+        queue.air(AirState.OFF)
+        order("e", id = "e")
+        after(100)
+        assertEquals(listOf("c STARTED", "d NO_AIR", "e NO_AIR", "c STOPPED"), fates.drop(3))
+    }
+
+    @Test
+    fun `не дождался эфира и не влез в очередь`() = queueTest(AirState.WAITING) {
+        order("a", id = "a")
+        repeat(8) { order("b", 15_000, id = "b$it") }
+        assertEquals(listOf("b7 QUEUE_FULL"), fates)
+        after(60_000)
+        assertEquals(listOf("a NO_AIR") + List(7) { "b$it NO_AIR" }, fates.drop(1))
+    }
+
+    @Test
+    fun `снятый заказ не играет и вернувшись а начавшийся не снять`() = queueTest {
+        order("a", id = "a")
+        order("b", id = "b")
+        order("c", id = "c")
+        assertEquals(true, queue.withdraw("b"))
+        assertEquals(1, state.waiting)
+        order("b", id = "b")
+        assertEquals(true, queue.withdraw("ещё не пришёл"))
+        order("d", id = "ещё не пришёл")
+        assertEquals(false, queue.withdraw("a"))
+        after(10_000)
+        assertEquals(listOf("a@0", "c@1300"), log)
+        assertEquals(false, queue.withdraw("c"))
+        assertEquals(0, player.open)
+        assertEquals(listOf("a STARTED", "a PLAYED", "c STARTED", "c PLAYED"), fates)
     }
 
     @Test

@@ -164,6 +164,10 @@ private fun App(graph: AppGraph, autostart: Boolean) {
         graph.refreshMemes()
         onStopOrDispose { }
     }
+    LifecycleStartEffect(graph) {
+        graph.rewardDesk.onScreen(true)
+        onStopOrDispose { graph.rewardDesk.onScreen(false) }
+    }
     val memes = rememberMemesPart(graph, twitchAuth)
     val telemetry = remember(localNetwork) { TelemetryControlWithLocalNetwork(graph.telemetry, localNetwork) }
     val currentSettings = settings
@@ -240,6 +244,7 @@ private fun rememberMemesPart(graph: AppGraph, auth: TwitchAuthState): MemesPart
     return remember(graph, access, code, failed) {
         MemesPart(
             controller = graph.memes,
+            rewards = graph.rewardDesk,
             login = when (access) {
                 RewardsAccess.LOGGED_OUT -> MemesLogin.LOGGED_OUT
                 RewardsAccess.NEEDS_LOGIN -> MemesLogin.NEEDS_LOGIN

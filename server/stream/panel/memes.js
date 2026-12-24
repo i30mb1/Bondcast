@@ -4,6 +4,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { createJsonFiles } = require('./json-file');
 const { RECIPE, SOUNDS } = require('./memes-convert');
 const { findReward, baseName, fullKey } = require('./memes-match');
 
@@ -11,6 +12,7 @@ const MAX_TOTAL = 2 * 1024 * 1024 * 1024;
 const MAX_FILES = 1000;
 const MIN_GAIN_DB = -20; // громче подготовленного нельзя: там уже потолок
 const GIF_MIN_MS = 3000;
+const YOUNG_MS = 30 * 1000;
 const SHA_RE = /^[0-9a-f]{64}$/;
 
 const TYPES = {
@@ -23,6 +25,7 @@ const problem = (message, status = 400) => Object.assign(new Error(message), { s
 function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.now }) {
   const at = (...parts) => path.join(dir, ...parts);
   const log = (level, text) => logger.log('panel', level, `мемы: ${text}`);
+  const { read, write } = createJsonFiles({ dir, log });
 
   let files = [];
   let blobs = {};
@@ -30,30 +33,10 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   let phone = null; // последний запрос телефона: { have, version, total, got }, got — sha256 файлов, отданных целиком
   let working = null;
   let opened = false;
+  let held = new Set(); // награды в переносе (rewards-transfer.js): в списке их сейчас нет, но их файлы заняты
+  const young = new Map(); // награды, созданные только что: телефон мог ещё не увидеть их в своём списке
 
-  function write(name, value) {
-    fs.writeFileSync(at(`${name}.tmp`), JSON.stringify(value, null, 1));
-    fs.renameSync(at(`${name}.tmp`), at(name));
-  }
   const save = () => write('memes.json', { files, blobs });
-
-  // undefined — файла нет, null — испорчен.
-  function read(name) {
-    let text;
-    try {
-      text = fs.readFileSync(at(name), 'utf8');
-    } catch (e) {
-      if (e.code === 'ENOENT') return undefined;
-      throw e;
-    }
-    try {
-      return JSON.parse(text);
-    } catch (e) {
-      fs.renameSync(at(name), at(`${name}.broken`));
-      log('error', `${name} испорчен, начинаю заново: ${e.message}`);
-      return null;
-    }
-  }
 
   function open() {
     if (opened) return;
@@ -167,7 +150,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   // Привязанное не перепривязываем: награду могли переименовать. Точное имя вытесняет только похожее.
   function bind() {
     if (!rewards) return;
-    const free = () => files.filter((f) => !rewardOf(f) && !(f.manual && f.reward === null));
+    const free = () => files.filter((f) => !rewardOf(f) && !held.has(f.reward) && !(f.manual && f.reward === null));
     for (const file of free()) {
       const found = findReward(file.name, rewards);
       if (!found.exact) continue;
@@ -305,16 +288,59 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     }
   }
 
+  function setRewards(list) {
+    for (const [id, { until }] of young) if (until < now()) young.delete(id);
+    rewards = [...list, ...[...young.values()].map((y) => y.reward).filter((y) => !list.some((r) => r.id === y.id))];
+    const bound = JSON.stringify(files);
+    bind();
+    if (JSON.stringify(files) !== bound) save();
+  }
+
+  // --- Награды Bondcast (rewards.js) ---
+
+  const short = ({ id, title, cost, enabled }) => ({ id, title, cost, enabled });
+
+  function tellRewards(list) {
+    const before = JSON.stringify(rewards);
+    setRewards(list.map(short));
+    if (JSON.stringify(rewards) !== before) write('rewards.json', { rewards, phone });
+  }
+
+  // Следом страница загружает к новой награде файлы, а телефон может ещё прислать список без неё.
+  function addReward(reward) {
+    young.set(reward.id, { reward: short(reward), until: now() + YOUNG_MS });
+    tellRewards((rewards || []).filter((r) => r.id !== reward.id));
+  }
+
+  function forgetReward(id) {
+    young.delete(id);
+    if (rewards) tellRewards(rewards.filter((r) => r.id !== id));
+  }
+
+  // Файлы и выбор человека едут на новую награду. Успел занять её место другой файл — он уступает.
+  function moveReward(from, to) {
+    for (const file of files.filter((f) => from.includes(f.reward))) {
+      const other = holder(to, slotOf(file), file);
+      if (other) put(other, null, { manual: false });
+      file.reward = to;
+    }
+    bind();
+    save();
+  }
+
+  // Что не сыграло у этих наград, телефон возвращает баллами. Списка наград не спрашиваем: он мог прийти от другого канала.
+  const bound = () => [...new Set(files.map((f) => f.reward).filter(Boolean))];
+
+  // Что телефону пора забрать; null — файлы ещё готовятся: звать его к каждому из полусотни незачем.
+  const version = () => (Object.values(blobs).some((b) => b.status === 'queued') ? null : list().version);
+
   // told — список наград или null, если телефон его не знает.
   function forPhone({ rewards: told, have }) {
     const before = JSON.stringify({ rewards, phone });
     const isWhole = phone && phone.version === list().version && onPhone(list().memes) === phone.total;
     if (told) {
       if (!rewards) log('info', `телефон прислал награды: ${told.length}`);
-      rewards = told;
-      const bound = JSON.stringify(files);
-      bind();
-      if (JSON.stringify(files) !== bound) save();
+      setRewards(told);
     }
     const answer = list();
     // Отдали уже всё, а телефон начинает заново — это другой телефон или приложение переставили.
@@ -343,7 +369,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
     if (left) return { tone: 'busy', text: `Готовлю файлы, осталось ${left}` };
     if (!rewards.length) return { tone: 'wait', text: 'В Twitch пока нет наград — создайте их в настройках канала' };
     if (!memes.length) return { tone: '', text: 'Назовите файлы как награды — они найдут друг друга сами' };
-    if (!phone || phone.version !== version) return { tone: 'wait', text: 'Телефон ещё не забрал новое — откройте на нём Bondcast' };
+    if (!phone || phone.version !== version) return { tone: 'wait', text: 'Телефон ещё не забрал новое' };
     const have = onPhone(memes);
     return { tone: have === memes.length ? 'ok' : 'wait', text: `Телефон забрал ${have} из ${memes.length}` };
   }
@@ -360,6 +386,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
 
   function looseWhy(f) {
     if (!rewards) return '';
+    if (held.has(f.reward)) return 'Переезжает вместе с наградой';
     if (f.reward) return 'Этой награды больше нет в Twitch';
     if (f.manual) return '';
     const found = findReward(f.name, rewards);
@@ -392,7 +419,8 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   return {
-    open, check, add, assign, gain, remove, view, source, forPhone, ready, delivered, used, maxTotal, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
+    open, check, add, assign, gain, remove, view, source, forPhone, ready, delivered, used, maxTotal,
+    tellRewards, addReward, forgetReward, moveReward, bound, version, hold: (ids) => { held = new Set(ids); }, tmpDir: at('tmp'), origPath: (sha) => at('orig', sha),
   };
 }
 

@@ -84,7 +84,7 @@ class MemeApiImplTest {
         val pipe = ByteChannel()
         // пишет, пока читают: без предела тест не кончился бы
         val endless = launch { runCatching { while (true) pipe.writeFully(ByteArray(64 * 1024)) } }
-        assertEquals(ListReply.Silent("список слишком длинный"), api { respond(pipe) }.list(server, null, 0))
+        assertEquals(ListReply.Silent("ответ слишком длинный"), api { respond(pipe) }.list(server, null, 0))
         endless.cancel()
     }
 

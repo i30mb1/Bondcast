@@ -6,11 +6,13 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import io.ktor.http.parameters
 import kotlinx.io.IOException
@@ -137,20 +139,19 @@ internal class TwitchApi(
         return response.status.value
     }
 
-    /** Награды канала за баллы. null — их у канала нет вовсе: баллы доступны только партнёрам и компаньонам. */
-    suspend fun getRewards(accessToken: String, broadcasterId: String): List<TwitchReward>? {
-        val (code, text) = helixGet(HELIX_REWARDS, accessToken) { parameter("broadcaster_id", broadcasterId) }
-        if (code == 403) return null
-        if (code != 200) throw IOException("Twitch не отдал награды: $code")
-        return parseObject(text).optArray("data")?.objects().orEmpty().map { reward ->
-            TwitchReward(
-                id = reward.string("id"),
-                title = reward.optString("title"),
-                cost = reward.optInt("cost", 0),
-                enabled = reward.optString("is_enabled") == "true",
-            )
-        }
-    }
+    /** Просьба к Helix без разбора ответа: код и тело. Списки id — повтором одного имени в [query]. */
+    suspend fun helix(
+        method: HttpMethod,
+        path: String,
+        accessToken: String,
+        query: List<Pair<String, String>>,
+        body: JsonObject? = null,
+    ): Pair<Int, String> = http.request("$HELIX/$path") {
+        this.method = method
+        helixHeaders(accessToken)
+        query.forEach { (name, value) -> parameter(name, value) }
+        if (body != null) setBody(TextContent(body.toString(), ContentType.Application.Json))
+    }.codeAndText()
 
     /** Значки чата (set_id/version → url картинки): глобальные + канала. */
     suspend fun getGlobalBadges(accessToken: String): Map<String, String> {
@@ -235,10 +236,10 @@ internal class TwitchApi(
         const val ID_TOKEN = "https://id.twitch.tv/oauth2/token"
         const val ID_REVOKE = "https://id.twitch.tv/oauth2/revoke"
         const val ID_VALIDATE = "https://id.twitch.tv/oauth2/validate"
+        const val HELIX = "https://api.twitch.tv/helix"
         const val HELIX_USERS = "https://api.twitch.tv/helix/users"
         const val HELIX_STREAM_KEY = "https://api.twitch.tv/helix/streams/key"
         const val HELIX_EVENTSUB = "https://api.twitch.tv/helix/eventsub/subscriptions"
-        const val HELIX_REWARDS = "https://api.twitch.tv/helix/channel_points/custom_rewards"
         const val HELIX_BADGES = "https://api.twitch.tv/helix/chat/badges"
         const val HELIX_BADGES_GLOBAL = "https://api.twitch.tv/helix/chat/badges/global"
         const val HELIX_CHATTERS = "https://api.twitch.tv/helix/chat/chatters"

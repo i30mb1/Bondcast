@@ -1,9 +1,13 @@
 package n7.bondcast.memes
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -19,18 +23,22 @@ internal class MemeControllerImpl(
     private val scope: CoroutineScope,
     private val settings: Flow<StreamSettings>,
     private val library: (rewards: () -> List<RewardInfo>?) -> MemeLibrary,
-    private val queue: (volume: () -> Float) -> MemeQueue,
+    private val queue: (volume: () -> Float, tell: (RewardOrder, MemeFate) -> Unit) -> MemeQueue,
     private val player: MemePlayer,
 ) : MemeController {
 
     private val current = MutableStateFlow(MemesState())
     override val state: StateFlow<MemesState> = current.asStateFlow()
 
+    // без предела: потерянная судьба — это баллы, которые никто не вернёт
+    private val fates = MutableSharedFlow<MemeOutcome>(extraBufferCapacity = Int.MAX_VALUE)
+    override val outcomes: SharedFlow<MemeOutcome> = fates.asSharedFlow()
+
     private var known = StreamSettings()
     private var rewards: List<RewardInfo>? = null
     private var air = AirState.OFF
     private val memes = library { rewards }
-    private val line = queue { known.memesVolume }
+    private val line = queue({ known.memesVolume }, ::tell)
 
     init {
         scope.launch {
@@ -52,8 +60,10 @@ internal class MemeControllerImpl(
     }
 
     override fun order(order: RewardOrder) = act {
-        if (known.memesEnabled) line.order(order, find(order.rewardId))
+        if (known.memesEnabled) line.order(order, find(order.rewardId)) else tell(order, MemeFate.STOPPED)
     }
+
+    override suspend fun withdraw(orderId: String): Boolean = scope.async { line.withdraw(orderId) }.await()
 
     override fun air(state: AirState) = act {
         air = state
@@ -94,6 +104,10 @@ internal class MemeControllerImpl(
     private fun warmUp() = player.keepReady(known.memesEnabled && air != AirState.OFF && memes.content.value.memes.isNotEmpty())
 
     private fun find(rewardId: String): Meme? = memes.content.value.memes.firstOrNull { it.reward == rewardId }
+
+    private fun tell(order: RewardOrder, fate: MemeFate) {
+        fates.tryEmit(MemeOutcome(order.id, order.rewardId, fate))
+    }
 
     private fun act(block: () -> Unit) {
         scope.launch { block() }

@@ -1,6 +1,8 @@
 package n7.bondcast.memes
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +78,7 @@ class MemeControllerImplTest {
             library = { rewards ->
                 MemeLibrary(scope, MemeFiles(FileSystem.SYSTEM, dir) { Long.MAX_VALUE }, api, io, { settings.first().memeServer() }, rewards)
             },
-            queue = { volume -> MemeQueue(scope, player, volume, testScheduler.timeSource) },
+            queue = { volume, tell -> MemeQueue(scope, player, volume, testScheduler.timeSource, tell) },
             player = player,
         )
         after(0)
@@ -136,7 +138,10 @@ class MemeControllerImplTest {
         settings.value = settings.value.copy(memesEnabled = false)
         after(10)
         assertNull(memes.state.value.playing)
+        val fates = async(start = CoroutineStart.UNDISPATCHED) { memes.outcomes.first() }
         memes.order(order("o2"))
+        after(10)
+        assertEquals(MemeOutcome("o2", "r1", MemeFate.STOPPED), fates.await())
         memes.air(AirState.OFF)
         memes.refresh()
         after(100)

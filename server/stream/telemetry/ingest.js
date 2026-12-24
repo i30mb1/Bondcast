@@ -2,7 +2,7 @@
 // Правила ответа — docs/telemetry.md. До проверки подписи сервер ничего не пишет и
 // ничего о себе не говорит: ни что за эфиры лежат, ни сколько места осталось.
 const http = require('http');
-const { homeSignature, obsSignature, memesSignature, parseHeaders, verify } = require('./sign');
+const { REWARDS_ID, homeSignature, obsSignature, memesSignature, rewardsSignature, parseHeaders, verify } = require('./sign');
 const { homeAddresses } = require('./home');
 
 const MAX_BODY = 256 * 1024;
@@ -11,7 +11,7 @@ const HOME_ID = 'home-check';
 const OBS_ID = 'obs-remote';
 const MEMES_LIST_ID = 'memes-list';
 const MEMES_FILE_ID = 'memes-file';
-const OWN_IDS = [PING_ID, HOME_ID, OBS_ID, MEMES_LIST_ID, MEMES_FILE_ID]; // это просьбы, а не эфиры
+const OWN_IDS = [PING_ID, HOME_ID, OBS_ID, MEMES_LIST_ID, MEMES_FILE_ID, REWARDS_ID]; // это просьбы, а не эфиры
 const MAX_COMMAND = 2 * 1024;
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const MAX_CONNECTIONS = 100;
@@ -66,7 +66,7 @@ function readBody(req) {
   });
 }
 
-function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '', obsRemote = null, memes = null }) {
+function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxConnections = MAX_CONNECTIONS, maxPerAddress = MAX_PER_ADDRESS, lanIps = '', obsRemote = null, memes = null, rewards = null }) {
   const r = { ...RATES, ...rates };
   const takeAddress = createBuckets(r.address, now);
   const takeShared = createBuckets(r.shared, now);
@@ -117,7 +117,8 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
     const isObs = req.url === '/v1/obs' && obsRemote !== null;
     const isMemes = req.url === '/v1/memes' && memes !== null;
     const isMemesFile = req.url === '/v1/memes/file' && memes !== null;
-    const isAsk = isPing || isHome || isObs || isMemes || isMemesFile;
+    const isRewards = req.url === '/v1/rewards' && rewards !== null;
+    const isAsk = isPing || isHome || isObs || isMemes || isMemesFile || isRewards;
     if (req.method !== 'POST' || (!isAsk && req.url !== '/v1/telemetry')) return refuse(req, res, 404);
     const head = parseHeaders(req.headers);
     if (!head) return refuse(req, res, 400);
@@ -163,6 +164,12 @@ function createIngest({ store, now = Date.now, log = () => {}, rates = {}, maxCo
       if (head.session !== MEMES_FILE_ID) return reply(res, 400);
       const refused = await memes.file(body, offset, res);
       return refused && !res.destroyed ? reply(res, refused) : undefined;
+    }
+    if (isRewards) {
+      if (head.session !== REWARDS_ID || offset !== 0) return reply(res, 400);
+      const seen = await rewards.poll(body, res);
+      if (res.destroyed) return undefined;
+      return seen.status ? reply(res, seen.status) : reply(res, 200, seen.body, { 'X-Bondcast-Sign': rewardsSignature(store.getPassword(), seen.nonce, seen.body) });
     }
     if (body.length === 0 || OWN_IDS.includes(head.session)) return reply(res, 400);
     if (!takeSession(head.session)) return reply(res, 429);

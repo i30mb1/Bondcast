@@ -1,18 +1,27 @@
 package n7.bondcast.memes
 
+import n7.bondcast.home.HomeRoute
 import n7.bondcast.home.HomeServer
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryAddress
 
-/** @param home тот же сервер в домашней сети, см. [MemeApiWithHomeAddress]. */
-internal data class MemeServer(val address: TelemetryAddress, val password: String, val home: HomeServer? = null)
+/** Свой сервер. @param home он же в домашней сети: идти туда, когда телефон дома. */
+public data class MemeServer(val address: TelemetryAddress, val password: String, val home: HomeServer? = null) {
+    override fun toString(): String = "MemeServer($address)"
+}
 
 /** null — своего сервера нет. «Twitch напрямую» не мешает: эфир идёт мимо сервера, а мемы лежат на нём. */
-internal fun StreamSettings.memeServer(): MemeServer? {
+public fun StreamSettings.memeServer(): MemeServer? {
     val own = copy(twitchDirectEnabled = false)
     val address = own.telemetryAddress ?: return null
     return if (telemetryPassword.isBlank()) null else MemeServer(address, telemetryPassword, own.homeServer)
 }
+
+/** Домашний адрес, если телефон сейчас дома. */
+internal suspend fun HomeRoute.homeOf(server: MemeServer): String? = server.home?.let { hostFor(it) }
+
+internal fun MemeServer.at(host: String?): MemeServer =
+    if (host == null || home == null) this else copy(address = TelemetryAddress(host, home.homePort))
 
 internal sealed interface ListReply {
     /** Ответил свой сервер: подпись сошлась. */

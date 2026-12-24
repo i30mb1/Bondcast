@@ -23,12 +23,15 @@ internal data class QueueState(val playing: MemeOnAir? = null, val waiting: Int 
 /**
  * Очередь мемов: docs/memes.md, «Очередь». Зовут из одного потока — того же, на котором работает [scope]; дети [scope] не
  * должны ронять друг друга (SupervisorJob).
+ *
+ * @param tell что стало с заказом. Зовётся на пути мема, поэтому ждать в нём нельзя.
  */
 internal class MemeQueue(
     private val scope: CoroutineScope,
     private val player: MemePlayer,
     private val volume: () -> Float,
     private val time: TimeSource = TimeSource.Monotonic,
+    private val tell: (RewardOrder, MemeFate) -> Unit = { _, _ -> },
 ) {
     /** @param order null — проба. */
     private class Entry(val meme: Meme, val order: RewardOrder?, val at: TimeMark) {
@@ -43,7 +46,9 @@ internal class MemeQueue(
     val state: StateFlow<QueueState> = current.asStateFlow()
 
     private val waiting = ArrayList<Entry>()
-    private val seen = LinkedHashSet<String>()
+
+    /** Последние заказы и дошло ли у них до мема. */
+    private val seen = LinkedHashMap<String, Boolean>()
     private var air = AirState.OFF
 
     /** Играющий мем вместе с паузой после него. */
@@ -54,15 +59,15 @@ internal class MemeQueue(
     /** @param meme null — к этой награде мема нет. */
     fun order(order: RewardOrder, meme: Meme?) {
         val name = "«${order.rewardTitle}»"
-        if (!seen.add(order.id)) return Log.i(TAG, "$name: этот заказ уже был")
-        if (seen.size > REMEMBERED) seen.remove(seen.first())
+        if (order.id in seen) return Log.i(TAG, "$name: этот заказ уже был")
+        remember(order.id)
         val age = (order.sentAtMs - order.redeemedAtMs).milliseconds
         when {
-            meme == null -> Log.i(TAG, "$name: мема нет")
-            age > MAX_AGE -> Log.i(TAG, "$name: заказ старый, $age")
-            air == AirState.OFF -> Log.i(TAG, "$name: эфира нет")
+            meme == null -> drop(order, MemeFate.NO_MEME, "мема нет")
+            age > MAX_AGE -> drop(order, MemeFate.TOO_OLD, "заказ старый, $age")
+            air == AirState.OFF -> drop(order, MemeFate.NO_AIR, "эфира нет")
             waiting.sumOf { it.meme.durationMs } + meme.durationMs > MAX_WAITING.inWholeMilliseconds -> {
-                Log.i(TAG, "$name: очередь полная")
+                drop(order, MemeFate.QUEUE_FULL, "очередь полная")
                 current.update { it.copy(dropped = it.dropped + 1) }
             }
             else -> {
@@ -71,6 +76,28 @@ internal class MemeQueue(
                 next()
             }
         }
+    }
+
+    private fun drop(order: RewardOrder, fate: MemeFate, why: String) {
+        Log.i(TAG, "«${order.rewardTitle}»: $why")
+        tell(order, fate)
+    }
+
+    private fun remember(orderId: String) {
+        seen[orderId] = false
+        if (seen.size > REMEMBERED) seen.remove(seen.keys.first())
+    }
+
+    /** Больше не играть этот заказ. false — поздно: он уже играет или сыграл. */
+    fun withdraw(orderId: String): Boolean {
+        if (seen[orderId] == true) return false
+        remember(orderId)
+        waiting.firstOrNull { it.order?.id == orderId }?.let { entry ->
+            entry.prepared?.close()
+            waiting -= entry
+            next()
+        }
+        return true
     }
 
     /** Проба идёт без очереди. Новая сменяет прежнюю: вне эфира сразу, в эфире — ту, что ещё ждёт. */
@@ -89,7 +116,7 @@ internal class MemeQueue(
         air = state
         if (previous == AirState.OFF) current.update { it.copy(dropped = 0) }
         when (state) {
-            AirState.OFF -> stop()
+            AirState.OFF -> clear(MemeFate.NO_AIR)
             AirState.LIVE -> waiting.forEach { it.heldSince = null }
             AirState.WAITING -> waiting.forEach { it.heldSince = time.markNow() }
         }
@@ -97,12 +124,18 @@ internal class MemeQueue(
         next()
     }
 
-    fun stop() {
+    fun stop() = clear(MemeFate.STOPPED)
+
+    /** @param fate что сказать о тех, кто ждал. Играющий оборван в любом случае. */
+    private fun clear(fate: MemeFate) {
         // сам мем первым: иначе следующий начался бы раньше, чем этот замолчал
         sounding?.cancel()
         busy?.cancel()
         busy = null
-        waiting.forEach { it.prepared?.close() }
+        waiting.forEach { entry ->
+            entry.prepared?.close()
+            entry.order?.let { tell(it, fate) }
+        }
         waiting.clear()
         expiry?.cancel()
         current.update { it.copy(playing = null, waiting = 0) }
@@ -125,22 +158,30 @@ internal class MemeQueue(
         val prepared = entry.prepared ?: player.prepare(meme)
         val onAir = MemeOnAir(meme.title, entry.order?.userName.orEmpty(), hasSound = meme.sound != null)
         current.update { it.copy(playing = onAir) }
+        entry.order?.let { order ->
+            if (order.id in seen) seen[order.id] = true
+            tell(order, MemeFate.STARTED)
+        }
         // сразу, не дожидаясь очереди диспетчера: «Стоп» до первого шага не закрыл бы мем
         busy = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             // отдельно от этой корутины: завис — бросаем и идём дальше, а не ждём, пока отвиснет
             val work = scope.async { prepared.play(volume()) }
             sounding = work
             var problem: String? = "оборван"
+            var fate = MemeFate.STOPPED
             try {
                 val isOver = withTimeoutOrNull(meme.durationMs.milliseconds + HANG_AFTER) {
                     work.join()
                     true
                 }
                 problem = if (isOver == null) "завис" else work.getCompletionExceptionOrNull()?.let { "не сыграл, ${it.message}" }
+                // сломался на полпути — зритель своё уже получил, и сами баллы за это не возвращаем
+                fate = if (problem == null || prepared.timings != MemeTimings()) MemeFate.PLAYED else MemeFate.FAILED
             } finally {
                 work.cancel()
                 prepared.close()
                 report(entry, waitedMs, prepared.timings, problem)
+                entry.order?.let { tell(it, fate) }
                 // после «Стоп» здесь может играть уже другой
                 current.update { if (it.playing === onAir) it.copy(playing = null) else it }
             }
@@ -172,7 +213,10 @@ internal class MemeQueue(
                 val late = waiting.filter { entry -> entry.heldSince?.let { it.elapsedNow() >= MAX_HELD } == true }
                 if (late.isEmpty()) continue
                 Log.i(TAG, "эфира нет дольше $MAX_HELD: отброшено ${late.size}")
-                late.forEach { it.prepared?.close() }
+                late.forEach { entry ->
+                    entry.prepared?.close()
+                    entry.order?.let { tell(it, MemeFate.NO_AIR) }
+                }
                 waiting -= late.toSet()
                 current.update { it.copy(dropped = it.dropped + late.size) }
                 next()

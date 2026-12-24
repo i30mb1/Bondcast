@@ -26,6 +26,8 @@ const { createMemes, mountMemes } = require('./memes');
 const { createConverter } = require('./memes-convert');
 const { createMemesUpload, mountMemesUpload } = require('./memes-upload');
 const { mountMemesRemote } = require('./memes-remote');
+const { createRewards, mountRewards } = require('./rewards');
+const { mountRewardsRemote } = require('./rewards-remote');
 const { createObsCall } = require('./obs-call');
 const { measureFps } = require('./stream-fps');
 const { measureUplink } = require('./uplink-check');
@@ -299,6 +301,7 @@ async function resyncSrtlaRec() {
 }
 
 const app = express();
+app.use('/api/rewards/remote', express.json({ limit: '1mb' })); // полсотни наград и сотня заказов больше обычных 100 КБ
 app.use(express.json());
 
 // timingSafeEqual требует буферы одной длины - сравниваем хеши фиксированного
@@ -484,12 +487,20 @@ try {
   logger.log('panel', 'error', `мемы: папка не открылась: ${e.message}`);
 }
 mountMemesRemote(app, { memes, getPassword: () => telemetry.getPassword() });
+const rewards = createRewards({ dir: path.join(process.env.DATA_DIR || '/data', 'memes'), memes, logger });
+try {
+  rewards.open();
+} catch (e) {
+  logger.log('panel', 'error', `награды: папка не открылась: ${e.message}`);
+}
+mountRewardsRemote(app, { rewards, getPassword: () => telemetry.getPassword() });
 app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
 app.use('/api', ownPageOnly);
 mountMemes(app, memes);
 mountMemesUpload(app, createMemesUpload({ memes, logger }));
+mountRewards(app, rewards);
 app.use(express.static(path.join(__dirname, 'public')));
 
 function checkAllowed(req, res, next) {

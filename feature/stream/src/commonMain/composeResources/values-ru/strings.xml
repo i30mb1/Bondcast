@@ -183,4 +183,14 @@
     <string name="memes_try">Проверить мемы</string>
     <string name="memes_try_hide">Свернуть список</string>
     <string name="memes_try_spoken">Сыграть «%1$s»</string>
+    <string name="memes_recent">Последние мемы</string>
+    <string name="memes_order_waiting">Ждёт</string>
+    <string name="memes_order_played">Сыграл</string>
+    <string name="memes_order_failed">Не сыграл</string>
+    <string name="memes_order_refunding">Возвращаем баллы…</string>
+    <string name="memes_order_refunded">Баллы вернулись</string>
+    <string name="memes_order_closed">Баллы списаны</string>
+    <string name="memes_refund">Вернуть баллы</string>
+    <string name="memes_refund_spoken">Вернуть баллы за «%1$s», зритель %2$s</string>
+    <string name="memes_twitch_queue">Очередь на Twitch</string>
 </resources>

@@ -206,6 +206,7 @@ class EventSubSocketTest {
         override fun startDeviceLogin() = Unit
         override fun logout() = Unit
         override suspend fun accessToken(): String? = null
+        override suspend fun accessTokenInsteadOf(rejected: String): String? = null
         override suspend fun resolveUserId(login: String?): String? = null
         override suspend fun streamKey(): String? = null
         override suspend fun chatBadges(broadcasterId: String): Map<String, String> = emptyMap()

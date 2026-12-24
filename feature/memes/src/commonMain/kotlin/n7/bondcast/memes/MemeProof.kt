@@ -13,9 +13,9 @@ internal class MemeProof(private val password: String, private val nonce: String
         SIGN to hmac(Buffer().writeUtf8("v1\n$session\n$offset\n$timeMs\n").write(body)),
     )
 
-    /** Список прислал свой сервер, и это ответ именно на наш вопрос. */
-    fun trusts(sign: String?, text: String): Boolean =
-        sign != null && sign.equals(hmac(Buffer().writeUtf8("v1-memes\n$nonce\n$text")), ignoreCase = true)
+    /** Ответил свой сервер, и это ответ именно на наш вопрос: у каждого вида вопросов подпись начинается со своего [stamp]. */
+    fun trusts(stamp: String, sign: String?, text: String): Boolean =
+        sign != null && sign.equals(hmac(Buffer().writeUtf8("$stamp\n$nonce\n$text")), ignoreCase = true)
 
     private fun hmac(data: Buffer): String = data.hmacSha256(password.encodeUtf8()).hex()
 

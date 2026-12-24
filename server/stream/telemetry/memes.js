@@ -38,16 +38,17 @@ function parseRewards(raw) {
   return raw.map(({ id, title, cost, enabled }) => ({ id, title, cost, enabled }));
 }
 
-const panelKey = (password) => crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update('v1-panel-memes').digest('hex');
+const panelKey = (password, label = 'v1-panel-memes') => crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(label).digest('hex');
 
 // Ответ панели как поток или null, если она молчит.
-function openPanel(url, password, ask, idleMs = PANEL_MS) {
+function openPanel(url, password, ask, { label, idleMs = PANEL_MS, signal } = {}) {
   return new Promise((resolve) => {
     const text = JSON.stringify(ask);
     const req = http.request(url, {
       method: 'POST',
       timeout: idleMs,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), 'X-Bondcast-Key': panelKey(password) },
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), 'X-Bondcast-Key': panelKey(password, label) },
     }, resolve);
     req.on('timeout', () => req.destroy());
     req.on('error', () => resolve(null));
@@ -55,8 +56,8 @@ function openPanel(url, password, ask, idleMs = PANEL_MS) {
   });
 }
 
-async function askPanel(url, password, ask) {
-  const res = await openPanel(url, password, ask);
+async function askPanel(url, password, ask, options) {
+  const res = await openPanel(url, password, ask, options);
   if (!res) return null;
   try {
     const chunks = [];

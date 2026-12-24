@@ -27,6 +27,7 @@ import n7.bondcast.DiscordColors
 import n7.bondcast.feature.stream.generated.resources.*
 import n7.bondcast.memes.MemeController
 import n7.bondcast.memes.MemeOnAir
+import n7.bondcast.rewards.RewardDesk
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.stream.StreamController
 import n7.bondcast.stream.StreamPhase
@@ -42,11 +43,12 @@ public enum class MemesLogin { LOGGED_OUT, NEEDS_LOGIN, READY }
 /**
  * Мемы на экране эфира.
  *
- * @param code код, который сейчас надо подтвердить на сайте Twitch. @param loginFailed последний вход не удался.
+ * @param rewards заказы за баллы и возврат. @param code код, который сейчас надо подтвердить на сайте Twitch. @param loginFailed последний вход не удался.
  * @param onRefresh спросить заново и награды, и библиотеку; true — можно и по платной сети.
  */
 public class MemesPart(
     public val controller: MemeController,
+    public val rewards: RewardDesk,
     public val login: MemesLogin,
     public val code: String?,
     public val loginFailed: Boolean,
@@ -101,6 +103,7 @@ internal fun MemesPanelHost(
     onTwitchLogin: () -> Unit,
 ) {
     val state by memes.controller.state.collectAsState()
+    val rewards by memes.rewards.state.collectAsState()
     val phase by controller.phase.collectAsState()
     MemesSection(
         state = state,
@@ -116,6 +119,8 @@ internal fun MemesPanelHost(
         onRefresh = memes.onRefresh,
         onTry = memes.controller::tryOut,
         onStop = memes.controller::stop,
+        rewards = rewards,
+        onRefund = memes.rewards::refund,
         modifier = Modifier.fillMaxWidth(),
     )
 }

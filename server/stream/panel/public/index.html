@@ -397,30 +397,72 @@
   details.nested li + li { margin-top: 6px; }
 
   /* --- Мемы за баллы (memes.js) --- */
+  .meme-title, .meme-head { margin: 0; line-height: 1.25; }
+  .meme-title { font-size: var(--fs-l); }
+  .meme-head { font-size: var(--fs-m); border-radius: 4px; scroll-margin-top: 80px; }
+  .meme-text { color: var(--text-secondary); }
+  .meme-empty { padding-top: 12px; }
+  .meme-tab { display: flex; flex-direction: column; gap: 14px; }
+  .meme-tab[hidden] { display: none; }
+  .meme-state { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .meme-ask { padding: 10px 12px; border-radius: var(--r-s); background: rgba(217,154,32,0.12); color: #e8b95a; }
+  .is-now { border-color: var(--accent); }
+  /* Ответ на нажатие виден, где бы в длинном списке ни нажали. */
+  .meme-say { position: sticky; top: 8px; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-color: #2c5a3a; background: #13241a; }
+  .meme-say[hidden], #rewardsEditor[hidden], #rewardsMove[hidden] { display: none; }
+  .meme-say.is-bad { border-color: #5a2a2a; background: #2a1616; }
+  .meme-say > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .meme-drop {
-    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 16px; text-align: center;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 16px;
     border: 1px dashed #4a4a4a; border-radius: var(--r-l); background: var(--input-bg); transition: border-color .15s ease, background .15s ease;
   }
   .meme-drop b { font-size: var(--fs-m); }
   .meme-drop.is-over { border-color: var(--accent); background: var(--accent-dim); }
   .meme-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .meme-drop .meme-actions { justify-content: center; margin-top: 8px; }
   .meme-row { padding: 12px 0; border-top: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; }
-  .meme-row:first-child { border-top: none; padding-top: 0; }
+  .meme-text + div > .meme-row:first-child, .meme-line + div > .meme-row:first-child { margin-top: 12px; }
   .meme-row:last-child { padding-bottom: 0; }
   .meme-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .meme-name { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
   .meme-name b { display: block; font-size: var(--fs-m); }
+  .meme-swatch { width: 40px; height: 40px; border-radius: var(--r-s); flex-shrink: 0; }
+  .meme-time { flex-shrink: 0; min-width: 44px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .meme-more { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--divider); border-radius: var(--r-s); background: var(--input-bg); }
+  .meme-more[hidden] { display: none; }
   .meme-file { color: var(--text-secondary); }
   .meme-note { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
   .meme-note.is-warn { color: var(--warn); }
   .meme-note.is-bad { color: var(--danger); }
+  .meme-good { color: #5fd486; }
   .meme-volume { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-muted); }
   .meme-volume input { width: 96px; }
-  .meme-row select {
+  .meme-row select, .meme-field select {
     height: var(--h-s); max-width: 100%; padding: 0 10px; border-radius: var(--r-s); border: 1px solid var(--divider);
     background: var(--input-bg); color: var(--text); font: inherit;
   }
+  .meme-field select { width: 100%; height: var(--h-l); }
+  .meme-field > label, .meme-field > .meme-label { display: block; margin-bottom: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
+  .meme-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; }
+  .meme-fields.is-wide { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+  .meme-editor-volume { flex: 1 1 260px; font-size: var(--fs-s); color: var(--text-secondary); }
+  .meme-editor-volume input { flex: 1; width: auto; min-width: 0; }
+  .meme-editor-volume output { width: 40px; font-variant-numeric: tabular-nums; }
+  .meme-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--text-secondary); }
+  .meme-colors button { width: 36px; height: 36px; padding: 5px; border: 2px solid transparent; border-radius: 50%; background: transparent; }
+  .meme-colors button[aria-pressed="true"] { border-color: var(--text); }
+  .meme-colors i { width: 100%; height: 100%; border-radius: 50%; }
+  #rewardsEditor > :empty { display: none; }
+  .meme-danger { background: transparent; border: 1px solid #5a2a2a; color: #ff8080; }
+  .meme-danger:hover:not(:disabled) { background: #3a1818; }
+  .meme-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border-radius: var(--r-s); background: #2a1616; }
+  .meme-sure[hidden] { display: none; }
+  .meme-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); }
+  .meme-steps b { color: var(--text); }
+  /* Команда идёт: кнопка не нажимается, но фокус с неё не пропадает, как пропал бы с disabled. */
+  [data-section-panel="memes"] [aria-disabled="true"] { opacity: 0.4; cursor: progress; }
+  [data-section-panel="memes"] a { color: #7fb0ff; }
+  [data-section-panel="memes"] a.btn.primary { color: var(--on-accent); }
+  [data-section-panel="memes"] a.btn:not(.primary) { color: var(--text); }
   .meme-view { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
   .meme-view img, .meme-view video { display: block; max-width: 100%; max-height: 260px; border-radius: var(--r-s); background: #000; }
   .meme-view audio { width: 100%; max-width: 420px; }
@@ -863,33 +905,67 @@
   <!-- ======================= Мемы за баллы =======================
        Строки рисует memes.js: имена файлов и наград — чужой текст, разметкой они не становятся. -->
   <div class="section-panel" data-section-panel="memes">
-    <div class="feature-card">
-      <div class="feature-card-head">
-        <div class="feature-card-icon" data-icon="smile"></div>
-        <div class="feature-card-title">
-          <b>Мемы за баллы</b>
-          <div class="row-meta">Зритель тратит баллы Twitch — телефон играет мем в эфире</div>
+    <section class="card stack">
+      <div class="meme-line">
+        <div class="meme-name"><h2 class="meme-title">Мемы за баллы</h2><div class="meme-text">Зритель тратит баллы Twitch, телефон играет мем в эфире</div></div>
+        <button type="button" class="primary btn-lg" id="rewardsNew" data-twitch disabled>Новая награда</button>
+      </div>
+      <div class="meme-state" id="memesState"><span class="status-line"><span class="spinner"></span>Загружаю…</span></div>
+      <div class="meme-ask" id="rewardsAsk" hidden></div>
+      <div class="meme-drop" id="memesDrop">
+        <div class="meme-name"><b>Перетащите сюда файлы или папку</b><div class="meme-text">Звук, картинка, гифка или видео. Файл «ЗВОЙ!!.mp3» сам встанет на награду «ЗВОЙ!!»</div></div>
+        <div class="meme-actions">
+          <button type="button" id="memesPickFiles">Выбрать файлы</button>
+          <button type="button" id="memesPickFolder">Выбрать папку</button>
         </div>
       </div>
-      <div class="feature-card-body">
-        <div class="status-line" id="memesStatus"><span class="spinner"></span>Загружаю…</div>
-        <div class="meme-drop" id="memesDrop">
-          <b>Перетащите файлы или папку</b>
-          <div class="row-meta">Назовите файлы как награды: «Вжух.mp3» и «Вжух.gif» станут одним мемом</div>
-          <div class="meme-actions">
-            <button type="button" class="primary" id="memesPickFiles">Выбрать файлы</button>
-            <button type="button" id="memesPickFolder">Выбрать папку</button>
-          </div>
-        </div>
-        <div class="stack-s" id="memesUploads" aria-live="polite" hidden></div>
-      </div>
+      <div class="stack-s" id="memesUploads" aria-live="polite" hidden></div>
+    </section>
+    <div class="card meme-say" id="memesSay" hidden><span role="status" id="memesSayText"></span><button type="button" class="btn-ghost" id="memesSayOk">Понятно</button></div>
+    <section class="card stack is-now" id="rewardsEditor" aria-label="Награда" hidden></section>
+    <section class="card stack is-now" id="rewardsMove" aria-labelledby="rewardsMoveTitle" hidden>
+      <h3 class="meme-head" id="rewardsMoveTitle" tabindex="-1"></h3>
+      <div class="stack-s" id="rewardsMoveSteps"></div>
+      <div id="rewardsMoveList"></div>
+      <div class="meme-actions" id="rewardsMoveActions"></div>
+    </section>
+    <div class="seg" role="group" aria-label="Что показать">
+      <button type="button" class="active" aria-pressed="true" id="memesTabList">Награды</button>
+      <button type="button" aria-pressed="false" id="memesTabHistory">Сыгранные мемы</button>
     </div>
-    <div class="card" id="memesBound" hidden><div class="section-title">Награды с мемом</div><div id="memesBoundList"></div></div>
-    <div class="card" id="memesLoose" hidden><div class="section-title">Без награды</div><div id="memesLooseList"></div></div>
-    <details class="nested card" id="memesRest" hidden><summary id="memesRestTitle"></summary><div id="memesRestList"></div></details>
-    <input type="file" id="memesFiles" multiple hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm">
-    <input type="file" id="memesFolder" webkitdirectory hidden>
-    <input type="file" id="memesOne" hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm">
+    <div class="meme-tab" id="memesList">
+      <section class="card" id="rewardsOwn" hidden>
+        <h3 class="meme-head">Награды Bondcast</h3>
+        <div class="meme-text">Меняются здесь, баллы возвращаются одной кнопкой</div>
+        <div id="rewardsOwnList"></div>
+      </section>
+      <section class="card" id="rewardsOld" hidden>
+        <div class="meme-line">
+          <div class="meme-name"><h3 class="meme-head">Старые награды с мемом</h3><div class="meme-text">Мемы играют, но менять награду и возвращать баллы можно только на Twitch. Перенесите её, и всё будет здесь</div></div>
+          <button type="button" id="rewardsMoveAll" data-twitch data-job="move-all" disabled hidden>Перенести все</button>
+        </div>
+        <div id="rewardsOldList"></div>
+      </section>
+      <section class="card" id="memesLoose" hidden>
+        <h3 class="meme-head">Без награды</h3>
+        <div class="meme-text">Эти файлы не играют, пока не выбрана награда</div>
+        <div id="memesLooseList"></div>
+      </section>
+      <details class="nested card" id="memesRest" hidden>
+        <summary id="memesRestTitle"></summary>
+        <div class="meme-text">Bondcast их не трогает. Чтобы награда заиграла, добавьте файл</div>
+        <div id="memesRestList"></div>
+      </details>
+    </div>
+    <section class="card" id="memesHistory" hidden>
+      <h3 class="meme-head">Сыгранные мемы</h3>
+      <div class="meme-text">Вернуть баллы можно до конца эфира и ещё час после. Если мем не сыграл, баллы возвращаются сами</div>
+      <div id="memesHistoryList"></div>
+      <div class="meme-text meme-empty" id="memesHistoryEmpty" hidden>Пока никто не заказывал мемы</div>
+    </section>
+    <input type="file" id="memesFiles" aria-label="Файлы мемов" multiple hidden accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.png,.jpg,.jpeg,.webp,.gif,.mp4,.m4v,.mov,.webm">
+    <input type="file" id="memesFolder" aria-label="Папка с мемами" webkitdirectory hidden>
+    <input type="file" id="memesOne" aria-label="Файл мема" hidden>
   </div>
 
   <!-- ======================= Данные об эфире =======================
@@ -957,6 +1033,7 @@
 <script src="app.js"></script>
 <script src="obs-picture.js"></script>
 <script src="telemetry.js"></script>
+<script src="rewards.js"></script>
 <script src="memes.js"></script>
 <script src="now.js"></script>
 </body>

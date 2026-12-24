@@ -190,9 +190,10 @@ public fun memeController(context: Context, settings: SettingsRepository, homeRo
 
 ```json
 {"state":"ready","commands":[{"id":"<32 hex>","do":"create|update|delete|refund|reload", …}],"bound":["<id наград с мемом>"],
- "played":["<id заказов, сыгранных другими телефонами>"]}
+ "played":["<id заказов, сыгранных другими телефонами>"],"library":"<версия готовой библиотеки>"|null}
 ```
 
+`library` изменилась — телефон сам забирает мемы (в эфире — после него); `null` — файлы ещё готовятся.
 Панель молчит — `{"state":"panel"}`. Повтор nonce — 409. Сессия `rewards` запрещена для `/v1/telemetry`. От одного `device` ждёт один
 запрос: новый снимает прежний. telemetry → панель: `POST /api/rewards/remote`, ключ HMAC(пароль, `v1-panel-rewards`), до авторизации,
 с `Origin` — отказ. Чужие поля отбросить, строки и числа проверить; `image` — только `https://static-cdn.jtvnw.net/`.

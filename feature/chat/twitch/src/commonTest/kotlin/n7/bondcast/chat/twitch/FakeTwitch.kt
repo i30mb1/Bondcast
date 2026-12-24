@@ -81,9 +81,11 @@ internal class FakeTwitch {
     /** Отозванные токены. */
     val revoked = MutableStateFlow<List<String>>(emptyList())
 
-    /** Ответ на список наград: код и тело. */
+    val points = FakePoints()
+
+    /** Разные токены при каждом обновлении: видно, каким пришли. */
     @Volatile
-    var rewards: Pair<HttpStatusCode, String> = HttpStatusCode.OK to """{"data":[]}"""
+    var tokenSuffix = ""
 
     /** Код отказа на подписку этого типа; null — принять. */
     @Volatile
@@ -131,7 +133,7 @@ internal class FakeTwitch {
                 tokenAllowed.first { it }
                 tokenOutage?.let { return@post call.respondText("<html>502</html>", ContentType.Text.Html, it) }
                 tokenRefusal?.let { return@post call.respondText("""{"status":400,"message":"$it"}""", ContentType.Application.Json, HttpStatusCode.BadRequest) }
-                call.respondText("""{"access_token":"$TOKEN$account","refresh_token":"r","expires_in":3600,"scope":[${scopes.joinToString { "\"$it\"" }}]}""", ContentType.Application.Json)
+                call.respondText("""{"access_token":"$TOKEN$account$tokenSuffix","refresh_token":"r","expires_in":3600,"scope":[${scopes.joinToString { "\"$it\"" }}]}""", ContentType.Application.Json)
             }
             get("/oauth2/validate") {
                 validateAsked.update { it + 1 }
@@ -148,10 +150,7 @@ internal class FakeTwitch {
                     ContentType.Application.Json,
                 )
             }
-            get("/helix/channel_points/custom_rewards") {
-                val (status, body) = rewards
-                call.respondText(body, ContentType.Application.Json, status)
-            }
+            points.install(this)
             get("/helix/chat/badges") { call.respondText("""{"data":[]}""", ContentType.Application.Json) }
             post("/helix/eventsub/subscriptions") {
                 val body = parseObject(call.receiveText())
@@ -263,6 +262,15 @@ internal class FakeTwitch {
         fun ban(userId: String) = event("channel.chat.clear_user_messages", """"target_user_id":"$userId"""")
 
         fun clear() = event("channel.chat.clear", """"broadcaster_user_login":"streamer"""")
+
+        /** У события те же пределы названы не так, как в Helix. */
+        fun rewardChanged(kind: String, id: String, title: String, cost: Int = 100) = event(
+            "channel.channel_points_custom_reward.$kind",
+            """"id":"$id","is_enabled":true,"is_paused":false,"is_in_stock":true,"title":"$title","cost":$cost,"prompt":"",""" +
+                """"is_user_input_required":false,"should_redemptions_skip_request_queue":false,"max_per_stream":{"is_enabled":true,"value":7},""" +
+                """"max_per_user_per_stream":{"is_enabled":false,"value":3},"background_color":"#FA1ED2","image":null,""" +
+                """"global_cooldown":{"is_enabled":true,"seconds":30},"cooldown_expires_at":null,"redemptions_redeemed_current_stream":null""",
+        )
 
         /** Поля — из примера уведомления в документации Twitch. */
         fun redemption(id: String, reward: String = "r1", redeemedAt: String = "2026-12-24T10:15:28.5Z", sentAt: String = "2026-12-24T10:15:30.123456789Z") =
