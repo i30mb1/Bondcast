@@ -564,6 +564,36 @@
   .meme-view img, .meme-view video { display: block; max-width: 100%; max-height: 260px; border-radius: var(--r-s); background: #000; }
   .meme-view audio { width: 100%; max-width: 420px; }
 
+  /* --- Донаты (donations.js) --- */
+  [data-section-panel="donations"] [hidden] { display: none !important; }
+  [data-section-panel="donations"] [aria-disabled="true"] { opacity: 0.4; cursor: progress; }
+  .donation-head { min-height: 28px; }
+  .donation-state { margin-top: 8px; }
+  .donation-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px 24px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--divider); }
+  .donation-aloud, .donation-volume { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+  .donation-volume input { flex: 1; width: auto; min-width: 0; }
+  .donation-volume output { width: 40px; font-variant-numeric: tabular-nums; }
+  .donation-label { flex: 1; min-width: 0; }
+  .donation-note { display: flex; align-items: center; gap: 8px; }
+  #donationsVoiceDo:empty { display: none; }
+  .donation-ask { margin-top: 12px; }
+  .donation-ask .meme-name { flex-basis: 120px; }
+  .donation-muted { color: var(--text-muted); }
+  .donation-muted.is-warn { color: var(--warn); }
+  .donation-amount { color: #ffd147; font-weight: 700; white-space: nowrap; }
+  .donation-who b { display: inline; font-size: var(--fs-m); }
+  #donationsPlaying .donation-who { font-size: var(--fs-m); }
+  .donation-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--divider); }
+  .donation-row:first-child { padding-top: 0; border-top: 0; }
+  .donation-row:last-child { padding-bottom: 0; }
+  .donation-row time { flex-shrink: 0; width: 50px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .donation-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  @container main-col (max-width: 720px) {
+    .donation-row { flex-wrap: wrap; }
+    .donation-text { flex-basis: 60%; }
+    .donation-row button { margin-left: 62px; }
+  }
+
   .flow-warn { font-size: var(--fs-s); color: var(--danger); }
   @keyframes bc-spin { to { transform: rotate(360deg); } }
   .spinner {
@@ -1081,6 +1111,33 @@
     <input type="file" id="memesOne" aria-label="Файл мема" hidden>
   </div>
 
+  <!-- ======================= Донаты =======================
+       Играет их телефон, наполняет donations.js. -->
+  <div class="section-panel" data-section-panel="donations">
+    <section class="card">
+      <div class="meme-line donation-head">
+        <h2 class="meme-title meme-name">Донаты</h2>
+        <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Показывать донаты" id="donationsOn" hidden></button>
+      </div>
+      <div class="status-line donation-state" id="donationsState" role="status"><span class="spinner" id="donationsDot"></span><span id="donationsStateText">Загружаю…</span></div>
+      <div class="donation-set" id="donationsSet" hidden>
+        <div class="donation-aloud">
+          <span class="donation-label">Читать вслух<span id="donationsVoiceNote" role="status"></span></span>
+          <span id="donationsVoiceDo"></span>
+          <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Читать вслух" id="donationsAloud"></button>
+        </div>
+        <label class="donation-volume">Громкость<input type="range" id="donationsVolume" min="0" max="100"><output id="donationsVolumeOut" for="donationsVolume"></output></label>
+      </div>
+      <div class="meme-ask donation-ask" id="donationsVoiceAsk" hidden></div>
+      <div class="flow-warn donation-ask" id="donationsError" role="alert" hidden></div>
+    </section>
+    <section class="card is-now" id="donationsPlaying" aria-live="polite" hidden></section>
+    <section class="card" id="donationsListCard" hidden>
+      <div id="donationsList"></div>
+      <span class="donation-muted" id="donationsEmpty">Донатов пока нет</span>
+    </section>
+  </div>
+
   <!-- ======================= Данные об эфире =======================
        Содержимое рисует telemetry.js: эфиры и графики, запись видео, пароль и порт. -->
   <div class="section-panel" data-section-panel="telemetry">
@@ -1164,6 +1221,7 @@
 <script src="rewards.js"></script>
 <script src="memes.js"></script>
 <script src="votes.js"></script>
+<script src="donations.js"></script>
 <script src="now.js"></script>
 <script src="door.js"></script>
 </body>

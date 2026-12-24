@@ -6,7 +6,9 @@ const { createApi } = require('./api');
 const { createRecorder } = require('./recorder');
 const { createObsRemote, askPanel } = require('./obs-remote');
 const panelMemes = require('./memes');
-const { createRewards, WAIT_MS } = require('./rewards');
+const { WAIT_MS } = require('./long-poll');
+const { createRewards } = require('./rewards');
+const { createDonations } = require('./donations');
 const { createVoice } = require('./voice');
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -35,12 +37,11 @@ async function main() {
     askList: (ask) => panelMemes.askPanel(`${memesUrl}/list`, store.getPassword(), ask),
     openFile: (ask) => panelMemes.openPanel(`${memesUrl}/file`, store.getPassword(), ask),
   });
-  const rewardsUrl = process.env.PANEL_REWARDS || 'http://panel:8081/api/rewards/remote';
-  const rewards = createRewards({
-    ask: (told, signal) => panelMemes.askPanel(rewardsUrl, store.getPassword(), told, { label: 'v1-panel-rewards', idleMs: WAIT_MS, signal }),
-  });
+  const askLong = (url, label) => (told, signal) => panelMemes.askPanel(url, store.getPassword(), told, { label, idleMs: WAIT_MS, signal });
+  const rewards = createRewards({ ask: askLong(process.env.PANEL_REWARDS || 'http://panel:8081/api/rewards/remote', 'v1-panel-rewards') });
+  const donations = createDonations({ ask: askLong(process.env.PANEL_DONATIONS || 'http://panel:8081/api/donations/remote', 'v1-panel-donations') });
   const voice = createVoice({ url: process.env.VOICE_WORKER || 'http://voice-worker:8790/say' });
-  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote, memes, rewards, voice });
+  const ingest = createIngest({ store, log, lanIps: process.env.LAN_IPS, obsRemote, memes, rewards, donations, voice });
   const api = createApi({ store, recorder, log });
   ingest.listen(PUBLIC_PORT);
   api.listen(INTERNAL_PORT);

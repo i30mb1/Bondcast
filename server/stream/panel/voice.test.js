@@ -83,7 +83,7 @@ function stand(t, more = {}) {
 
 test('установка: шаги и проценты, потом голос работает сам', async (t) => {
   const s = stand(t);
-  assert.deepEqual(await s.voice.status(), { step: null, percent: null, error: null, works: false, outdated: false, on: false, state: 'not_installed' });
+  assert.deepEqual(await s.voice.status(), { step: null, percent: null, error: null, works: false, outdated: false, installed: false, on: false, state: 'not_installed' });
   const b = await s.install();
   assert.deepEqual(b.source, { context: s.context, src: CONTEXT_FILES });
   const seen = async () => { const { state, step, percent } = await s.voice.status(); return [state, step, percent]; };

@@ -21,6 +21,7 @@ const ICONS = {
   close: '<path d="M6 6l12 12"/><path d="M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   smile: '<circle cx="12" cy="12" r="8.5"/><path d="M8 13.5a4.2 4.2 0 0 0 8 0"/><path d="M9 9.3v.4"/><path d="M15 9.3v.4"/>',
+  ruble: '<circle cx="12" cy="12" r="8.5"/><path d="M10 16.5V7.5h3a2.5 2.5 0 0 1 0 5H8.5"/><path d="M8.5 14.7h4.5"/>',
   chart: '<path d="M4 4v13.5a2 2 0 0 0 2 2h14"/><path d="M7.5 14l3.5-4.5 3.2 3L19 6.5"/>',
 };
 
@@ -186,6 +187,7 @@ const SECTIONS = [
   { id: 'enhance', icon: 'sparkle', title: 'Улучшение картинки', feature: true },
   { id: 'scene', icon: 'scene', title: 'Заглушка при обрыве', feature: true },
   { id: 'memes', icon: 'smile', title: 'Мемы и голосование' },
+  { id: 'donations', icon: 'ruble', title: 'Донаты' },
   { id: 'telemetry', icon: 'chart', title: 'Данные об эфире', sep: true },
   { id: 'door', icon: 'lock', title: 'Вход с других устройств' },
   { id: 'logs', icon: 'logs', title: 'Логи' },

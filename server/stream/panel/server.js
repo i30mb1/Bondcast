@@ -28,6 +28,7 @@ const { createMemesUpload, mountMemesUpload } = require('./memes-upload');
 const { mountMemesRemote } = require('./memes-remote');
 const { createRewards, mountRewards } = require('./rewards');
 const { mountRewardsRemote } = require('./rewards-remote');
+const { createDonations, mountDonations, mountDonationsRemote } = require('./donations');
 const { mountVotes } = require('./twitch-votes');
 const { createVoice, mountVoice, CONTAINER: VOICE_CONTAINER } = require('./voice');
 const { fingerprint } = require('./build-context');
@@ -333,7 +334,7 @@ const door = createDoor({
   },
 });
 app.use(guard(door, isOutside));
-app.use('/api/rewards/remote', express.json({ limit: '1mb' })); // полсотни наград и сотня заказов больше обычных 100 КБ
+app.use(['/api/rewards/remote', '/api/donations/remote'], express.json({ limit: '1mb' })); // сотня заказов или донатов больше обычных 100 КБ
 app.use(express.json());
 
 // timingSafeEqual требует буферы одной длины - сравниваем хеши фиксированного
@@ -526,6 +527,8 @@ try {
   logger.log('panel', 'error', `награды: папка не открылась: ${e.message}`);
 }
 mountRewardsRemote(app, { rewards, getPassword: () => telemetry.getPassword() });
+const donations = createDonations({ logger });
+mountDonationsRemote(app, { donations, getPassword: () => telemetry.getPassword() });
 app.use(auth);
 // С чужих сайтов кнопки панели не нажать: иначе открытая рядом страница могла бы остановить
 // сервер посреди эфира или поменять OBS (own-page.js). Скрипты без браузера проходят.
@@ -535,6 +538,7 @@ mountMemes(app, memes);
 mountMemesUpload(app, createMemesUpload({ memes, logger }));
 mountRewards(app, rewards);
 mountVotes(app, rewards.votes);
+mountDonations(app, donations);
 // Голос для сообщений зрителей (voice/): образ собирается по кнопке, дальше контейнер работает всегда.
 const voice = createVoice({
   docker, logger, ensureNetwork, gpuImage: SPECS.srs.Image, memory: createMemory(path.join(process.env.DATA_DIR || '/data', 'voice.json')),

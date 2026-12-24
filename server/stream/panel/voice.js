@@ -299,14 +299,14 @@ function createVoice({ docker, memory, logger, gpuImage, ensureNetwork = async (
       return error ? { state: 'no_gpu', error } : { state: 'not_installed' };
     }
     const outdated = isOutdated(info);
-    if (!isOn()) return { state: 'off', outdated };
+    if (!isOn()) return { state: 'off', outdated, installed: true };
     const seen = await running();
     const works = seen.state === 'ready';
-    if (failure) return { state: 'failed', error: failure, works, outdated };
-    return outdated ? { state: 'outdated', error: seen.error, works, outdated } : { ...seen, works, outdated };
+    if (failure) return { state: 'failed', error: failure, works, outdated, installed: true };
+    return { ...(outdated ? { state: 'outdated', error: seen.error } : seen), works, outdated, installed: true };
   }
 
-  const status = async () => ({ step: null, percent: null, error: null, works: false, outdated: false, on: isOn(), ...await where() });
+  const status = async () => ({ step: null, percent: null, error: null, works: false, outdated: false, installed: false, on: isOn(), ...await where() });
 
   /** При запуске панели: start.bat убирает контейнер, а новый образ мог собраться, пока панель перезапускали. */
   async function start() {

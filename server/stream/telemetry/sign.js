@@ -6,6 +6,7 @@ const ID_RE = /^[a-z0-9-]{8,40}$/;
 // Просьбы телефона, а не эфиры: в имя файла эти слова не попадают, поэтому и короче восьми знаков можно.
 const REWARDS_ID = 'rewards';
 const VOICE_ID = 'voice';
+const DONATIONS_ID = 'donations';
 const SHORT_IDS = [REWARDS_ID, VOICE_ID];
 const NUMBER_RE = /^\d{1,15}$/;
 const SIGN_RE = /^[0-9a-f]{64}$/;
@@ -49,6 +50,11 @@ function rewardsSignature(password, nonce, body) {
   return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-rewards\n${nonce}\n${body}`).digest('hex');
 }
 
+// То же для команд о донатах.
+function donationsSignature(password, nonce, body) {
+  return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-donations\n${nonce}\n${body}`).digest('hex');
+}
+
 // То же для озвучки: подписан сам звук, чужой из динамика не заиграет.
 function voiceSignature(password, nonce, sound) {
   return crypto.createHmac('sha256', Buffer.from(password, 'utf8')).update(`v1-voice\n${nonce}\n`).update(sound).digest('hex');
@@ -75,6 +81,6 @@ function streamHash(name) {
 }
 
 module.exports = {
-  ID_RE, REWARDS_ID, VOICE_ID, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, rewardsSignature, voiceSignature,
+  ID_RE, REWARDS_ID, VOICE_ID, DONATIONS_ID, PASSWORD_ALPHABET, generatePassword, signature, homeSignature, obsSignature, memesSignature, rewardsSignature, donationsSignature, voiceSignature,
   parseHeaders, verify, streamHash,
 };
