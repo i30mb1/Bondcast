@@ -99,6 +99,8 @@ class HomeAddressTest {
         assertEquals(false to true, saved().let { it.donationsEnabled to it.memesEnabled })
         repository.save(both.copy(memesEnabled = false))
         assertEquals(true to false, saved().let { it.donationsEnabled to it.memesEnabled })
+        repository.save(both.copy(donationsVoice = false))
+        assertEquals(false to true, saved().let { it.donationsVoice to it.donationsEnabled })
     }
 
     @Test

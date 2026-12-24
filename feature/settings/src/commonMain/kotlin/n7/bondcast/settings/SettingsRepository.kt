@@ -82,6 +82,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
                 size = (preferences[MEMES_SIZE] ?: default.memesPlace.size).coerceIn(MemePlace.MIN_SIZE, 1f),
             ),
             donationsEnabled = preferences[DONATIONS_ENABLED] ?: default.donationsEnabled,
+            donationsVoice = preferences[DONATIONS_VOICE] ?: default.donationsVoice,
             onboardingCompleted = preferences[ONBOARDING_COMPLETED] ?: default.onboardingCompleted,
             twitchDirectEnabled = preferences[TWITCH_DIRECT_ENABLED] ?: default.twitchDirectEnabled,
             twitchStreamKey = preferences[TWITCH_STREAM_KEY] ?: default.twitchStreamKey,
@@ -137,6 +138,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[MEMES_Y] = settings.memesPlace.y
             preferences[MEMES_SIZE] = settings.memesPlace.size
             preferences[DONATIONS_ENABLED] = settings.donationsEnabled
+            preferences[DONATIONS_VOICE] = settings.donationsVoice
             preferences[ONBOARDING_COMPLETED] = settings.onboardingCompleted
             preferences[TWITCH_DIRECT_ENABLED] = settings.twitchDirectEnabled
             preferences[TWITCH_STREAM_KEY] = settings.twitchStreamKey
@@ -208,6 +210,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val MEMES_Y = floatPreferencesKey("memes_y")
         val MEMES_SIZE = floatPreferencesKey("memes_size")
         val DONATIONS_ENABLED = booleanPreferencesKey("donations_enabled")
+        val DONATIONS_VOICE = booleanPreferencesKey("donations_voice")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val TWITCH_DIRECT_ENABLED = booleanPreferencesKey("twitch_direct_enabled")
         val TWITCH_STREAM_KEY = stringPreferencesKey("twitch_stream_key")

@@ -78,6 +78,8 @@ public data class StreamSettings(
     val memesPlace: MemePlace = MemePlace(),
     /** Показывать донаты в эфире. Выключены — копятся в списке. */
     val donationsEnabled: Boolean = true,
+    /** Сообщения донатов читаются вслух. */
+    val donationsVoice: Boolean = true,
     val onboardingCompleted: Boolean = false,
     /** Переключатель «Новичок/Эксперт» в настройках — показывать ли продвинутые поля. */
     val expertMode: Boolean = false,
