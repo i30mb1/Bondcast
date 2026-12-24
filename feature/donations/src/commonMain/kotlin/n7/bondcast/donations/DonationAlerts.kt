@@ -9,7 +9,7 @@ import n7.bondcast.secrets.SecretStore
  * Номер приложения Bondcast в DonationAlerts, не секрет. Пусто — приложение там ещё не заведено: донатов нет ни в сети, ни на
  * экране. Завести — docs/donations.md.
  */
-public const val DONATIONS_APP_ID: String = ""
+public const val DONATIONS_APP_ID: String = "24679"
 
 /** Донаты стримера из DonationAlerts. Соединение держит сам телефон: компьютер в эфире не нужен. */
 public interface DonationAlerts {
