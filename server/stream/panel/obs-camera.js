@@ -151,14 +151,14 @@ function createObsCamera({
   const isFallback = (scene) => [PLACEHOLDER_SCENE, getFallbackScene()].includes(scene.name);
 
   // --- Для страницы ---
-  let cache = null; // страница, карточка «Сейчас» и вторая вкладка спрашивают одно и то же
-  const forgetView = () => { cache = null; };
+  const cache = new Map(); // страница, карточка «Сейчас» и вторая вкладка спрашивают одно и то же
+  const forgetView = () => cache.clear();
   async function view(name) {
     if (!NAME_RE.test(name)) throw fail('непонятное имя стрима', 400);
-    if (cache && cache.name === name && now() - cache.at < VIEW_CACHE_MS) return cache.answer;
-    const answer = read(name);
-    cache = { name, at: now(), answer };
-    return answer;
+    const at = now();
+    for (const [key, c] of cache) if (at - c.at >= VIEW_CACHE_MS) cache.delete(key);
+    if (!cache.has(name)) cache.set(name, { at, answer: read(name) });
+    return cache.get(name).answer;
   }
   async function read(name) {
     const empty = { scene: null, canUndo: false, undoScene: null, here: false, fallback: false, hidden: false, reason: null, inside: null, dark: false };
@@ -166,7 +166,7 @@ function createObsCamera({
       await link.ensure();
       const seen = await look(name);
       const { scene, camera, place, here, wrong, dark } = seen;
-      const last = await lastChange();
+      const last = await lastChange(name);
       const canUndo = Boolean(last && !(await touched(last)));
       return {
         ...empty,
@@ -350,9 +350,10 @@ function createObsCamera({
   }
 
   // --- Вернуть как было ---
-  async function lastChange() {
+  // С именем — последняя правка про этот эфир: рядом могли добавить камеру друга.
+  async function lastChange(name) {
     const collection = await collectionName();
-    return [...changes].reverse().find((c) => c.done && c.collection === collection) || null;
+    return [...changes].reverse().find((c) => c.done && c.collection === collection && (!name || c.name === name)) || null;
   }
 
   const inputNow = async (a) => (await obsCall('GetInputList')).inputs
@@ -444,7 +445,7 @@ function createObsCamera({
     }
   }
 
-  async function undo() {
+  async function undo(name = '') {
     try {
       await link.ensure();
     } catch (e) {
@@ -452,7 +453,7 @@ function createObsCamera({
     }
     return exclusive(async () => {
       try {
-        const entry = await lastChange();
+        const entry = await lastChange(name);
         if (!entry) return { ok: false, message: 'Возвращать нечего' };
         const why = await touched(entry);
         if (why) return { ok: false, message: `${why} — не трогаю. Лишнее можно убрать в самом OBS` };
@@ -469,7 +470,57 @@ function createObsCamera({
     });
   }
 
-  return { view, add, undo };
+  // --- Убрать из открытой сцены ---
+  // Добавляли мы и человек её не трогал — убираем совсем. Иначе только прячем: в настройках,
+  // фильтрах и месте камеры может быть чужая работа, а «Показать» вернёт её на то же место.
+  // expected — сцена, которую человек видел на странице: пока он думал, могла открыться другая.
+  async function remove(name, expected = '') {
+    if (!NAME_RE.test(name)) throw fail('непонятное имя стрима', 400);
+    try {
+      await link.ensure();
+    } catch (e) {
+      throw fail(e.message, 502, { state: link.view().state });
+    }
+    return exclusive(async () => {
+      try {
+        return await removeNow(name, expected);
+      } catch (e) {
+        log('error', `не убралась: ${whyFailed(e)}`);
+        throw fail(sayFailed(e));
+      } finally {
+        forgetView();
+      }
+    });
+  }
+
+  async function removeNow(name, expected) {
+    const { scene, place, here } = await look(name);
+    if (expected && expected !== scene.name) return { ok: false, message: `В OBS теперь открыта сцена «${scene.name}». Ничего не трогал` };
+    if (!here) return { ok: true, message: `В сцене «${scene.name}» камеры уже нет` };
+    if (!place.direct) return { ok: false, message: `Камера внутри «${place.scene}». Выключи там её глазик` };
+    const itemId = place.item.sceneItemId;
+    const collection = await collectionName();
+    const about = (a) => a.itemId === itemId && (a.sceneUuid && scene.uuid ? a.sceneUuid === scene.uuid : a.scene === scene.name);
+    const entry = changes.find((c) => c.done && c.collection === collection && c.actions.some((a) => a.kind === 'item' && about(a)));
+    if (entry && !(await touched(entry))) {
+      // Починенную ссылку не портим: этот источник может стоять и в других сценах.
+      await revert({ ...entry, actions: entry.actions.filter((a) => a.kind !== 'link') });
+      // Вместе с камерой кончились и записи про её «глазик».
+      changes = changes.filter((c) => c !== entry && !(c.collection === collection && c.actions.length && c.actions.every(about)));
+      save();
+      log('info', `убрана из сцены «${scene.name}» (по кнопке)`);
+      return { ok: true, message: `Убрал из сцены «${scene.name}»` };
+    }
+    await dropTraces({ scene: scene.name, sceneUuid: scene.uuid, itemId, inputUuid: null, layerOnly: true });
+    if (place.visible) await change('SetSceneItemEnabled', { sceneName: scene.name, sceneItemId: itemId, sceneItemEnabled: false });
+    // Оборванное добавление больше не доделываем: оно поставило бы камеру во весь экран поверх места, выбранного человеком.
+    changes = changes.filter((c) => c.done || c.collection !== collection || c.name !== name);
+    save();
+    log('info', `скрыта в сцене «${scene.name}» (по кнопке)`);
+    return { ok: true, message: `Скрыл в сцене «${scene.name}»` };
+  }
+
+  return { view, add, undo, remove };
 }
 
 function mountObsCamera(app, camera) {
@@ -486,7 +537,11 @@ function mountObsCamera(app, camera) {
     const { name, over } = req.body || {};
     return camera.add(String(name || ''), { over: over === true });
   }));
-  app.post('/api/obs/camera/undo', ownPageOnly, jsonOnly, reply(() => camera.undo()));
+  app.post('/api/obs/camera/undo', ownPageOnly, jsonOnly, reply((req) => camera.undo(String((req.body || {}).name || ''))));
+  app.post('/api/obs/camera/remove', ownPageOnly, jsonOnly, reply((req) => {
+    const { name, scene } = req.body || {};
+    return camera.remove(String(name || ''), String(scene || ''));
+  }));
 }
 
 module.exports = { createObsCamera, mountObsCamera, readLink, INPUT_NAME };

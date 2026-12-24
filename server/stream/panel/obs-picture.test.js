@@ -1034,6 +1034,17 @@ test('в эфире: «растянуть» ждёт, а заглушка лож
   assert.deepEqual(obs.look(), before);
 });
 
+test('камеру убирают из переименованной сцены — заглушка под ней уходит тоже', async (t) => {
+  const obs = fakeObs(t);
+  const picture = obs.open();
+  await picture.fix(['layer:Камера']);
+  assert.equal(obs.layers.length, 1);
+  obs.sceneName = 'Улица';
+  const itemId = Object.keys(obs.inputs).indexOf('Камера') + 1;
+  await picture.dropTraces({ scene: 'Улица', sceneUuid: 'uuid-scene', itemId, inputUuid: null, layerOnly: true });
+  assert.equal(obs.layers.length, 0);
+});
+
 test('«Вернуть»: OBS ещё миг показывает удалённую сцену — ответ без ошибки', async (t) => {
   const obs = fakeObs(t);
   const before = obs.look();

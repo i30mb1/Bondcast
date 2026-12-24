@@ -1861,8 +1861,7 @@ function labelForServerStream(name) {
   return 'стрим';
 }
 
-// Только «кто в эфире» и «посмотреть». Ссылка для OBS отсюда ушла в раздел
-// «Картинка в OBS» — она была и там, и тут, двумя разными кнопками.
+// «Кто в эфире», «посмотреть» и «есть ли он в OBS» с кнопкой (live-obs.js).
 function renderServerStreams(streams) {
   const slots = streams
     .map(
@@ -1876,9 +1875,7 @@ function renderServerStreams(streams) {
         </div>
       </div>
       <button type="button" class="server-watch-stream" data-name="${escapeHtml(s.name)}">Смотреть</button>
-      ${s.name !== currentStreamName && s.name !== inviteStreamName && obsPlayUrl(s.name)
-        ? `<button type="button" class="copy-addr" data-value="${escapeHtml(obsPlayUrl(s.name))}">Ссылка для OBS</button>`
-        : ''}
+      ${liveObsHtml(s.name)}
       ${srtHealthHtml(s.srtHealth)}
     </div>`,
     )
