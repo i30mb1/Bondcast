@@ -17,6 +17,7 @@ kotlin {
             api(project(":feature:memes"))
             api(project(":feature:overlay"))
             api(project(":feature:settings"))
+            api(project(":feature:voice"))
             implementation(project(":core:logging"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)

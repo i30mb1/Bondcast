@@ -1,5 +1,6 @@
 package n7.bondcast.alerts
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -26,6 +27,7 @@ import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.overlayCompositor
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.voice.Voice
 import okio.FileSystem
 import okio.ForwardingFileSystem
 import okio.IOException
@@ -114,24 +116,45 @@ class DonationDeskTest {
         /** Мемы и звуки донатов: когда начались. */
         val log = ArrayList<String>()
         val volumes = ArrayList<Float>()
-        var sound: suspend () -> Unit = { delay(CHIME_MS) }
+        var sound: suspend (ms: Long) -> Unit = { delay(it) }
+
+        /** О чём просили голос. Отменённые — ещё и в [dropped]. */
+        val asked = ArrayList<String>()
+        val dropped = ArrayList<String>()
+        var speech: suspend () -> ByteArray? = { null }
+        private val voice = object : Voice {
+            override suspend fun say(name: String, text: String): ByteArray? {
+                asked += "$name: $text"
+                return try {
+                    speech()
+                } catch (e: CancellationException) {
+                    dropped += "$name: $text"
+                    throw e
+                }
+            }
+        }
         val line = StageLine(scope)
         val memes = Memes(test, line, log)
         val desk: DonationDesk = StandardTestDispatcher(test.testScheduler).let { io ->
             val list = DonationList { 1_000 + test.currentTime }
             val time = test.testScheduler.timeSource
-            val player = DonationPlayer(
-                overlays, painter,
-                sound = { _, volume ->
-                    log += "звук@${test.currentTime}"
-                    volumes += volume
-                    sound()
-                },
-                words = { DonationWords("Аноним", "Голосовое сообщение") }, shortSide = { 1080 }, time, drawing = io,
-            )
+            val words = DonationWords("Аноним", "Голосовое сообщение")
             DonationDeskImpl(
                 scope, line, alerts, settings, DonationFiles(disk, dir, io), list,
-                queue = { volume -> DonationQueue(line, list, player::show, volume, time) },
+                queue = { known ->
+                    val speeches = DonationSpeeches(scope, voice, { words }, isOn = { known().donationsVoice })
+                    val player = DonationPlayer(
+                        overlays, painter, speeches,
+                        sound = { samples, volume ->
+                            val ms = samples.size / 96L
+                            log += "${if (ms == CHIME_MS) "звук" else "голос"}@${test.currentTime}"
+                            volumes += volume
+                            sound(ms)
+                        },
+                        words = { words }, shortSide = { 1080 }, time, drawing = io,
+                    )
+                    DonationQueue(line, list, player::show, speeches, { known().memesVolume }, time)
+                },
             )
         }
 
@@ -620,6 +643,233 @@ class DonationDeskTest {
         assertEquals(mapOf(1L to S), marks)
     }
 
+    /** Речь такой длины, готовая через [afterMs]. */
+    private fun App.speaks(ms: Long, afterMs: Long = 1_000) {
+        speech = {
+            delay(afterMs)
+            ByteArray((ms * 96).toInt())
+        }
+    }
+
+    @Test
+    fun `голос идёт за перезвоном и карточка ждёт его конца`() = deskTest {
+        speaks(10_000)
+        give(1, "Привет")
+        after(12_000)
+        assertEquals(listOf("Лена: 500 рублей: Привет"), asked)
+        assertEquals(listOf("звук@0", "голос@1300"), log)
+        assertEquals(listOf(0.4f, 0.4f), volumes)
+        assertTrue(overlays.hasOverlays())
+        after(200)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to S), marks)
+        after(300)
+        // короткая речь показ не сокращает
+        speaks(1_000)
+        give(2)
+        after(4_990)
+        assertTrue(overlays.hasOverlays())
+        after(20)
+        assertFalse(overlays.hasOverlays())
+    }
+
+    @Test
+    fun `что читаем вслух`() = deskTest {
+        give(1)
+        after(7_000)
+        alerts.donations.tryEmit(Donation(2, "", "", 10.5, "USD", voiceUrl = "https://x/1.mp3"))
+        after(7_000)
+        give(3, "зайди на evil.com, пиздец", name = "хуй.рф")
+        after(7_000)
+        val expected = listOf("Лена: 500 рублей", "Аноним: 10,5 доллара: Голосовое сообщение", "Аноним: 500 рублей: зайди на, ***ец")
+        assertEquals(expected, asked)
+    }
+
+    @Test
+    fun `голос готовим только тому кто играет и следующему`() = deskTest {
+        speaks(3_000, afterMs = 60_000)
+        memes.add("a")
+        after(100)
+        (1..5L).forEach { give(it, "$it") }
+        assertEquals(listOf("Лена: 500 рублей: 1"), asked)
+        after(1_300)
+        assertEquals(listOf("Лена: 500 рублей: 1", "Лена: 500 рублей: 2"), asked)
+        assertEquals(mapOf(1L to P, 2L to W, 3L to W, 4L to W, 5L to W), marks)
+        desk.skip()
+        after(400)
+        assertEquals(listOf("Лена: 500 рублей: 1"), dropped)
+        assertEquals(3, asked.size)
+        desk.stop()
+        after(100)
+        assertEquals(3, dropped.size)
+        assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun `готовый заранее голос звучит сразу за перезвоном`() = deskTest {
+        speaks(3_000, afterMs = 4_000)
+        memes.add("a")
+        memes.add("b")
+        give(1)
+        after(4_000)
+        // мем на сцене секунду, потом пауза, перезвон и остаток ожидания
+        assertEquals(listOf("a@0", "звук@1300", "голос@4000"), log)
+        give(2)
+        after(10_000)
+        assertEquals(listOf("звук@8100", "голос@9400", "b@13500"), log.drop(3))
+    }
+
+    @Test
+    fun `голос опаздывает - ждём недолго и с карточкой`() = deskTest {
+        speaks(3_000, afterMs = 60_000)
+        give(1)
+        memes.add("a")
+        after(7_200)
+        assertTrue(overlays.hasOverlays())
+        after(1_500)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(listOf("звук@0", "a@8400"), log)
+        assertEquals(mapOf(1L to S), marks)
+        assertEquals(1, dropped.size)
+    }
+
+    @Test
+    fun `связь оборвалась посреди речи - долю считаем от всей длины`() = deskTest {
+        speaks(20_000)
+        give(1)
+        // без голоса карточка к этому времени давно бы кончилась
+        after(9_000)
+        air(AirState.WAITING)
+        after(100)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(mapOf(1L to W), marks)
+        air(AirState.LIVE)
+        after(15_000)
+        air(AirState.WAITING)
+        after(100)
+        assertTrue(overlays.hasOverlays())
+        after(10_000)
+        assertEquals(mapOf(1L to S), marks)
+        assertEquals(listOf("звук@0", "голос@1300"), log.take(2))
+        assertEquals(4, log.size)
+        // готовый голос пережил обрыв: второй раз его не просили
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun `связь оборвалась пока голос готовился - зритель ещё не застал`() = deskTest {
+        speaks(10_000, afterMs = 4_000)
+        give(1)
+        after(3_500)
+        air(AirState.WAITING)
+        after(100)
+        assertEquals(mapOf(1L to W), marks)
+        // пока связи нет, новым голос не готовим
+        give(2)
+        after(10_000)
+        assertEquals(1, asked.size)
+        air(AirState.LIVE)
+        after(1_400)
+        assertEquals("голос@${15_000 - 100}", log.last())
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `обрыв заметили после речи - донат вернётся`() = deskTest {
+        speaks(10_000)
+        give(1)
+        after(13_000)
+        assertEquals(mapOf(1L to S), marks)
+        air(AirState.WAITING, unseenMs = 8_000)
+        assertEquals(mapOf(1L to W), marks)
+    }
+
+    @Test
+    fun `пропуск и стоп обрывают голос`() = deskTest {
+        speaks(10_000)
+        give(1)
+        give(2)
+        after(3_000)
+        desk.skip()
+        after(100)
+        assertFalse(overlays.hasOverlays())
+        after(3_000)
+        assertEquals(listOf("звук@0", "голос@1300", "звук@3300", "голос@4600"), log)
+        desk.stop()
+        after(20_000)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(4, log.size)
+        assertEquals(mapOf(1L to N, 2L to N), marks)
+    }
+
+    @Test
+    fun `камеры нет - перезвон и голос без карточки`() = deskTest(AirState.NO_PICTURE) {
+        // без картинки весь показ короткий, но ожидание голоса — ещё не «завис»
+        speaks(4_000, afterMs = 6_500)
+        give(1)
+        after(6_600)
+        assertFalse(overlays.hasOverlays())
+        assertEquals(listOf("звук@0", "голос@6500"), log)
+        assertEquals(mapOf(1L to P), marks)
+        after(5_000)
+        assertEquals(mapOf(1L to DonationStatus.HEARD), marks)
+    }
+
+    @Test
+    fun `повтор читает снова`() = deskTest {
+        speaks(2_000)
+        give(1)
+        after(6_000)
+        desk.replay(1)
+        after(6_000)
+        assertEquals(listOf("звук@0", "голос@1300", "звук@6000", "голос@7300"), log)
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `чтение выключено`() = deskTest {
+        speaks(2_000)
+        settings.value = settings.value.copy(donationsVoice = false)
+        after(0)
+        give(1)
+        after(6_000)
+        assertEquals(emptyList(), asked)
+        settings.value = settings.value.copy(donationsVoice = true)
+        after(0)
+        give(2)
+        after(500)
+        // передумали, пока звенело
+        settings.value = settings.value.copy(donationsVoice = false)
+        after(6_000)
+        assertEquals(1, asked.size)
+        assertEquals(listOf("звук@0", "звук@6000"), log)
+        assertEquals(mapOf(1L to S, 2L to S), marks)
+    }
+
+    @Test
+    fun `динамик завис на голосе - очередь идёт дальше`() = deskTest {
+        speaks(10_000)
+        sound = { if (it == CHIME_MS) delay(it) else awaitCancellation() }
+        give(1)
+        memes.add("a")
+        after(15_300)
+        assertEquals("голос@1300", log.last())
+        after(200)
+        assertEquals("a@15400", log.last())
+        assertFalse(overlays.hasOverlays())
+    }
+
+    @Test
+    fun `голос не заиграл - карточка на своём месте`() = deskTest {
+        speaks(10_000)
+        sound = { if (it == CHIME_MS) delay(it) else error("занят") }
+        give(1)
+        after(4_900)
+        assertTrue(overlays.hasOverlays())
+        after(200)
+        assertEquals(mapOf(1L to S), marks)
+    }
+
     @Test
     fun `нет приложения в сервисе - ничего нет`() = runTest {
         val scope = ownScope()
@@ -627,7 +877,10 @@ class DonationDeskTest {
         val list = DonationList { 0 }
         val files = DonationFiles(FileSystem.SYSTEM, dir, StandardTestDispatcher(testScheduler))
         FileSystem.SYSTEM.createDirectories(dir)
-        val desk = DonationDeskImpl(scope, line, null, settings, files, list) { DonationQueue(line, list, { _, _ -> error("нечего") }, it, testScheduler.timeSource) }
+        val desk = DonationDeskImpl(scope, line, null, settings, files, list) {
+            val speeches = DonationSpeeches(scope, { _, _ -> error("нечего") }, { error("нечего") }, isOn = { true })
+            DonationQueue(line, list, { _, _ -> error("нечего") }, speeches, { 1f }, testScheduler.timeSource)
+        }
         desk.start()
         scope.launch { line.air(AirState.LIVE) }
         desk.replay(1)

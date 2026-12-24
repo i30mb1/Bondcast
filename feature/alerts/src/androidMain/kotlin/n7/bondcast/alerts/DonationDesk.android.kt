@@ -6,6 +6,7 @@ import n7.bondcast.donations.DonationAlerts
 import n7.bondcast.memes.Stage
 import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.settings.SettingsRepository
+import n7.bondcast.voice.Voice
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
@@ -19,10 +20,11 @@ public fun donationDesk(
     overlays: OverlayCompositor,
     stage: Stage,
     alerts: DonationAlerts?,
+    voice: Voice,
     words: suspend () -> DonationWords,
     folder: String = "donations",
 ): DonationDesk {
     // мимо резервных копий: там имена и сообщения зрителей
     val dir = File(context.applicationContext.noBackupFilesDir, folder).toOkioPath()
-    return donationDesk(stage, overlays, settings, alerts, dir, Dispatchers.IO, words)
+    return donationDesk(stage, overlays, settings, alerts, voice, dir, Dispatchers.IO, words)
 }

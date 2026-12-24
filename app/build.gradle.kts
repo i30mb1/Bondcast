@@ -100,6 +100,7 @@ dependencies {
     implementation(project(":feature:donations"))
     implementation(project(":feature:alerts"))
     implementation(project(":feature:rewards"))
+    implementation(project(":feature:voice"))
     implementation(project(":feature:steps"))
     implementation(project(":feature:stream"))
     implementation(project(":feature:telemetry"))

@@ -13,6 +13,7 @@ import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.overlay.overlayPainter
 import n7.bondcast.settings.SettingsRepository
 import n7.bondcast.settings.StreamSettings
+import n7.bondcast.voice.Voice
 import okio.FileSystem
 import okio.Path
 import kotlin.time.Clock
@@ -24,6 +25,7 @@ internal fun donationDesk(
     overlays: OverlayCompositor,
     settings: SettingsRepository,
     alerts: DonationAlerts?,
+    voice: Voice,
     dir: Path,
     io: CoroutineDispatcher,
     words: suspend () -> DonationWords,
@@ -31,15 +33,6 @@ internal fun donationDesk(
     val shortSide = settings.settings.map { it.shortSide }
         .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, StreamSettings().shortSide)
     val list = DonationList { Clock.System.now().toEpochMilliseconds() }
-    val player = DonationPlayer(
-        overlays = overlays,
-        painter = overlayPainter(),
-        sound = stage::play,
-        words = words,
-        shortSide = shortSide::value,
-        time = TimeSource.Monotonic,
-        drawing = Dispatchers.Default.limitedParallelism(1),
-    )
     return DonationDeskWithLogging(
         DonationDeskImpl(
             scope = stage.scope,
@@ -48,7 +41,20 @@ internal fun donationDesk(
             settings = settings.settings,
             files = DonationFiles(FileSystem.SYSTEM, dir, io),
             list = list,
-            queue = { volume -> DonationQueue(stage.line, list, player::show, volume, TimeSource.Monotonic) },
+            queue = { known ->
+                val speeches = DonationSpeeches(stage.scope, voice, words, isOn = { known().donationsVoice })
+                val player = DonationPlayer(
+                    overlays = overlays,
+                    painter = overlayPainter(),
+                    speeches = speeches,
+                    sound = stage::play,
+                    words = words,
+                    shortSide = shortSide::value,
+                    time = TimeSource.Monotonic,
+                    drawing = Dispatchers.Default.limitedParallelism(1),
+                )
+                DonationQueue(stage.line, list, player::show, speeches, volume = { known().memesVolume }, TimeSource.Monotonic)
+            },
         ),
     )
 }

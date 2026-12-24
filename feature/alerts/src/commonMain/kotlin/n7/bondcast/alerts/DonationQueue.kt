@@ -21,12 +21,13 @@ internal data class DonationQueueState(val playing: Long? = null, val waiting: L
  * Обрыв видно не сразу: ещё секунд пять — пятнадцать эфир числится живым. Поэтому помним, когда кого показывали, и узнав об обрыве,
  * вычитаем время, которого зритель не застал, — и у тех, кто уже доиграл.
  *
- * @param line общая очередь эфира: донаты в ней впереди мемов.
+ * @param line общая очередь эфира: донаты в ней впереди мемов. @param speeches голос готовим заранее: тому, кто играет, и следующему.
  */
 internal class DonationQueue(
     private val line: StageLine,
     private val list: DonationList,
     private val show: (donation: CleanDonation, withCard: Boolean) -> DonationShow,
+    private val speeches: DonationSpeeches,
     private val volume: () -> Float,
     private val time: TimeSource,
 ) : StageSource {
@@ -132,16 +133,22 @@ internal class DonationQueue(
     }
 
     override fun take(): StageTurn? {
-        if (air == AirState.WAITING) return null
-        val entry = waiting.firstOrNull { it.isAsked || air != AirState.OFF } ?: return null
+        val entry = playable() ?: return null
         waiting -= entry
         return Turn(entry)
     }
+
+    /** Кого можно играть при таком эфире. */
+    private fun playable(): Entry? = if (air == AirState.WAITING) null else waiting.firstOrNull { it.isAsked || air != AirState.OFF }
 
     override fun moved() = publish()
 
     private fun publish() {
         current.value = DonationQueueState(onStage?.id, waiting.map { it.donation.id })
+        val next = playable()
+        // пока связи нет, следующему не готовим: компьютер не ответит, и донат достался бы голосу телефона
+        speeches.keep(setOfNotNull(onStage?.id, (next ?: waiting.firstOrNull())?.donation?.id))
+        next?.let { speeches.of(it.donation) }
     }
 
     private inner class Turn(private val entry: Entry) : StageTurn {

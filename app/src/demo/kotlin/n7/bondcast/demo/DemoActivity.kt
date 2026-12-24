@@ -45,6 +45,7 @@ import n7.bondcast.ui.DonationsPart
 import n7.bondcast.ui.SettingsScreen
 import n7.bondcast.ui.StreamScreen
 import n7.bondcast.ui.rememberVotingPart
+import n7.bondcast.voice.phoneVoice
 import java.io.File
 
 /**
@@ -104,10 +105,13 @@ internal class DemoGraph(val scene: DemoScene, context: Context) {
         donations = stage?.let { stage ->
             // мемов в демо нет, а в приложении об эфире очереди говорят они
             scope.launch { controller.memesAir().collect { stage.air(it.state, it.unseenMs) } }
-            // настоящие очередь, карточка и звук; список — в своей папке, чтобы не попасть в список стримера
+            // настоящие очередь, карточка, звук и голос; список — в своей папке, чтобы не попасть в список стримера
             val folder = "donations-demo"
             DemoDonationList(File(context.noBackupFilesDir, folder)).prepare(scene.donation)
-            DonationsPart(donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), ::donationWords, folder).apply { start() })
+            // адрес сервера в демо выдуманный: читает сам телефон
+            val voice = phoneVoice(context)
+            val desk = donationDesk(context, settings, compositor, stage, DemoDonations(scene, scope), voice, ::donationWords, folder)
+            DonationsPart(desk.apply { start() })
         }
     }
 

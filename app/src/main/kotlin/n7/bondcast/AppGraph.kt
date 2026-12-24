@@ -35,6 +35,7 @@ import n7.bondcast.telemetry.telemetry
 import n7.bondcast.thermal.ThermalMitigations
 import n7.bondcast.thermal.thermalMonitor
 import n7.bondcast.ui.DonationsPart
+import n7.bondcast.voice.voice
 
 internal class AppGraph(application: Application) {
     // пишем с самого старта: когда человек дойдёт до настроек и захочет пожаловаться,
@@ -90,8 +91,15 @@ internal class AppGraph(application: Application) {
     ).apply { start() }
 
     // идёт ли эфир, донаты узнают от мемов: очередь у них общая
-    val donations = donationDesk(application, settingsRepository, overlayCompositor, stage, donationAlerts(application), ::donationWords)
-        .apply { start() }
+    val donations = donationDesk(
+        application,
+        settingsRepository,
+        overlayCompositor,
+        stage,
+        donationAlerts(application),
+        voice(application, settingsRepository, homeRoute),
+        ::donationWords,
+    ).apply { start() }
     val donationsPart = DonationsPart(donations)
 
     init {

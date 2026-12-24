@@ -29,14 +29,14 @@ internal class DonationDeskImpl(
     private val settings: Flow<StreamSettings>,
     private val files: DonationFiles,
     private val list: DonationList,
-    queue: (volume: () -> Float) -> DonationQueue,
+    queue: (settings: () -> StreamSettings) -> DonationQueue,
 ) : DonationDesk {
 
     private val current = MutableStateFlow(DonationDeskState(isAvailable = alerts != null))
     override val state: StateFlow<DonationDeskState> = current.asStateFlow()
 
     private var known = StreamSettings()
-    private val queue = queue { known.memesVolume }
+    private val queue = queue { known }
 
     private val loading = scope.launch(start = CoroutineStart.LAZY) {
         list.load(files.load())

@@ -45,7 +45,8 @@ public data class DonationDeskState(
 
 /**
  * Донаты в эфире: карточка в кадре, звук из динамика и список последних. Выключатель — `StreamSettings.donationsEnabled`,
- * громкость общая с мемами. Что сейчас с эфиром, донаты узнают от общей очереди (`StageLine.air`). Методы не ждут и не бросают, звать можно из любого потока.
+ * чтение вслух — `donationsVoice`, громкость общая с мемами. Что сейчас с эфиром, донаты узнают от общей очереди
+ * (`StageLine.air`). Методы не ждут и не бросают, звать можно из любого потока.
  */
 public interface DonationDesk {
     public val state: StateFlow<DonationDeskState>

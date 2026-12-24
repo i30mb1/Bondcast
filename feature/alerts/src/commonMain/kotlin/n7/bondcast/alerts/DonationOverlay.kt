@@ -1,8 +1,10 @@
 package n7.bondcast.alerts
 
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlayPicture
 import n7.bondcast.overlay.OverlayRect
@@ -14,23 +16,31 @@ import kotlin.time.TimeMark
 /**
  * Карточка в кадре: внизу по центру. Нарисована заранее, а на потоке камеры только накладывается.
  *
- * @param shortSide для какой короткой стороны кадра нарисована [picture]. @param shownAt когда появилась. @param lifeMs сколько ей быть.
+ * @param shortSide для какой короткой стороны кадра нарисована [picture]. @param start начало показа, от него и остальные времена.
+ * @param shownMs когда появилась. @param endMs когда ей исчезнуть; null — ещё не известно, и она просто стоит.
  */
 internal class DonationOverlay(
     private val picture: OverlayPicture,
     private val shortSide: Int,
-    private val shownAt: TimeMark,
-    private val lifeMs: Long,
+    private val start: TimeMark,
+    private val shownMs: Long,
+    private val endMs: StateFlow<Long?>,
 ) : StreamOverlay {
 
     override val changes: Flow<Unit> = flow {
         while (true) {
             emit(Unit)
             val now = nowMs()
-            if (now >= lifeMs) break
+            val end = endMs.value
+            if (end != null && now >= end) break
             // двигается она только в начале и в конце, а между ними перерисовывать нечего
-            val isStill = now in FADE_MS until lifeMs - FADE_MS
-            delay(if (isStill) lifeMs - FADE_MS - now else minOf(FRAME_MS, lifeMs - now))
+            val waitMs = when {
+                now < shownMs + FADE_MS -> FRAME_MS
+                end == null -> Long.MAX_VALUE
+                now < end - FADE_MS -> end - FADE_MS - now
+                else -> minOf(FRAME_MS, end - now)
+            }
+            withTimeoutOrNull(waitMs) { endMs.first { it != end } }
         }
     }
 
@@ -57,12 +67,13 @@ internal class DonationOverlay(
         return OverlayRect(left, top, left + width, top + height + rise(scale)).inflate(1f)
     }
 
-    private fun nowMs(): Long = shownAt.elapsedNow().inWholeMilliseconds
+    private fun nowMs(): Long = start.elapsedNow().inWholeMilliseconds
 
     /** 0 — ещё или уже не видно, 1 — на месте. */
     private fun shownPart(): Float {
         val now = nowMs()
-        val part = (minOf(now, lifeMs - now) / FADE_MS.toFloat()).coerceIn(0f, 1f)
+        val left = endMs.value?.let { it - now } ?: FADE_MS
+        val part = (minOf(now - shownMs, left) / FADE_MS.toFloat()).coerceIn(0f, 1f)
         return part * (2 - part)
     }
 

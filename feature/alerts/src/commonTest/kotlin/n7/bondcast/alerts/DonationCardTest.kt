@@ -1,5 +1,7 @@
 package n7.bondcast.alerts
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -59,7 +61,7 @@ class DonationCardTest {
         val start = testScheduler.timeSource.markNow()
         for (side in listOf(720, 1080)) for (text in samples.values) {
             val card = DonationCard.of(text, side, ::measure)
-            val overlay = DonationOverlay(FakePicture(card.width, card.height, emptyList()), side, start, 5_000)
+            val overlay = DonationOverlay(FakePicture(card.width, card.height, emptyList()), side, start, 0, MutableStateFlow(5_000L))
             advanceTimeBy(40)
             for (frame in frames + OverlaySize(1440, 1080)) {
                 val canvas = FakeCanvas().also { overlay.draw(OverlayFrame(it, frame, rotationDegrees = 0, isMirror = false)) }
@@ -75,7 +77,7 @@ class DonationCardTest {
 
     @Test
     fun `в повёрнутом буфере карточка на том же месте вертикального кадра`() = runTest {
-        val overlay = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 5_000)
+        val overlay = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 0, MutableStateFlow(5_000L))
         advanceTimeBy(1_000)
         val frame = OverlayFrame(FakeCanvas(), OverlaySize(1920, 1080), rotationDegrees = 90, isMirror = false)
         overlay.draw(frame)
@@ -86,7 +88,7 @@ class DonationCardTest {
 
     @Test
     fun `появляется и гаснет плавно а между этим не перерисовывается`() = runTest {
-        val overlay = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 5_000)
+        val overlay = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 0, MutableStateFlow(5_000L))
         fun alpha() = FakeCanvas().also { overlay.draw(OverlayFrame(it, OverlaySize(1920, 1080), 0, false)) }
         assertNull(alpha().picture)
         advanceTimeBy(140)
@@ -95,9 +97,25 @@ class DonationCardTest {
         assertEquals(1f, alpha().alpha)
         advanceTimeBy(3_790)
         assertTrue(alpha().alpha in 0.1f..0.6f)
-        val redraws = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 5_000).changes.toList()
+        val redraws = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 0, MutableStateFlow(5_000L)).changes.toList()
         assertTrue(redraws.size in 15..25, "${redraws.size}")
         assertEquals(4_930L + 5_000, currentTime)
+    }
+
+    @Test
+    fun `конец ещё не известен - карточка стоит и гаснет когда он нашёлся`() = runTest {
+        val end = MutableStateFlow<Long?>(null)
+        val overlay = DonationOverlay(FakePicture(600, 200, emptyList()), 1080, testScheduler.timeSource.markNow(), 0, end)
+        fun alpha() = FakeCanvas().also { overlay.draw(OverlayFrame(it, OverlaySize(1920, 1080), 0, false)) }.alpha
+        val redraws = async { overlay.changes.toList().size }
+        advanceTimeBy(60_000)
+        assertEquals(1f, alpha())
+        end.value = 61_000
+        assertEquals(1f, alpha())
+        advanceTimeBy(900)
+        assertTrue(alpha() in 0.1f..0.9f)
+        assertTrue(redraws.await() in 15..30)
+        assertEquals(61_000, currentTime)
     }
 
     @Test

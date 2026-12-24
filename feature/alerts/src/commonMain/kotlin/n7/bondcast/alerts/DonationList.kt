@@ -28,8 +28,15 @@ internal data class SavedDonation(
     val mark: DonationMark = DonationMark.NOT_SHOWN,
 )
 
-/** Донат, каким его можно показать в эфире. @param name пусто — зритель не назвался. */
-internal data class CleanDonation(val id: Long, val name: String, val amount: String, val text: String, val isVoice: Boolean)
+/** Донат, каким его можно показать в эфире. @param name пусто — зритель не назвался. @param aloud сумма словами, для голоса. */
+internal data class CleanDonation(
+    val id: Long,
+    val name: String,
+    val amount: String,
+    val aloud: String,
+    val text: String,
+    val isVoice: Boolean,
+)
 
 internal class KeptDonation private constructor(val saved: SavedDonation, val clean: CleanDonation) {
 
@@ -39,6 +46,7 @@ internal class KeptDonation private constructor(val saved: SavedDonation, val cl
             id = saved.id,
             name = cleanText(saved.name, NAME_LIMIT),
             amount = amountText(saved.amount, saved.currency),
+            aloud = amountAloud(saved.amount, saved.currency),
             text = cleanText(saved.text, MESSAGE_LIMIT),
             isVoice = saved.isVoice,
         ),

@@ -46,6 +46,7 @@ import n7.bondcast.thermal.ThermalStatus
 import n7.bondcast.thermal.alert
 import n7.bondcast.thermal.thermalMonitor
 import n7.bondcast.ui.DonationsPart
+import n7.bondcast.voice.voice
 import platform.Foundation.NSBundle
 import platform.UIKit.UIDevice
 
@@ -128,7 +129,14 @@ internal class AppContainer(bridge: MediaBridge) {
     ).apply { start() }
 
     // идёт ли эфир, донаты узнают от мемов: очередь у них общая
-    val donations = donationDesk(settingsRepository, overlayCompositor, stage, donationAlerts(), ::donationWords).apply { start() }
+    val donations = donationDesk(
+        settingsRepository,
+        overlayCompositor,
+        stage,
+        donationAlerts(),
+        voice(settingsRepository, homeRoute),
+        ::donationWords,
+    ).apply { start() }
     val donationsPart = DonationsPart(donations)
 
     init {
