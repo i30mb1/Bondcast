@@ -1,4 +1,6 @@
 import json
+import socket
+import struct
 import threading
 import time
 import unittest
@@ -54,6 +56,24 @@ class Main(unittest.TestCase):
     def test_ещё_грузится(self):
         self.assertEqual(self.ask({'text': 'привет'})[0], 503)
 
+    def test_не_загрузился_говорит_почему_и_пробует_сам(self):
+        self.addCleanup(setattr, main, 'RETRY_S', main.RETRY_S)
+        main.RETRY_S = 0.2
+        seen, fails = [], [RuntimeError('CUDA out of memory. Tried'), ValueError('x')]
+
+        def load():
+            seen.append(self.voice.failed)
+            if fails:
+                raise fails.pop(0)
+            return self.engine
+
+        self.voice._load = load
+        with self.assertLogs('voice', 'ERROR'):
+            self.load()
+        self.assertEqual(seen, ['', 'memory', 'other'])
+        with urllib.request.urlopen(f'http://127.0.0.1:{self.server.server_port}/health', timeout=10) as answer:
+            self.assertEqual(json.load(answer), {'ready': True, 'failed': ''})
+
     def test_звук_такой_какой_ждёт_телефон(self):
         self.load()
         code, sound = self.ask({'name': 'Макс', 'text': 'привет'})
@@ -95,6 +115,21 @@ class Main(unittest.TestCase):
         self.assertEqual(self.ask({'text': 'два'})[0], 503)
         self.engine.hold.set()
         first.join()
+
+    def test_спросивший_ушёл_не_дождавшись(self):
+        self.load()
+        self.addCleanup(setattr, self.server, 'handle_error', self.server.handle_error)
+        broken = []
+        self.server.handle_error = lambda *_: broken.append(1)
+        self.engine.hold.clear()
+        with socket.create_connection(('127.0.0.1', self.server.server_port)) as asked:
+            asked.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+            asked.sendall('POST /say HTTP/1.1\r\nContent-Length: 17\r\n\r\n{"text":"раз"}'.encode())
+            while not self.engine.said:
+                time.sleep(0.01)
+        self.engine.hold.set()
+        self.assertEqual(self.ask({'text': 'два'})[0], 200)
+        self.assertEqual(broken, [])
 
     def test_громкость_ровная_и_без_хрипа(self):
         t = np.arange(24_000) / 24_000
