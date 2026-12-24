@@ -1,5 +1,5 @@
 // --- Награды канала Twitch: создать, изменить, перенести, вернуть баллы ---------------------
-// Вход в Twitch — только у телефона: панель передаёт ему команду и ждёт, что вышло. Телефон не на связи — показываем
+// Менять награды может телефон с Bondcast или сама панель, если в ней вошли в Twitch. Нет ни того ни другого — показываем
 // последнее известное, а кнопки, которым нужен Twitch (data-twitch), не нажимаются. Файлы мемов и опрос — в memes.js.
 const REWARDS_MAX_TITLE = 45;
 const REWARDS_MAX_TEXT = 200;
@@ -25,7 +25,7 @@ function rewardsPause(sec) {
   return `${n} ${memesPlural(n, ...words)}`;
 }
 
-// Список наград — с телефона, мемы — из библиотеки. Телефон ещё не рассказал, какие награды наши, — все считаем старыми.
+// Список наград — с Twitch, мемы — из библиотеки. Twitch ещё не рассказал, какие награды наши, — все считаем старыми.
 function rewardsSort(told, memes) {
   const memeOf = new Map(memes.map((r) => [r.id, r.meme]));
   const all = (told ? told.map((r) => ({ ...r, meme: memeOf.get(r.id) || null })) : [...memes]).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
@@ -74,50 +74,68 @@ function rewardsOrderState({ state, auto }) {
 
 // --- Состояние ---
 
-const rewardsPhone = () => (rewardsView ? rewardsView.phone : { state: '' });
 const rewardsSilent = () => rewardsMisses > 1 || !rewardsView;
-const rewardsReady = () => !rewardsSilent() && rewardsPhone().state === 'online' && rewardsPhone().access === 'ready';
+const rewardsReady = () => !rewardsSilent() && rewardsView.isReady;
 
 function rewardsTake(view) {
   rewardsMisses = view ? 0 : rewardsMisses + 1;
   if (view) rewardsView = view;
 }
 
-// Что сделать, чтобы кнопки заработали; пусто — всё в порядке.
+// Просьба под шапкой раздела: [слова, кнопка входа]; null — всё в порядке.
 function rewardsTodo() {
-  if (rewardsSilent()) return rewardsMisses ? 'Панель не отвечает про награды. Обновите страницу' : '';
-  const { state, access } = rewardsPhone();
-  if (state === 'never') return 'Откройте Bondcast на телефоне и войдите в Twitch — здесь появятся ваши награды';
-  if (state === 'offline') return 'Откройте Bondcast на телефоне — без него награды здесь не поменять';
-  if (access === 'login') return 'Twitch просит войти заново: откройте Bondcast на телефоне и войдите в Twitch ещё раз';
-  if (access === 'logged_out') return 'Войдите в Twitch: это делается в Bondcast на телефоне';
-  return '';
+  if (rewardsSilent()) return rewardsMisses ? ['Панель не отвечает про награды. Обновите страницу', ''] : null;
+  const { panel } = rewardsView;
+  if (panel.state === 'code') return [`Код: ${panel.code}. Откройте Twitch, сверьте код и разрешите доступ`, 'code'];
+  if (panel.why) return [panel.why, 'login'];
+  if (panel.state === 'ready') return null;
+  return [rewardsReady() ? 'Войдите в Twitch здесь, и награды можно будет менять без телефона' : 'Войдите в Twitch, и награды можно будет менять прямо здесь', 'login'];
 }
 
-function rewardsDrawState() {
-  const { state, access, channel } = rewardsPhone();
-  const told = Boolean(rewardsView && rewardsView.rewards);
+const rewardsTwitch = (what) => memesRun('twitch', () => rewardsPost(`twitch/${what}`, {}));
+
+function rewardsAskRow({ text, button, uri }) {
+  return memesNode('div', { className: 'meme-line' }, [
+    memesNode('span', { className: 'meme-name', textContent: text }),
+    button === 'login' && memesButton('Войти в Twitch', () => rewardsTwitch('login'), 'primary', { 'data-act': 'login', 'data-job': 'twitch' }),
+    button === 'code' && memesNode('a', { className: 'btn primary', href: uri, target: '_blank', rel: 'noopener', textContent: 'Открыть Twitch ↗', 'data-act': 'login' }),
+    button === 'code' && memesButton('Отмена', () => rewardsTwitch('cancel'), 'btn-ghost', { 'data-act': 'cancel', 'data-job': 'twitch' }),
+  ]);
+}
+
+// Строки состояния: [цвет точки, слова, есть ли «Выйти»].
+function rewardsLines() {
   const lines = [];
   if (rewardsView) {
-    if (rewardsReady()) lines.push(['ok', `Телефон на связи${channel ? `, канал ${channel}` : ''}`]);
-    else if (state !== 'online') lines.push(['', state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
-    else lines.push(['wait', access === 'login' ? 'Нужно войти в Twitch заново' : 'Twitch не подключён']);
+    const { phone, panel } = rewardsView;
+    const isHere = panel.state !== 'out' && panel.channel;
+    if (isHere) lines.push(['ok', `Twitch подключён, канал ${panel.channel}`, true]);
+    if (phone.state !== 'online') lines.push(['', phone.state === 'never' ? 'Телефон ещё не подключался' : 'Телефон не на связи']);
+    else if (phone.access !== 'ready') lines.push(['wait', 'На телефоне нужно войти в Twitch, иначе мемы не сыграют']);
+    else if (isHere && phone.channel !== panel.channel) lines.push(['wait', `На телефоне другой канал: ${phone.channel}. Мемы играют только на нём`]);
+    else lines.push(['ok', `Телефон на связи${isHere ? '' : `, канал ${phone.channel}`}`]);
   }
   // Что делать без наград и без мемов, сказано ниже: у «Новой награды» и у группы «Без мема».
-  if (told && !rewardsView.rewards.length) lines.push(['wait', 'Наград пока нет — нажмите «Новая награда»']);
+  if (rewardsView && rewardsView.rewards && !rewardsView.rewards.length) lines.push(['wait', 'Наград пока нет — нажмите «Новая награда»']);
   else if (memesView && memesView.rewards.some((r) => r.meme)) {
     const { tone, text } = memesView.status;
     lines.push([tone, tone === 'ok' ? 'Все мемы уже на телефоне' : text]);
   }
-  memesEl('memesState').replaceChildren(...lines.map(([tone, textContent]) => memesNode('span', { className: 'status-line' }, [
-    memesNode('span', { className: tone === 'busy' ? 'spinner' : `dot ${tone}` }), memesNode('span', { textContent }),
-  ])));
-  const todo = rewardsTodo();
-  memesEl('rewardsAsk').textContent = todo;
-  memesEl('rewardsAsk').hidden = !todo;
+  return lines;
 }
 
-// Нажать нельзя: нужен телефон — disabled, команда уже идёт — aria-disabled (фокус остаётся на кнопке).
+function rewardsDrawState() {
+  memesSync(memesEl('memesState'), rewardsLines().map((data, i) => ({ key: i, data })), ([tone, textContent, canLeave]) => memesNode('span', { className: 'status-line' }, [
+    memesNode('span', { className: tone === 'busy' ? 'spinner' : `dot ${tone}` }), memesNode('span', { textContent }),
+    canLeave && memesButton('Выйти', () => rewardsTwitch('logout'), 'meme-leave', { 'data-act': 'leave', 'data-job': 'twitch', 'aria-label': 'Выйти из Twitch в панели' }),
+  ]));
+  const todo = rewardsTodo();
+  const box = memesEl('rewardsAsk');
+  memesSync(box, todo ? [{ key: 'ask', data: { text: todo[0], button: todo[1], uri: rewardsView && rewardsView.panel.uri } }] : [], rewardsAskRow);
+  box.hidden = !todo;
+}
+
+// Нажать нельзя: нет входа в Twitch — disabled, команда уже идёт — aria-disabled (фокус остаётся на кнопке).
 function rewardsLock() {
   const ready = rewardsReady();
   const panel = document.querySelector('[data-section-panel="memes"]');
@@ -328,10 +346,10 @@ function rewardsEdit(r) {
   // Опрос зовёт это каждые пару секунд: меняем только слова и доступность, поля не трогаем.
   e.refresh = () => {
     const isFull = !e.id && Boolean(rewardsView) && rewardsView.used >= rewardsView.max;
-    const needsPhone = !rewardsReady() && Object.keys(changes()).length > 0;
+    const needsTwitch = !rewardsReady() && Object.keys(changes()).length > 0;
     heading.textContent = isOurs ? (e.id ? 'Изменить награду' : 'Новая награда') : r.title;
     save.textContent = e.id ? 'Сохранить' : 'Создать на Twitch';
-    save.disabled = isFull || needsPhone;
+    save.disabled = isFull || needsTwitch;
     ask.hidden = !isOurs || !e.id || !sure.hidden;
     loud.hidden = slots.every((slot) => !slot.file());
     const shot = picture.file();
@@ -341,7 +359,7 @@ function rewardsEdit(r) {
     sound.show();
     let text = '';
     if (isFull) text = `Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`;
-    else if (needsPhone) text = 'Сохранить можно, когда Bondcast открыт на телефоне и вошёл в Twitch. Написанное не пропадёт.';
+    else if (needsTwitch) text = 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт.';
     note.textContent = text;
     note.hidden = !text;
   };
@@ -476,7 +494,7 @@ function rewardsFocus(id) {
 
 // Сразу на страницу наград этого канала: в браузере может быть открыт и другой.
 function rewardsSiteLink(text, className = '') {
-  const { channel } = rewardsPhone();
+  const channel = rewardsView && rewardsView.channel;
   const href = `https://dashboard.twitch.tv/${channel ? `u/${encodeURIComponent(channel)}/` : ''}viewer-rewards/channel-points/rewards`;
   return memesNode('a', { href, target: '_blank', rel: 'noopener', className, textContent: text });
 }
@@ -542,7 +560,7 @@ function rewardsDrawMove() {
 
   const cancel = one && waiting && all[0].left ? { id: all[0].id, title: all[0].title } : null;
   // Зависит только от этих чисел: пока они те же, не перерисовываем — фокус может стоять на ссылке.
-  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsPhone().channel, hasImage: done.some((t) => t.hasImage), cancel } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
+  memesSync(memesEl('rewardsMoveSteps'), [{ key: 'steps', data: { waiting, isDone, one, channel: rewardsView.channel, hasImage: done.some((t) => t.hasImage), cancel } }], ({ hasImage }) => memesNode('div', { className: 'stack-s' }, isDone ? [
     hasImage && memesNode('div', { className: 'meme-text' }, ['Осталась иконка: скачайте её здесь и поставьте ', rewardsSiteLink('на сайте Twitch', ''), '. Сами мы её поставить не можем.']),
   ] : waiting ? [
     memesNode('div', { className: 'meme-text', textContent: `${REWARDS_BIN} ${one ? 'справа от неё. Здесь сразу появится такая же с тем же мемом.' : 'справа от каждой. Здесь сразу появятся такие же с теми же мемами.'}` }),
@@ -584,7 +602,7 @@ function rewardsOrderRow({ o, queue, error }) {
 
 function rewardsDrawHistory() {
   const orders = rewardsView ? rewardsView.orders : [];
-  const { channel } = rewardsPhone();
+  const channel = rewardsView && rewardsView.channel;
   memesSync(memesEl('memesHistoryList'), orders.map((o) => {
     // Заказ не закрыт, а вернуть отсюда нельзя — награда старая: баллы за неё возвращают в очереди на сайте.
     const isOld = !o.canRefund && ['waiting', 'played', 'failed'].includes(o.state);

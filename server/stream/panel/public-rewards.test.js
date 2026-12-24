@@ -28,7 +28,7 @@ function page() {
   vm.runInContext(memesSrc.slice(0, memesSrc.indexOf('\n{\n')), ctx);
   vm.runInContext('rewardsLock = () => {}; memesDraw = () => {};', ctx);
   env.run = (code) => vm.runInContext(code, ctx);
-  env.view = (phone) => env.run(`rewardsTake(${JSON.stringify({ phone, used: 1, max: 50, rewards: [], orders: [], transfers: [] })})`);
+  env.view = (phone, panel = {}) => env.run(`rewardsTake(${JSON.stringify({ phone, panel: { state: 'out', channel: null, why: null, ...panel }, isReady: panel.state === 'ready' || (phone.state === 'online' && phone.access === 'ready'), channel: panel.channel || phone.channel, used: 1, max: 50, rewards: [], orders: [], transfers: [] })})`);
   return env;
 }
 
@@ -49,7 +49,7 @@ test('награды с мемом и без мема — в разных гру
 test('файл на награду: на свободное место — к ней, на занятое — вместо прежнего', async () => {
   const p = page();
   p.answers['/api/memes'] = {};
-  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' } };
+  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' }, isReady: true };
   p.run('memesSay = () => {}; put = []; memesPut = async (file, name, target) => { put.push([name, target]); };');
   const r = { id: 'r1', meme: { files: [file('video')] } };
   await p.run('memesPutOn')(r, [{ name: 'Новый.MP4' }, { name: 'звук.mp3' }]);
@@ -95,29 +95,29 @@ test('баллы, вернувшиеся сами, и вернувшиеся п�
   assert.deepEqual(plain(state({ state: 'refunded', auto: false })), ['Баллы вернулись', true]);
 });
 
-test('кнопкам Twitch нужен телефон на связи и вход; что сделать — сказано', () => {
+test('кнопкам нужен Twitch: в панели или на телефоне; что сделать — сказано', () => {
   const p = page();
-  const look = (state, access) => { p.view({ state, access, channel: null }); return [p.run('rewardsReady()'), p.run('rewardsTodo()')]; };
-  assert.deepEqual(look('online', 'ready'), [true, '']);
-  for (const [state, access, say] of [['offline', 'ready', /Откройте Bondcast/], ['never', null, /Откройте Bondcast/], ['online', 'login', /войти заново/], ['online', 'logged_out', /Войдите в Twitch/]]) {
-    const [ready, todo] = look(state, access);
-    assert.equal(ready, false);
-    assert.match(todo, say);
-  }
-  // Один пропущенный опрос кнопки не гасит, два — гасит.
-  look('online', 'ready');
-  p.run('rewardsTake(null)');
-  assert.equal(p.run('rewardsReady()'), true);
-  p.run('rewardsTake(null)');
+  const see = (phone, panel) => { p.view(phone, panel); const todo = plain(p.run('rewardsTodo()')); return [p.run('rewardsReady()'), todo && todo[1], todo && todo[0]]; };
+  const on = { state: 'online', access: 'ready', channel: 'kto_to' };
+  const off = { state: 'offline', access: 'ready', channel: 'kto_to' };
+  assert.deepEqual(see(on).slice(0, 2), [true, 'login']);
+  assert.deepEqual(see(off).slice(0, 2), [false, 'login']);
+  assert.deepEqual(see(off, { state: 'ready', channel: 'kto_to' }), [true, null, null]);
+  assert.match(see(off, { state: 'code', code: 'ABCD' })[2], /ABCD/);
+  assert.deepEqual(see(off, { state: 'out', why: 'Twitch просит войти заново' }), [false, 'login', 'Twitch просит войти заново']);
+  const lines = (phone, panel) => { p.view(phone, panel); return plain(p.run('rewardsLines()')).map((l) => l[1]); };
+  assert.match(lines({ ...on, channel: 'drugoy' }, { state: 'ready', channel: 'kto_to' })[1], /другой канал: drugoy/);
+  assert.deepEqual(lines(on)[0], 'Телефон на связи, канал kto_to');
+  p.run('rewardsTake(null); rewardsTake(null)');
   assert.equal(p.run('rewardsReady()'), false);
-  assert.match(p.run('rewardsTodo()'), /не отвечает/);
+  assert.match(plain(p.run('rewardsTodo()'))[0], /не отвечает/);
 });
 
 test('второе нажатие, пока команда идёт, ничего не шлёт; ответ до нажатия — выброшен', async () => {
   const p = page();
   let late;
   p.answers['/api/memes'] = () => (late ? { fresh: true } : new Promise((resolve) => { late = () => resolve({ fresh: false }); }));
-  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' } };
+  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' }, isReady: true };
   p.answers['/api/rewards/update'] = {};
   const poll = p.run('memesPoll(true)');
   const press = 'rewardsRun("1", () => rewardsPost("update", { id: "1", enabled: true }))';
@@ -134,7 +134,7 @@ test('второе нажатие, пока команда идёт, ничег�
 test('отказ остаётся у своей строки и уходит со следующей попыткой', async () => {
   const p = page();
   p.answers['/api/memes'] = {};
-  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' } };
+  p.answers['/api/rewards'] = { phone: { state: 'online', access: 'ready' }, isReady: true };
   p.answers['/api/rewards/refund'] = { error: 'Заказ уже закрыт' };
   const press = 'rewardsRun("o", () => rewardsPost("refund", { orders: ["o"] }))';
   await p.run(press);

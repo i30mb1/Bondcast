@@ -14,6 +14,7 @@ const MAX_PHONES = 10;
 const MAX_PLAYED = 500; // столько же помнит журнал телефона
 const PLAYED = ['played', 'closed'];
 const FINISHED = ['played', 'closed', 'refunded'];
+const PANEL = 'panel'; // так себя зовёт сама панель, когда вошла в Twitch (rewards-desk.js)
 
 function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
   const phones = new Map();
@@ -44,20 +45,35 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
     }
   }
 
-  const isAlive = (p) => waiting.has(p.device) || (p.isSeen && now() - p.at < times.alive);
+  const isAlive = (p) => (p.device === PANEL && p.isSeen) || waiting.has(p.device) || (p.isSeen && now() - p.at < times.alive);
   const channelOf = (p) => (p.channel && p.channel.id) || (p.list && p.list.channel) || null;
-  const rank = (p) => (p.access === 'ready' ? 2 : 0) + (p.air ? 1 : 0);
+  const rank = (p) => (p.access === 'ready' ? 4 : 0) + (p.device === PANEL ? 0 : 2) + (p.air ? 1 : 0);
+  const latest = (all) => all.sort((a, b) => b.at - a.at)[0] || null;
 
   // Тот, что в эфире, иначе последний на связи. Прежнего без причины не меняем: два телефона спрашивают по очереди, и
   // «последний» прыгал бы между ними.
   function main() {
     const alive = [...phones.values()].filter(isAlive);
-    if (!alive.length) return phones.get(mainId) || null;
+    if (!alive.length) return phones.get(mainId) || latest([...phones.values()]);
     const best = Math.max(...alive.map(rank));
     const list = alive.filter((p) => rank(p) === best).sort((a, b) => b.at - a.at);
     const chosen = list.find((p) => p.device === mainId) || list[0];
     mainId = chosen.device;
     return chosen;
+  }
+
+  // Настоящий телефон, даже когда вместо него работает панель: мемы играет он.
+  function real() {
+    const chosen = main();
+    if (chosen && chosen.device !== PANEL) return chosen;
+    const all = [...phones.values()].filter((p) => p.device !== PANEL);
+    return latest(all.filter(isAlive)) || latest(all);
+  }
+
+  function forget(device) {
+    if (!phones.delete(device)) return;
+    if (mainId === device) mainId = null;
+    save();
   }
 
   // Телефон на связи и список наград его: менять что-то вслепую нельзя.
@@ -72,7 +88,7 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
   // --- Команды ---
 
   const canTake = (p, c) => isAlive(p) && p.access === 'ready' && p.channel !== null && p.channel.id === c.channel
-    && (!c.orders || c.orders.every((id) => p.orders.some((o) => o.id === id)));
+    && (!c.orders || p.device === PANEL || c.orders.every((id) => p.orders.some((o) => o.id === id)));
 
   function owner(c) {
     const holder = phones.get(c.device);
@@ -179,9 +195,9 @@ function createPhones({ files, log, now, times, bound, library, onSnapshot }) {
   }
 
   return {
-    open, close, poll, main, need, isAlive, canTake, add, wake, putReward, dropReward, withChannel, channelOf,
+    open, close, poll, main, real, forget, need, isAlive, canTake, add, wake, putReward, dropReward, withChannel, channelOf,
     has: (id) => commands.has(id), drop: (id) => commands.delete(id), list: () => [...phones.values()],
   };
 }
 
-module.exports = { createPhones, TIMES };
+module.exports = { createPhones, TIMES, PANEL };

@@ -5,11 +5,12 @@ const MAX_PROMPT = 200;
 const MAX_NUMBER = 2 ** 31 - 1; // больше не помнит телефон
 const MAX_COOLDOWN = 7 * 24 * 60 * 60;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
-const NO_PHONE = 'Телефон не на связи — откройте на нём Bondcast';
+const NO_PHONE = 'Войдите в Twitch здесь или откройте Bondcast на телефоне';
 
 // Коды отказа телефона — docs/memes.md, «Команды».
 const REFUSALS = {
-  login: 'Войдите в Twitch на телефоне заново',
+  login: 'Войдите в Twitch заново',
+  no_points: 'Баллов канала пока нет: Twitch даёт их компаньонам и партнёрам',
   not_ours: 'Эту награду создали не в Bondcast — поменять её можно только на сайте Twitch',
   gone: 'На Twitch этого уже нет — обновите страницу',
   title_taken: 'Награда с таким названием уже есть',

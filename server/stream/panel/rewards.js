@@ -1,9 +1,12 @@
 // Награды канала Twitch (docs/memes.md, «Награды Bondcast»): создать, изменить, удалить, вернуть баллы, перенести старую.
-// Вход в Twitch — у телефона, поэтому панель хранит снимок и просит телефон (rewards-phones.js).
+// Команды выполняет телефон (rewards-phones.js), а без него — сама панель, если вошла в Twitch (rewards-desk.js).
 const { createJsonFiles } = require('./json-file');
 const phonesModule = require('./rewards-phones');
 const transferModule = require('./rewards-transfer');
 const { fetchImage } = require('./rewards-image');
+const { createTwitchLogin } = require('./twitch-login');
+const { createTwitchRewards } = require('./twitch-rewards');
+const { createDesk } = require('./rewards-desk');
 const { MAX_REWARDS, NO_PHONE, readFields, refusal, problem, sameTitle } = require('./rewards-rules');
 
 const TICK_MS = 1000;
@@ -11,9 +14,9 @@ const MAX_ORDERS = 100;
 // Один заказ видят оба телефона, и каждый знает о нём своё. Верим тому, кто продвинулся дальше.
 const ORDER_STEPS = ['waiting', 'failed', 'played', 'refunding', 'closed', 'refunded'];
 const REFUNDABLE = ['waiting', 'played', 'failed'];
-const NOT_YET = 'Телефон не ответил вовремя — проверьте через минуту, может быть, всё уже сделано';
+const NOT_YET = 'Ответа пока нет — проверьте через минуту, может быть, всё уже сделано';
 
-function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchImage, times = {} }) {
+function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchImage, fetch = globalThis.fetch, times = {} }) {
   const log = (level, text) => logger.log('panel', level, `награды: ${text}`);
   const files = createJsonFiles({ dir, log });
   const phones = phonesModule.createPhones({
@@ -28,10 +31,14 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     },
   });
   const transfers = transferModule.createTransfers({ dir, files, log, now, times: { ...transferModule.TIMES, ...times }, phones, memes, fetchImage: getImage });
+  const login = createTwitchLogin({ files, log, now, fetch, second: times.second, onChange: () => desk.changed() });
+  const desk = createDesk({ phones, login, twitch: createTwitchRewards({ login, fetch }), orders, log, now, second: times.second });
   let timer = null;
 
   function open() {
     phones.open();
+    login.open();
+    desk.open();
     transfers.open();
     timer = setInterval(() => {
       phones.wake();
@@ -42,6 +49,8 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
 
   function close() {
     clearInterval(timer);
+    login.cancel();
+    desk.close();
     phones.close();
   }
 
@@ -137,11 +146,17 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
 
   function view() {
     transfers.opened();
-    const phone = phones.main();
-    const list = phone && phone.list && phone.list.channel === phones.channelOf(phone) ? phone.list.rewards : null;
+    desk.look();
+    const main = phones.main();
+    const list = main && main.list && main.list.channel === phones.channelOf(main) ? main.list.rewards : null;
+    const phone = phones.real();
+    const panel = login.view();
     const state = !phone ? 'never' : phones.isAlive(phone) ? 'online' : 'offline';
     return {
       phone: { state, access: phone ? phone.access : null, channel: phone && phone.channel ? phone.channel.login : null },
+      panel: { ...panel, why: panel.why || (desk.trouble() && refusal(desk.trouble())) },
+      isReady: Boolean(main && phones.isAlive(main) && main.access === 'ready' && main.channel),
+      channel: main && main.channel ? main.channel.login : null,
       used: list ? list.length : 0,
       max: MAX_REWARDS,
       rewards: list,
@@ -150,12 +165,12 @@ function createRewards({ dir, memes, logger, now = Date.now, getImage = fetchIma
     };
   }
 
-  return { open, close, view, create, update, remove, refund, transfers, poll: phones.poll };
+  return { open, close, view, create, update, remove, refund, transfers, login, poll: phones.poll };
 }
 
 // Маршруты страницы: после авторизации панели и проверки «своя ли страница» (own-page.js).
 function mountRewards(app, rewards) {
-  const { transfers } = rewards;
+  const { transfers, login } = rewards;
   const actions = {
     create: rewards.create,
     update: rewards.update,
@@ -164,6 +179,9 @@ function mountRewards(app, rewards) {
     transfer: ({ ids }) => transfers.start(ids),
     'transfer/cancel': ({ id }) => transfers.cancel(id),
     'transfer/retry': ({ id, title }) => transfers.retry(id, title),
+    'twitch/login': login.start,
+    'twitch/cancel': login.cancel,
+    'twitch/logout': login.logout,
   };
   app.get('/api/rewards', (req, res) => res.set('Cache-Control', 'no-store').json(rewards.view()));
   for (const [name, run] of Object.entries(actions)) {

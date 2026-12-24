@@ -211,7 +211,7 @@ function createTransfers({ dir, files, log, now, times, phones, memes, fetchImag
     if (asked.phase === 'done') throw problem('Перенос уже закончен', 422);
     phones.need();
     const list = isOldThere(asked) ? await freshList(asked.channel) : { rewards: [] };
-    if (!list) throw problem('Телефон не ответил вовремя — попробуйте ещё раз', 504);
+    if (!list) throw problem('Twitch не ответил вовремя — попробуйте ещё раз', 504);
     if (!list.rewards.some((r) => r.id === id)) throw problem('Старой награды уже нет: без переноса пропадут её настройки', 422);
     const t = need(id); // пока ждали, перенос мог сделать шаг
     store(transfers.filter((x) => x !== t));
@@ -247,7 +247,7 @@ function createTransfers({ dir, files, log, now, times, phones, memes, fetchImag
     if (t.help) return t.help === 'gone' ? 'Новую награду удалили на Twitch — нажмите «Повторить», и она появится снова' : refusal(t.help);
     if (!phone || !phones.isAlive(phone)) return NO_PHONE;
     if (phone.access !== 'ready' || !phone.channel) return refusal('login');
-    return phone.channel.id === t.channel ? null : 'Телефон вошёл в другой канал Twitch — вернитесь в прежний';
+    return phone.channel.id === t.channel ? null : 'Сейчас подключён другой канал Twitch — вернитесь в прежний';
   }
 
   function view() {

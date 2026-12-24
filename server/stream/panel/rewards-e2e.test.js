@@ -36,7 +36,7 @@ const listen = async (server, port = 0) => {
   }
 };
 const PNG = Buffer.from('\x89PNG\r\n\x1a\nкартинка', 'latin1');
-const TIMES = { tick: 10, hold: 200, alive: 400, taken: 600, resend: 40, command: 700, reload: 20, reloadLimit: 500, opened: 1e6, pause: 20, help: 250 };
+const TIMES = { tick: 10, hold: 200, alive: 400, taken: 600, resend: 40, command: 700, reload: 20, reloadLimit: 500, opened: 1e6, pause: 20, help: 250, second: 2 };
 const CHANNEL = { id: '1', login: 'strimer' };
 
 const reward = (id, title, more) => ({ id, title, cost: 100, enabled: true, managed: false, prompt: '', color: '#9147FF', input: false, paused: false, cooldownSec: 0, maxPerStream: 0, maxPerUser: 0, image: null, ...more });
@@ -68,7 +68,7 @@ function fakeTwitch(rewards = []) {
   return tw;
 }
 
-async function stand(t, { getImage = async () => PNG } = {}) {
+async function stand(t, { getImage = async () => PNG, fetch: twitchFetch } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rewards-e2e-'));
   const store = createStore({ dir: path.join(dir, 'telemetry'), freeBytes: async () => 1e12 });
   await store.init();
@@ -82,7 +82,7 @@ async function stand(t, { getImage = async () => PNG } = {}) {
     const logger = { log() {} };
     s.memes = createMemes({ dir: memesDir, convert: async () => ({ sound: { data: Buffer.from('wav'), ms: 1000 }, frames: null, cut: false }), logger });
     s.memes.open();
-    s.rewards = createRewards({ dir: memesDir, memes: s.memes, logger, getImage, times: TIMES });
+    s.rewards = createRewards({ dir: memesDir, memes: s.memes, logger, getImage, fetch: twitchFetch, times: TIMES });
     s.rewards.open();
     const app = express();
     app.use('/api/rewards/remote', express.json({ limit: '1mb' }));
@@ -209,8 +209,8 @@ const kinds = (phone) => phone.got.map((c) => c.do).filter((x) => x !== 'reload'
 
 test('создать, изменить, вернуть баллы, удалить', async (t) => {
   const s = await stand(t);
-  assert.deepEqual(await s.get(), { phone: { state: 'never', access: null, channel: null }, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
-  assert.deepEqual(await s.post('create', { title: 'Бум', cost: 300 }), { status: 409, error: 'Телефон не на связи — откройте на нём Bondcast' });
+  assert.deepEqual(await s.get(), { phone: { state: 'never', access: null, channel: null }, panel: { state: 'out', channel: null, code: null, uri: null, why: null }, isReady: false, channel: null, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
+  assert.deepEqual(await s.post('create', { title: 'Бум', cost: 300 }), { status: 409, error: 'Войдите в Twitch здесь или откройте Bondcast на телефоне' });
 
   const tw = fakeTwitch([reward('r1', 'Вжух')]);
   const phone = s.phone(tw, { orders: [order('o1'), order('o2', { managed: false }), order('o3', { state: 'closed' })] });
@@ -275,7 +275,7 @@ test('пока телефон выполняет команду, панель н
   const phone = s.phone(fakeTwitch(), { lose: (a) => a.commands.length > 0 });
   await s.online();
   const before = phone.answers.length;
-  assert.deepEqual(await s.post('create', { title: 'Бум', cost: 1 }), { status: 504, error: 'Телефон не ответил вовремя — проверьте через минуту, может быть, всё уже сделано' });
+  assert.deepEqual(await s.post('create', { title: 'Бум', cost: 1 }), { status: 504, error: 'Ответа пока нет — проверьте через минуту, может быть, всё уже сделано' });
   assert.ok(phone.answers.length - before <= 700 / 40 + 2, `ответов ${phone.answers.length - before}`);
   // Время вышло — команда снята, иначе она сработала бы, когда о ней уже забыли.
   phone.lose = () => false;
