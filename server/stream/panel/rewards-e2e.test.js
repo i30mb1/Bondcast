@@ -155,7 +155,7 @@ async function stand(t, { getImage = async () => PNG, fetch: twitchFetch } = {})
       const nonce = hex();
       const time = String(Date.now());
       const rewards = p.list === undefined ? twitch.rewards : p.list;
-      const text = JSON.stringify({ nonce, device: p.device, air: p.air, access: p.access, channel: p.channel, rewards, orders: p.orders, results: [...p.results].map(([id, r]) => ({ id, ...r })) });
+      const text = JSON.stringify({ nonce, device: p.device, air: p.air, access: p.access, channel: p.channel, rewards, orders: p.orders, results: [...p.results].map(([id, r]) => ({ id, ...r })), place: p.place });
       const res = await fetch(`http://127.0.0.1:${phonePort}/v1/rewards`, {
         method: 'POST', body: text, signal,
         headers: { 'X-Bondcast-Session': 'rewards', 'X-Bondcast-Offset': '0', 'X-Bondcast-Time': time, 'X-Bondcast-Sign': hmac(password, `v1\nrewards\n0\n${time}\n`, text) },
@@ -207,9 +207,26 @@ async function stand(t, { getImage = async () => PNG, fetch: twitchFetch } = {})
 
 const kinds = (phone) => phone.got.map((c) => c.do).filter((x) => x !== 'reload');
 
+test('общее место мемов доходит до страницы и переживает перезапуск', async (t) => {
+  const s = await stand(t);
+  const phone = s.phone(fakeTwitch([reward('r1', 'Вжух')])); // прежняя версия о месте молчит
+  await s.online();
+  assert.equal((await s.get()).phone.place, null);
+  phone.place = { x: 1, y: 0, size: 0.3 };
+  phone.poke();
+  const isSeen = async (size) => { const { place } = (await s.get()).phone; return Boolean(place) && place.size === size; };
+  await until(() => isSeen(0.3));
+  phone.place = { x: 0, y: 0.5, size: 0.7 };
+  phone.poke();
+  await until(() => isSeen(0.7));
+  phone.off();
+  await s.restart();
+  assert.deepEqual((await s.get()).phone.place, phone.place);
+});
+
 test('создать, изменить, вернуть баллы, удалить', async (t) => {
   const s = await stand(t);
-  assert.deepEqual(await s.get(), { phone: { state: 'never', air: false, access: null, channel: null }, panel: { state: 'out', channel: null, code: null, uri: null, why: null }, isReady: false, channel: null, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
+  assert.deepEqual(await s.get(), { phone: { state: 'never', air: false, access: null, channel: null, place: null }, panel: { state: 'out', channel: null, code: null, uri: null, why: null }, isReady: false, channel: null, used: 0, max: 50, rewards: null, orders: [], transfers: [] });
   assert.deepEqual(await s.post('create', { title: 'Бум', cost: 300 }), { status: 409, error: 'Войдите в Twitch здесь или откройте Bondcast на телефоне' });
 
   const tw = fakeTwitch([reward('r1', 'Вжух')]);
@@ -253,7 +270,7 @@ test('телефон выключен — раздел показывает по
   await until(async () => (await s.get()).phone.state === 'offline');
   await s.restart();
   const seen = await s.get();
-  assert.deepEqual(seen.phone, { state: 'offline', air: false, access: 'ready', channel: 'strimer' });
+  assert.deepEqual(seen.phone, { state: 'offline', air: false, access: 'ready', channel: 'strimer', place: null });
   assert.deepEqual([seen.used, seen.rewards[0].title, seen.orders[0].id], [1, 'Вжух', 'o1']);
   assert.equal((await s.post('update', { id: 'r1', cost: 5 })).status, 409);
   assert.equal((await s.post('transfer', { ids: ['r1'] })).status, 409);

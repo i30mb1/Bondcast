@@ -38,9 +38,10 @@ function createAir({ now = Date.now } = {}) {
   // SRS молчит — «в эфире» уже не факт, а воспоминание.
   const fresh = () => heardAt > 0 && now() - heardAt < STALE_MS;
 
-  // Чей эфир показать: свой, если он идёт; иначе любой живой; иначе последний пропавший. friend — эфир друга, он не «телефон».
+  // Чей эфир показать: свой, если он идёт; иначе любой живой; иначе последний пропавший. friend — эфир друга (имя или
+  // несколько), он не «телефон».
   function pick({ name, friend } = {}) {
-    const list = [...airs.values()].filter((a) => a.name === name || a.name !== friend);
+    const list = [...airs.values()].filter((a) => a.name === name || ![].concat(friend).includes(a.name));
     const live = list.filter((a) => !a.goneAt);
     const own = airs.get(name);
     // Два телефона: свой пропал, а второй в эфире. Говорим про обрыв — его иначе не заметить. Но если второй вышел уже

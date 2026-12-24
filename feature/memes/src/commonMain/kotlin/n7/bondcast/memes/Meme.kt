@@ -16,6 +16,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import n7.bondcast.settings.MemePlace
 
 /** Файл мема. Имя на диске — [sha256]: другого имени у него нет. */
 internal data class MemeFile(val sha256: String, val size: Long)
@@ -24,6 +25,7 @@ internal data class MemeFile(val sha256: String, val size: Long)
  * Есть хотя бы одно из четырёх: [sound], [frames], [face] или [speak].
  *
  * @param full во весь кадр, где бы ни стояли остальные. @param speak после мема прочесть вслух, что написал зритель.
+ * @param place своё место в кадре; null — общее, из настроек.
  */
 internal data class Meme(
     val reward: String,
@@ -35,6 +37,7 @@ internal data class Meme(
     val full: Boolean = false,
     val speak: Boolean = false,
     val face: FaceMeme? = null,
+    val place: MemePlace? = null,
 ) {
     /** Самого мема нет: только прочесть сообщение. */
     val isOnlySpeech: Boolean get() = sound == null && frames == null && face == null
@@ -83,6 +86,13 @@ internal object MemeListJson {
                             put("everyone", face.everyone)
                         }
                     }
+                    meme.place?.let { place ->
+                        putJsonObject("place") {
+                            put("x", place.x)
+                            put("y", place.y)
+                            put("size", place.size)
+                        }
+                    }
                     mapOf("sound" to meme.sound, "frames" to meme.frames).forEach { (key, file) ->
                         if (file == null) put(key, JsonNull) else putJsonObject(key) {
                             put("sha256", file.sha256)
@@ -112,6 +122,7 @@ internal object MemeListJson {
             full = (json["full"] as? JsonPrimitive)?.booleanOrNull == true,
             speak = speak,
             face = face,
+            place = place(json["place"]),
         )
     }
 
@@ -119,6 +130,17 @@ internal object MemeListJson {
         val json = element as? JsonObject ?: return null
         val look = json.text("look")?.takeIf { it.isNotEmpty() } ?: return null
         return FaceMeme(look, everyone = (json["everyone"] as? JsonPrimitive)?.booleanOrNull == true)
+    }
+
+    /** Непонятное место — не повод терять мем: встанет на общее. */
+    private fun place(element: JsonElement?): MemePlace? {
+        val json = element as? JsonObject ?: return null
+        fun share(key: String, from: Float) = (json[key] as? JsonPrimitive)?.takeIf { !it.isString }?.floatOrNull?.takeIf { it in from..1f }
+        return MemePlace(
+            x = share("x", 0f) ?: return null,
+            y = share("y", 0f) ?: return null,
+            size = share("size", MemePlace.MIN_SIZE) ?: return null,
+        )
     }
 
     /** sha256 станет именем файла, поэтому ничего, кроме шестнадцатеричных знаков. */

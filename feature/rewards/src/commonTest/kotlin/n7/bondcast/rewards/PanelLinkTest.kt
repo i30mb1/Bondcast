@@ -1,5 +1,6 @@
 package n7.bondcast.rewards
 
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import n7.bondcast.chat.twitch.TwitchAccess
@@ -14,6 +15,7 @@ import n7.bondcast.memes.MemesState
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
+import n7.bondcast.settings.MemePlace
 import n7.bondcast.settings.TelemetryAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -91,6 +93,26 @@ class PanelLinkTest {
     }
 
     @Test
+    fun `место мемов сменили — панель узнаёт сама и один раз`() = world {
+        val phone = phone().launch()
+        after(30 * SECOND)
+        assertEquals(MemePlace(), panel.told.last().place)
+        val before = panel.told.size
+        val corner = MemePlace(1f, 1f, 0.3f)
+        // двигали трижды подряд, следом сменили другую настройку
+        phone.settings.update { it.copy(memesPlace = MemePlace(0f, 0f, 0.3f)) }
+        phone.settings.update { it.copy(memesPlace = MemePlace(1f, 0f, 0.3f)) }
+        after(300)
+        phone.settings.update { it.copy(memesPlace = corner) }
+        after(2 * SECOND)
+        assertEquals(before + 1, panel.told.size)
+        assertEquals(corner, panel.told.last().place)
+        phone.settings.update { it.copy(memesVolume = 0.2f) }
+        after(3 * SECOND)
+        assertEquals(before + 1, panel.told.size)
+    }
+
+    @Test
     fun `панель молчит — паузы растут до минуты`() = world {
         val asked = ArrayList<Long>()
         val dead = object : PanelTalk {
@@ -127,18 +149,21 @@ class PanelLinkTest {
             Order("ok", "1", "r", "Вжух", "Вася", 10, START, START, managed = null, isMeme = true),
             Order("с пробелом", "1", "r", "Вжух", "Вася", 10, START, START, managed = true, isMeme = true),
         ),
+        place = MemePlace(0.5f, 0.25f, 0.45f),
     )
 
     @Test
     fun `рассказ такой какой примет сервер`() {
         assertEquals(
-            """{"nonce":"N","device":"${"d".repeat(32)}","air":false,"access":"login","channel":{"id":"1","login":"kanal"},""" +
+            """{"nonce":"N","device":"${"d".repeat(32)}","air":false,"access":"login","place":{"x":0.5,"y":0.25,"size":0.45},"channel":{"id":"1","login":"kanal"},""" +
                 """"rewards":[{"id":"r","title":"${"Т".repeat(200)}","cost":10,"enabled":true,"managed":false,"prompt":"","color":"#9147FF",""" +
                 """"input":false,"paused":false,"cooldownSec":0,"maxPerStream":0,"maxPerUser":0,"image":null}],""" +
                 """"orders":[{"id":"ok","rewardId":"r","title":"Вжух","user":"Вася","cost":10,"at":$START,"state":"waiting","auto":false,"managed":false}],""" +
                 """"results":[]}""",
             PanelJson.write("N", told, emptyList()).toString(),
         )
+        // не число сломало бы весь рассказ
+        assertTrue("place" !in PanelJson.write("N", told.copy(place = MemePlace(x = Float.NaN)), emptyList()))
     }
 
     @Test

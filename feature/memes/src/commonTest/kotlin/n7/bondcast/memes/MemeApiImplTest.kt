@@ -14,6 +14,7 @@ import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
+import n7.bondcast.settings.MemePlace
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryAddress
 import okio.ByteString.Companion.encodeUtf8
@@ -138,6 +139,30 @@ class MemeApiImplTest {
         assertEquals(listOf(file), list.files)
         // на диск список ложится тем же видом
         assertEquals(list, MemeListJson.read(MemeListJson.write(list)))
+    }
+
+    @Test
+    fun `место мема непохожее на правду — общее а мем остаётся`() {
+        fun read(place: String) = MemeListJson.read(
+            """{"version":"v","memes":[{"reward":"r","title":"Вжух","durationMs":2300,"gainDb":0,"sound":null,
+                "frames":{"sha256":"${file.sha256}","size":10},"place":$place}]}""",
+        )!!
+        val good = mapOf(
+            """{"x":0.25,"y":1,"size":0.3}""" to MemePlace(0.25f, 1f, 0.3f),
+            """{"x":0,"y":0,"size":0.1}""" to MemePlace(0f, 0f, MemePlace.MIN_SIZE),
+            """{"x":1,"y":1,"size":1}""" to MemePlace(1f, 1f, 1f),
+        )
+        good.forEach { (json, place) ->
+            val list = read(json)
+            assertEquals(place, list.memes.single().place)
+            assertEquals(list, MemeListJson.read(MemeListJson.write(list)))
+        }
+        val bad = listOf(
+            "null", "7", "[]", "{}", """{"x":0.5,"y":0.5}""", """{"x":-0.01,"y":0.5,"size":0.3}""", """{"x":0.5,"y":1.01,"size":0.3}""",
+            """{"x":0.5,"y":0.5,"size":0.05}""", """{"x":0.5,"y":0.5,"size":1.5}""", """{"x":"0.5","y":0.5,"size":0.3}""",
+            """{"x":1e99,"y":0.5,"size":0.3}""", """{"x":null,"y":0.5,"size":0.3}""",
+        )
+        bad.forEach { assertEquals(Meme("r", "Вжух", 2300, 0f, null, file), read(it).memes.single(), it) }
     }
 
     @Test

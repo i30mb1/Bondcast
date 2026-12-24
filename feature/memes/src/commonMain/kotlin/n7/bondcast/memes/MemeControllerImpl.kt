@@ -96,8 +96,9 @@ internal class MemeControllerImpl(
         }
     }
 
+    /** Выбирают общее место, поэтому лучше тот мем, который на нём и встанет. */
     override suspend fun sample(): ByteArray? =
-        memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full }?.let { player.firstFrame(it) }
+        memes.content.value.memes.filter { it.frames != null }.minByOrNull { it.full || it.place != null }?.let { player.firstFrame(it) }
 
     override fun skip() = act { line.skip() }
 

@@ -16,6 +16,7 @@
 ## Панель
 
 `/data/memes`: `orig/<sha256>`, `ready/<sha256>`, `memes.json`, `rewards.json`. Запись — временный файл и переименование.
+Кадр эфира — `/data/stage-frame.jpg`.
 
 - Загрузка: один файл — один запрос, потоком на диск. До 100 МБ на файл, 2 ГБ на всё. Тип по содержимому: mp3, wav, ogg,
   m4a, png, jpg, webp без анимации, gif, mp4, mov, webm. Остальное (SVG, плейлисты) — отказ понятными словами.
@@ -25,6 +26,28 @@
   в «Без награды». `X.mp3` + `X.gif` — один мем. Файлы можно загрузить до первого списка наград, они привяжутся потом.
   Ручной выбор человека автоматика не меняет.
 - Список наград присылает телефон, входа в Twitch в панели нет. Награды без файла никто не трогает.
+
+### Место мема
+
+Общее место выбирают на телефоне, своё для награды — в панели: `{"x":0..1,"y":0..1,"size":0.1..1}`. Смысл как у `MemePlace`: `x`, `y` — доли
+свободного места, `size` — высота самого высокого мема в долях кадра.
+
+- `POST /api/memes/place` `{reward, place:{x,y,size}|null}`, `null` — снова общее. Не числа или вне пределов — 400, нет награды — 404.
+- Своё место и «во весь кадр» (`POST /api/memes/full`) — одно вместо другого: назначили место — `full` снят, включили `full` — место стёрто.
+- `GET /api/memes`: у награды `place` — своё место или `null`. При переносе награды место едет вместе с мемом.
+
+### Кадр эфира
+
+Фон, на котором в окне награды ставят картинку (`stage-shot.js`): последний кадр своего эфира, JPEG шириной 960.
+
+- `GET /api/memes/frame` — картинка, 404 — кадра ещё не было. `POST /api/memes/frame` → `{frame}` — взять свежий, если эфир идёт: не чаще раза
+  в 5 с, ответ до 16 с, не вышло — прежний. `GET /api/memes` содержит `frame:{at,width,height,live}|null`: `at` — мс, `live` — эфир идёт сейчас.
+- Сама берёт через 15 с после начала эфира и дальше раз в 5 минут, не вышло — через минуту. Почти чёрный и одноцветный кадр не сохраняет.
+- Из HTTP-FLV нужны только описание кодека и первый ключевой кадр, потом соединение закрыто. HEVC у SRS под старым номером, ffmpeg такой не
+  берёт — заголовок переписываем. ffmpeg получает ролик из одного кадра через stdin: без сети, прав и паролей панели, с низким приоритетом.
+- Чей эфир, решает `air.pick`. Свои имена и имена, отданные друзьям, панель узнаёт из запросов страницы к `/api/now` и помнит в `now.json`.
+  Пока страницу ни разу не открыли, не снимает: вдруг это друг. Улучшенную копию не снимает никогда.
+- Кадр личный: только после авторизации, `no-store`; в выгрузку логов не попадает.
 
 ### Подготовка файлов (ffmpeg)
 
@@ -69,7 +92,8 @@
 "sound":{"sha256":"…","size":1},"frames":{"sha256":"…","size":1}}]}
 ```
 
-`sound` или `frames` может быть `null`. `"full":true` — показывать во весь кадр, а не на общем месте; нет поля — на общем.
+`sound` или `frames` может быть `null`. `"full":true` — показывать во весь кадр, `"place":{"x":0.5,"y":0.09,"size":0.45}` — на своём месте; нет ни того, ни другого — на общем. Вместе их
+не бывает, без картинки (и с эффектом на лицах) `place` не шлём.
 `"speak":true` — после мема прочесть вслух, что написал зритель. Файла у такой награды может не быть: тогда `sound` и `frames` — `null`,
 `durationMs` — 0. Прежний телефон запись без файлов пропускает, а панель всё равно считает её полученной: сказать об этом он не может.
 `"face":{"look":"vomit"|"rainbow","everyone":true|false}` — эффект на лицах вместо картинки: `frames` тогда `null`, `sound` может быть; рисует телефон.
@@ -135,7 +159,7 @@
 
 - Оверлей зарегистрирован только на время мема. `draw()` никого не ждёт и ничего не выделяет: берёт готовый кадр из кольца
   4 bitmap ARGB_8888 (распаковка в своём потоке, `inBitmap`), не успели — прошлый.
-- Место одно на все мемы, выбирают его пальцем на телефоне («На кадре» → «Место на кадре»); само — сверху по центру, 45% высоты.
+- Место общее для мемов без своего (`place` в списке), выбирают его пальцем на телефоне («На кадре» → «Место на кадре»); само — сверху по центру, 45% высоты.
   Хранится в долях свободного места (`MemePlace`), поэтому за край не выходит мем любой формы. `full` — вписать во весь кадр.
   Холст CameraX программный: HARDWARE-bitmap нельзя.
 - Android: `AudioTrack` PCM, `USAGE_MEDIA`, `setPreferredDevice` — встроенный динамик, даже если надеты наушники.
@@ -244,12 +268,15 @@ public fun memeController(context: Context, settings: SettingsRepository, homeRo
 
 ```json
 {"nonce":"<32 hex>","device":"<32 hex, случайный, свой у установки>","air":true,
- "access":"ready|login|logged_out","channel":{"id":"123","login":"name"}|null,
+ "access":"ready|login|logged_out","channel":{"id":"123","login":"name"}|null,"place":{"x":0.5,"y":0.09,"size":0.45},
  "rewards":[{"id","title","cost","enabled","managed","prompt","color":"#RRGGBB","input":false,"paused":false,
    "cooldownSec":0,"maxPerStream":0,"maxPerUser":0,"image":"https://static-cdn.jtvnw.net/…"|null}]|null,
  "orders":[{"id","rewardId","title","user","cost","at":<мс>,"state":"waiting|played|failed|refunding|refunded|closed","auto":false,"managed":true}],
  "results":[{"id":"<id команды>","ok":true,"reward":{…}|null}|{"id","ok":false,"code":"…"}]}
 ```
+
+`place` — общее место мемов из настроек телефона; поля может не быть (прежние версии), а с непонятным рассказ отвергаем. Сменили место —
+рассказ уходит сразу.
 
 Ноль в `cooldownSec`, `maxPerStream`, `maxPerUser` — без ограничения. `rewards: null` — список неизвестен. `orders` — последние 100.
 Ответ 200, `X-Bondcast-Sign` = HMAC от `v1-rewards\n<nonce>\n<тело>`:
@@ -310,7 +337,7 @@ public fun memeController(context: Context, settings: SettingsRepository, homeRo
 ## HTTP панели (после авторизации и `ownPageOnly`)
 
 `GET /api/rewards` →
-`{phone:{state:"online|offline|never",air,access,channel:"login"|null},used:50,max:50,rewards:[…снимок…]|null,
+`{phone:{state:"online|offline|never",air,access,channel:"login"|null,place:{x,y,size}|null},used:50,max:50,rewards:[…снимок…]|null,
 orders:[{id,title,user,cost,at,state,auto,canRefund}],transfers:[{id,title,step,why,hasImage,left}]}`.
 
 `POST` (JSON): `/api/rewards/create` `{title,cost,prompt,color,cooldownSec}` → `{id}`; `/update` `{id,…,enabled}`; `/delete` `{id}`;

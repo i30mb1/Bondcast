@@ -26,6 +26,7 @@ const { createMemes, mountMemes } = require('./memes');
 const { createConverter } = require('./memes-convert');
 const { createMemesUpload, mountMemesUpload } = require('./memes-upload');
 const { mountMemesRemote } = require('./memes-remote');
+const { createStageShot, createCapture, mountStageShot } = require('./stage-shot');
 const { createRewards, mountRewards } = require('./rewards');
 const { mountRewardsRemote } = require('./rewards-remote');
 const { createDonations, mountDonations, mountDonationsRemote } = require('./donations');
@@ -513,6 +514,7 @@ const memes = createMemes({
   dir: path.join(process.env.DATA_DIR || '/data', 'memes'),
   convert: createConverter({ ffmpeg: process.env.FFMPEG, ffprobe: process.env.FFPROBE }),
   logger,
+  frame: () => stageShot.view(), // создаётся ниже
 });
 try {
   memes.open();
@@ -1693,6 +1695,7 @@ async function monitorTick() {
   telemetry.noteStreams(streams);
   air.note(streams);
   lastStreams = streams;
+  stageShot.tick(); // не await — кадр снимается сам по себе
   enhanceTick(allStreams); // не await — OBS может отвечать долго, тик не держим
 
   // monitorTick крутится раз в 2 секунды — логируем только переходы, а не каждый тик.
@@ -1768,6 +1771,12 @@ const nowCard = createNow({
     return ipList(process.env.LAN_IPS).length || ipList(process.env.HOST_IPS).length ? 'lan' : 'none';
   },
 });
+// Кадр эфира, на котором в окне награды выбирают место мема (stage-shot.js). Раньше карточки: от её запросов узнаёт имена.
+const stageShot = createStageShot({
+  file: path.join(process.env.DATA_DIR || '/data', 'stage-frame.jpg'), air, memory, logger, capture: createCapture({ ffmpeg: process.env.FFMPEG }),
+});
+stageShot.open();
+mountStageShot(app, stageShot);
 nowCard.mount(app);
 setInterval(() => nowCard.tick().catch((e) => logger.log('panel', 'debug', `карточка «Сейчас»: ${e.message}`)), KEEPER_TICK_MS);
 

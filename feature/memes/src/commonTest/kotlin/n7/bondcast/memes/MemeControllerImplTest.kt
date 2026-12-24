@@ -209,6 +209,15 @@ class MemeControllerImplTest {
     }
 
     @Test
+    fun `пример для общего места — мем который на нём и встанет`() = controllerTest { memes ->
+        fun picture(reward: String) = meme(reward, sound = null, frames = bytes.asMemeFile())
+        list = listOf(picture("r1").copy(full = true), picture("r2").copy(place = MemePlace(1f, 1f, 0.3f)), picture("r3"))
+        memes.refresh()
+        after(100)
+        assertEquals("r3", memes.sample()?.decodeToString())
+    }
+
+    @Test
     fun `новый список наград уходит панели сам и только раз`() = controllerTest { memes ->
         val rewards = listOf(RewardInfo("r1", "Вжух", 100, true))
         memes.rewards(rewards)

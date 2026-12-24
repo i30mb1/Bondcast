@@ -148,8 +148,11 @@ internal class RewardDeskImpl(
 
     private suspend fun link(): PanelLink<Told, PanelReply.Ready> {
         val device = journal.saved().device
-        val told = combine(journal.version, isOnAir, twitch.access, twitch.channel, twitch.rewards) { _, air, access, channel, rewards ->
-            Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id))
+        val place = settings.map { it.memesPlace }.distinctUntilChanged()
+        // журнал и место вместе: больше пяти потоков combine по отдельности не берёт
+        val own = combine(journal.version, place) { _, place -> place }
+        val told = combine(own, isOnAir, twitch.access, twitch.channel, twitch.rewards) { place, air, access, channel, rewards ->
+            Told(device, air, access, channel, rewards, journal.last(TOLD, channel?.id), place)
         }.stateIn(scope)
         val server = combine(settings.map { it.memeServer() }, windows.map { it > 0 }.distinctUntilChanged(), isOnAir) { server, screen, air -> server.takeIf { screen || air } }
         return PanelLink(

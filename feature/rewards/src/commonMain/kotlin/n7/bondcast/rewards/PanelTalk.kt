@@ -20,8 +20,9 @@ import n7.bondcast.memes.MemeServer
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
+import n7.bondcast.settings.MemePlace
 
-/** Что телефон рассказывает панели. @param rewards null — список неизвестен. */
+/** Что телефон рассказывает панели. @param rewards null — список неизвестен. @param place общее место мемов в кадре. */
 internal data class Told(
     val device: String,
     val air: Boolean,
@@ -29,6 +30,7 @@ internal data class Told(
     val channel: TwitchChannel?,
     val rewards: List<TwitchReward>?,
     val orders: List<Order>,
+    val place: MemePlace,
 )
 
 internal sealed interface PanelReply {
@@ -116,6 +118,12 @@ internal object PanelJson {
                 TwitchAccess.LOGGED_OUT -> "logged_out"
             },
         )
+        val place = told.place
+        if (listOf(place.x, place.y, place.size).all { it.isFinite() }) putJsonObject("place") {
+            put("x", place.x.coerceIn(0f, 1f))
+            put("y", place.y.coerceIn(0f, 1f))
+            put("size", place.size.coerceIn(MemePlace.MIN_SIZE, 1f))
+        }
         val channel = told.channel
         if (channel == null) put("channel", JsonNull) else putJsonObject("channel") {
             put("id", channel.id)

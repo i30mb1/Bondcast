@@ -24,6 +24,7 @@ const STILL_MS = 5000;
 const QUALITIES = [78, 55, 30];
 const STEP_MS = 90 * 1000;
 const MAX_TEXT = 4 * 1024 * 1024;
+const NO_PROGRAM = 127; // так nice говорит, что запускать нечего
 
 const DEMUXERS = {
   mp3: 'mp3', wav: 'wav', ogg: 'ogg', m4a: 'mov', mp4: 'mov', mov: 'mov', webm: 'matroska', gif: 'gif', png: 'png_pipe', jpg: 'jpeg_pipe', webp: 'webp_pipe',
@@ -33,6 +34,8 @@ const STILLS = new Set(['png', 'jpg', 'webp']);
 
 // said — слова для человека; again — виноват не файл, после перезапуска попробовать ещё раз.
 const fail = (said, extra) => Object.assign(new Error(said), { said, ...extra });
+
+const missing = (detail) => fail('На сервере нет ffmpeg — обновите сервер', { again: true, detail });
 
 // null — вид не подходит. Смотрим только на содержимое: имени и типу из браузера не верим.
 function fileKind(head) {
@@ -96,15 +99,26 @@ function squeeze(images, starts, end) {
   return { frames, steps };
 }
 
-function createConverter({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', run = null, limitMs = STEP_MS } = {}) {
-  // Панель в контейнере работает от root — ffmpeg отдаём пользователю node. На Windows прав менять не нужно и нельзя.
-  const isRoot = Boolean(process.getuid) && process.getuid() === 0;
-  const user = isRoot ? { uid: 1000, gid: 1000 } : {};
+// Панель в контейнере работает от root — ffmpeg отдаём пользователю node. На Windows прав менять не нужно и нельзя.
+const isRoot = Boolean(process.getuid) && process.getuid() === 0;
+const user = isRoot ? { uid: 1000, gid: 1000 } : {};
+
+// Для ffmpeg с чужим содержимым: без прав и паролей панели.
+function spawnApart(bin, args, options) {
   // Пароли панели лежат в её окружении, ffmpeg они ни к чему.
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+  // Эфир важнее: пусть ffmpeg берёт процессор последним. Чужому процессу root в контейнере приоритет сменить не может
+  // (Docker не даёт CAP_SYS_NICE), поэтому там ffmpeg запускает nice: он понижает свой и сам становится ffmpeg.
+  const [run, ...first] = isRoot ? ['nice', '-n', '19', bin] : [bin];
+  const child = spawn(run, [...first, ...args], { ...options, env, ...user, windowsHide: true });
+  if (isRoot) return child;
+  try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch (e) { /* уже закончил или нельзя */ }
+  return child;
+}
 
+function createConverter({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', run = null, limitMs = STEP_MS } = {}) {
   const exec = run || ((bin, args, cwd) => new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, env, ...user, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawnApart(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const out = { stdout: '', stderr: '' };
     let late = false;
     const timer = setTimeout(() => { late = true; child.kill('SIGKILL'); }, limitMs);
@@ -114,16 +128,15 @@ function createConverter({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', run = null, l
     }
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(fail(e.code === 'ENOENT' ? 'На сервере нет ffmpeg — обновите сервер' : 'Не получилось запустить ffmpeg', { again: true, detail: e.message }));
+      reject(e.code === 'ENOENT' ? missing(e.message) : fail('Не получилось запустить ffmpeg', { again: true, detail: e.message }));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
       if (late) reject(fail('Файл слишком тяжёлый — подготовка заняла больше полутора минут', { again: true }));
+      else if (code === NO_PROGRAM) reject(missing(out.stderr.trim()));
       else if (code !== 0) reject(fail('Файл не читается — похоже, он повреждён', { detail: out.stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 600) }));
       else resolve(out);
     });
-    // Эфир важнее: пусть ffmpeg берёт процессор последним.
-    try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch (e) { /* уже закончил или нельзя */ }
   }));
 
   const quiet = ['-hide_banner', '-nostdin', '-nostats', '-y', '-threads', '2'];
@@ -251,4 +264,4 @@ function createConverter({ ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', run = null, l
   return convert;
 }
 
-module.exports = { createConverter, fileKind, packFrames, squeeze, webpSize, RECIPE, SOUNDS };
+module.exports = { createConverter, spawnApart, fileKind, packFrames, squeeze, webpSize, RECIPE, SOUNDS };

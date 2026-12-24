@@ -4,6 +4,7 @@
 const REWARDS_MAX_TITLE = 45;
 const REWARDS_MAX_TEXT = 200;
 const REWARDS_MAX_MS = 15000; // длиннее телефон не играет
+const REWARDS_STILL_MS = 5000; // столько стоит картинка без звука
 const REWARDS_COLORS = [['#3B82F6', 'Синий'], ['#E24D8B', 'Розовый'], ['#D28E05', 'Жёлтый'], ['#00A888', 'Зелёный'], ['#8B6CF0', 'Фиолетовый'], ['#E76624', 'Оранжевый']];
 const REWARDS_NEW = { title: '', cost: 3000, cooldownSec: 0, prompt: '', color: REWARDS_COLORS[0][0] };
 // Свои награды на той странице — после испытаний, усилений и стандартных: сразу их не видно, а ссылкой туда не попасть.
@@ -87,6 +88,52 @@ function rewardsOrderState({ state, auto }) {
     waiting: ['Ждёт очереди'], played: ['Сыграл'], failed: ['Не сыграл'], refunding: ['Возвращаю баллы…'],
     refunded: [auto ? 'Не сыграл, баллы вернулись' : 'Баллы вернулись', true], closed: ['Заказ закрыт'],
   }[state] || [''];
+}
+
+// --- Место мема на кадре: расчёт тот же, что на телефоне (MemePlacing.kt) ---
+
+const REWARDS_WIDE = 16 / 9; // предел ширины растёт вместе с высотой, пока не займёт весь кадр
+const REWARDS_MIN_SIZE = 0.1;
+const REWARDS_COMMON = { x: 0.5, y: 1 / 11, size: 0.45 }; // пока телефон не сказал, где у него стоят мемы
+const REWARDS_WHOLE = { x: 0.5, y: 0.5, size: 1 };
+const REWARDS_FRAME = { width: 1920, height: 1080 };
+const REWARDS_SNAP = 0.02;
+const REWARDS_SAME = 0.002;
+const REWARDS_STEP = 0.02;
+const REWARDS_ZOOM = 1.08;
+const REWARDS_KEYS = { ArrowLeft: [-1, 0, 1], ArrowRight: [1, 0, 1], ArrowUp: [0, -1, 1], ArrowDown: [0, 1, 1], '+': [0, 0, REWARDS_ZOOM], '=': [0, 0, REWARDS_ZOOM], '-': [0, 0, 1 / REWARDS_ZOOM] };
+
+const rewardsClamp = (n, min, max) => Math.min(Math.max(n, min), max);
+
+// Где в кадре окажется картинка. x и y — доли свободного места, size — высота самого высокого мема в долях кадра.
+function rewardsRect({ x, y, size }, picture, frame) {
+  const scale = Math.min((frame.height * size) / picture.height, (frame.width * Math.min(size * REWARDS_WIDE, 1)) / picture.width);
+  const left = (frame.width - picture.width * scale) * x;
+  const top = (frame.height - picture.height * scale) * y;
+  return { left, top, right: left + picture.width * scale, bottom: top + picture.height * scale };
+}
+
+// Размер, после которого картинка уже не растёт: упёрлась в край кадра.
+const rewardsLargest = (picture, frame) => Math.min(Math.max(1 / REWARDS_WIDE, (frame.width * picture.height) / (frame.height * picture.width)), 1);
+
+// Место, при котором середина картинки — в этой точке кадра. У края картинка останавливается.
+function rewardsPlaceAt(centerX, centerY, size, picture, frame) {
+  const place = { x: 0.5, y: 0.5, size: rewardsClamp(size, REWARDS_MIN_SIZE, 1) };
+  const rect = rewardsRect(place, picture, frame);
+  const share = (center, length, whole) => (whole - length < 1 ? 0.5 : rewardsClamp((center - length / 2) / (whole - length), 0, 1));
+  return { ...place, x: share(centerX, rect.right - rect.left, frame.width), y: share(centerY, rect.bottom - rect.top, frame.height) };
+}
+
+const rewardsSnapped = (center, whole) => (Math.abs(center / whole - 0.5) < REWARDS_SNAP ? whole / 2 : center);
+const rewardsRounded = ({ x, y, size }) => Object.fromEntries(Object.entries({ x, y, size }).map(([key, n]) => [key, Math.round(n * 1e4) / 1e4]));
+const rewardsSamePlace = (a, b) => Boolean(a && b) && ['x', 'y', 'size'].every((key) => Math.abs(a[key] - b[key]) < 1e-4);
+
+// Что отправить: своё место и «во весь кадр» на сервере сами стирают друг друга, поэтому хватает одного запроса.
+function rewardsSpotSends(was, now) {
+  if (now.mode === 'own') return was.mode === 'own' && rewardsSamePlace(was.place, now.place) ? [] : [['place', { place: now.place }]];
+  if (now.mode === was.mode) return [];
+  if (now.mode === 'full') return [['full', { full: true }]];
+  return was.mode === 'own' ? [['place', { place: null }]] : [['full', { full: false }]];
 }
 
 // --- Состояние ---
@@ -230,42 +277,261 @@ function rewardsTile({ r, error, isMoving }) {
 
 // --- Новая награда и правка ---
 
-const rewardsUrl = (file) => (file instanceof File ? URL.createObjectURL(file) : `/api/memes/files/${encodeURIComponent(file.id)}/source`);
+const rewardsUrls = new Map(); // выбранные файлы живут в памяти, пока открыто окно
+function rewardsUrl(file) {
+  if (!(file instanceof File)) return `/api/memes/files/${encodeURIComponent(file.id)}/source`;
+  if (!rewardsUrls.has(file)) rewardsUrls.set(file, URL.createObjectURL(file));
+  return rewardsUrls.get(file);
+}
 const rewardsIsVideo = (file) => (file instanceof File ? file.type.startsWith('video/') : file.look === 'video');
 
-// Маленькая картинка файла. Браузер её не показывает — значок.
-function rewardsThumb(file) {
-  const onerror = (e) => e.target.replaceWith(memesIcon('image'));
+// Картинка файла: маленькая у его имени и большая на кадре. Браузер её не показывает — failed решает, что вместо неё.
+function rewardsPicture(file, failed) {
+  const onerror = (e) => failed(e.target);
   return rewardsIsVideo(file)
     ? memesNode('video', { src: `${rewardsUrl(file)}#t=0.5`, muted: true, playsInline: true, preload: 'metadata', tabIndex: -1, onerror })
-    : memesNode('img', { src: rewardsUrl(file), alt: '', onerror });
+    : memesNode('img', { src: rewardsUrl(file), alt: '', draggable: false, onerror });
 }
 
 // Место для одного файла: что лежит сейчас, что выбрали взамен. Нажали на само место — выбор файла, крестик — убрать.
-function rewardsSlot(label, now, accept, redraw) {
+// Убранный файл (off) отвяжется при «Сохранить», до того его можно вернуть.
+function rewardsSlot(label, now, accept, { redraw, taken, dropped }) {
   const isSound = accept === MEMES_SOUNDS;
-  const slot = { now, picked: null, removed: false, empty: 'Выбрать файл' };
+  const slot = { now, picked: null, off: false };
   const face = memesNode('span', { className: 'meme-thumb' });
   const name = memesNode('b', {});
   const cut = memesNode('span', { className: 'meme-note is-warn', textContent: 'Обрезан до 15 секунд' });
-  const pick = memesNode('button', { type: 'button', className: 'meme-pick', 'data-job': 'editor', onclick: () => memesPickOne(accept, (file) => slot.take(file)) }, [
-    face, memesNode('span', { className: 'meme-name' }, [memesNode('span', { className: 'meme-note', textContent: label }), name, cut]),
+  const odd = memesNode('span', { className: 'meme-note', textContent: 'Браузер не умеет показать этот файл' });
+  slot.pick = () => memesPickOne(accept, (file) => slot.take(file));
+  const pick = memesNode('button', { type: 'button', className: 'meme-pick', 'data-job': 'editor', onclick: slot.pick }, [
+    face, memesNode('span', { className: 'meme-name' }, [memesNode('span', { className: 'meme-note', textContent: label }), name, cut, odd]),
   ]);
-  const remove = memesIconButton('x', () => { slot.removed = !slot.picked; slot.picked = null; slot.draw(); pick.focus(); }, 'meme-x', { 'data-job': 'editor', 'aria-label': `Убрать: ${label}`, title: 'Убрать' });
-  slot.take = (file) => { slot.picked = file; slot.removed = false; slot.draw(); };
-  slot.file = () => slot.picked || (slot.removed ? null : slot.now);
-  slot.show = () => { const file = slot.file(); name.textContent = file ? file.name : slot.empty; cut.hidden = !(file && file.cut); };
+  const remove = memesIconButton('x', () => {
+    // Выбрали взамен другой — крестик сначала возвращает прежний.
+    if (slot.picked && slot.now) { slot.picked = null; slot.draw(); } else { slot.turn(false); dropped(); }
+  }, 'meme-x', { 'data-job': 'editor', 'aria-label': `Убрать: ${label}`, title: 'Убрать' });
+  slot.kept = () => slot.picked || slot.now;
+  slot.file = () => (slot.off ? null : slot.kept());
+  slot.take = (file) => { slot.picked = file; slot.off = false; taken(); slot.draw(); };
+  slot.turn = (on) => { slot.off = !on; slot.draw(); };
   slot.draw = () => {
     const file = slot.file();
-    slot.show();
-    face.replaceChildren(file && !isSound ? rewardsThumb(file) : memesIcon(file ? 'note' : 'plus'));
-    pick.title = file ? 'Заменить' : '';
+    name.textContent = file ? file.name : isSound ? 'Из видео' : '';
+    cut.hidden = !(file && file.cut);
+    odd.hidden = true;
+    face.replaceChildren(file && !isSound ? rewardsPicture(file, (node) => { if (!node.isConnected) return; node.replaceWith(memesIcon('image')); odd.hidden = false; }) : memesIcon('note'));
+    pick.title = file ? 'Заменить' : 'Выбрать файл';
     slot.node.classList.toggle('is-empty', !file);
     remove.hidden = !file;
     redraw(slot);
   };
   slot.node = memesNode('div', { className: 'meme-slot' }, [pick, remove]);
   return slot;
+}
+
+// Одно из нескольких: all — [значение, слово], now() — что выбрано.
+function rewardsChoice(label, all, now, take, className = '') {
+  const buttons = all.map(([value, name]) => memesButton(name, () => take(value), '', { 'data-job': 'editor' }));
+  const show = () => buttons.forEach((node, i) => { const isIt = all[i][0] === now(); node.classList.toggle('active', isIt); node.setAttribute('aria-pressed', String(isIt)); });
+  return { show, node: memesNode('div', { className: `seg ${className}`, role: 'group', 'aria-label': label }, buttons) };
+}
+
+// Эффект нарисован на примере: где лица на самом кадре, панель не знает. look: null — лицо без эффекта.
+const REWARDS_RAINBOW = ['#ff4650', '#ffa028', '#ffe13c', '#50d764', '#3ca0ff', '#a05aff'];
+function rewardsHead(x, y, size, look) {
+  const r = 40 * size;
+  const from = y + r * 0.46;
+  // Струя изо рта до низа кадра, края — от -1 до 1 поперёк неё.
+  const band = (a, b, color) => `<path d="M${x + a * 15 * size} ${from}C${x + a * 15 * size} ${from + 60} ${x + a * 34 * size} ${from + 80} ${x + a * 34 * size} 364H${x + b * 34 * size}C${x + b * 34 * size} ${from + 80} ${x + b * 15 * size} ${from + 60} ${x + b * 15 * size} ${from}z" fill="${color}"/>`;
+  const stream = {
+    rainbow: () => REWARDS_RAINBOW.map((color, i) => band(-1 + i / 3, -1 + (i + 1.06) / 3, color)).join(''),
+    vomit: () => band(-1, 1, '#7fae2c') + band(-0.55, 0.1, '#9cc93f') + [[-0.5, 46, 5], [0.3, 74, 6], [-0.2, 108, 7], [0.6, 130, 5], [-0.7, 150, 6]].map(([k, dy, d]) => `<circle cx="${x + k * 26 * size}" cy="${from + dy}" r="${d * size}" fill="#c3dc5a"/>`).join(''),
+  }[look];
+  const eye = (side) => `<ellipse cx="${x + side * r * 0.36}" cy="${y - r * 0.22}" rx="${r * 0.11}" ry="${r * 0.17}" fill="#33201a"/>`;
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${look === 'vomit' ? '#b9cf55' : '#ffd23f'}" stroke="#33201a" stroke-width="3"/>${eye(-1)}${eye(1)}${stream
+    ? `<ellipse cx="${x}" cy="${y + r * 0.42}" rx="${r * 0.44}" ry="${r * 0.32}" fill="#5a1f22" stroke="#33201a" stroke-width="3"/>${stream()}`
+    : `<path d="M${x - r * 0.42} ${y + r * 0.25}q${r * 0.42} ${r * 0.5} ${r * 0.84} 0" fill="none" stroke="#33201a" stroke-width="4" stroke-linecap="round"/>`}`;
+}
+function rewardsHeads({ look, everyone }, frame) {
+  const width = Math.round((360 * frame.width) / frame.height);
+  const heads = width > 440 ? [[0.235, 138, 0.9, everyone], [0.765, 138, 0.9, everyone], [0.5, 118, 1.1, true]] : [[0.27, 138, 0.55, everyone], [0.7, 118, 0.7, true]];
+  return `<svg viewBox="0 0 ${width} 360">${heads.map(([x, y, size, isSick]) => rewardsHead(x * width, y, size, isSick ? look : null)).join('')}</svg>`;
+}
+
+// Кадр эфира и картинка на нём: её тащат, за уголок меняют размер, с клавиатуры — стрелки, плюс и минус.
+// placed(place) — человек выбрал место; inside — что лежит поверх кадра.
+function rewardsStage({ placed, isBusy, touched, inside }) {
+  const backImage = (src) => memesNode('img', { className: 'meme-back', alt: '', draggable: false, ...(src ? { src } : {}) });
+  let back = backImage();
+  const heads = memesNode('div', { className: 'meme-heads', 'aria-hidden': 'true' });
+  const shot = memesNode('div', { className: 'meme-shot', hidden: true });
+  const grip = memesNode('i', { className: 'meme-grip' });
+  const hold = memesNode('div', { className: 'meme-hold', tabIndex: 0, hidden: true, role: 'group', 'aria-label': 'Место картинки: стрелки двигают, плюс и минус меняют размер' }, [grip]);
+  const node = memesNode('div', { className: 'meme-frame', role: 'group', 'aria-label': 'Что увидят зрители' }, [back, heads, shot, memesNode('i', { className: 'meme-mid is-x' }), memesNode('i', { className: 'meme-mid is-y' }), ...inside, hold]);
+  const stage = { node, media: null, isReal: false };
+  let frame = REWARDS_FRAME;
+  let at = null;      // какой кадр уже показан или грузится
+  let picture = null; // размеры картинки; null — ещё не знаем или её нет
+  let place = REWARDS_COMMON;
+  let held = false;
+  let afterHold = null;
+  let drawn = '';     // эффект, который уже нарисован
+
+  const draw = () => {
+    if (!picture) return;
+    const rect = rewardsRect(place, picture, frame);
+    for (const box of [shot, hold]) {
+      box.style.left = `${(100 * rect.left) / frame.width}%`;
+      box.style.top = `${(100 * rect.top) / frame.height}%`;
+      box.style.width = `${(100 * (rect.right - rect.left)) / frame.width}%`;
+      box.style.height = `${(100 * (rect.bottom - rect.top)) / frame.height}%`;
+    }
+    // у края уголок отступает внутрь, иначе его обрежет
+    node.classList.toggle('is-edge-x', rect.right > frame.width * 0.98);
+    node.classList.toggle('is-edge-y', rect.bottom > frame.height * 0.98);
+    // линии показывают, к чему картинка прилипла, и только пока её держат
+    node.classList.toggle('is-mid-x', held && Math.abs(place.x - 0.5) < REWARDS_SAME);
+    node.classList.toggle('is-mid-y', held && Math.abs(place.y - 0.5) < REWARDS_SAME);
+  };
+  const known = (size) => {
+    picture = size;
+    shot.hidden = hold.hidden = !size;
+    draw();
+  };
+  const resize = (size) => {
+    frame = size;
+    node.style.setProperty('--aspect', String(size.width / size.height));
+    drawn = '';
+    draw();
+  };
+  const swap = (next) => { back.replaceWith(next); back = next; };
+  const street = () => { swap(backImage('street.svg')); resize(REWARDS_FRAME); };
+  street();
+
+  // Кадр только новее показанного: ответ опроса мог уйти раньше, чем панель взяла свежий.
+  stage.background = (next) => {
+    if (!next || held || (at !== null && next.at <= at)) return;
+    const isFirst = at === null;
+    const fit = () => { if (frame.width !== next.width || frame.height !== next.height) resize({ width: next.width, height: next.height }); };
+    at = next.at;
+    if (isFirst) { stage.isReal = true; swap(backImage()); fit(); }
+    const image = backImage(`/api/memes/frame?at=${next.at}`);
+    image.onload = () => {
+      if (at !== next.at) return;
+      stage.isReal = true; // первый мог не загрузиться, а этот пришёл
+      swap(image);
+      const settle = () => { fit(); touched(); };
+      if (held) afterHold = settle; else settle(); // под рукой пропорции не меняем
+    };
+    image.onerror = () => { if (isFirst && at === next.at) { stage.isReal = false; street(); touched(); } };
+  };
+
+  stage.effect = (effect) => {
+    const next = effect ? JSON.stringify(effect) : '';
+    if (next === drawn) return;
+    drawn = next;
+    heads.innerHTML = effect ? rewardsHeads(effect, frame) : ''; // только наши рисунки, чужого текста здесь нет
+  };
+
+  // Место до загрузки картинки не посчитать: пока её размеры не известны, на кадре её нет.
+  stage.picture = (file) => {
+    known(null);
+    stage.media = file ? rewardsPicture(file, (broken) => {
+      if (stage.media !== broken) return;
+      shot.replaceChildren(memesNode('span', { className: 'meme-broken' }, [memesIcon('image')]));
+      stage.media = null;
+      known({ width: 16, height: 9 });
+      touched();
+    }) : null;
+    shot.replaceChildren(...(stage.media ? [stage.media] : []));
+    if (!stage.media) return;
+    const media = stage.media;
+    const loaded = () => {
+      const size = { width: media.naturalWidth || media.videoWidth, height: media.naturalHeight || media.videoHeight };
+      if (stage.media !== media) return;
+      if (size.width && size.height) { known(size); touched(); } else media.onerror({ target: media });
+    };
+    media.onload = media.onloadedmetadata = loaded;
+  };
+
+  stage.show = (next) => { if (!held) { place = next; draw(); } };
+  stage.rect = () => (picture ? shot.getBoundingClientRect() : null);
+
+  // Дальше предела картинка не растёт — и число держим у предела, иначе уголок сначала тянули бы впустую.
+  const start = () => {
+    const before = { ...place, size: Math.min(place.size, rewardsLargest(picture, frame)) };
+    const { left, top, right, bottom } = rewardsRect(before, picture, frame);
+    return { before, right, bottom, x: (left + right) / 2, y: (top + bottom) / 2 };
+  };
+  const moved = (x, y, size) => rewardsPlaceAt(x, y, Math.min(size, rewardsLargest(picture, frame)), picture, frame);
+
+  hold.onpointerdown = (down) => {
+    if (down.button || held || isBusy()) return;
+    down.preventDefault();
+    if (memesPlaying) memesPlaying.stop();
+    hold.focus({ preventScroll: true });
+    hold.setPointerCapture(down.pointerId);
+    const box = node.getBoundingClientRect();
+    const scale = frame.width / box.width;
+    const point = (e) => ({ x: (e.clientX - box.left) * scale, y: (e.clientY - box.top) * scale });
+    const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const was = place;
+    const from = start();
+    const first = point(down);
+    const fromCenter = far(first, from);
+    const fromGrip = far(first, { x: from.right, y: from.bottom });
+    // у маленькой картинки уголок рядом с серединой, а взяли её за неё
+    const isPulled = fromGrip < 28 * scale && fromGrip < fromCenter;
+    let isMoved = false;
+    held = true;
+    const move = (e) => {
+      if (e.pointerId !== down.pointerId) return;
+      const now = point(e);
+      if (!isMoved && far(now, first) < 3 * scale) return; // дрогнула рука — это ещё не сдвиг
+      isMoved = true;
+      node.classList.add('is-held');
+      place = isPulled
+        ? moved(from.x, from.y, (from.before.size * far(now, from)) / fromCenter)
+        : moved(rewardsSnapped(from.x + now.x - first.x, frame.width), rewardsSnapped(from.y + now.y - first.y, frame.height), from.before.size);
+      draw();
+    };
+    const end = (e) => {
+      if (e.pointerId !== down.pointerId) return;
+      hold.onpointermove = hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = null;
+      held = false;
+      node.classList.remove('is-held');
+      const next = rewardsRounded(place);
+      const isNew = isMoved && e.type === 'pointerup' && !rewardsSamePlace(next, rewardsRounded(from.before));
+      place = isNew ? next : was;
+      draw();
+      if (isNew) placed(place);
+      if (afterHold) afterHold();
+      afterHold = null;
+    };
+    hold.onpointermove = move;
+    hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = end;
+  };
+
+  hold.onkeydown = (e) => {
+    const key = REWARDS_KEYS[e.key];
+    if (!key || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (held || isBusy()) return;
+    const [dx, dy, zoom] = key;
+    const from = start();
+    const next = rewardsRounded(moved(from.x + dx * REWARDS_STEP * frame.width, from.y + dy * REWARDS_STEP * frame.height, from.before.size * zoom));
+    if (!rewardsSamePlace(next, rewardsRounded(from.before))) placed(next);
+  };
+  return stage;
+}
+
+// Середина окна — но так, чтобы и со всеми файлами оно росло вниз и кнопки не уезжали из-под пальца.
+function rewardsCenter(box, hidden = []) {
+  box.style.setProperty('--top', '12px');
+  const height = box.offsetHeight;
+  for (const node of hidden) node.hidden = false;
+  const full = box.offsetHeight;
+  box.style.setProperty('--top', `${Math.round(Math.max(12, Math.min((innerHeight - height) / 2, innerHeight - 12 - full)))}px`);
 }
 
 const rewardsField = (id, label, input) => { input.id = id; return memesNode('div', { className: 'meme-field' }, [memesNode('label', { htmlFor: id, textContent: label }), input]); };
@@ -278,13 +544,14 @@ function rewardsEdit(r) {
   if (memesPlaying) memesPlaying.stop();
   memesSay('');
   if (!r && rewardsView && rewardsView.used >= rewardsView.max) {
-    rewardsEditing = { id: null, refresh() {}, drop() {} };
+    rewardsEditing = { id: null, refresh() {}, drop() {}, center: () => rewardsCenter(box) };
     box.replaceChildren(
       memesNode('h3', { className: 'meme-head', textContent: `Все ${rewardsView.max} мест заняты` }),
       memesNode('div', { className: 'meme-text', textContent: `Больше Twitch не разрешает. ${REWARDS_BIN} справа от ненужной, и можно будет создать новую.` }),
       memesNode('div', { className: 'meme-actions' }, [rewardsSiteLink('Удалить на Twitch ↗', 'btn primary'), memesButton('Закрыть', () => rewardsClose(), 'btn-ghost')]),
     );
     box.showModal();
+    rewardsEditing.center();
     return;
   }
   const files = r && r.meme ? r.meme.files : [];
@@ -292,7 +559,11 @@ function rewardsEdit(r) {
   const e = { id: r ? r.id : null, before: r ? { title: r.title, cost: r.cost, cooldownSec: r.cooldownSec || 0, prompt: r.prompt || '', color: (r.color || '').toUpperCase(), enabled: r.enabled, input: Boolean(r.input) } : REWARDS_NEW };
   rewardsEditing = e;
 
-  const heading = memesNode('h3', { className: 'meme-head', tabIndex: -1 });
+  const isBusy = () => memesJobs.has('editor');
+  const mine = (memesView && r && memesView.rewards.find((x) => x.id === r.id)) || {};
+
+  const name = memesNode('span');
+  const heading = memesNode('h3', { className: 'meme-head', tabIndex: -1 }, [name, !isOurs && memesNode('span', { className: 'meme-cost', textContent: rewardsPoints(r.cost) })]);
   const title = memesNode('input', { type: 'text', maxLength: REWARDS_MAX_TITLE, value: e.before.title, autocomplete: 'off' });
   const cost = memesNode('input', { type: 'number', min: '1', step: '1', value: String(e.before.cost) });
   const pauses = [0, 30, 60, 300];
@@ -313,9 +584,13 @@ function rewardsEdit(r) {
     } }, [dot]);
   });
 
-  const redraw = (slot) => { if (slot === picture) spotFaces.forEach((node) => node.replaceChildren(...(picture.file() ? [rewardsThumb(picture.file())] : []))); if (memesPlaying && memesPlaying.row === body) memesPlaying.stop(); if (e.refresh) e.refresh(); };
-  const sound = rewardsSlot('Звук', files.find((f) => f.look === 'audio') || null, MEMES_SOUNDS, redraw);
-  const picture = rewardsSlot('Картинка, гифка или видео', files.find((f) => f.look !== 'audio') || null, MEMES_PICTURES, redraw);
+  const redraw = (slot) => {
+    if (slot === picture) stage.picture(picture.file());
+    if (memesPlaying && memesPlaying.row === stage.node) memesPlaying.stop();
+    e.refresh();
+  };
+  const sound = rewardsSlot('Звук', files.find((f) => f.look === 'audio') || null, MEMES_SOUNDS, { redraw, taken() {}, dropped: () => addSound.focus() });
+  const picture = rewardsSlot('Картинка, гифка или видео', files.find((f) => f.look !== 'audio') || null, MEMES_PICTURES, { redraw, taken: () => { chosen.look = null; }, dropped: () => addPicture.focus() });
   const slots = [sound, picture];
 
   // Выключенную награду зрители на Twitch не видят.
@@ -326,58 +601,117 @@ function rewardsEdit(r) {
 
   const volume = memesNode('input', { type: 'range', min: String(MEMES_MIN_PERCENT), max: '100', step: '5', value: String(startVolume), id: 'rewardsVolume' });
   const percent = memesNode('output', { textContent: `${volume.value}%` });
-  volume.oninput = () => { percent.textContent = `${volume.value}%`; if (memesPlaying && memesPlaying.row === body) memesPlaying.setVolume(volume.value / 100); };
+  volume.oninput = () => { percent.textContent = `${volume.value}%`; if (memesPlaying && memesPlaying.row === stage.node) memesPlaying.setVolume(volume.value / 100); };
+  const loud = memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]);
 
-  const body = memesNode('div'); // сюда встаёт проба мема
-  const play = memesButton('Проверить', () => {
-    const [s, p] = slots.map((slot) => (chosen.look && slot === picture ? null : slot.file()));
-    memesPlay(body, { sound: s && rewardsUrl(s), picture: p && rewardsUrl(p), isVideo: Boolean(p) && rewardsIsVideo(p) }, REWARDS_MAX_MS, play, volume.value / 100);
-  });
+  // Место: как у всех (общее выбирают на телефоне), своё или во весь кадр. Своё помним, пока окно открыто.
+  let startSpot = { mode: mine.full ? 'full' : mine.place ? 'own' : 'all', place: mine.place || null };
+  const spot = { ...startSpot };
+  const common = () => (rewardsView && rewardsView.phone && rewardsView.phone.place) || REWARDS_COMMON;
+  const spotNow = () => ({ all: common(), own: spot.place, full: REWARDS_WHOLE }[spot.mode]);
+  const spots = rewardsChoice('Где показывать', [['all', 'Как все мемы'], ['own', 'Своё место'], ['full', 'Во весь кадр']], () => spot.mode, (mode) => {
+    if (isBusy()) return;
+    if (mode === 'own' && !spot.place) spot.place = rewardsRounded(common());
+    spot.mode = mode;
+    e.refresh();
+  }, 'meme-where');
+  const where = memesNode('div', { className: 'stack-s' }, [memesNode('span', { className: 'meme-hint', textContent: 'Тащите картинку по кадру' }), spots.node]);
 
-  const loud = memesNode('div', { className: 'meme-line' }, [memesNode('label', { className: 'meme-volume meme-editor-volume' }, ['Громкость', volume, percent]), play]);
-
-  // Общее место мемов выбирают на телефоне, здесь — только исключение из него.
-  const spotFaces = [memesNode('i'), memesNode('i')];
-  let startFull = Boolean(((memesView && r && memesView.rewards.find((x) => x.id === r.id)) || {}).full);
-  let onWhole = startFull;
-  const spots = [[false, 'Как все мемы'], [true, 'Во весь кадр']].map(([full, name]) => memesNode('button', { type: 'button', className: 'meme-spot', 'aria-pressed': String(full === onWhole), onclick: () => {
-    onWhole = full;
-    spots.forEach((node, i) => node.setAttribute('aria-pressed', String(Boolean(i) === onWhole)));
-  } }, [memesNode('span', { className: full ? 'is-full' : '' }, [spotFaces[Number(full)]]), name]));
-  const where = memesNode('div', { className: 'meme-field', role: 'group', 'aria-label': 'Где показывать' }, [
-    memesNode('span', { className: 'meme-label', textContent: 'Где показывать' }),
-    memesNode('div', { className: 'meme-line' }, spots),
-    memesNode('span', { className: 'meme-note', textContent: 'Место для всех мемов — на телефоне: «На кадре» → «Место на кадре».' }),
-  ]);
+  // Что увидят зрители: своя картинка или эффект на лицах.
+  let startFace = JSON.stringify(mine.face || null);
+  const chosen = { look: null, everyone: true, ...JSON.parse(startFace) };
+  let lastLook = chosen.look || 'rainbow';
+  const faceNow = () => (chosen.look ? { look: chosen.look, everyone: chosen.everyone } : null);
+  const change = (key, value) => { if (isBusy()) return; chosen[key] = value; if (chosen.look) lastLook = chosen.look; if (memesPlaying) memesPlaying.stop(); e.refresh(); };
+  const looks = rewardsChoice('Эффект', Object.entries(REWARDS_FACES), () => chosen.look, (value) => change('look', value));
+  const whose = rewardsChoice('У кого', [[true, 'У всех в кадре'], [false, 'У одного']], () => chosen.everyone, (value) => change('everyone', value));
+  const effect = memesNode('div', { className: 'meme-line' }, [looks.node, whose.node]);
 
   let startSpeak = Boolean(r && r.speak);
-  const flip = (label, isOn) => {
-    const node = memesNode('button', { type: 'button', className: 'switch sm', role: 'switch', 'aria-checked': String(isOn), 'aria-label': label, onclick: () => {
-      node.setAttribute('aria-checked', String(node.getAttribute('aria-checked') !== 'true'));
-      e.refresh();
-    } });
-    return node;
-  };
-  const isOn = (node) => node.getAttribute('aria-checked') === 'true';
-  const speak = flip('Читать сообщение вслух', startSpeak);
-  const isAloud = () => isOn(speak);
+  let isAloud = startSpeak;
   // Чтению текст нужен всегда, поэтому строка видна только без него. Просили ради чтения — вместе с ним и перестанем.
-  const asks = flip('Просить у зрителя текст', Boolean(e.before.input) && !startSpeak);
+  const asks = memesNode('button', { type: 'button', className: 'switch sm', role: 'switch', 'aria-checked': String(Boolean(e.before.input) && !startSpeak), 'aria-label': 'Просить у зрителя текст', onclick: () => {
+    asks.setAttribute('aria-checked', String(asks.getAttribute('aria-checked') !== 'true'));
+    e.refresh();
+  } });
   const asking = memesNode('label', { className: 'switch-row' }, ['Просить у зрителя текст', asks]);
   // Чужой награде запрос текста отсюда не включить.
-  const noText = memesNode('div', { className: 'meme-text' }, ['Включите у этой награды запрос текста у зрителя ', rewardsSiteLink('на Twitch\u00a0↗'), '.']);
-  const aloud = memesNode('div', { className: 'stack-s' }, [memesNode('label', { className: 'switch-row' }, ['Читать сообщение вслух', speak]), asking, noText]);
-  // Что увидят зрители: свой файл или эффект на лицах.
-  let startFace = JSON.stringify(((memesView && r && memesView.rewards.find((x) => x.id === r.id)) || {}).face || null);
-  const chosen = { look: null, everyone: true, ...JSON.parse(startFace) };
-  const faceNow = () => (chosen.look ? { look: chosen.look, everyone: chosen.everyone } : null);
-  const choice = (label, key, all) => {
-    const buttons = all.map(([value, name]) => memesNode('button', { type: 'button', textContent: name, onclick: () => { chosen[key] = value; if (memesPlaying) memesPlaying.stop(); e.refresh(); } }));
-    const show = () => buttons.forEach((node, i) => { const isIt = all[i][0] === chosen[key]; node.classList.toggle('active', isIt); node.setAttribute('aria-pressed', String(isIt)); });
-    return { show, node: memesNode('div', { className: 'meme-field', role: 'group', 'aria-label': label }, [memesNode('span', { className: 'meme-label', textContent: label }), memesNode('div', { className: 'seg' }, buttons)]) };
+  const noText = memesNode('div', { className: 'meme-ask' }, ['Включите у этой награды запрос текста у зрителя ', rewardsSiteLink('на\u00a0Twitch\u00a0↗')]);
+
+  // Главное: что произойдёт, когда зритель купит награду.
+  const add = (icon, words, onclick, className = '') => memesNode('button', { type: 'button', className: `meme-add ${className}`, 'data-job': 'editor', onclick: () => { if (!isBusy()) onclick(); } }, [memesIcon(icon), words, memesNode('i', { className: 'mi meme-mark', 'aria-hidden': 'true' })]);
+  const addVoice = add('voice', memesNode('span', {}, ['Голос', memesNode('small', { textContent: 'Читает сообщение вслух' })]), () => { isAloud = !isAloud; e.refresh(); }, 'meme-voice');
+  const addSound = add('note', 'Звук', () => { if (sound.file()) sound.turn(false); else if (sound.kept()) sound.turn(true); else sound.pick(); });
+  const addPicture = add('image', 'Картинка', () => {
+    if (!chosen.look && picture.file()) { picture.turn(false); return; }
+    if (!picture.kept()) { picture.pick(); return; }
+    chosen.look = null;
+    picture.turn(true);
+  });
+  const addFace = add('face', 'Эффект', () => change('look', chosen.look ? null : lastLook), 'is-or');
+
+  // Звук из видео; пока оно готовится, есть ли он, не известно — считаем, что есть. С эффектом картинки не видно, но прежнее видео остаётся у награды, и звук у него телефон возьмёт.
+  const video = () => {
+    const file = chosen.look ? !picture.off && picture.now : picture.file();
+    return file && (file instanceof File ? rewardsIsVideo(file) : file.look === 'video' && Boolean(r && r.meme && (r.meme.hasSound || rewardsIsQueued(r.meme)))) ? file : null;
   };
-  const looks = choice('Что увидят зрители', 'look', [[null, 'Свой файл'], ...Object.entries(REWARDS_FACES)]);
-  const whose = choice('У кого', 'everyone', [[true, 'У всех в кадре'], [false, 'У одного']]);
+
+  // Поверх кадра: что звучит, проба и карточка с сообщением — как в эфире, снизу по центру.
+  const tag = memesNode('span', { className: 'meme-tag' }, [memesIcon('note'), 'Звук']);
+  const voiceWord = memesNode('span');
+  const card = memesNode('div', { className: 'meme-card' }, [
+    memesNode('span', { className: 'meme-tag' }, [memesIcon('voice'), voiceWord]),
+    memesNode('div', {}, [memesNode('b', { textContent: 'Лена' }), 'Привет! Так звучит сообщение зрителя']),
+  ]);
+  const nothing = memesNode('div', { className: 'meme-nothing', textContent: 'Пока ничего не произойдёт' });
+  const playWord = memesNode('span', { textContent: 'Проверить' });
+  const play = memesNode('button', { type: 'button', className: 'meme-try', onclick: () => tryOut() }, [memesIcon('play'), playWord]);
+  const chips = memesNode('div', { className: 'meme-chips' }, [tag, play]);
+  const stage = rewardsStage({ placed: (place) => { Object.assign(spot, { mode: 'own', place }); e.refresh(); }, isBusy, touched: () => e.refresh(), inside: [card, nothing] });
+  const later = memesNode('div', { className: 'meme-later', textContent: 'Кадр появится после эфира' });
+  const air = memesNode('div', { className: 'meme-air' }, [stage.node, chips]);
+
+  // Маленькая картинка в углу целиком пряталась бы под кнопкой — кнопка со значком уходят в другой угол.
+  function clearCorner() {
+    const at = stage.rect();
+    chips.classList.remove('is-left', 'is-right');
+    if (!at || !at.width) return;
+    const covers = (node) => {
+      if (node.hidden) return false;
+      const box = node.getBoundingClientRect();
+      const [width, height] = [Math.min(at.right, box.right) - Math.max(at.left, box.left), Math.min(at.bottom, box.bottom) - Math.max(at.top, box.top)];
+      return width > 0 && height > 0 && (width * height) / (at.width * at.height) > 0.2;
+    };
+    if (covers(play)) chips.classList.add('is-left');
+    else if (covers(tag)) chips.classList.add('is-right');
+  }
+
+  // Проба — в самом кадре, на своём месте. Голос здесь не звучит: его готовит телефон.
+  function tryOut() {
+    if (memesPlaying) { memesPlaying.stop(); return; }
+    const from = sound.file() || (chosen.look ? video() : null);
+    const film = !chosen.look && stage.media && stage.media.tagName === 'VIDEO' ? stage.media : null;
+    const audio = from ? memesNode('audio', { src: rewardsUrl(from), onerror: () => { stop(); failed.textContent = 'Браузер не умеет проиграть этот файл'; } }) : null;
+    const media = [audio, film].filter(Boolean);
+    const stop = () => {
+      clearTimeout(timer);
+      media.forEach((m) => { m.onended = null; m.pause(); });
+      if (film) Object.assign(film, { muted: true, loop: false, currentTime: 0.5 });
+      stage.node.classList.remove('is-on-air');
+      play.classList.remove('is-playing');
+      playWord.textContent = 'Проверить';
+      memesPlaying = null;
+    };
+    const timer = setTimeout(stop, media.length ? REWARDS_MAX_MS + 500 : REWARDS_STILL_MS);
+    memesPlaying = { stop, row: stage.node, setVolume: (v) => media.forEach((m) => { m.volume = v; }) };
+    if (film) Object.assign(film, { muted: Boolean(audio), loop: Boolean(audio), currentTime: 0 });
+    if (media.length) media[0].onended = stop;
+    memesPlaying.setVolume(volume.value / 100);
+    stage.node.classList.add('is-on-air');
+    play.classList.add('is-playing');
+    playWord.textContent = 'Стоп';
+    media.forEach((m) => m.play().catch(() => {}));
+  }
 
   const note = memesNode('div', { className: 'meme-ask' });
   const failed = memesNode('div', { className: 'flow-warn', role: 'alert' });
@@ -392,7 +726,7 @@ function rewardsEdit(r) {
     memesButton('Да, удалить', () => run(drop), 'meme-danger', { 'data-job': 'editor', 'data-twitch': '' }), keep,
   ]);
 
-  const wantsText = () => isAloud() || isOn(asks);
+  const wantsText = () => isAloud || asks.getAttribute('aria-checked') === 'true';
   const fields = () => ({ title: title.value.trim(), cost: Number(cost.value), cooldownSec: Number(pause.value), prompt: prompt.value.trim(), color, ...(e.id || wantsText() ? { input: wantsText() } : {}), ...(e.id ? { enabled: shown.getAttribute('aria-checked') === 'true' } : {}) });
   // У старой награды здесь меняется только мем: остальное Twitch разрешает менять на своём сайте.
   const changes = () => (!isOurs ? {} : e.id ? rewardsChanged(e.before, fields()) : fields());
@@ -401,25 +735,42 @@ function rewardsEdit(r) {
   e.refresh = () => {
     const isFull = !e.id && Boolean(rewardsView) && rewardsView.used >= rewardsView.max;
     const needsTwitch = !rewardsReady() && Object.keys(changes()).length > 0;
-    heading.textContent = isOurs ? (e.id ? 'Изменить награду' : 'Новая награда') : r.title;
+    name.textContent = isOurs ? (e.id ? 'Изменить награду' : 'Новая награда') : r.title;
     save.textContent = e.id ? 'Сохранить' : 'Создать на Twitch';
     save.disabled = isFull || needsTwitch;
     ask.hidden = !isOurs || !e.id || !sure.hidden;
     const isFace = Boolean(chosen.look);
-    looks.show();
-    whose.show();
-    whose.node.hidden = !isFace;
-    picture.node.hidden = isFace;
-    // эффект рисует телефон — здесь его не сыграть, а звук послушать можно
-    loud.hidden = isFace ? !sound.file() : slots.every((slot) => !slot.file());
     const shot = isFace ? null : picture.file();
+    const isVideo = Boolean(video());
+    const hasSound = Boolean(sound.file()) || isVideo;
+    const isFile = hasSound || Boolean(shot);
+    for (const one of [looks, whose, spots]) one.show();
+    for (const [node, isOn] of [[addVoice, isAloud], [addSound, sound.file()], [addPicture, shot], [addFace, isFace]]) node.setAttribute('aria-pressed', String(Boolean(isOn)));
+
+    stage.background(memesView && memesView.frame);
+    later.hidden = stage.isReal;
+    stage.effect(isFace ? faceNow() : null);
+    stage.node.classList.toggle('has-picture', Boolean(shot));
+    stage.node.classList.toggle('is-whole', spot.mode === 'full');
+    stage.node.classList.toggle('is-empty', !isAloud && !isFile && !isFace);
+    stage.show(spotNow());
+    nothing.hidden = isAloud || isFile || isFace;
+    card.hidden = !isAloud;
+    voiceWord.textContent = isFile || isFace ? 'Потом голос' : 'Голос';
+    tag.hidden = !hasSound;
+    play.hidden = !isFile;
+    clearCorner();
+
+    effect.hidden = !isFace;
     where.hidden = !shot;
-    asking.hidden = !isOurs || isAloud() || !e.before.input;
+    sound.node.hidden = !hasSound;
+    picture.node.hidden = !shot;
+    fileSlots.hidden = !isFile;
+    loud.hidden = !hasSound;
+    setup.hidden = !isFile && !isFace;
+    asking.hidden = !isOurs || isAloud || !e.before.input;
     // Из свежего списка: запрос текста могли включить на Twitch, пока окно открыто.
-    noText.hidden = isOurs || !rewardsNoText({ ...((rewardsView && rewardsView.rewards) || []).find((x) => x.id === r.id), speak: isAloud() });
-    const isVideo = Boolean(shot) && (shot instanceof File ? shot.type.startsWith('video/') : shot.look === 'video' && r.meme.hasSound);
-    sound.empty = isVideo ? 'Из видео' : isFace ? 'Можно без звука' : 'Выбрать файл';
-    sound.show();
+    noText.hidden = isOurs || !rewardsNoText({ ...((rewardsView && rewardsView.rewards) || []).find((x) => x.id === r.id), speak: isAloud });
     // Кнопка входа под окном не нажимается, поэтому та же просьба — и в нём.
     const [say, button] = isFull ? [`Все ${rewardsView.max} мест для наград уже заняты. Удалите ненужную награду на Twitch.`, ''] : (needsTwitch && rewardsTodo()) || ['', ''];
     const text = button === 'login' && !rewardsView.panel.why ? 'Чтобы сохранить, войдите в Twitch. Написанное не пропадёт' : say;
@@ -429,7 +780,7 @@ function rewardsEdit(r) {
 
   // after — что сделать, когда всё сохранилось и окно закрылось.
   async function run(work, after) {
-    if (memesJobs.has('editor')) return;
+    if (isBusy()) return;
     failed.textContent = '';
     const problem = work === store && isOurs ? rewardsProblem(fields()) : '';
     if (problem) { failed.textContent = problem; (fields().title ? cost : title).focus(); return; }
@@ -471,54 +822,49 @@ function rewardsEdit(r) {
     return Object.keys(changed).length ? 'Сохранено, зрители уже видят изменения.' : 'Сохранено.';
   }
 
+  let isGainOld = false; // файл уже на сервере, а громкость ему ещё не сказали: после ошибки «Сохранить» нажмут ещё раз
   async function storeMeme() {
     // Раньше файлов: чтению они не нужны, а не загрузиться могут.
-    if (isAloud() !== startSpeak) {
-      await memesSendJson('/api/memes/speak', { reward: e.id, speak: isAloud() });
-      startSpeak = isAloud();
+    if (isAloud !== startSpeak) {
+      await memesSendJson('/api/memes/speak', { reward: e.id, speak: isAloud });
+      startSpeak = isAloud;
     }
-    let isChanged = Number(volume.value) !== startVolume;
+    if (Number(volume.value) !== startVolume) isGainOld = true;
     for (const slot of slots) {
-      const { picked, now } = slot;
-      if (picked) {
+      const { picked, now, off } = slot;
+      if (off) {
+        if (now) await memesSendJson('/api/memes/assign', { files: [now.id], reward: null });
+        slot.now = null;
+      } else if (picked && !(chosen.look && slot === picture)) { // картинку вместо эффекта зрители не увидят — не грузим
         step(`Загружаю «${picked.name}»…`);
         slot.now = { id: await memesPut(picked, picked.name, now ? { replace: now.id } : { reward: e.id }), name: picked.name, look: slot === sound ? 'audio' : picked.type.split('/')[0] };
         slot.picked = null;
-        isChanged = true;
-      } else if (slot.removed && now) {
-        await memesSendJson('/api/memes/assign', { files: [now.id], reward: null });
-        slot.now = null;
+        isGainOld = true;
       }
-      slot.removed = false;
     }
     const ids = slots.filter((s) => s.now).map((s) => s.now.id);
-    if (ids.length && isChanged) await memesSendJson('/api/memes/gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
+    if (ids.length && isGainOld) await memesSendJson('/api/memes/gain', { files: ids, gainDb: memesGain(Number(volume.value)) });
+    isGainOld = false;
     const face = JSON.stringify(faceNow());
     if (face !== startFace) {
       await memesSendJson('/api/memes/face', { reward: e.id, look: null, ...faceNow() });
       startFace = face;
     }
-    if (onWhole !== startFull) {
-      await memesSendJson('/api/memes/full', { reward: e.id, full: onWhole });
-      startFull = onWhole;
-    }
+    if (chosen.look || !picture.file()) return; // место выбирали картинке
+    for (const [what, body] of rewardsSpotSends(startSpot, spot)) await memesSendJson(`/api/memes/${what}`, { reward: e.id, ...body });
+    startSpot = { ...spot };
   }
 
   for (const input of [title, cost, pause, prompt]) input.addEventListener('input', () => { failed.textContent = ''; e.refresh(); });
   for (const input of [title, cost, prompt]) input.onkeydown = (ev) => { if (ev.key === 'Enter' && !ev.isComposing) save.click(); };
   // Файл бросили на открытое окно: звук — к звуку, остальное — к картинке.
   e.drop = (list) => {
-    if (memesJobs.has('editor')) return;
+    if (isBusy()) return;
     failed.textContent = list.length ? '' : 'Сюда можно один звук и одну картинку или видео';
     for (const file of list) (memesIsSound(file.name) ? sound : picture).take(file);
   };
-  slots.forEach((s) => s.draw());
-  e.refresh();
-  const meme = [
-    looks.node, whose.node,
-    memesNode('div', { className: 'meme-fields is-wide' }, slots.map((s) => s.node)),
-    loud, body, where, aloud,
-  ];
+  const fileSlots = memesNode('div', { className: 'meme-fields is-wide' }, slots.map((s) => s.node));
+  const setup = memesNode('div', { className: 'meme-set' }, [effect, where, fileSlots, loud]);
   const move = !isOurs && !rewardsMovingIds().has(r.id) && memesNode('div', { className: 'meme-more' }, [
     memesNode('div', { className: 'meme-line' }, [
       memesNode('div', { className: 'meme-name meme-text' }, ['Название, цена и возврат баллов — ', rewardsSiteLink('на Twitch ↗'), '. Перенесите награду, и всё это будет здесь.']),
@@ -527,8 +873,10 @@ function rewardsEdit(r) {
   ]);
   box.replaceChildren(...[
     memesNode('div', { className: 'meme-top' }, [heading, memesIconButton('x', () => rewardsCancel(), 'meme-x', { 'data-job': 'editor', 'aria-label': 'Закрыть', title: 'Закрыть' })]),
-    isOurs && memesNode('div', { className: 'meme-fields' }, [rewardsField('rewardsTitle', 'Название на Twitch', title), rewardsField('rewardsCost', 'Цена, баллов', cost)]),
-    ...meme,
+    isOurs && memesNode('div', { className: 'meme-fields meme-own' }, [rewardsField('rewardsTitle', 'Название на Twitch', title), rewardsField('rewardsCost', 'Цена, баллов', cost)]),
+    memesNode('div', {}, [air, later]),
+    memesNode('div', { className: 'meme-adds', role: 'group', 'aria-label': 'Что произойдёт' }, [addVoice, addSound, addPicture, addFace]),
+    noText, setup, asking,
     isOurs && e.id && memesNode('label', { className: 'switch-row' }, ['Зрители могут купить эту награду', shown]),
     isOurs && memesNode('details', { className: 'nested' }, [
       memesNode('summary', { textContent: 'Описание, пауза и цвет' }),
@@ -538,12 +886,27 @@ function rewardsEdit(r) {
         memesNode('div', { className: 'meme-text' }, ['Иконку Twitch разрешает менять только на ', rewardsSiteLink('своём сайте'), '.']),
       ]),
     ]),
-    move, sure, note, failed, progress,
-    memesNode('div', { className: 'meme-actions' }, [save, cancel, ask]),
+    move,
+    memesNode('div', { className: 'meme-foot' }, [sure, note, failed, progress, memesNode('div', { className: 'meme-actions' }, [save, cancel, ask])]),
   ].filter(Boolean));
   box.showModal();
+  slots.forEach((s) => s.draw());
   rewardsLock();
+  e.center = () => { rewardsCenter(box, [where, fileSlots, sound.node, picture.node, loud, setup]); e.refresh(); };
+  e.center();
+  box.scrollTop = 0;
+  rewardsFresh();
   (r ? heading : title).focus({ preventScroll: true });
+}
+
+// Эфир идёт — просим панель взять кадр прямо сейчас. Не вышло — остаётся прежний, говорить об этом незачем.
+async function rewardsFresh() {
+  const frame = memesView && memesView.frame;
+  if (frame && !frame.live && !(rewardsView && rewardsView.phone.air)) return;
+  const taken = await memesSendJson('/api/memes/frame', {}).catch(() => null);
+  if (!taken || !taken.frame || !memesView) return;
+  memesView.frame = taken.frame;
+  if (rewardsEditing) rewardsEditing.refresh();
 }
 
 function rewardsCancel() {
@@ -557,6 +920,8 @@ function rewardsClose() {
   rewardsEditing = null;
   memesEl('rewardsEditor').close();
   memesEl('rewardsEditor').replaceChildren();
+  rewardsUrls.forEach((url) => URL.revokeObjectURL(url));
+  rewardsUrls.clear();
   if (!id || !rewardsFocus(id)) memesEl('rewardsNew').focus();
 }
 
@@ -733,5 +1098,6 @@ function rewardsStart() {
     if (memesJobs.has('editor')) box.showModal();
     else rewardsClose();
   });
+  window.addEventListener('resize', () => { if (rewardsEditing) rewardsEditing.center(); });
   for (const id of Object.keys(REWARDS_TABS)) memesEl(id).onclick = () => rewardsShowTab(id);
 }

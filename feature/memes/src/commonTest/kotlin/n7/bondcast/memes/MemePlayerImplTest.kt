@@ -163,6 +163,23 @@ class MemePlayerImplTest {
     }
 
     @Test
+    fun `своё место важнее общего`() = runTest {
+        val player = player(FakeSpeaker(this))
+        val prepared = player.prepare(meme("a", 1_000, null, store(Pack().bytes())).copy(place = MemePlace(1f, 1f, 0.5f)))
+        val playing = async { prepared.play(1f) }
+        after(10)
+        val corner = OverlayRect(960f, 540f, 1920f, 1080f)
+        assertRect(corner, drawn(OverlaySize(1920, 1080)).rect)
+        // общее двигают — этот мем стоит
+        player.place(MemePlace(0f, 0f, 0.2f))
+        assertRect(corner, drawn(OverlaySize(1920, 1080)).rect)
+        after(2_000)
+        playing.await()
+        prepared.close()
+        after(1)
+    }
+
+    @Test
     fun `первый кадр для примера`() = runTest {
         val player = player(FakeSpeaker(this))
         assertEquals("k0", player.firstFrame(meme("a", 1_000, null, store(Pack().bytes())))?.decodeToString())

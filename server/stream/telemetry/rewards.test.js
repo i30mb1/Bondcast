@@ -16,7 +16,7 @@ const REWARD = {
   id: 'r-1', title: 'Вжух', cost: 100, enabled: true, managed: false, prompt: '', color: '#9147FF', input: false, paused: false, cooldownSec: 0, maxPerStream: 0, maxPerUser: 0, image: 'https://static-cdn.jtvnw.net/custom-reward-images/1/a-4.png',
 };
 const ORDER = { id: 'o-1', rewardId: 'r-1', title: 'Вжух', user: 'зритель', cost: 100, at: 1, state: 'played', auto: false, managed: true };
-const TOLD = { device: DEVICE, air: false, access: 'ready', channel: { id: '123', login: 'name' }, rewards: [REWARD], orders: [ORDER], results: [] };
+const TOLD = { device: DEVICE, air: false, access: 'ready', channel: { id: '123', login: 'name' }, rewards: [REWARD], orders: [ORDER], results: [], place: { x: 0.5, y: 0.09, size: 0.45 } };
 const ANSWER = { state: 'ready', commands: [], bound: [], played: [] };
 
 // answer(рассказ, res) — ответ панели; без него она отвечает сразу.
@@ -61,6 +61,15 @@ test('ответ подписан, панели — только провере�
   assert.equal((await s.poll({ access: 'logged_out', channel: null, rewards: null, orders: [] })).status, 200);
 });
 
+test('общее место мемов: нет у прежних версий, чужое не проходит', async (t) => {
+  const s = await setup(t);
+  assert.equal((await s.poll({ place: undefined })).status, 200);
+  assert.equal((await s.poll({ place: null })).status, 200);
+  assert.equal((await s.poll({ place: { x: 0, y: 1, size: 1, лишнее: 1 } })).status, 200);
+  assert.equal((await s.poll({ place: { x: 1, y: 0, size: 0.10000000149011612 } })).status, 200); // Float телефона
+  assert.deepEqual(s.asked.map((a) => a.place), [null, null, { x: 0, y: 1, size: 1 }, { x: 1, y: 0, size: 0.10000000149011612 }]);
+});
+
 test('картинку принимаем только с адреса Twitch', async (t) => {
   const s = await setup(t);
   const bad = ['http://static-cdn.jtvnw.net/a.png', 'https://static-cdn.jtvnw.net.evil.example/a.png', 'https://static-cdn.jtvnw.net@evil.example/a.png', 'https://static-cdn.jtvnw.net:81/a', 'file:///etc/passwd', 'https://static-cdn.jtvnw.net/a b', 5, undefined];
@@ -76,6 +85,7 @@ test('непонятное до панели не доходит', async (t) => 
   const bad = ['не json', 'null', '[]', { nonce: 'x' }, { device: '../x' }, { air: 1 }, { access: 'admin' }, { channel: {} }, { channel: undefined }, { rewards: undefined }, { rewards: {} }, { rewards: [null] },
     { rewards: [REWARD, REWARD] }, reward({ id: '../x' }), reward({ title: 5 }), reward({ cost: -1 }), reward({ cost: '1' }), reward({ enabled: 1 }), reward({ color: 'red' }), reward({ prompt: 'я'.repeat(501) }),
     { orders: undefined }, order({ state: 'x' }), order({ at: null }), order({ user: {} }), { orders: Array.from({ length: 101 }, (_, i) => ({ ...ORDER, id: `o${i}` })) },
+    ...[5, [], {}, { x: 0.5, y: 0.5 }, { x: '0', y: 0, size: 1 }, { x: -0.1, y: 0, size: 1 }, { x: 0, y: 1.1, size: 1 }, { x: 0, y: 0, size: 0.09 }, { x: 0, y: null, size: 1 }].map((place) => ({ place })),
     { results: null }, result({ id: 'x' }), result({ ok: 'да' }), result({ ok: false }), result({ ok: false, code: '<b>' }), result({ reward: {} })];
   for (const body of bad) assert.equal((await s.poll(body)).status, 400, JSON.stringify(body).slice(0, 80));
   assert.equal((await s.poll({}, { session: 'memes-list' })).status, 400);
