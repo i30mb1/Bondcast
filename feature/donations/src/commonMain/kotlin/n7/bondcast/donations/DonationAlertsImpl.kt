@@ -1,11 +1,9 @@
 package n7.bondcast.donations
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -79,8 +77,7 @@ internal class DonationAlertsImpl(
                 _state.value = DonationsState.NEEDS_LOGIN
                 return
             } catch (e: Exception) {
-                // свой тайм-аут — обычный сбой, а отмена снаружи — конец
-                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                // отменили нас — конец. Одного вида ошибки мало: отменой прикидываются и свой тайм-аут, и закрытое соединение
                 currentCoroutineContext().ensureActive()
                 Log.w(TAG, "связи нет: ${e.message}")
                 _state.value = DonationsState.CONNECTING

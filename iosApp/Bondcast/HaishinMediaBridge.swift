@@ -62,6 +62,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private let cameraTurns = StreamTurns()
     /// От просьбы подключиться до конца отключения: лишний раз микшер в это время не меняют — у зрителей это пауза.
     @Locked private var isOnAir = false
+    /// Эфир для человека: от «В эфир» до «Завершить», вместе с переподключениями.
+    @Locked private var isStreaming = false
     /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
     @MainActor
     private var frameRateGuard: FrameRateGuard?
@@ -180,6 +182,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let place = InsetPicture.Place(offsetX: offsetX, offsetY: offsetY, scale: scale)
         insetPlace = place
         insetPicture.setPlace(place)
+    }
+
+    func setOnAir(onAir: Bool) {
+        isStreaming = onAir
+        mirrorPreview()
     }
 
     func setOnInsetLost(listener: @escaping () -> Void) {
@@ -461,7 +468,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             preview.setMirrored(InsetRules.shared.mirrorsPreview(
                 mainIsFront: currentCamera?.position == .front,
                 insetShown: isInsetShown && inset != nil,
-                overlayShown: overlay.stamp.hasPicture
+                overlayShown: overlay.stamp.hasPicture,
+                onAir: isStreaming
             ))
         }
     }
