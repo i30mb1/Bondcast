@@ -66,11 +66,11 @@ private fun DonationPlaying(playing: DonationItem, waiting: Int, onSkip: () -> U
         .widthIn(max = 340.dp)
         .background(DiscordColors.panel.copy(alpha = 0.97f), ChipShape)
         .padding(start = 14.dp, top = 6.dp, end = 6.dp, bottom = 6.dp)
-    // при крупном шрифте кнопка сбоку не оставила бы места словам
+    // при крупном шрифте кнопка сбоку не оставила бы места словам, а под ними ушла бы за край низкого экрана
     if (LocalDensity.current.fontScale > LARGE_FONT) {
         Column(place, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            DonationWords(playing, waiting)
             SkipButton(onSkip)
+            DonationWords(playing, waiting)
         }
     } else {
         Row(place, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -104,12 +104,13 @@ private fun SkipButton(onSkip: () -> Unit) {
     StreetOutlineButton(stringResource(Res.string.donations_skip), Modifier.semantics { contentDescription = spoken }, onClick = onSkip)
 }
 
-/** Карточка донатов в окне «На кадре». */
+/** Карточка донатов в окне «На кадре». @param hasVolume громкость показать здесь: в карточке мемов её сейчас нет. */
 @Composable
 internal fun DonationsPanelHost(
     donations: DonationsPart,
     settings: StreamSettings,
     onUpdateSettings: (StreamSettings) -> Unit,
+    hasVolume: Boolean,
     onList: () -> Unit,
 ) {
     // карточке важен только вход, а не каждый донат
@@ -124,6 +125,8 @@ internal fun DonationsPanelHost(
         onEnabled = { onUpdateSettings(settings.copy(donationsEnabled = it)) },
         voice = settings.donationsVoice,
         onVoice = { onUpdateSettings(settings.copy(donationsVoice = it)) },
+        volume = settings.memesVolume.takeIf { hasVolume },
+        onVolume = { onUpdateSettings(settings.copy(memesVolume = it)) },
         hasDonations = hasDonations,
         onList = onList,
     )

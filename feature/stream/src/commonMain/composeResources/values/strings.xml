@@ -198,6 +198,7 @@
     <string name="donations_login_again">DonationAlerts asks you to sign in again</string>
     <string name="donations_connecting">Connecting to DonationAlerts…</string>
     <string name="donations_logout">Sign out of DonationAlerts</string>
+    <string name="donations_logout_again">Yes, sign out</string>
     <string name="donations_skip">Skip</string>
     <string name="donations_skip_spoken">Skip the donation</string>
     <string name="donations_replay">Show again</string>

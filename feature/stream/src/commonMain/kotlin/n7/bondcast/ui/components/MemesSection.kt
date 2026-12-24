@@ -105,8 +105,9 @@ internal fun MemesSection(
     }
 }
 
+/** Общая для мемов и донатов. */
 @Composable
-private fun Volume(volume: Float, onVolume: (Float) -> Unit) {
+internal fun Volume(volume: Float, onVolume: (Float) -> Unit) {
     val step = (volume * VOLUME_STEPS).roundToInt()
     StreetStepperRow(
         label = stringResource(Res.string.memes_volume),

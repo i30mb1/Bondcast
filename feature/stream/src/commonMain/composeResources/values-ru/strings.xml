@@ -198,6 +198,7 @@
     <string name="donations_login_again">DonationAlerts просит войти заново</string>
     <string name="donations_connecting">Подключаюсь к DonationAlerts…</string>
     <string name="donations_logout">Выйти из DonationAlerts</string>
+    <string name="donations_logout_again">Точно выйти</string>
     <string name="donations_skip">Пропустить</string>
     <string name="donations_skip_spoken">Пропустить донат</string>
     <string name="donations_replay">Показать ещё раз</string>

@@ -260,7 +260,11 @@ public fun StreamScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (giving != null && settings != null) DonationsPanelHost(giving, settings, onUpdateSettings) { page = OverlaysPage.DONATIONS }
+                if (giving != null && settings != null) {
+                    // громкость общая, показываем один раз
+                    val hasVolume = memes == null || !settings.memesEnabled
+                    DonationsPanelHost(giving, settings, onUpdateSettings, hasVolume) { page = OverlaysPage.DONATIONS }
+                }
                 if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin, { page = it }) { placing = true }
             }
         }

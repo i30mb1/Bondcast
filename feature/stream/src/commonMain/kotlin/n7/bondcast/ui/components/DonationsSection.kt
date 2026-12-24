@@ -16,8 +16,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,6 +38,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import n7.bondcast.DiscordColors
 import n7.bondcast.alerts.DonationItem
 import n7.bondcast.alerts.DonationStatus
@@ -49,7 +54,7 @@ import n7.bondcast.ui.street.streetBody
 import n7.bondcast.ui.street.streetClickable
 import org.jetbrains.compose.resources.stringResource
 
-/** Донаты: включить, войти, читать вслух. Громкость у них общая с мемами, она в карточке ниже. */
+/** Донаты: включить, войти, читать вслух. @param volume общая с мемами; null — она в карточке мемов. */
 @Composable
 internal fun DonationsSection(
     login: DonationsState,
@@ -59,6 +64,8 @@ internal fun DonationsSection(
     onEnabled: (Boolean) -> Unit,
     voice: Boolean,
     onVoice: (Boolean) -> Unit,
+    volume: Float?,
+    onVolume: (Float) -> Unit,
     hasDonations: Boolean,
     onList: () -> Unit,
     modifier: Modifier = Modifier,
@@ -75,6 +82,7 @@ internal fun DonationsSection(
             if (isLoggedIn) {
                 if (login == DonationsState.CONNECTING) Note(stringResource(Res.string.donations_connecting))
                 StreetSwitchRow(stringResource(Res.string.donations_voice), voice, onVoice)
+                if (volume != null) Volume(volume, onVolume)
             } else {
                 val isAgain = login == DonationsState.NEEDS_LOGIN
                 when {
@@ -113,11 +121,24 @@ internal fun DonationList(
             if (index > 0) HorizontalDivider(color = DiscordColors.divider)
             DonationRow(donation, onReplay, onSkip)
         }
-        // в самом низу: нужен раз в год, а нажать случайно — потерять донаты до нового входа
+        // в самом низу: нужен раз в год
         if (onLogout != null) {
-            item(key = "logout") { StreetOutlineButton(stringResource(Res.string.donations_logout), ButtonPlace, onClick = onLogout) }
+            item(key = "logout") { LogoutButton(onLogout) }
         }
     }
+}
+
+/** В два касания: когда донатов мало, она вплотную к их строкам, а случайный выход терял бы донаты до нового входа. */
+@Composable
+private fun LogoutButton(onLogout: () -> Unit) {
+    var isAsked by remember { mutableStateOf(false) }
+    LaunchedEffect(isAsked) {
+        if (!isAsked) return@LaunchedEffect
+        delay(ASKED_MS)
+        isAsked = false
+    }
+    val text = stringResource(if (isAsked) Res.string.donations_logout_again else Res.string.donations_logout)
+    StreetOutlineButton(text, ButtonPlace, strong = isAsked) { if (isAsked) onLogout() else isAsked = true }
 }
 
 @Composable
@@ -207,3 +228,5 @@ private fun DonationsIcon(color: Color) {
         }
     }
 }
+
+private const val ASKED_MS = 4_000L
