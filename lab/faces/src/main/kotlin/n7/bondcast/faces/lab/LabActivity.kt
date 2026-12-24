@@ -3,6 +3,7 @@ package n7.bondcast.faces.lab
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.util.Log
@@ -18,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import n7.bondcast.faces.FaceEffects
 import n7.bondcast.faces.FaceTarget
+import java.io.File
 import kotlin.concurrent.thread
 
 /**
@@ -26,6 +28,7 @@ import kotlin.concurrent.thread
  * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es mode bench [--es only mlkit,mp-4]
  * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es mode render --es clip solo --es effect vomit,fire [--ez all true]
  * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --ez front true --ei fps 60 --ez analysis false
+ * adb shell am start -S -n n7.bondcast.faces/.lab.LabActivity --es feed solo — модель смотрит ролик вместо камеры
  * adb shell am start -n n7.bondcast.faces/.lab.LabActivity --es play vomit [--ez all true]
  */
 internal class LabActivity : ComponentActivity() {
@@ -103,7 +106,7 @@ internal class LabActivity : ComponentActivity() {
                 if (live != null) return
                 live = Live(
                     this@LabActivity, this@LabActivity, front, intent.getIntExtra("fps", 30),
-                    intent.getBooleanExtra("analysis", true), surface, display.rotation,
+                    intent.getBooleanExtra("analysis", true), surface, display.rotation, feed(),
                 ).also { it.start() }
                 intent.getStringExtra("play")?.let { id -> picture.postDelayed({ play(id, intent.getBooleanExtra("all", false)) }, 3000) }
             }
@@ -112,6 +115,11 @@ internal class LabActivity : ComponentActivity() {
             override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
         }
     }
+
+    private fun feed() = intent.getStringExtra("feed")?.let { clip ->
+        File(getExternalFilesDir(null), "frames/$clip").listFiles().orEmpty().sortedBy { it.name }.take(FEED_FRAMES)
+            .mapNotNull { BitmapFactory.decodeFile(it.path) }
+    }.orEmpty()
 
     private fun buttons() = HorizontalScrollView(this).apply {
         addView(
@@ -125,5 +133,10 @@ internal class LabActivity : ComponentActivity() {
                 button("Точки") { live?.toggleBox() }
             },
         )
+    }
+
+    private companion object {
+        /** Кадр 720p в памяти — 3,5 МБ. */
+        const val FEED_FRAMES = 24
     }
 }

@@ -58,6 +58,8 @@ internal class Live(
     private val isAnalysisBound: Boolean,
     private val screen: SurfaceTexture,
     private val rotation: Int,
+    /** Кадры ролика, которые модель получает вместо камеры: полная нагрузка, когда в камеру никто не смотрит. */
+    private val feed: List<Bitmap> = emptyList(),
 ) {
     private val tracker = FaceTracker()
 
@@ -163,6 +165,7 @@ internal class Live(
             postTranslate(width / 2f, height / 2f)
         }
         Canvas(upright).drawBitmap(raw, turn, paint)
+        if (feed.isNotEmpty()) drawFeed(upright)
 
         val faces = finder?.find(upright, image.imageInfo.timestamp).orEmpty()
         val toFrame = Matrix().apply {
@@ -176,6 +179,23 @@ internal class Live(
         modelToFrame = toFrame
         tracker.update(faces.map { it.through(toFrame) }, image.imageInfo.timestamp)
         stats.analysed((System.nanoTime() - from) / 1e6, faces.size, (frameTime - image.imageInfo.timestamp) / 1e6)
+    }
+
+    private var fed = 0
+
+    /** Туда и обратно по ролику: без скачка на стыке слежение не теряет лицо. Одно лицо крупно, троих — целиком. */
+    private fun drawFeed(target: Bitmap) {
+        val period = maxOf(1, feed.size * 2 - 2)
+        val step = fed++ % period
+        val picture = feed[if (step < feed.size) step else period - step]
+        val byWidth = target.width.toFloat() / picture.width
+        val byHeight = target.height.toFloat() / picture.height
+        val scale = if (finderFaces > 1) minOf(byWidth, byHeight) else maxOf(byWidth, byHeight)
+        val place = Matrix().apply {
+            postScale(scale, scale)
+            postTranslate((target.width - picture.width * scale) / 2, (target.height - picture.height * scale) / 2)
+        }
+        Canvas(target).drawBitmap(picture, place, paint)
     }
 
     private fun Face.through(matrix: Matrix): Face {
