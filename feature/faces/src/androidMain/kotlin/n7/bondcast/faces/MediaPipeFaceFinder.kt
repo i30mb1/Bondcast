@@ -59,21 +59,6 @@ private fun Context.asset(name: String): ByteBuffer {
     return ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { rewind() }
 }
 
-/** Номера — в сетке лица MediaPipe из 478 точек. */
-private val MESH = mapOf(
-    FacePart.EYE_LEFT to 468,
-    FacePart.EYE_RIGHT to 473,
-    FacePart.MOUTH_LEFT to 61,
-    FacePart.MOUTH_RIGHT to 291,
-    FacePart.SIDE_LEFT to 234,
-    FacePart.SIDE_RIGHT to 454,
-    FacePart.LIP_TOP to 13,
-    FacePart.LIP_BOTTOM to 14,
-    FacePart.NOSE to 4,
-    FacePart.CHIN to 152,
-    FacePart.FOREHEAD to 10,
-)
-
 /** Открыт для приложения проб. */
 public fun List<NormalizedLandmark>.toFace(width: Float, height: Float, left: Float = 0f, top: Float = 0f): Face {
     val mesh = FloatArray(Face.MESH_POINTS * 3)
@@ -84,5 +69,5 @@ public fun List<NormalizedLandmark>.toFace(width: Float, height: Float, left: Fl
         // глубина у MediaPipe — в долях ширины
         mesh[i * 3 + 2] = point.z() * width
     }
-    return Face.of(mesh = mesh) { part -> MESH.getValue(part).let { mesh[it * 3] to mesh[it * 3 + 1] } }
+    return Face.ofMesh(mesh)
 }

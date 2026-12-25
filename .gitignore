@@ -31,8 +31,9 @@ play-service-account.json
 keystore.properties
 *.jks
 
-# Модель лиц для iPhone — копия из feature/faces, кладёт сборка
-/iosApp/Faces/Sources/BondcastFaces/Resources/faces.task
+# Пакет поиска лиц для iPhone: следы сборки; версия MediaPipe закреплена в самом Package.swift
 /iosApp/Faces/.build/
+/iosApp/Faces/.swiftpm/
+/iosApp/Faces/Package.resolved
 # Модели для сравнения: python feature/faces/model.py --lab
 /lab/faces/src/main/assets/

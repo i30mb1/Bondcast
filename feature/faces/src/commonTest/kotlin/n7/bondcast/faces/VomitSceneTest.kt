@@ -261,7 +261,7 @@ class VomitSceneTest {
 }
 
 /** Точки Синтел из [VomitGolden]; как они записаны — в golden.mjs. */
-private class SintelFace {
+internal class SintelFace {
 
     private val frames: List<IntArray>
 

@@ -85,6 +85,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// Отключение по просьбе контроллера — не обрыв, сообщать о нём не надо.
     private var closingOnPurpose = false
     private let overlay: OverlayOutput
+    let faces = FaceTap()
     private let cameraParking = CameraParking()
     private let turns = StreamTurns()
     /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
@@ -97,7 +98,7 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     override init() {
         insetPicture = InsetPicture()
-        overlay = OverlayOutput(insetPicture)
+        overlay = OverlayOutput(insetPicture, faces)
         super.init()
         InBandCodecFactory.shared.onFirstKey { [liveResize] in liveResize.onFirstKey($0) }
         InBandCodecFactory.shared.onEncoding { [weak self] in self?.frameGate?.onEncoding(at: $0) }
@@ -1151,21 +1152,27 @@ final class FrameRateGuard {
     }
 }
 
-/// Стоит у микшера первым и впечатывает врезку и оверлеи в кадр, пока его не получили превью и эфир.
+/// Стоит у микшера первым и впечатывает эффект на лицах, врезку и оверлеи в кадр, пока его не получили превью и эфир.
 private final class OverlayOutput: MediaMixerOutput, @unchecked Sendable {
     let videoTrackId: UInt8? = UInt8.max
     let audioTrackId: UInt8? = nil
     let stamp = OverlayStamp()
     private let inset: InsetPicture
+    private let faces: FaceTap
     private var isRefusalLogged = false
 
-    init(_ inset: InsetPicture) { self.inset = inset }
+    init(_ inset: InsetPicture, _ faces: FaceTap) {
+        self.inset = inset
+        self.faces = faces
+    }
 
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
 
     func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
 
     func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        // раньше всего: модель должна видеть чистый кадр, а врезка и оверлеи — лежать поверх эффекта
+        faces.draw(into: sampleBuffer)
         // под оверлеями: шаги, поставленные поверх врезки, должны остаться видны
         inset.apply(to: sampleBuffer)
         guard let pixels = sampleBuffer.imageBuffer, !stamp.apply(to: pixels), !isRefusalLogged else { return }

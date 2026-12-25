@@ -47,6 +47,17 @@ jobs:
       - name: Тесты общего кода на iOS-симуляторе
         run: ./gradlew iosSimulatorArm64Test --continue
 
+      # Metal есть только у загруженного симулятора: выше проверки рисунка пропущены. Видеочип на Маке GitHub общий и медленный,
+      # поэтому сборку этот шаг пока не роняет
+      - name: Эффекты на лицах на Metal
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+[^(]*\([0-9A-F-]{36}\)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$DEVICE" -b
+          BOOTED_SIMULATOR="$DEVICE" ./gradlew :feature:faces:iosSimulatorArm64Test --info | grep -E "PASSED|FAILED|ПРОПУЩЕНО|показ:|BUILD|e: "
+          exit "${PIPESTATUS[0]}"
+
       # Gradle называет только модуль, а отчёт лежит отдельным архивом
       - name: Какие тесты упали
         if: failure()
@@ -75,6 +86,18 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee xcodebuild.log | grep -E "error:|warning: .*Bondcast/|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" xcodebuild.log
+
+      # Без модели эффекты молча не найдут лица, а библиотеку без номера сборки не примет App Store
+      - name: Модель лиц и вложенные библиотеки
+        run: |
+          APP=iosApp/build/Build/Products/Debug-iphoneos/Bondcast.app
+          cmp feature/faces/src/androidMain/assets/faces.task "$APP/faces.task"
+          for framework in "$APP"/Frameworks/*.framework; do
+            VERSION=$(plutil -extract CFBundleVersion raw "$framework/Info.plist")
+            echo "$(basename "$framework"): $VERSION"
+          done
+          test -d "$APP/Frameworks/MediaPipeTasksVision.framework"
+          du -sh "$APP"
 
       - name: Журнал сборки
         if: failure()

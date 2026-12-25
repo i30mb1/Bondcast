@@ -35,6 +35,20 @@ internal object FaceMesh {
         152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
     )
 
+    val PARTS = mapOf(
+        FacePart.EYE_LEFT to 468,
+        FacePart.EYE_RIGHT to 473,
+        FacePart.MOUTH_LEFT to 61,
+        FacePart.MOUTH_RIGHT to 291,
+        FacePart.SIDE_LEFT to 234,
+        FacePart.SIDE_RIGHT to 454,
+        FacePart.LIP_TOP to 13,
+        FacePart.LIP_BOTTOM to 14,
+        FacePart.NOSE to 4,
+        FacePart.CHIN to 152,
+        FacePart.FOREHEAD to 10,
+    )
+
     /** Какой губе принадлежит точка: 1 — верхней, 2 — нижней, 0 — никакой. */
     val LIP = IntArray(POINTS).also { lip ->
         for (i in UPPER) lip[i] = 1

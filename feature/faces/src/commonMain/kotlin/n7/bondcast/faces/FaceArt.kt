@@ -1,8 +1,6 @@
 package n7.bondcast.faces
 
-import n7.bondcast.overlay.ShaderFrame
-
-/** Один показ эффекта шейдером. Всё — в потоке GL, с контекстом OpenGL ES 3.0. */
+/** Один эффект на видеочипе. Всё — в потоке, который рисует. */
 internal interface FaceArt {
     val lengthNs: Long
 
@@ -18,8 +16,8 @@ internal interface FaceArt {
     /** Сначала, без остатков прошлого показа. */
     fun restart()
 
-    /** Кадр с эффектом — в [ShaderFrame.target]. @param passedNs от начала показа. */
-    fun draw(frame: ShaderFrame, faces: List<ArtFace>, passedNs: Long)
+    /** Кадр с эффектом — в [ArtFrame.output]. @param passedNs от начала показа. */
+    fun draw(frame: ArtFrame, faces: List<ArtFace>, passedNs: Long)
 
     fun release()
 }

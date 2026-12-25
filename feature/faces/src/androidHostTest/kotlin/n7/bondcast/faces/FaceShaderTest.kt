@@ -24,7 +24,7 @@ class FaceShaderTest {
         var problem: Throwable? = null
         override fun prepare(width: Int, height: Int) = !isBroken
         override fun restart() = Unit
-        override fun draw(frame: ShaderFrame, faces: List<ArtFace>, passedNs: Long) {
+        override fun draw(frame: ArtFrame, faces: List<ArtFace>, passedNs: Long) {
             problem?.let { throw it }
             drawn++
         }

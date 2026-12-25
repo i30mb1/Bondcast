@@ -109,6 +109,19 @@ public class Face(public val id: Int, internal val points: FloatArray) {
             return Face(id, points)
         }
 
+        /**
+         * Собрать лицо из сетки MediaPipe.
+         *
+         * @param points x, y вниз и глубина каждой из [MESH_POINTS] точек подряд, в пикселях картинки. MediaPipe отдаёт доли: x — ширины,
+         * y — высоты, глубину — тоже ширины.
+         * @param from с какого числа начинается это лицо, если их в массиве несколько.
+         */
+        public fun ofMesh(points: FloatArray, from: Int = 0): Face =
+            of(mesh = points.copyOfRange(from, from + MESH_POINTS * 3)) { part ->
+                val at = from + FaceMesh.PARTS.getValue(part) * 3
+                points[at] to points[at + 1]
+            }
+
         private val PAIRS = listOf(FacePart.EYE_LEFT, FacePart.MOUTH_LEFT, FacePart.SIDE_LEFT).map { it.ordinal }
     }
 }

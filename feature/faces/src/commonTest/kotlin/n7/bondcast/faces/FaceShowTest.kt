@@ -23,7 +23,8 @@ class FaceShowTest {
             delay(3_500)
             show.prepared()
             delay(1_500)
-            show.started(1)
+            show.started(1, LENGTH_NS)
+            show.shown()
             delay(5_000)
             show.finish()
         }
@@ -57,9 +58,22 @@ class FaceShowTest {
     }
 
     @Test
+    fun `сломался на первом кадре — показ не начался`() = runTest {
+        show.prepared()
+        show.started(1, LENGTH_NS)
+        launch {
+            delay(100)
+            show.fail()
+        }
+        assertFailsWith<NoEffectException> { play() }
+        assertFalse(isStarted)
+    }
+
+    @Test
     fun `сломался посреди показа — просто кончился`() = runTest {
         show.prepared()
-        show.started(1)
+        show.started(1, LENGTH_NS)
+        show.shown()
         launch {
             delay(700)
             show.fail()
@@ -72,7 +86,8 @@ class FaceShowTest {
     @Test
     fun `сменили другим — прежний не висит`() = runTest {
         show.prepared()
-        show.started(1)
+        show.started(1, LENGTH_NS)
+        show.shown()
         launch {
             delay(700)
             show.replace()
@@ -80,5 +95,42 @@ class FaceShowTest {
         play()
         assertEquals(700, currentTime)
         assertTrue(show.isOver)
+    }
+
+    @Test
+    fun `кадры перестали приходить — показ кончается сам`() = runTest {
+        show.prepared()
+        show.started(1, LENGTH_NS)
+        show.shown()
+        launch {
+            repeat(60) {
+                delay(33)
+                show.seen()
+            }
+        }
+        play()
+        // длина эффекта и секунда запаса
+        assertEquals(6_000, currentTime)
+        assertTrue(show.isOver)
+    }
+
+    @Test
+    fun `кадры идут медленно — показ доигрывает`() = runTest {
+        show.prepared()
+        show.started(1, LENGTH_NS)
+        show.shown()
+        launch {
+            repeat(40) {
+                delay(500)
+                show.seen()
+            }
+            show.finish()
+        }
+        play()
+        assertEquals(20_000, currentTime)
+    }
+
+    private companion object {
+        const val LENGTH_NS = 5_000_000_000L
     }
 }

@@ -11,8 +11,9 @@ import java.nio.ByteBuffer
  * Читать видеопамять сразу — остановить видеочип и ждать. Поэтому копия заказывается в одном кадре, а забирается в следующем. Заказываем
  * каждый кадр, даже когда модель занята: освободится она к следующему, и лицо найдётся на каждом, а не через один. Не успела — пропустим. Живёт в одном контексте GL, [offer] и [forget] зовёт его поток.
  */
-internal class FaceFeed(private val model: FaceModel) {
+internal class FaceFeed(private val model: FaceModel<Bitmap>) {
 
+    private var size: ModelSize? = null
     private var width = 0
     private var height = 0
     private var texture = 0
@@ -22,7 +23,6 @@ internal class FaceFeed(private val model: FaceModel) {
 
     /** Время заказанного кадра, 0 — ничего не заказано. */
     private var orderedNs = 0L
-    private var frameWidth = 0
 
     fun offer(picture: Int, fullWidth: Int, fullHeight: Int, timeNs: Long) {
         if (orderedNs != 0L) take()
@@ -38,23 +38,24 @@ internal class FaceFeed(private val model: FaceModel) {
         GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, 0)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
         orderedNs = timeNs
-        frameWidth = fullWidth
     }
 
     private fun take() {
         val time = orderedNs
         orderedNs = 0L
-        model.offer(frameWidth.toFloat() / width, time, ::read)
+        model.offer(checkNotNull(size).scale, time, ::read)
     }
 
     /** Как бы ни кончилось, буфер возвращаем: иначе следующий снимок в него не ляжет, а чужое чтение уйдёт сюда. */
-    private fun read(): Bitmap? {
+    private fun read(last: Bitmap?): Bitmap? {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, buffer)
         try {
             val pixels = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, width * height * 4, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
                 ?: return null
             try {
-                return model.picture(width, height).apply { copyPixelsFromBuffer(pixels) }
+                val picture = last?.takeIf { it.width == width && it.height == height }
+                    ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                return picture.apply { copyPixelsFromBuffer(pixels) }
             } finally {
                 GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
             }
@@ -64,13 +65,19 @@ internal class FaceFeed(private val model: FaceModel) {
     }
 
     private fun resize(fullWidth: Int, fullHeight: Int) {
-        val scale = minOf(1f, LONG_SIDE / maxOf(fullWidth, fullHeight).toFloat())
-        val newWidth = (fullWidth * scale).toInt()
-        val newHeight = (fullHeight * scale).toInt()
-        if (newWidth == width && newHeight == height) return
-        forget()
-        width = newWidth
-        height = newHeight
+        val old = size
+        if (old != null && old.isFor(fullWidth, fullHeight)) return
+        val new = ModelSize(fullWidth, fullHeight)
+        if (old == null || new.width != width || new.height != height) {
+            forget()
+            width = new.width
+            height = new.height
+            make()
+        }
+        size = new
+    }
+
+    private fun make() {
         val names = IntArray(2)
         GLES30.glGenFramebuffers(2, names, 0)
         frame = names[0]
@@ -94,13 +101,9 @@ internal class FaceFeed(private val model: FaceModel) {
         GLES30.glDeleteFramebuffers(2, intArrayOf(frame, source), 0)
         GLES30.glDeleteTextures(1, intArrayOf(texture), 0)
         GLES30.glDeleteBuffers(1, intArrayOf(buffer), 0)
+        size = null
         width = 0
         height = 0
         orderedNs = 0L
-    }
-
-    private companion object {
-        /** Хватает лицу в сотню точек, а копировать вдвое меньше, чем 720p. */
-        const val LONG_SIDE = 960f
     }
 }

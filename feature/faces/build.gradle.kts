@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
+
 plugins {
     id("convention.kmp-library")
 }
@@ -17,6 +19,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":feature:overlay"))
+            implementation(project(":core:logging"))
             implementation(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
@@ -27,4 +30,15 @@ kotlin {
             api(libs.mediapipe.tasks.vision.get().toString()) { exclude(group = "com.google.ai.edge.litertlm") }
         }
     }
+}
+
+// Metal есть только у загруженного симулятора, а Gradle запускает тесты без загрузки, и проверки рисунка пропускаются.
+// BOOTED_SIMULATOR — чей-нибудь udid или booted; FACES_OUT — папка, куда сложить картинки.
+val booted = providers.environmentVariable("BOOTED_SIMULATOR")
+val picturesDir = providers.environmentVariable("FACES_OUT")
+tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    if (!booted.isPresent) return@configureEach
+    standalone = false
+    device = booted
+    picturesDir.orNull?.let { environment("SIMCTL_CHILD_FACES_OUT", it) }
 }

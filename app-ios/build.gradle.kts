@@ -22,6 +22,7 @@ kotlin {
             implementation(project(":feature:overlay"))
             implementation(project(":feature:steps"))
             implementation(project(":feature:camera"))
+            implementation(project(":feature:faces"))
             implementation(project(":feature:stream"))
             implementation(project(":feature:telemetry"))
             implementation(project(":feature:chat:twitch"))

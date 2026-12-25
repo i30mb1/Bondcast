@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	Без этого файла App Store Connect не принимает сборку. Слежки и сбора данных нет: эфир идёт
-	на сервер пользователя. Причины — только за API, которые код и правда зовёт.
+	Без этого файла App Store Connect не принимает сборку. Слежки нет, и сами мы данных не собираем: эфир
+	идёт на сервер пользователя. Собирает только MediaPipe, см. ниже. Причины — только за API, которые код и правда зовёт.
 -->
 <plist version="1.0">
 <dict>
@@ -10,11 +10,40 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
+	<!--
+		MediaPipe ищет лица для эффектов и шлёт Google свою статистику: скорость и сбои, без кадров и точек лица.
+		Выключить её нельзя. Список — как в её собственном манифесте; меняется версия — сверить.
+	-->
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePerformanceData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
-		<!-- systemUptime: шагомер считает от включения телефона -->
+		<!-- systemUptime: шагомер считает от включения телефона; ещё MediaPipe -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
@@ -23,7 +52,7 @@
 				<string>35F9.1</string>
 			</array>
 		</dict>
-		<!-- stat() внутри okio (DataStore) и среды Kotlin: файлы в папке самого приложения -->
+		<!-- stat() внутри okio (DataStore) и среды Kotlin, ещё MediaPipe: файлы в папке самого приложения -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
@@ -32,7 +61,7 @@
 				<string>C617.1</string>
 			</array>
 		</dict>
-		<!-- свободное место: хватит ли его, чтобы скачать мемы; не хватает — говорим об этом на экране -->
+		<!-- свободное место: хватит ли его, чтобы скачать мемы; не хватает — говорим об этом на экране; ещё MediaPipe -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>

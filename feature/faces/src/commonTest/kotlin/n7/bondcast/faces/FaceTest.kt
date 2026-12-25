@@ -1,6 +1,7 @@
 package n7.bondcast.faces
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -35,6 +36,33 @@ class FaceTest {
         val (x, y) = Spot(SpotAt.MOUTH, down = 1f).on(face)
         assertEquals(face.mouthX - 100, x, .5f)
         assertEquals(face.mouthY, y, .5f)
+    }
+
+    @Test
+    fun face_is_built_from_the_mesh() {
+        // у каждой точки свои числа: видно, какая куда попала. Глаза — над ртом, левый слева: иначе стороны поменялись бы местами
+        val size = Face.MESH_POINTS * 3
+        val two = FloatArray(size * 2) { it.toFloat() }
+        two[468 * 3] = 0f
+        two[468 * 3 + 1] = 0f
+        two[473 * 3] = 5000f
+        two[473 * 3 + 1] = 0f
+        val face = Face.ofMesh(two)
+        assertTrue(face.hasMesh)
+        val expected = mapOf(
+            FacePart.EYE_LEFT to 468, FacePart.EYE_RIGHT to 473, FacePart.LIP_TOP to 13, FacePart.LIP_BOTTOM to 14, FacePart.NOSE to 4, FacePart.CHIN to 152,
+            FacePart.FOREHEAD to 10, FacePart.MOUTH_LEFT to 61, FacePart.MOUTH_RIGHT to 291, FacePart.SIDE_LEFT to 234, FacePart.SIDE_RIGHT to 454,
+        )
+        for ((part, point) in expected) {
+            assertEquals(two[point * 3], face.x(part), part.name)
+            assertEquals(two[point * 3 + 1], face.y(part), part.name)
+        }
+        val mesh = FloatArray(size).also(face::copyMesh)
+        assertContentEquals(two.copyOf(size), mesh)
+
+        // второе лицо в том же массиве
+        val second = FloatArray(size).also(Face.ofMesh(two, from = size)::copyMesh)
+        assertContentEquals(two.copyOfRange(size, size * 2), second)
     }
 }
 

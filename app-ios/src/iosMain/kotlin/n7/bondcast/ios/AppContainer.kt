@@ -124,7 +124,7 @@ internal class AppContainer(bridge: MediaBridge) {
     private val stage = stage()
     private val voice = voice(settingsRepository, homeRoute)
     private val messages = viewerMessages(stage, overlayCompositor, settingsRepository, voice, ::donationWords, ::messageSample)
-    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage, messages)
+    private val memeController = memeController(settingsRepository, homeRoute, overlayCompositor, stage, messages, faceStage(bridge))
     val memes = MemesOfStream(
         memeController,
         rewardDesk(settingsRepository, homeRoute, twitchChat.rewards, memeController),

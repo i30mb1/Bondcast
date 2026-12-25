@@ -7,31 +7,34 @@ import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 
 /** Программа собирается в два приёма: [submit] отдаёт тексты драйверу, [finish] забирает готовое — если тот умеет собирать в стороне. */
-internal class GlProgram(private val name: String, private val vertex: String, private val fragment: String) {
+internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
 
     private var id = 0
     private val parts = IntArray(2)
     private val places = HashMap<String, Int>()
 
-    fun submit(header: String) {
+    /** Своё место у каждой картинки программы. */
+    private val units = HashMap<String, Int>()
+
+    override fun submit() {
         id = GLES30.glCreateProgram()
         for (i in parts.indices) {
             val part = GLES30.glCreateShader(if (i == 0) GLES30.GL_VERTEX_SHADER else GLES30.GL_FRAGMENT_SHADER)
             parts[i] = part
-            GLES30.glShaderSource(part, header + if (i == 0) vertex else fragment)
+            GLES30.glShaderSource(part, spec.header + if (i == 0) spec.vertex else spec.fragment)
             GLES30.glCompileShader(part)
             GLES30.glAttachShader(id, part)
         }
         GLES30.glLinkProgram(id)
     }
 
-    /** Звать только с GL_KHR_parallel_shader_compile. */
-    fun isCompiled(): Boolean = read(COMPLETION_STATUS) != 0
+    /** Спрашивать только с GL_KHR_parallel_shader_compile. */
+    override val isReady: Boolean get() = read(COMPLETION_STATUS) != 0
 
-    fun finish() {
+    override fun finish() {
         if (read(GLES30.GL_LINK_STATUS) == 0) {
             val log = parts.joinToString("\n") { GLES30.glGetShaderInfoLog(it).orEmpty() } + GLES30.glGetProgramInfoLog(id)
-            throw IllegalStateException("шейдер $name не собрался: $log")
+            throw IllegalStateException("шейдер ${spec.name} не собрался: $log")
         }
         dropParts()
         val size = IntArray(1)
@@ -39,20 +42,37 @@ internal class GlProgram(private val name: String, private val vertex: String, p
         for (i in 0 until read(GLES30.GL_ACTIVE_UNIFORMS)) {
             // у массивов часть драйверов пишет имя с [0], часть без
             val full = GLES30.glGetActiveUniform(id, i, size, 0, type, 0)
-            places[full.removeSuffix("[0]")] = GLES30.glGetUniformLocation(id, full)
+            val name = full.removeSuffix("[0]")
+            places[name] = GLES30.glGetUniformLocation(id, full)
+            if (type[0] == GLES30.GL_SAMPLER_2D) units[name] = units.size
         }
     }
 
     fun use() = GLES30.glUseProgram(id)
 
     /** Драйвер выкидывает ненужное ему; −1 он молча пропускает. */
-    operator fun get(uniform: String): Int = places[uniform] ?: -1
+    private fun place(uniform: String): Int = places[uniform] ?: -1
+
+    override fun set(name: String, value: Int) = GLES30.glUniform1i(place(name), value)
+    override fun set(name: String, value: Float) = GLES30.glUniform1f(place(name), value)
+    override fun set(name: String, x: Float, y: Float) = GLES30.glUniform2f(place(name), x, y)
+    override fun set(name: String, values: IntArray) = GLES30.glUniform1iv(place(name), values.size, values, 0)
+    override fun set3(name: String, values: FloatArray) = GLES30.glUniform3fv(place(name), values.size / 3, values, 0)
+    override fun set4(name: String, values: FloatArray) = GLES30.glUniform4fv(place(name), values.size / 4, values, 0)
+
+    override fun set(name: String, texture: ArtTexture) {
+        val unit = units[name] ?: return
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, (texture as GlTexture).id)
+        GLES30.glUniform1i(place(name), unit)
+    }
 
     fun release() {
         dropParts()
         if (id != 0) GLES30.glDeleteProgram(id)
         id = 0
         places.clear()
+        units.clear()
     }
 
     private fun dropParts() {
@@ -70,21 +90,39 @@ internal class GlProgram(private val name: String, private val vertex: String, p
     }
 }
 
+internal class GlTexture(val id: Int) : ArtTexture {
+    fun release() = GLES30.glDeleteTextures(1, intArrayOf(id), 0)
+}
+
+/** Кадр эфира. */
+internal class GlOutput(val frame: Int, override val width: Int, override val height: Int) : ArtSurface {
+    fun open() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame)
+        GLES30.glViewport(0, 0, width, height)
+    }
+}
+
 /** Картинка, в которую рисуем; [formats] — по одной текстуре на выход шейдера. */
-internal class GlTarget(val width: Int, val height: Int, vararg formats: Int, isMipmapped: Boolean = false) {
+internal class GlTarget(
+    override val width: Int,
+    override val height: Int,
+    vararg formats: ArtFormat,
+    isMipmapped: Boolean = false,
+) : ArtTarget {
 
     private val frame = newName(GLES30::glGenFramebuffers)
-    private val textures = IntArray(formats.size)
+    private val textures: List<GlTexture>
 
-    val texture: Int get() = textures[0]
-    val second: Int get() = textures[1]
+    override val texture: GlTexture get() = textures[0]
+    override val second: GlTexture get() = textures[1]
 
     init {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame)
         val levels = if (isMipmapped) 32 - Integer.numberOfLeadingZeros(maxOf(width, height)) else 1
-        for (i in formats.indices) {
-            textures[i] = newTexture(width, height, formats[i], levels, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, COLORS[i], GLES30.GL_TEXTURE_2D, textures[i], 0)
+        textures = formats.mapIndexed { i, format ->
+            val texture = newTexture(width, height, if (format == ArtFormat.HALF) GLES30.GL_RGBA16F else GLES30.GL_RGBA8, levels, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, COLORS[i], GLES30.GL_TEXTURE_2D, texture, 0)
+            GlTexture(texture)
         }
         GLES30.glDrawBuffers(formats.size, COLORS, 0)
     }
@@ -111,7 +149,7 @@ internal class GlTarget(val width: Int, val height: Int, vararg formats: Int, is
 
     fun release() {
         GLES30.glDeleteFramebuffers(1, intArrayOf(frame), 0)
-        GLES30.glDeleteTextures(textures.size, textures, 0)
+        textures.forEach { it.release() }
     }
 
     private companion object {
@@ -120,36 +158,63 @@ internal class GlTarget(val width: Int, val height: Int, vararg formats: Int, is
     }
 }
 
-/** [stream] в видеопамяти. @param indices буфер номеров вершин или 0. */
-internal class GlVertices(private val stream: VertexStream, isInstanced: Boolean, indices: Int = 0) {
+internal class GlNumbers(triangles: ShortArray) : ArtNumbers {
+
+    val count = triangles.size
+    val buffer = newName(GLES30::glGenBuffers)
+
+    init {
+        GLES30.glBindVertexArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, buffer)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, count * 2, triangles.toBuffer(), GLES30.GL_STATIC_DRAW)
+    }
+
+    fun release() = GLES30.glDeleteBuffers(1, intArrayOf(buffer), 0)
+}
+
+/** [stream] в видеопамяти. */
+internal class GlVertices(private val stream: VertexStream, private val isCopied: Boolean, private val numbers: GlNumbers?) : ArtVertices {
+
+    /** Сколько в него влезет чисел. */
+    val size = stream.capacity * stream.stride
 
     private val vertices = newName(GLES30::glGenVertexArrays)
     private val buffer = newName(GLES30::glGenBuffers)
-    private val bytes = stream.capacity * stream.stride * 4
 
     init {
         GLES30.glBindVertexArray(vertices)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, bytes, null, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, size * 4, null, GLES30.GL_DYNAMIC_DRAW)
         var offset = 0
         for (i in stream.parts.indices) {
             GLES30.glEnableVertexAttribArray(i)
             GLES30.glVertexAttribPointer(i, stream.parts[i], GLES30.GL_FLOAT, false, stream.stride * 4, offset * 4)
-            if (isInstanced) GLES30.glVertexAttribDivisor(i, 1)
+            if (isCopied) GLES30.glVertexAttribDivisor(i, 1)
             offset += stream.parts[i]
         }
-        if (indices != 0) GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices)
+        if (numbers != null) GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, numbers.buffer)
         GLES30.glBindVertexArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
     }
 
-    /** Прежнее место бросаем, а не переписываем: иначе драйвер ждал бы, пока его дорисуют. @param through куда влезет любой поток. */
-    fun upload(through: FloatBuffer) {
+    fun draw(through: FloatBuffer) {
+        if (stream.count == 0) return
+        upload(through)
+        when {
+            isCopied -> GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, stream.count)
+            numbers != null -> GLES30.glDrawElements(GLES30.GL_TRIANGLES, numbers.count, GLES30.GL_UNSIGNED_SHORT, 0)
+            else -> GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, stream.count)
+        }
+    }
+
+    /** Прежнее место бросаем, а не переписываем: иначе драйвер ждал бы, пока его дорисуют. */
+    private fun upload(through: FloatBuffer) {
         val count = stream.count * stream.stride
         through.clear()
         through.put(stream.data.raw, 0, count).flip()
         GLES30.glBindVertexArray(vertices)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, bytes, null, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, size * 4, null, GLES30.GL_DYNAMIC_DRAW)
         GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, count * 4, through)
     }
 
