@@ -14,12 +14,17 @@ public class NoFaceException : Exception("в кадре нет лица")
 /** Эффект здесь не нарисовать: видеочип не умеет нужного или не успел собраться. */
 public class NoEffectException(message: String = "этот телефон эффект не нарисует") : Exception(message)
 
+/** Что собрать. */
+internal data class ArtVariant(val look: FaceLook, val isLight: Boolean)
+
 /**
  * Один показ эффекта шейдером: [play] ждёт в корутине, остальное сообщает поток, который рисует.
  *
  * @param isLight вид попроще: телефон не успевает или перегрет
  */
 internal class FaceShow(val look: FaceLook, val target: FaceTarget, val isLight: Boolean) {
+
+    val variant = ArtVariant(look, isLight)
 
     private val prepared = CompletableDeferred<Unit>()
     private val found = CompletableDeferred<Unit>()

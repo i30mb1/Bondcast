@@ -23,10 +23,11 @@ class FaceShowsTest {
     private val log = ArrayList<String>()
     private val tracker = FaceTracker()
     private var isLate = false
-    private var isDamaged = false
+    private var damaged = emptySet<FaceLook>()
     private var isRefused = false
     private var artNs = 5_000_000_000L
     private val lights = ArrayList<Boolean>()
+    private val built = ArrayList<FaceLook>()
 
     /** Что собрано и ещё не отпущено, по порядку. */
     private val alive = ArrayList<FaceLook>()
@@ -40,7 +41,7 @@ class FaceShowsTest {
         }
 
         override val lengthNs get() = artNs
-        override val isBroken get() = isDamaged
+        override val isBroken get() = look in damaged
         override fun prepare(width: Int, height: Int) = !isBroken
         override fun restart() = Unit
         override fun draw(frame: ArtFrame, faces: List<ArtFace>, passedNs: Long) {
@@ -73,6 +74,7 @@ class FaceShowsTest {
         }
         override fun art(look: FaceLook, isLight: Boolean): FaceArt {
             lights += isLight
+            built += look
             return Art(look)
         }
         override fun begin() {
@@ -91,6 +93,14 @@ class FaceShowsTest {
     private val shows = FaceShows(tracker, isHot = { false }) { Gpu() }
     private var number = 0
     private var timeNs = 1_000_000_000L
+
+    /** Начать показ и сразу бросить: вид собран. */
+    private fun TestScope.show(look: FaceLook) {
+        val playing = play(look = look)
+        repeat(3) { draw(listOf(face(500f, 100f))) }
+        playing.cancel()
+        runCurrent()
+    }
 
     /** Следующий кадр камеры; что при этом просили у платформы. */
     private fun draw(faces: List<Face>, stepNs: Long = 33_000_000): List<String> {
@@ -140,7 +150,7 @@ class FaceShowsTest {
 
     @Test
     fun `сломанную сборку пробуем заново один раз`() = runTest {
-        isDamaged = true
+        damaged = setOf(FaceLook.VOMIT)
         repeat(4) {
             val playing = play()
             draw(emptyList())
@@ -195,15 +205,18 @@ class FaceShowsTest {
 
     @Test
     fun `собранными держим два последних вида`() = runTest {
-        fun show(look: FaceLook) {
-            val playing = play(look = look)
-            repeat(3) { draw(listOf(face(500f, 100f))) }
-            playing.cancel()
-            runCurrent()
-        }
         for (look in listOf(FaceLook.VOMIT, FaceLook.HOLE, FaceLook.VOMIT, FaceLook.GUM)) show(look)
         assertEquals(listOf(FaceLook.VOMIT, FaceLook.GUM), alive)
         assertEquals(3, lights.size)
+    }
+
+    @Test
+    fun `сломанный вид не вытесняет собранные`() = runTest {
+        damaged = setOf(FaceLook.GUM)
+        repeat(3) { for (look in listOf(FaceLook.VOMIT, FaceLook.GUM, FaceLook.HOLE)) show(look) }
+        assertEquals(listOf(FaceLook.VOMIT, FaceLook.HOLE), alive)
+        // жвачка — дважды, и второй раз стоил места дыре; дальше всё готово
+        assertEquals(listOf(FaceLook.VOMIT, FaceLook.GUM, FaceLook.HOLE, FaceLook.GUM, FaceLook.HOLE), built)
     }
 
     @Test
@@ -221,6 +234,11 @@ class FaceShowsTest {
         repeat(3) { draw(me) }
         assertEquals(listOf(false, true), lights)
         second.cancel()
+        runCurrent()
+        // у радуги программы те же, а у дыры свои
+        show(FaceLook.RAINBOW)
+        show(FaceLook.HOLE)
+        assertEquals(listOf(false, true, true, false), lights)
     }
 
     @Test

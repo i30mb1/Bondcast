@@ -3,12 +3,21 @@ package n7.bondcast.faces
 import n7.bondcast.logging.Log
 import kotlin.math.min
 
+/** У вида с теми же программами набор тот же. */
+internal val FaceLook.kit: ArtKit
+    get() = when (this) {
+        FaceLook.VOMIT, FaceLook.RAINBOW -> ArtKit.VOMIT
+        FaceLook.HOLE -> ArtKit.HOLE
+        FaceLook.GUM -> ArtKit.GUM
+        FaceLook.MIDAS -> ArtKit.MIDAS
+    }
+
 /** @param gpu свой, не общий с другими эффектами: [FaceArt.release] отпустит в нём всё */
-internal fun faceArt(look: FaceLook, isLight: Boolean, gpu: ArtGpu): FaceArt = when (look) {
-    FaceLook.VOMIT, FaceLook.RAINBOW -> VomitArt(look, isLight, gpu)
-    FaceLook.HOLE -> HoleArt(isLight, gpu)
-    FaceLook.GUM -> GumArt(isLight, gpu)
-    FaceLook.MIDAS -> MidasArt(isLight, gpu)
+internal fun faceArt(look: FaceLook, isLight: Boolean, gpu: ArtGpu): FaceArt = when (look.kit) {
+    ArtKit.VOMIT -> VomitArt(look, isLight, gpu)
+    ArtKit.HOLE -> HoleArt(isLight, gpu)
+    ArtKit.GUM -> GumArt(isLight, gpu)
+    ArtKit.MIDAS -> MidasArt(isLight, gpu)
 }
 
 /** Показ, нарисованный видеочипом: сборка по частям, часы и ошибки. Эффекту остаётся сказать, что собрать, и нарисовать кадр. */

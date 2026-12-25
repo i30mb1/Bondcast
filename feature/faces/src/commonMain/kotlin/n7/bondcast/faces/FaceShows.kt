@@ -29,9 +29,9 @@ internal class FaceShows(
     private var drawn: FaceShow? = null
     private var mainId: Int? = null
 
-    /** Телефон уже не успевал: дальше только вид попроще. Посреди показа не меняем — новый собирается десятки кадров. */
+    /** Что телефон уже не успевал: дальше только попроще. Посреди показа не меняем — новый собирается десятки кадров. */
     @Volatile
-    private var isSlow = false
+    private var slow = emptySet<ArtKit>()
 
     @Volatile
     private var isAway = false
@@ -40,7 +40,7 @@ internal class FaceShows(
     val isActive: Boolean get() = current.load() != null
 
     override suspend fun play(look: FaceLook, target: FaceTarget, onStarted: () -> Unit) {
-        val mine = FaceShow(look, target, isLight = isSlow || isHot())
+        val mine = FaceShow(look, target, isLight = look.kit in slow || isHot())
         current.exchange(mine)?.replace()
         try {
             // после обмена: свернут между ними — показ увидит либо [setAway], либо мы
@@ -75,7 +75,7 @@ internal class FaceShows(
             // и Error: поток общий с камерой, без эффекта эфир обойдётся, а без кадров — нет
             Log.w(TAG, "эффект сорвался", e)
             show.fail()
-            part.drop(show.look)
+            part.drop(show.variant)
             false
         }
         if (!isDrawn) part.gpu.copy(frame)
@@ -99,14 +99,20 @@ internal class FaceShows(
         private var offered = 0
 
         /** Готовое держим до следующего показа: одного вида и не больше [READY], последний показанный — в конце. Все сразу — лишняя видеопамять. */
-        private val ready = LinkedHashMap<FaceLook, FaceArt>()
-        private var isLight = false
-        private val retried = HashSet<FaceLook>()
+        private val ready = LinkedHashMap<ArtVariant, FaceArt>()
+        private val retried = HashSet<ArtVariant>()
+
+        /** Сорвалось и со второго раза. */
+        private val hopeless = HashSet<ArtVariant>()
 
         /** false — кадр остался как есть. */
         fun draw(show: FaceShow, frame: ArtFrame): Boolean {
             val from = TimeSource.Monotonic.markNow()
             show.seen()
+            if (show.variant in hopeless) {
+                show.fail()
+                return false
+            }
             if (show !== drawn) {
                 drawn = show
                 mainId = null
@@ -124,7 +130,8 @@ internal class FaceShows(
             if (art.isBroken) {
                 show.fail()
                 // сборка могла сорваться случайно: один раз пробуем заново, а совсем сломанное на каждый заказ не пересобираем
-                if (retried.add(show.look)) drop(show.look)
+                drop(show.variant)
+                if (!retried.add(show.variant)) hopeless += show.variant
             }
             if (!isReady) return false
             show.prepared()
@@ -161,9 +168,9 @@ internal class FaceShows(
         private fun keepsUp(show: FaceShow, timeNs: Long): Boolean {
             if (show.startedNs == 0L) late.before(timeNs) else late.during(timeNs, gpu.pace.isBehind, tookNs)
             forgetPace()
-            if (late.count >= LateFrames.SLOW && !isSlow) {
-                isSlow = true
-                Log.w(TAG, "телефон не успевает, дальше эффекты попроще")
+            if (late.count >= LateFrames.SLOW && show.look.kit !in slow) {
+                slow += show.look.kit
+                Log.w(TAG, "телефон не успевает, дальше ${show.look.kit} попроще")
             }
             if (!show.isLight || late.count < LateFrames.HOPELESS) return true
             Log.w(TAG, "не успевает и простой, показ кончаем")
@@ -177,24 +184,20 @@ internal class FaceShows(
         }
 
         private fun art(show: FaceShow): FaceArt {
-            if (isLight != show.isLight) {
-                dropAll()
-                isLight = show.isLight
-            }
-            ready[show.look]?.let { if (ready.keys.last() == show.look) return it }
-            val art = ready.remove(show.look)
+            val variant = show.variant
+            ready[variant]?.let { if (ready.keys.last() == variant) return it }
+            drop(variant.copy(isLight = !variant.isLight))
+            val art = ready.remove(variant)
             if (art == null && ready.size == READY) drop(ready.keys.first())
-            return (art ?: gpu.art(show.look, show.isLight)).also { ready[show.look] = it }
+            return (art ?: gpu.art(show.look, show.isLight)).also { ready[variant] = it }
         }
 
-        fun drop(look: FaceLook) {
-            runCatching { ready.remove(look)?.release() }.onFailure { Log.w(TAG, "видеопамять не вернулась", it) }
+        fun drop(variant: ArtVariant) {
+            runCatching { ready.remove(variant)?.release() }.onFailure { Log.w(TAG, "видеопамять не вернулась", it) }
         }
-
-        private fun dropAll() = FaceLook.entries.forEach(::drop)
 
         fun release() {
-            dropAll()
+            ready.keys.toList().forEach(::drop)
             held.release()
             forgetPace()
             gpu.release()
