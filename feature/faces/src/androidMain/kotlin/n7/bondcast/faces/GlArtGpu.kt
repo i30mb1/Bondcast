@@ -24,21 +24,33 @@ internal class GlArtGpu : ArtGpu {
 
     override val name: String get() = GLES30.glGetString(GLES30.GL_RENDERER).orEmpty()
 
-    override val buildsAside: Boolean get() = hasExtension("GL_KHR_parallel_shader_compile")
+    /** Есть, пока собираются программы и сам драйвер в стороне не умеет. */
+    private var aside: GlAside? = null
+
+    override val buildsAside: Boolean get() = aside != null || hasExtension("GL_KHR_parallel_shader_compile")
 
     // ---------- сборка
 
     override fun start() {
         check(canDrawHalfFloat()) { "нет рисования в половинной точности" }
         nothing = newName(GLES30::glGenVertexArrays)
+        if (!buildsAside) aside = GlAside.open()
     }
 
     override fun portion(work: () -> Boolean): Boolean {
         dropGlErrors()
-        return work().also { if (it) checkGl() }
+        return work().also {
+            if (it) checkGl()
+            if (aside != null && programs.all { program -> program.isFinished }) closeAside()
+        }
     }
 
-    override fun program(spec: ProgramSpec): ArtProgram = GlProgram(spec).also { programs += it }
+    private fun closeAside() {
+        aside?.close()
+        aside = null
+    }
+
+    override fun program(spec: ProgramSpec): ArtProgram = GlProgram(spec) { aside }.also { programs += it }
 
     override fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
@@ -118,6 +130,7 @@ internal class GlArtGpu : ArtGpu {
     }
 
     override fun release() {
+        closeAside()
         programs.forEach { it.release() }
         vertices.forEach { it.release() }
         targets.forEach { it.release() }

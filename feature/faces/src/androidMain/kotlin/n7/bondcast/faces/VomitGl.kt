@@ -7,9 +7,19 @@ import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 
 /** Программа собирается в два приёма: [submit] отдаёт тексты драйверу, [finish] забирает готовое — если тот умеет собирать в стороне. */
-internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
+/** @param aside где собирать; null — на месте */
+internal class GlProgram(val spec: ProgramSpec, private val aside: () -> GlAside? = { null }) : ArtProgram {
 
     private var id = 0
+
+    /** Отдана в другой поток; [isBuilt] — он закончил. Меняют под замком: отпустить могут раньше. */
+    private var isAway = false
+    @Volatile
+    private var isBuilt = false
+    private var isDropped = false
+
+    var isFinished = false
+        private set
     private val parts = IntArray(2)
     private val places = HashMap<String, Int>()
 
@@ -17,6 +27,21 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
     private val units = HashMap<String, Int>()
 
     override fun submit() {
+        val aside = aside() ?: return build()
+        isAway = true
+        aside.run {
+            if (!synchronized(this) { isDropped }) build()
+            // другой поток увидит программу, только когда здесь всё закончено
+            if (id != 0) read(GLES30.GL_LINK_STATUS)
+            GLES30.glFinish()
+            synchronized(this) {
+                isBuilt = true
+                if (isDropped) delete()
+            }
+        }
+    }
+
+    private fun build() {
         id = GLES30.glCreateProgram()
         for (i in parts.indices) {
             val part = GLES30.glCreateShader(if (i == 0) GLES30.GL_VERTEX_SHADER else GLES30.GL_FRAGMENT_SHADER)
@@ -28,8 +53,8 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
         GLES30.glLinkProgram(id)
     }
 
-    /** Спрашивать только с GL_KHR_parallel_shader_compile. */
-    override val isReady: Boolean get() = read(COMPLETION_STATUS) != 0
+    /** На месте — только с GL_KHR_parallel_shader_compile. */
+    override val isReady: Boolean get() = if (isAway) isBuilt else read(COMPLETION_STATUS) != 0
 
     override fun finish() {
         if (read(GLES30.GL_LINK_STATUS) == 0) {
@@ -46,6 +71,7 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
             places[name] = GLES30.glGetUniformLocation(id, full)
             if (type[0] == GLES30.GL_SAMPLER_2D) units[name] = units.size
         }
+        isFinished = true
     }
 
     fun use() = GLES30.glUseProgram(id)
@@ -71,6 +97,15 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
     }
 
     fun release() {
+        val isBusy = synchronized(this) {
+            isDropped = true
+            isAway && !isBuilt
+        }
+        // удалит тот поток, когда доделает
+        if (!isBusy) delete()
+    }
+
+    private fun delete() {
         dropParts()
         if (id != 0) GLES30.glDeleteProgram(id)
         id = 0
@@ -85,11 +120,10 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
         }
     }
 
-    private fun read(what: Int): Int = ONE.also { GLES30.glGetProgramiv(id, what, it, 0) }[0]
+    private fun read(what: Int): Int = IntArray(1).also { GLES30.glGetProgramiv(id, what, it, 0) }[0]
 
     private companion object {
         const val COMPLETION_STATUS = 0x91B1
-        val ONE = IntArray(1)
     }
 }
 

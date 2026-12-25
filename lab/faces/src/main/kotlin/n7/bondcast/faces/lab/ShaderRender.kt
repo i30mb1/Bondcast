@@ -71,7 +71,7 @@ internal class ShaderRender(private val context: Context) {
                 save(pixels, width, height, File(out, "%04d.jpg".format(i)))
                 i++
             } else {
-                Log.i(TAG, "подготовка %.1f мс".format(whole))
+                Log.i(TAG, "подготовка %.1f мс, процессор %.1f".format(whole, (onCpu - from) / 1e6))
             }
             // модель считает в своём потоке: в ролике она должна успевать, как успевала бы за настоящее время кадра
             Thread.sleep(MODEL_MS)
