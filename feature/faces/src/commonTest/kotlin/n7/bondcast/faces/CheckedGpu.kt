@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
  * Вместо рисования проверяет обещания [ArtGpu], на которые вправе положиться платформа: их нарушение в Metal роняет приложение, а не
  * портит точку. И записывает проходы: цель и что с её прежним, а с отступом — чем, из чего и где рисуем. Доли — в тысячных.
  */
-internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
+internal class CheckedGpu(private val doesHalf: Boolean = true, override val buildsAside: Boolean = true) : ArtGpu {
 
     class Texture(val name: String) : ArtTexture
     class Output(override val width: Int, override val height: Int) : ArtSurface
@@ -99,14 +99,20 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
     private var isFrame = false
     private var isPortion = false
 
+    /** Байт, отданных видеочипу в этой части подготовки. */
+    private var sent = 0
+
     val isEmpty: Boolean get() = alive.isEmpty()
 
     override val name = "проверка"
-    override val buildsAside = true
     override fun start() = check(doesHalf) { "не умеет" }
     override fun portion(work: () -> Boolean): Boolean {
         isPortion = true
-        return work().also { isPortion = false }
+        sent = 0
+        return work().also {
+            isPortion = false
+            assertTrue(sent <= SENT, "за один кадр камеры отдано $sent байт")
+        }
     }
 
     override fun program(spec: ProgramSpec): ArtProgram {
@@ -127,6 +133,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
         assertTrue(isPortion)
         assertEquals(List(levels.size) { (side shr it) * (side shr it) * 4 }, levels.map { it.size })
         assertEquals(1, side shr levels.size - 1)
+        sent += levels.sumOf { it.size } * 2
         return Texture("noise")
     }
 
@@ -137,11 +144,13 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
 
     override fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int): ArtTexture {
         assertTrue(isPortion && pixels.size >= width * height * 4 && levels >= 1 && max(width, height) shr levels - 1 > 0)
+        sent += pixels.size
         return Texture(name)
     }
 
     override fun numbers(triangles: ShortArray): ArtNumbers {
         assertTrue(isPortion && triangles.isNotEmpty() && triangles.size % 3 == 0)
+        sent += triangles.size * 2
         return Numbers(triangles.size, triangles.maxOf { it.toInt() and 0xffff })
     }
 
@@ -154,6 +163,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
 
     override fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices {
         assertTrue(isPortion && stream.count == stream.capacity)
+        sent += stream.data.raw.size * 4
         return (triangles(stream, numbers) as Vertices).also { it.steady = stream.data.raw.copyOf() }
     }
 
@@ -250,6 +260,9 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
 
     private companion object {
         const val PICTURES = 16
+
+        /** Самая большая готовая картинка: больше и вместе с ней ничего. */
+        const val SENT = 768 * 768 * 4
         val SIZES = mapOf("sampler2D" to 0, "int" to 1, "float" to 1, "vec2" to 2, "vec3" to 3, "vec4" to 4)
     }
 }

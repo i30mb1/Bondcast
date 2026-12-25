@@ -127,6 +127,6 @@ vec3 throatAt(vec2 p, vec2 m){
 
     /** Чужие лица: у каждого лица свои окрестности. other — место, высота, 1 — лицо есть; own — далеко ли точка от своего, в его высотах. */
     const val OTHERS = """uniform vec4 other[3];
-float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
+float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) if(other[j].w>0.) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
 """
 }

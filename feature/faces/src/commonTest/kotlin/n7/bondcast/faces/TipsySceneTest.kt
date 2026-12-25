@@ -222,6 +222,19 @@ class TipsySceneTest {
         for (jelly in listOf(f.sway.cheeks, f.sway.jaw)) assertTrue(length(jelly.x, jelly.y) <= .0551)
     }
 
+    /** Сдул пену, пока камера молчала: хлопья всё равно в воздухе. */
+    @Test
+    fun foam_flies_off_even_during_a_pause() {
+        val scene = scene()
+        val last = (TipsyTimeline.BLOW * 24).toInt()
+        for (i in 0..last) scene.step(i, listOf(points.face(1, i, 0f)))
+        scene.fillFlecks(last / 24.0)
+        assertEquals(0, scene.flecks.count)
+        scene.advance(listOf(points.face(1, last, 0f)), TipsyTimeline.BLOW + .3, .3)
+        scene.fillFlecks(TipsyTimeline.BLOW + .3)
+        assertTrue(scene.flecks.count > 20, "хлопьев ${scene.flecks.count}")
+    }
+
     @Test
     fun empty_frame_is_not_a_crash() {
         val scene = scene()

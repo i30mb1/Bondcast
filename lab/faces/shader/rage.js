@@ -92,7 +92,7 @@ void main(){
   o=vec4(r, f==0?share.x:f==1?share.y:f==2?share.z:share.w); } `
 
 const OTHERS = `uniform vec4 other[3];
-float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
+float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) if(other[j].w>0.) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
 `
 const WARP = `
 uniform vec4 fO, fA, fL, mA, mB, fC, fN, fE, fH, fB[2], fV[4]; uniform vec4 mood, stir; uniform vec2 eyeW, drop; uniform vec4 eyeH;
@@ -126,7 +126,7 @@ const VS_FACE = `uniform sampler2D env; uniform vec4 fO, fA, fV[4]; uniform vec2
 vec3 at(vec2 q){ vec2 p=fO.xy+(fA.xy*q.x+vec2(-fA.y,fA.x)*q.y)*fO.z; return textureLod(env,vec2(p.x/size.x,1.-p.y/size.y),.8).rgb; }
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); vec3 k=at(brow)+.03; float lk=dot(k,vec3(1));
   for(int n=0;n<2;n++){ float worst=0.; for(int i=0;i<4;i++){ vec4 a=fV[n*2+(i>>1)]; vec3 c=at((i&1)==0?a.xy:a.zw)+.03; float l=dot(c,vec3(1)); worst+=abs(log(l/lk))*.8+length(c/l-k/lk)*5.; } bare[n]=1.-smoothstep(.30,.60,worst*.25); } } `
-// half-size buffers around the face. A: where to take the picture from (S), mouth, height of the opening here | B: slope of the relief, folds, vein. A pixel belongs to the nearest face
+// half-size buffers around the face. A: where to take the picture from (S), mouth, height of the opening here | B: slope of the relief, folds, vein. A pixel belongs to the nearest face, a fading one gives its place away
 const FS_FACE = COLOR + WARP + OTHERS + `in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 float seg(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
 vec2 veinAt(vec2 q,int n){ // swollen branching vessel: height, core
@@ -148,7 +148,7 @@ float relief(vec2 q,out float fold,out float ves){
   { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-sq(q.y-fO.w*.78-mA.z)/.0030-x*x/.0050)*fC.w; } // the chin is pushed up
   return h; }
 void main(){
-  vec2 P=vec2(uv.x,1.-uv.y)*size, b=min(P,size-P)/min(size.x,size.y), be=1.-exp(-b/.05), q=face(P); float r=length(P-middle)/fO.z, own=ownAt(P,r); if(own<=0.) discard;
+  vec2 P=vec2(uv.x,1.-uv.y)*size, b=min(P,size-P)/min(size.x,size.y), be=1.-exp(-b/.05), q=face(P); float r=length(P-middle)/fO.z, own=ownAt(P,r/max(shown,.001)); if(own<=0.) discard;
   float edge=be.x*be.y*(1.-smoothstep(.70,1.0,r))*own; A=B=vec4(0); if(edge<=0.) return;
   vec2 q0=q; q=mix(q,before(q),edge); vec2 d=mix(q0,warp(q),edge)-q0;
   float f,v,f1,v1,e=2./fO.z, h=relief(q,f,v); vec2 g=vec2(relief(q+vec2(e,0),f1,v1)-h,relief(q+vec2(0,e),f1,v1)-h)/e; g/=1.+length(g)*.45; g*=edge;
@@ -180,8 +180,8 @@ void main(){
   for(int i=0;i<4;i++) if(wave[i].w>0.){ vec2 d=P-wave[i].xy; float l=length(d)+1., k=(l-wave[i].z)/(fO[i].z*.13); hz+=d/l*wave[i].w*exp(-k*k)*k*edge; }
   P+=hz; vec2 u=toUv(P);
   // whose place it is
-  int n=0; float r=1e3, r2=1e3; for(int i=0;i<4;i++) if(fO[i].w>0.){ float d=length(P-fO[i].xy+vec2(-fA[i].y,fA[i].x)*fO[i].z*.12)/fO[i].z; if(d<r){ r2=r; r=d; n=i; } else r2=min(r2,d); }
-  vec4 O=fO[n], A=vec4(0), B=vec4(0); float S=O.z, on=smoothstep(.0,.10,r2-r)*O.w; vec2 ex=fA[n].xy, ey=vec2(-ex.y,ex.x), q=(P-O.xy)/S, Q=P; q=vec2(dot(q,ex),dot(q,ey)); bool isNear=r<1.6;
+  int n=0; float r=1e9, r2=1e9; for(int i=0;i<4;i++) if(fO[i].w>0.){ float d=length(P-fO[i].xy+vec2(-fA[i].y,fA[i].x)*fO[i].z*.12)/(fO[i].z*max(fO[i].w,.001)); if(d<r){ r2=r; r=d; n=i; } else r2=min(r2,d); }
+  vec4 O=fO[n], A=vec4(0), B=vec4(0); float S=O.z, on=smoothstep(.0,.10,r2-r)*O.w; vec2 ex=fA[n].xy, ey=vec2(-ex.y,ex.x), q=(P-O.xy)/S, Q=P; q=vec2(dot(q,ex),dot(q,ey)); bool isNear=r*O.w<1.6;
   if(isNear){ A=textureLod(warpA,u,0.); B=textureLod(warpB,u,0.); Q+=(ex*A.x+ey*A.y)*S; }
   vec4 G=textureLod(geo,toUv(Q),0.); vec3 raw=textureLod(cam,toUv(Q),0.).rgb, c=lin(raw); float cover=smoothstep(.2,1.2,G.a);
   vec3 N0=vec3(G.xy,sqrt(max(0.,1.-dot(G.xy,G.xy)))), N=normalize(vec3(-(ex*B.x+ey*B.y),1.)), sun=vec3(0,0,1), key=vec3(0);
@@ -370,7 +370,8 @@ class Face {
     this.puffs = new Float32Array(PUFFS * F); this.bits = new Float32Array(BITS * 10); this.order = new Int32Array(PUFFS); this.shade = new Float32Array(PUFFS); this.owed = new Float64Array(7); this.reset(0) }
   reset(seed) { this.seed = seed + this.slot * 31; this.state = Math.imul(this.seed, 7919) + 13 | 0; this.side = this.random() < .5 ? -1 : 1; this.forget() }
   // the debt starts a hair above zero: 66 a second in steps of 1/72 adds up to whole numbers, and the last digit of the clock would decide the frame of birth
-  forget() { this.has = this.lightOn = this.ringDone = false; this.lost = 0; this.shown = 1; this.puffN = this.bitN = 0; this.owed.fill(.001); this.ringFrom = null }
+  forget() { this.has = this.lightOn = false; this.lost = 0; this.shown = 1; this.clearAir() }
+  clearAir() { this.ringDone = false; this.puffN = this.bitN = 0; this.owed.fill(.001); this.ringFrom = null } // the smoke of a face that has left does not hang in the air
   random() { const s = this.state = (this.state + 0x6D2B79F5) | 0; let x = Math.imul(s ^ (s >>> 15), 1 | s); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
   spread(a) { return (this.random() - .5) * 2 * a }
   across(i) { return ((this.raw[i * 3] - this.ox) * this.ex + (this.raw[i * 3 + 1] - this.oy) * this.ey) / this.S }
@@ -431,7 +432,7 @@ class Face {
 }
 
 // ---------------------------------------------------------------- effect
-/** quality 0 - for weak phones: smaller pictures, a third fewer puffs. */
+/** quality 0 - for weak phones: smaller pictures, a third fewer puffs, coarser jaws. */
 export async function create(gl, W, H, quality = 1) {
   if (!gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) throw new Error('rage: no renderable half-float textures')
   const isLight = quality < 1, empty = gl.createVertexArray(), full = p => { gl.useProgram(p.p); gl.bindVertexArray(empty) }, triangle = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -462,7 +463,7 @@ export async function create(gl, W, H, quality = 1) {
       if (best < 0) continue
       const f = slots[best]; used[best] = true; f.update(p, dt); f.lost = 0; f.shown = Math.min(1, f.shown + dt / .15)
     }
-    for (const f of slots) if (f.has && !used[f.slot]) { f.lost += dt; f.vx = f.vy = 0; f.shown = Math.max(0, f.shown - dt / .3); if (f.lost > 1.6) f.forget() }
+    for (const f of slots) if (f.has && !used[f.slot]) { f.lost += dt; f.vx = f.vy = 0; f.shown = Math.max(0, f.shown - dt / .3); if (f.lost > 1.6) f.forget(); else if (!f.shown) f.clearAir() }
   }
 
   function puffAt(f, x, y, z, vx, vy, vz, radius, growth, life, kind, heat, opacity, age, floor = -1e9) { if (f.puffN >= PUFFS) return
@@ -546,7 +547,8 @@ export async function create(gl, W, H, quality = 1) {
     const m = f.m, S = f.S, w = (f.wl + f.wr) * m.k * 1.04, open = Math.max(m.low - m.up, 0), size = w * S, half = open / 2 / w, a = clamp((half - .17) / .52, 0, .8), q = f.toScreen((f.wr - f.wl) * m.k / 2, (m.up + m.low) / 2 + .004 + m.sy)
     const yaw = f.yaw * .8, pitch = f.pitch * .4, roll = -Math.atan2(f.ey, f.ex), cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch), cz = Math.cos(roll), sz = Math.sin(roll), M = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy], R = new Float32Array(9); for (let i = 0; i < 3; i++) { const x = M[i * 3], y = M[i * 3 + 1]; R[i * 3] = cz * x - sz * y; R[i * 3 + 1] = sz * x + cz * y; R[i * 3 + 2] = M[i * 3 + 2] }
     gl.uniform1i(pTeeth.u.slot, f.slot); gl.uniform3fv(pTeeth.u.turn, R); gl.uniform3f(pTeeth.u.cell, split < 1 ? (f.slot & 1) - .5 : 0, split < 1 ? (f.slot >> 1) - .5 : 0, split)
-    jaws.forEach((j, i) => { gl.uniform2f(pTeeth.u.jaw, i ? a * .75 : -a * 1.25, HINGE); gl.bindVertexArray(j.va); gl.drawElements(gl.TRIANGLES, j.count, gl.UNSIGNED_SHORT, 0) })
+    const from = isLight || split < 1 ? 2 : 0 // the fine jaws are for one face near the camera
+    jaws.slice(from, from + 2).forEach((j, i) => { gl.uniform2f(pTeeth.u.jaw, i ? a * .75 : -a * 1.25, HINGE); gl.bindVertexArray(j.va); gl.drawElements(gl.TRIANGLES, j.count, gl.UNSIGNED_SHORT, 0) })
     return [q[0], q[1], size, 1] }
 
   function draw({camera, faces, time: t, dt, target: framebuffer = null}) {
@@ -565,7 +567,7 @@ export async function create(gl, W, H, quality = 1) {
     out(faceT); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); full(pFace); bind(0, noiseT, pFace.u.noiseT); bind(1, env.tex[0], pFace.u.env); gl.enable(gl.SCISSOR_TEST)
     const middle = f => f.toScreen(0, -.12)
     for (const f of live) { const u = pFace.u, m = f.m, [x, y] = middle(f), kx = faceT.w / W, ky = faceT.h / H, left = clamp(Math.floor((x - f.S) * kx), 0, faceT.w), low = clamp(Math.floor((H - y - f.S) * ky), 0, faceT.h), right = clamp(Math.ceil((x + f.S) * kx), 0, faceT.w), top = clamp(Math.ceil((H - y + f.S) * ky), 0, faceT.h); if (right <= left || top <= low) continue
-      gl.scissor(left, low, right - left, top - low); const others = new Float32Array(12); let n = 0; for (const o of live) if (o !== f) others.set([...middle(o), o.S, 1], n++ * 4)
+      gl.scissor(left, low, right - left, top - low); const others = new Float32Array(12); let n = 0; for (const o of live) if (o !== f) others.set([...middle(o), o.S * o.shown, 1], n++ * 4)
       gl.uniform2f(u.size, W, H); gl.uniform2f(u.middle, x, y); gl.uniform4fv(u.other, others); gl.uniform1f(u.shown, f.shown); gl.uniform1f(u.vein, m.vein); gl.uniform2f(u.brow, f.across(8), f.down(8))
       gl.uniform4f(u.fO, f.ox, f.oy, f.S, f.chin - f.low); gl.uniform4f(u.fA, f.ex, f.ey, f.wl, f.wr); gl.uniform4f(u.fL, f.up, f.low, f.yl, f.yr); gl.uniform4f(u.mA, m.k, m.up, m.low, m.round); gl.uniform4f(u.mB, m.rollU, m.rollL, m.raise, 0); gl.uniform4f(u.fC, m.puffL, m.puffR, m.jawM, m.chinUp); gl.uniform4f(u.fN, f.nose[0], f.nose[1], m.flare, m.wrinkles); gl.uniform4fv(u.fE, f.eyes); gl.uniform2fv(u.eyeW, f.eyeW); gl.uniform4fv(u.eyeH, f.eyeH); gl.uniform2fv(u.drop, f.drop); gl.uniform4f(u.fH, f.head[0], f.head[1], m.gx, m.gy); gl.uniform4fv(u.fB, f.brows); gl.uniform4fv(u.fV, f.veins); gl.uniform4f(u.mood, m.brow, m.innocent, m.squint, m.blink); gl.uniform4f(u.stir, m.sx, m.sy, m.turn, 0); triangle() }
     gl.disable(gl.SCISSOR_TEST)

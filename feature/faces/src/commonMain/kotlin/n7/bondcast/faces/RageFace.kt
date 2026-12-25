@@ -99,6 +99,11 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
 
     override fun forget() {
         super.forget()
+        clearAir()
+    }
+
+    /** Дым и искры ушедшего лица в воздухе не висят. */
+    fun clearAir() {
         smoke.clear()
         sparks.clear()
         bursts.clear()

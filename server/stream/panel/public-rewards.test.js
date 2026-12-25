@@ -64,7 +64,10 @@ test('дыра на примере одна и выбирать, у кого о�
   for (const frame of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }]) assert.deepEqual([holes('hole', true, frame), holes('hole', false, frame)], [1, 1]);
   const isAsked = (look) => !editor({ meme: null, face: { look, everyone: true } }).box.all().find((n) => n.attrs['aria-label'] === 'У кого').hidden;
   assert.deepEqual(['vomit', 'hole', 'gum', 'midas', 'crazy', 'rage', 'cry', 'tipsy'].map(isAsked), [true, false, true, true, true, true, true, true]);
-  assert.match(p.run('rewardsHasText')({ face: { look: 'hole' }, meme: null }), /^Чёрная дыра на лице,/);
+  const text = (look) => p.run('rewardsHasText')({ face: { look }, meme: null });
+  assert.match(text('hole'), /^Чёрная дыра на лице,/);
+  assert.match(text('cry'), /^Рыдания на лицах,/);
+  assert.match(text('tipsy'), /^Хмельное лицо,/);
 });
 
 test('награда, которая читает вслух, — среди играющих и без файла', () => {

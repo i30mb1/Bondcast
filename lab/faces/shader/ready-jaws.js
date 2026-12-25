@@ -1,11 +1,12 @@
 // Читает челюсти, которые записал jaws.mjs; порядок байтов — там. То же на телефоне делает RageJaws.kt.
 const REACH = .6
 
-/** @return две челюсти, нижняя первой: {vertices — по десять чисел, triangles — номера} */
+/** @return две подробные челюсти и две грубые, нижняя первой: {vertices — по десять чисел, triangles — номера} */
 export async function readJaws(address) {
   const file = await (await fetch(address)).arrayBuffer()
-  const lower = await readJaw(file, 0)
-  return [lower, await readJaw(file, lower.end)]
+  const jaws = []
+  for (let from = 0; from < file.byteLength; from = jaws.at(-1).end) jaws.push(await readJaw(file, from))
+  return jaws
 }
 
 async function readJaw(file, start) {

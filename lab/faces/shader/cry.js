@@ -105,7 +105,7 @@ const VS_FACE = LAMP + `uniform int slot, near; out vec2 uv; flat out vec4 key1,
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); lamp(near); key1=key; sun1=sun; amb1=amb; lamp(slot); } `
 // other faces: middle of the head, height, 1 when it is there; own - distance to the own one in its heights
 const OTHERS = `uniform vec4 other[3];
-float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
+float ownAt(vec2 p, float own){ float a=1.; for(int j=0;j<3;j++) if(other[j].w>0.) a*=mix(1.,smoothstep(.0,.10,length(p-other[j].xy)/max(other[j].z,1.)-own),other[j].w); return a; }
 `
 const FACE = LIT + OTHERS + `in vec2 uv; out vec4 o; uniform sampler2D noiseT; uniform vec2 size; uniform float time;
 uniform vec4 fO, fA, fL;      // ox oy S chin | ex ey wl wr | the lips of the picture: up low cornerLeft cornerRight
@@ -223,12 +223,12 @@ vec3 person(vec2 P){ // the picture at a canvas place, with the face acting
 #endif
   return fade<1.?mix(shot(P),c,fade):c; }
 // height of the water in pixels: hoses are round, streams on the skin are low soft ridges
-float level(vec4 w){ float s=min(w.r,1.), m=1.7*sqrt(max(1.-sqrt(s),0.)), kr=w.g*100., R=kr/max(w.r,.02), fo=min(w.b/max(w.r,.02),1.); return mix(R*((m<1.?sqrt(1.-m*m):0.)+.55*log(max(w.r,1.))),kr*.62/(1.+kr/nearS*10.),fo); }
+float waterHeight(vec4 w){ float s=min(w.r,1.), m=1.7*sqrt(max(1.-sqrt(s),0.)), kr=w.g*100., R=kr/max(w.r,.02), fo=min(w.b/max(w.r,.02),1.); return mix(R*((m<1.?sqrt(1.-m*m):0.)+.55*log(max(w.r,1.))),kr*.62/(1.+kr/nearS*10.),fo); }
 void main(){
   vec2 P=vec2(uv.x,1.-uv.y)*size, P1=P; vec4 w0=vec4(0); float cov=0., film=0., hgt=0., S=nearS, shade=0.; vec3 N=vec3(0,0,1), K=key1.rgb;
   if(gate.z>.5&&ownAt(P,length(local(P)-vec2(0,-.22))/max(fade,.001))<=0.) discard;
   if(gate.x>.5){ w0=textureLod(wet,uv,0.);
-    if(w0.r>.02){ film=min(w0.b/max(w0.r,.02),1.); hgt=level(w0); vec2 e=1.6/vec2(textureSize(wet,0)); vec2 g=vec2(level(textureLod(wet,uv+vec2(e.x,0),0.))-level(textureLod(wet,uv-vec2(e.x,0),0.)),level(textureLod(wet,uv-vec2(0,e.y),0.))-level(textureLod(wet,uv+vec2(0,e.y),0.)))/(2.*e*size);
+    if(w0.r>.02){ film=min(w0.b/max(w0.r,.02),1.); hgt=waterHeight(w0); vec2 e=1.6/vec2(textureSize(wet,0)); vec2 g=vec2(waterHeight(textureLod(wet,uv+vec2(e.x,0),0.))-waterHeight(textureLod(wet,uv-vec2(e.x,0),0.)),waterHeight(textureLod(wet,uv-vec2(0,e.y),0.))-waterHeight(textureLod(wet,uv+vec2(0,e.y),0.)))/(2.*e*size);
       cov=mix(smoothstep(.17,.34,w0.r),smoothstep(.02,.30,w0.r),film); g*=1.3*mix(1.,smoothstep(.03,.60,w0.r),film); 
 #ifndef LIGHT
       if(film>.05){ vec4 nz=textureLod(noiseT,local(P)*vec2(4.6,1.25)-vec2(0.,time*1.25),.5); g+=(nz.rg-.5)*vec2(1.7,.80)*film*cov*smoothstep(.05,.5,w0.r); } // ripples run down with the water
@@ -540,7 +540,7 @@ export async function create(gl, W, H, quality = 1) {
     for (const e of eyes) e.vel = [clamp((e.at[0] - e.was[0]) / dt, -9 * f.S, 9 * f.S), clamp((e.at[1] - e.was[1]) / dt, -9 * f.S, 9 * f.S)]
     const S = f.S, span = Math.min(t - f.simTime, .12), n = Math.max(1, Math.round(span / STEP)), h = span / n, t0 = t - span
     if (dripping(t)) for (let k = 0; k < 4; k++) if (ends[k * 4 + 2] > .3 && Math.floor(dripAt(f, k, t)) > Math.floor(dripAt(f, k, t - span))) { const r = .0105 + .0085 * hash(k + Math.floor(dripAt(f, k, t)) * 5, seed); drop(f, ends[k * 4] - xc, ends[k * 4 + 1] - f.yc + r * S, -.02, eyes[0].vel[0] * .5, .25 * S, -.1, r); for (let j = 0; j < 2; j++) drop(f, ends[k * 4] - xc + (random() - .5) * .01 * S, ends[k * 4 + 1] - f.yc - j * .012 * S, -.02, eyes[0].vel[0] * .5, .1 * S, -.1, .003 + .003 * random()) }
-    if (crossed(t - span, t, T.pop)) for (let k = 0; k < 16; k++) { const a = random() * 6.283, v = .5 + .9 * random(); drop(f, nose[0] - xc + Math.cos(a) * nose[2] * .95, nose[1] - f.yc + Math.sin(a) * nose[2] * .95, -.05, Math.cos(a) * v * S, (Math.sin(a) * v - .5) * S, -.3 * random(), .0016 + .0038 * random() ** 2) }
+    if (crossed(f.simTime, t, T.pop) && t - T.pop < .3) for (let k = 0; k < 16; k++) { const a = random() * 6.283, v = .5 + .9 * random(); drop(f, nose[0] - xc + Math.cos(a) * nose[2] * .95, nose[1] - f.yc + Math.sin(a) * nose[2] * .95, -.05, Math.cos(a) * v * S, (Math.sin(a) * v - .5) * S, -.3 * random(), .0016 + .0038 * random() ** 2) }
     for (let i = 0; i < n; i++) step(f, h, t0 + h * (i + 1), (i + 1) / n)
     f.simTime = t; for (const e of eyes) e.was = [...e.at]
   }
@@ -548,7 +548,8 @@ export async function create(gl, W, H, quality = 1) {
   function splashGlass(t, dt) {
     const m = Math.min(W, H)
     while (glassNext < MAX_GLASS && t >= GLASS[glassNext]) {
-      glassNext++; let best = -1, X = 0, Y = 0
+      if (t - GLASS[glassNext++] >= .15) continue // the camera was silent or there was no face: the missed ones do not fall all at once
+      let best = -1, X = 0, Y = 0
       for (let k = 0; k < 12; k++) { const v = random() * 2 - 1, x = (.5 + .46 * Math.sign(v) * Math.sqrt(Math.abs(v))) * W, y = (.06 + .72 * random()) * H; let d = 1.5; for (const f of live) { const a = (x - clamp(x, f.lo, f.hi)) / f.S, b = (y - f.oy) / f.S + .28; d = Math.min(d, Math.sqrt(a * a / .26 + b * b / .50)) } for (let j = 0; j < glassN; j++) d = Math.min(d, Math.hypot(x - glass[j * F_GLASS], y - glass[j * F_GLASS + 1]) / m * 2.4); if (d > best) { best = d; X = x; Y = y } }
       glass.set([X, Y, m * (.022 + .030 * random() ** 1.6), t, .10 + .45 * random(), 0, random()], glassN++ * F_GLASS)
     }

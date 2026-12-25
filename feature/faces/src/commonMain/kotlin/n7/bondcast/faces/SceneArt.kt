@@ -51,10 +51,11 @@ internal abstract class SceneArt(protected val gpu: ArtGpu, programs: ArtProgram
         gpu.start()
         val built = this@SceneArt.programs.values
         val isAside = gpu.buildsAside
-        for (program in built) {
+        for ((i, program) in built.withIndex()) {
             program.submit()
             if (!isAside) program.finish()
-            yield(Unit)
+            // в стороне — отдать недолго, можно и по две
+            if (!isAside || i % 2 == 1) yield(Unit)
         }
         val tile = NoiseTile()
         while (!tile.fill(NOISE_ROWS)) yield(Unit)
@@ -63,10 +64,12 @@ internal abstract class SceneArt(protected val gpu: ArtGpu, programs: ArtProgram
         noise = gpu.texture(NoiseTile.SIDE, tile.levels())
         yield(Unit)
         prepareSteady()
-        yield(Unit)
-        if (isAside) for (program in built) {
-            while (!program.isReady) yield(Unit)
-            program.finish()
+        if (isAside) {
+            yield(Unit)
+            for (program in built) {
+                while (!program.isReady) yield(Unit)
+                program.finish()
+            }
         }
     }
     /** Начало прохода с нуля. */
@@ -156,7 +159,7 @@ internal abstract class SceneArt(protected val gpu: ArtGpu, programs: ArtProgram
         const val NEVER = -1L
         const val FIRST_S = 1.0 / 30
 
-        /** Строк шума за кадр: на телефоне около миллисекунды. */
-        const val NOISE_ROWS = 64
+        /** Строк шума за кадр: на телефоне пара миллисекунд. */
+        const val NOISE_ROWS = 128
     }
 }

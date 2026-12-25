@@ -12,7 +12,8 @@ const POWER = 3.3
 function smax(a, b, k) { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * .25 }
 function smin(a, b, k) { return -smax(-a, -b, k) }
 
-function jawModel(upper) {
+/** @param grid cells on a side of a tooth @param cell step of the net over the gum */
+function jawModel(upper, {grid, cell}) {
   const list = upper ? UPPER : LOWER, k = upper ? 1.055 : 1, ra = RA * k, rb = RB * k, N = 80
   const cx = new Float32Array(N + 1), cz = new Float32Array(N + 1), cs = new Float32Array(N + 1)
   for (let i = 0; i <= N; i++) { const a = -1.78 + 3.56 * i / N; cx[i] = ra * Math.sin(a); cz[i] = rb * Math.cos(a); if (i) cs[i] = cs[i - 1] + Math.hypot(cx[i] - cx[i - 1], cz[i] - cz[i - 1]) }
@@ -62,7 +63,7 @@ function jawModel(upper) {
     along(x, z); const cav = smooth(.02, -.05, near[1]) * smooth(.0, -.06, y - .02 + (kind ? 0 : -.0)) + smooth(.0, -.35, nx * x + nz * (z - .1)) * .5
     vertices.push(x, y * flip, z, nx, ny * flip, nz, clamp(1 - occ, .05, 1), kind, tip, clamp(cav, 0, 1)); return vertices.length / 10 - 1 }
   // teeth: a cube blown into a rounded box
-  const G = 8, P = [0, 0, 0], Q = [0, 0, 0], R = [0, 0, 0]
+  const G = grid, P = [0, 0, 0], Q = [0, 0, 0], R = [0, 0, 0]
   teeth.forEach((t, id) => { for (let face = 0; face < 6; face++) { const base = vertices.length / 10, dirs = (u, v) => { u = Math.tan(u * .7854); v = Math.tan(v * .7854); return face === 0 ? [1, v, -u] : face === 1 ? [-1, v, u] : face === 2 ? [u, 1, -v] : face === 3 ? [u, -1, v] : face === 4 ? [u, v, 1] : [-u, v, -1] }
     if (face === 3) continue
     let sign = 0
@@ -72,7 +73,7 @@ function jawModel(upper) {
       put(P[0], P[1], P[2], nx, ny, nz, 1 + id, clamp((P[1] - lift(t) + t.h) / t.h, 0, 1)) }
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const a = base + j * (G + 1) + i; index.push(a, a + 1, a + G + 1, a + 1, a + G + 2, a + G + 1) } } })
   // gum: surface nets over the distance field
-  const C = .0165, x0 = -.56, y0 = -.36, z0 = -.18, nx = 69, ny = 28, nz = 49, F = new Float32Array(nx * ny * nz), id = new Int32Array(nx * ny * nz).fill(-1), at = (i, j, l) => (l * ny + j) * nx + i
+  const C = cell, x0 = -.56, y0 = -.36, z0 = -.18, nx = Math.ceil(1.122 / C - .01) + 1, ny = Math.ceil(.4455 / C - .01) + 1, nz = Math.ceil(.792 / C - .01) + 1, F = new Float32Array(nx * ny * nz), id = new Int32Array(nx * ny * nz).fill(-1), at = (i, j, l) => (l * ny + j) * nx + i
   for (let l = 0; l < nz; l++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) F[at(i, j, l)] = gum(x0 + i * C, y0 + j * C, z0 + l * C)
   for (let l = 0; l < nz - 1; l++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let sx = 0, sy = 0, sz = 0, n = 0
@@ -119,9 +120,12 @@ function seen(jaws) {
   return marks
 }
 
+/** For one face near the camera, and for several or for a weak phone. */
+export const FINE = {grid: 8, cell: .0165}, ROUGH = {grid: 4, cell: .05}
+
 /** @return for the lower jaw and the upper one: vertices - place, normal, light in the hollows, tooth 1..10 or gum 0, share of the height, depth of the mouth; triangles by numbers */
-export function bake() {
-  const jaws = [false, true].map(jawModel), marks = seen(jaws)
+export function bake(detail) {
+  const jaws = [false, true].map(upper => jawModel(upper, detail)), marks = seen(jaws)
   return jaws.map(({vertices, index}, which) => {
     const near = new Uint8Array(vertices.length / 10), names = new Map(), kept = [], triangles = []
     for (let t = 0; t < index.length; t++) if (marks[which][Math.floor(t / 3)]) near[index[t]] = 1

@@ -16,6 +16,8 @@ internal class TipsyArt(
     private val face = built(programs.face)
     private val fleck = built(programs.fleck)
 
+    /** Клеток в сетке лица по каждой стороне. */
+    private val cells = if (isLight) 60 else 88
     private lateinit var grid: ArtVertices
     private lateinit var flecks: ArtVertices
 
@@ -30,13 +32,13 @@ internal class TipsyArt(
         foam = gpu.target("foam", TILE, TILE, ArtFormat.BYTES, isMipmapped = true, isRepeated = true)
         flecks = gpu.strips(tipsy.flecks)
         yield(Unit)
-        val points = VertexStream((CELLS + 1) * (CELLS + 1), 2)
-        for (j in 0..CELLS) for (i in 0..CELLS) {
+        val points = VertexStream((cells + 1) * (cells + 1), 2)
+        for (j in 0..cells) for (i in 0..cells) {
             val o = points.next()
-            points.data[o] = i / CELLS.toDouble()
-            points.data[o + 1] = j / CELLS.toDouble()
+            points.data[o] = i / cells.toDouble()
+            points.data[o + 1] = j / cells.toDouble()
         }
-        grid = gpu.mesh(points, gpu.numbers(GumMesh.grid(CELLS, CELLS)))
+        grid = gpu.mesh(points, gpu.numbers(GumMesh.grid(cells, cells)))
     }
 
     override fun ArtProgram.setRows() {
@@ -106,8 +108,6 @@ internal class TipsyArt(
     }
 
     private companion object {
-        /** Клеток в сетке лица по каждой стороне. */
-        const val CELLS = 88
         const val TILE = 512
         const val BAKE_PARTS = 4
 

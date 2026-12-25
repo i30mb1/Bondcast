@@ -92,7 +92,8 @@ internal class CryTears(private val face: CryFace, private val dice: CryDice) {
         val span = min(t - time, LONGEST_S)
         val before = t - span
         drip(t, before)
-        if (hits(CryTimeline.POP, before, t)) pop()
+        // лопнул и во время паузы: кадр подлиннее воды не касается, а брызги видны
+        if (hits(CryTimeline.POP, time, t) && t - CryTimeline.POP < SPRAY_S) pop()
         val n = max(1, (span / STEP_S).roundToInt())
         val h = span / n
         for (i in 1..n) step(h, before + h * i, i.toDouble() / n)
@@ -273,6 +274,9 @@ internal class CryTears(private val face: CryFace, private val dice: CryDice) {
 
         /** После паузы камеры вода не догоняет всё пропущенное. */
         private const val LONGEST_S = .12
+
+        /** Столько летят брызги пузыря, пока не упадут за кадр. */
+        private const val SPRAY_S = .3
 
         /** Тяжесть, высот лица на секунду в квадрате. */
         const val G = 27.0

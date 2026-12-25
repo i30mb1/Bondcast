@@ -191,6 +191,32 @@ class CrySceneTest {
         }
     }
 
+    /** Камера молчала или лица не было: пропущенные капли на стекло не шлёпаются все разом. */
+    @Test
+    fun missed_drops_do_not_fall_on_the_glass_together() {
+        val paused = scene()
+        for (i in 0 until 24) paused.step(i, listOf(points.face(1, i, 0f)))
+        paused.advance(listOf(points.face(1, 72, 0f)), 3.0, 2.0)
+        assertEquals(0, paused.glassDrops())
+        val late = scene()
+        for (i in 0 until 80) late.step(i, emptyList())
+        for (i in 80 until 84) late.step(i, listOf(points.face(1, i, 0f)))
+        assertEquals(0, late.glassDrops())
+    }
+
+    private fun CryScene.glassDrops() = (0 until water.drops.count).count { water.drops.data[it * water.drops.stride + 6] == ON_GLASS }
+
+    /** Пузырь лопнул, пока камера молчала: брызги всё равно летят. */
+    @Test
+    fun bubble_bursts_even_during_a_pause() {
+        val scene = scene()
+        val last = (CryTimeline.POP * 24).toInt()
+        for (i in 0..last) scene.step(i, listOf(points.face(1, i, 0f)))
+        val before = scene.faces[0].tears.dropCount
+        scene.advance(listOf(points.face(1, last, 0f)), CryTimeline.POP + .2, .2)
+        assertTrue(scene.faces[0].tears.dropCount >= before + 12, "брызг ${scene.faces[0].tears.dropCount - before}")
+    }
+
     @Test
     fun empty_frame_is_not_a_crash() {
         val scene = scene()
@@ -207,5 +233,8 @@ class CrySceneTest {
 
     private companion object {
         const val FRAMES = 130
+
+        /** Вид капли в [CryWater.drops]. */
+        const val ON_GLASS = 1.0
     }
 }

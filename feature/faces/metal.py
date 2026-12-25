@@ -97,6 +97,12 @@ NUMBERS = {"float": 1, "int": 1, "vec2": 2, "vec3": 3, "vec4": 4}
 UNIFORM = re.compile(r"\buniform\s+(\w+)\s+([^;(){}]+);")
 FLAT = re.compile(r"\bgl_Position=vec4\([^;]*,\s*0,\s*1\);")
 VARYING = re.compile(r"(layout\(location=(\d+)\)\s*)?\b(flat\s+)?(in|out)\s+(\w+)\s+([^;(){}]+);")
+FUNCTION = re.compile(r"\b(?:float|int|bool|void|[iu]?vec[234]|mat[234]|[A-Z]\w*)\s+(\w+)\s*\([^;{}()]*\)\s*\{")
+
+# имена из библиотеки Metal, с которыми наша функция спорит: spirv-cross их не переименует, а сборка упадёт только на Маке
+TAKEN = set("""access address bias compare_func component coord distance_squared fast filter fract gather gradient2d half length_squared level
+    lod_clamp lod_options max_anisotropy min_lod_clamp mip_filter offset packed_float3 pixel position precise r_address read s_address sample
+    sampler saturate select size sincos t_address texture write""".split())
 
 here = pathlib.Path(__file__).resolve().parent
 common = here / "src/commonMain/kotlin/n7/bondcast/faces"
@@ -223,6 +229,8 @@ def adapt(text, header, is_vertex, places):
             result.append(f"layout(location={at}) {flat or ''}{way} {kind} {name};")
         return " ".join(result)
 
+    taken = TAKEN.intersection(FUNCTION.findall(text))
+    assert not taken, f"функции с именами из Metal: {sorted(taken)}"
     text = VARYING.sub(varying, UNIFORM.sub(uniform, text))
     text = re.sub(r"\bsmoothstep\(((-?[\d.]+), *(-?[\d.]+),)", step_down, text)
     if "stepDown(" in text:

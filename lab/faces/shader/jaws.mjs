@@ -1,19 +1,19 @@
 // Пишет челюсти для rage.js и телефона: node lab/faces/shader/jaws.mjs. Считает их jaws-bake.js. Запускать, только если зубы поменяли.
 //
-// Файл — для RageJaws.kt и ready-jaws.js, числа младшим байтом вперёд. Две челюсти подряд, нижняя первой; у каждой: вершин и треугольников
+// Файл — для RageJaws.kt и ready-jaws.js, числа младшим байтом вперёд. Челюсти подряд: две подробные, две грубые, в паре нижняя первой; у каждой: вершин и треугольников
 // (по 2 байта), длина сжатого (4 байта), сжатое deflate. В нём — у вершин место (3 × 2 байта), нормаль (3), впадины, зуб, высота и глубина
 // во рту (4); номера вершин (по 2 байта). Каждое число — разница с прошлым таким же; младшие байты лежат отдельно от старших.
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import {fileURLToPath} from 'node:url'
-import {bake} from './jaws-bake.js'
+import {bake, FINE, ROUGH} from './jaws-bake.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const target = path.join(here, '../../../feature/faces/src/commonMain/resources/faces/jaws.bin')
 const REACH = .6
 
-const jaws = bake()
+const jaws = [...bake(FINE), ...bake(ROUGH)]
 const file = jaws.flatMap(({vertices, triangles}) => {
   const plain = []
   /** Ряд чисел разницами: bytes — сколько байт на число. */

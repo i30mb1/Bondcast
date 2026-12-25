@@ -74,7 +74,9 @@ const rewardsIsAlone = (look) => look === 'hole';
 
 function rewardsHasText(r) {
   if (!r.face) return rewardsMemeText(r.meme);
-  return `${REWARDS_FACES[r.face.look]} ${rewardsIsAlone(r.face.look) ? 'на лице' : 'на лицах'}, ${r.meme && r.meme.hasSound ? 'есть звук' : 'звука нет'}`;
+  const name = REWARDS_FACES[r.face.look];
+  const where = name.includes('лицо') ? '' : rewardsIsAlone(r.face.look) ? ' на лице' : ' на лицах';
+  return `${name}${where}, ${r.meme && r.meme.hasSound ? 'есть звук' : 'звука нет'}`;
 }
 
 const rewardsPlaysText = (r) => [(r.meme || r.face) && rewardsHasText(r), r.speak && REWARDS_ALOUD].filter(Boolean).join('. ');

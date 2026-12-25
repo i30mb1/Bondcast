@@ -77,6 +77,7 @@ internal class RageScene(private val isLight: Boolean) {
             for (f in faces) f.shuffle(show)
         }
         slots.track(seen, t, max(dt, .001))
+        for (f in faces) if (f.isUsed && !f.isSeen) f.clearAir()
         queue.clear()
         if (t <= 0 || t >= RageTimeline.LENGTH_S) return
         queue.sort()

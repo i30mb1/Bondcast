@@ -181,14 +181,14 @@ vec3 person(vec2 P){
     float w=gate.y*sk.a*bare, f=1.-max(N.z,0.); f*=f; c=c*(1.-.14*w)+m*(.030+.4*f*f)*w*(.45+.35*smoothstep(.2,.8,nz.b))*clamp(lum(c)*9.,.06,1.); }
 #endif
   return fade<1.?mix(shot(P),c,fade):c; }
-float level(vec4 w){ float s=min(w.r,1.), m=1.7*sqrt(max(1.-sqrt(s),0.)), kr=w.g*100., R=kr/max(w.r,.02), fo=min(w.b/max(w.r,.02),1.);
+float waterHeight(vec4 w){ float s=min(w.r,1.), m=1.7*sqrt(max(1.-sqrt(s),0.)), kr=w.g*100., R=kr/max(w.r,.02), fo=min(w.b/max(w.r,.02),1.);
 return mix(R*((m<1.?sqrt(1.-m*m):0.)+.55*log(max(w.r,1.))),kr*.62/(1.+kr/nearS*10.),fo); }
 void main(){
   vec2 P=vec2(uv.x,1.-uv.y)*size, P1=P; vec4 w0=vec4(0); float cov=0., film=0., hgt=0., S=nearS, shade=0.; vec3 N=vec3(0,0,1), K=key1.rgb;
   if(gate.z>.5&&ownAt(P,length(local(P)-vec2(0,-.22))/max(fade,.001))<=0.) discard;
   if(gate.x>.5){ w0=textureLod(wet,uv,0.);
-    if(w0.r>.02){ film=min(w0.b/max(w0.r,.02),1.); hgt=level(w0); vec2 e=1.6/vec2(textureSize(wet,0));
-    vec2 g=vec2(level(textureLod(wet,uv+vec2(e.x,0),0.))-level(textureLod(wet,uv-vec2(e.x,0),0.)),level(textureLod(wet,uv-vec2(0,e.y),0.))-level(textureLod(wet,uv+vec2(0,e.y),0.)))/(2.*e*size);
+    if(w0.r>.02){ film=min(w0.b/max(w0.r,.02),1.); hgt=waterHeight(w0); vec2 e=1.6/vec2(textureSize(wet,0));
+    vec2 g=vec2(waterHeight(textureLod(wet,uv+vec2(e.x,0),0.))-waterHeight(textureLod(wet,uv-vec2(e.x,0),0.)),waterHeight(textureLod(wet,uv-vec2(0,e.y),0.))-waterHeight(textureLod(wet,uv+vec2(0,e.y),0.)))/(2.*e*size);
       cov=mix(smoothstep(.17,.34,w0.r),smoothstep(.02,.30,w0.r),film); g*=1.3*mix(1.,smoothstep(.03,.60,w0.r),film);
 #ifndef LIGHT
       if(film>.05){ vec4 nz=textureLod(noiseT,local(P)*vec2(4.6,1.25)-vec2(0.,time*1.25),.5); g+=(nz.rg-.5)*vec2(1.7,.80)*film*cov*smoothstep(.05,.5,w0.r); }

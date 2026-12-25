@@ -48,7 +48,7 @@ void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=v
 
     /**
      * Вырез вокруг одного лица, вполовину мельче кадра. A: откуда взять точку (в высотах лица), рот, далеко ли до губ. B: наклон рельефа,
-     * складки, вена. Точка достаётся ближайшему лицу.
+     * складки, вена. Точка достаётся ближайшему лицу, а гаснущее уступает своё место.
      */
     const val FACE = LiveShaders.COLOR + WARP + LiveShaders.OTHERS + """in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 float seg(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
@@ -71,7 +71,7 @@ float relief(vec2 q,out float fold,out float ves){
   { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-sq(q.y-fO.w*.78-mA.z)/.0030-x*x/.0050)*fC.w; }
   return h; }
 void main(){
-  vec2 P=vec2(uv.x,1.-uv.y)*size, b=min(P,size-P)/min(size.x,size.y), be=1.-exp(-b/.05), q=face(P); float r=length(P-middle)/fO.z, own=ownAt(P,r); if(own<=0.) discard;
+  vec2 P=vec2(uv.x,1.-uv.y)*size, b=min(P,size-P)/min(size.x,size.y), be=1.-exp(-b/.05), q=face(P); float r=length(P-middle)/fO.z, own=ownAt(P,r/max(shown,.001)); if(own<=0.) discard;
   float edge=be.x*be.y*(1.-smoothstep(.70,1.0,r))*own; A=B=vec4(0); if(edge<=0.) return;
   vec2 q0=q; q=mix(q,before(q),edge); vec2 d=mix(q0,warp(q),edge)-q0;
   float f,v,f1,v1,e=2./fO.z, h=relief(q,f,v); vec2 g=vec2(relief(q+vec2(e,0),f1,v1)-h,relief(q+vec2(0,e),f1,v1)-h)/e; g/=1.+length(g)*.45; g*=edge;
@@ -110,8 +110,8 @@ void main(){
   if(air>0.){ vec2 h=P/whole.y; vec2 n1=textureLod(noiseT,h*vec2(1.5,.9)+vec2(0,sootK.z*1.5),0.).rg-.5, n2=textureLod(noiseT,h*vec2(3.4,2.2)+vec2(.3,sootK.z*2.6),0.).ba-.5; hz=(n1*.6+n2*.4)*air*whole.y*edge; }
   for(int i=0;i<4;i++) if(wave[i].w>0.){ vec2 d=P-wave[i].xy; float l=length(d)+1., k=(l-wave[i].z)/(fO[i].z*.13); hz+=d/l*wave[i].w*exp(-k*k)*k*edge; }
   P+=hz; vec2 u=toUv(P);
-  int n=0; float r=1e3, r2=1e3; for(int i=0;i<4;i++) if(fO[i].w>0.){ float d=length(P-fO[i].xy+vec2(-fA[i].y,fA[i].x)*fO[i].z*.12)/fO[i].z; if(d<r){ r2=r; r=d; n=i; } else r2=min(r2,d); }
-  vec4 O=fO[n], A=vec4(0), B=vec4(0); float S=O.z, on=smoothstep(.0,.10,r2-r)*O.w; vec2 ex=fA[n].xy, ey=vec2(-ex.y,ex.x), q=(P-O.xy)/S, Q=P; q=vec2(dot(q,ex),dot(q,ey)); bool isNear=r<1.6;
+  int n=0; float r=1e9, r2=1e9; for(int i=0;i<4;i++) if(fO[i].w>0.){ float d=length(P-fO[i].xy+vec2(-fA[i].y,fA[i].x)*fO[i].z*.12)/(fO[i].z*max(fO[i].w,.001)); if(d<r){ r2=r; r=d; n=i; } else r2=min(r2,d); }
+  vec4 O=fO[n], A=vec4(0), B=vec4(0); float S=O.z, on=smoothstep(.0,.10,r2-r)*O.w; vec2 ex=fA[n].xy, ey=vec2(-ex.y,ex.x), q=(P-O.xy)/S, Q=P; q=vec2(dot(q,ex),dot(q,ey)); bool isNear=r*O.w<1.6;
   if(isNear){ A=textureLod(warpA,u,0.); B=textureLod(warpB,u,0.); Q+=(ex*A.x+ey*A.y)*S; }
   vec4 G=textureLod(geo,toUv(Q),0.); vec3 raw=textureLod(cam,toUv(Q),0.).rgb, c=lin(raw); float cover=smoothstep(.2,1.2,G.a);
   vec3 N0=vec3(G.xy,sqrt(max(0.,1.-dot(G.xy,G.xy)))), N=normalize(vec3(-(ex*B.x+ey*B.y),1.)), sun=vec3(0,0,1), key=vec3(0);

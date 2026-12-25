@@ -32,14 +32,20 @@ vec3 mirror(vec3 R, float l){ vec3 h=normalize(R+vec3(0,0,1.02)); return texture
   float ndl=dot(n,L), wrap=pow(clamp((ndl+.42)/1.42,0.,1.),1.25);
   vec3 light=(K*wrap*1.62 + amb*(.75-.35*n.y))*vis + skin*(max(n.y,0.)*.34+.05)*(.4+.6*vis);
   float a=atan(d.y,d.x+1e-5)*.15915494, th=acos(clamp(d.z,-1.,1.))*.31830989; vec3 w=mix(vec3(.96,.945,.92),vec3(.90,.70,.62),smoothstep(.20,.62,th)*.55);
-  float v1=textureLod(noiseT,vec2(a*2.+B.y,th*.55+.1*sin(a*31.4)),1.).r, v2=textureLod(noiseT,vec2(a*4.,th*.9+B.y),.8).g; float ve=pow(1.-abs(v1*2.-1.),18.)+.45*pow(1.-abs(v2*2.-1.),20.);
+  float ve=pow(1.-abs(textureLod(noiseT,vec2(a*2.+B.y,th*.55+.1*sin(a*31.4)),1.).r*2.-1.),18.), f3=.5;
+#ifndef LIGHT
+  ve+=.45*pow(1.-abs(textureLod(noiseT,vec2(a*4.,th*.9+B.y),.8).g*2.-1.),20.);
+#endif
   w=mix(w,vec3(.70,.16,.12),ve*smoothstep(.20,.44,th)*B.z); light=mix(light,vec3(lum(light)),.30); vec3 c=w*light+vec3(.10,.022,.012)*lum(K)*exp(-ndl*ndl*14.)*vis;
   if(q<1.5 && d.z>0.){
     vec3 rf=refract(-vo,no,.746), p=d*(1.+.07*cor); float t=(ci-.05-p.z)/min(rf.z,-.12); vec2 h=(p+rf*t).xy/si; float ro=length(h), f=atan(h.y,h.x+1e-5)*.15915494, pu=B.x, so=.030+B.w*.10;
     int e=slot*2+i, e2=slot*2+1-i; vec3 own=mix(texelFetch(irisT,ivec2(e,0),0).rgb,texelFetch(irisT,ivec2(e2,0),0).rgb,.45); own.r=min(own.r,own.g*2.2); float ol=lum(own);
     own=mix(vec3(.20,.10,.045),own/max(ol,1e-4)*clamp(ol*2.4+.045,.060,.20),smoothstep(.0015,.012,ol)); own=max(mix(vec3(lum(own)),own,.98),.004);
     float lo=B.w*3., rn=(ro-pu)/max(1.-pu,.1);
-    float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g, f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
+    float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g;
+#ifndef LIGHT
+    f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
+#endif
     vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-sq((rn-.20)/.13))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
     vec2 lo2=(L*T).xy; float cau=max(dot(h,-lo2),0.); vec3 il=(K*(1.15+3.6*cau*cau+1.0*cau)+amb*1.1)*(.35+.65*vis); ic*=il*smoothstep(pu-so,pu+so,ro); ic+=vec3(.0035);
     float m=(1.-smoothstep(.93-so*.6,1.03+so*.6,ro))*(1.-smoothstep(1.06,1.22,q)); c*=1.-.42*(1.-smoothstep(.98,1.30,q)); c=mix(c,ic,m); }

@@ -10,7 +10,7 @@ const LENGTH = 5.32                      // from here on the picture is the plai
 const JAW = .052                         // how far the lower lip drops
 const EDGE_Y = .05
 const STEP = 1 / 240
-const GRID = 88, BRUSHES = 14, CURVE = 17, BITS = 82
+const BRUSHES = 14, CURVE = 17, BITS = 82
 const INNER = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
 const UPPER = [191, 80, 81, 82, 13, 312, 311, 310, 415, 185, 40, 39, 37, 0, 267, 269, 270, 409]
 const LOWER = [95, 88, 178, 87, 14, 317, 402, 318, 324]
@@ -92,10 +92,17 @@ void main(){
   c+=K*(low*vec3(1.,.8,.55)*1.25+lamp*4.4+big*.45+strip*1.3+rim*.5);
   o=vec4(min(c,vec3(8.)),1); } `
 
+const AROUND = `// colour and light of the real skin next to this place: between the five spots around the eye
+uniform vec2 eT[10]; // where it was measured, px
+vec3 around(int i, vec2 p, float S){ vec4 s=vec4(0); for(int j=0;j<5;j++){ vec2 d=(p-eT[i*5+j])/S; float w=1./(dot(d,d)+.0030); w*=w; s+=vec4(texelFetch(lightT,ivec2(4+i*5+j,slot),0).rgb,1.)*w; } return s.rgb/s.a; }
+`
 // the grid of one face: undoes the motion of the head and the brushes at the vertices, so the pixel gets a ready place in the picture of the camera
-const VS_FACE = `uniform sampler2D lightT, env; uniform vec4 quad, cheek, head, sway, mA; uniform vec4 bA[14], bB[14]; uniform vec4 flap, mO; uniform vec2 size; uniform int slot;
+const VS_FACE = `uniform sampler2D lightT, env; uniform float cells; uniform vec4 quad, cheek, head, sway, mA; uniform vec4 bA[14], bB[14]; uniform vec4 flap, mO; uniform vec2 size; uniform int slot;
 out vec2 P, W, V; out vec3 swell; flat out vec4 key, sun; flat out vec3 amb, skin; flat out vec2 side; // quad: x0 y0 x1 y1 | head: middle, px; stretch across, down | sway: shift x y (S), roll, how far below the middle the neck is
-void main(){ vec2 c=vec2(gl_VertexID&1,0)+vec2(gl_InstanceID,gl_VertexID>>1); c=vec2(c.y,c.x)/88.; P=mix(quad.xy,quad.zw,c); gl_Position=vec4(P.x/size.x*2.-1.,1.-P.y/size.y*2.,0,1);
+#ifdef LIGHT
+${AROUND}uniform vec4 eC[2], fN, fC[2]; out vec3 tone; out vec4 warm; // the skin next to the eye | flush: cheeks, bridge of the nose, its tip, a wider spot there
+#endif
+void main(){ vec2 c=vec2(gl_VertexID&1,0)+vec2(gl_InstanceID,gl_VertexID>>1); c=vec2(c.y,c.x)/cells; P=mix(quad.xy,quad.zw,c); gl_Position=vec4(P.x/size.x*2.-1.,1.-P.y/size.y*2.,0,1);
   float mn=min(size.x,size.y), S=mO.z; vec2 bd=max(min(P,size-P),0.)/mn, be=1.-exp(-bd/.085); // nothing moves across the border of the frame, along it - freely
   vec2 ex=mA.xy, ey=vec2(-ex.y,ex.x), hd=(P-head.xy)/S; hd=vec2(dot(hd,ex),dot(hd,ey)); float hr=length(hd*vec2(.92,.80)), hg=1.-smoothstep(.30,1.05,hr);
   vec2 q=hd-sway.xy-vec2(0.,sway.w); float cs=cos(sway.z), sn=sin(sway.z); q=vec2(cs*q.x+sn*q.y,cs*q.y-sn*q.x)/(1.+head.zw)+vec2(0.,sway.w); q=(q-hd)*hg*S;
@@ -105,6 +112,11 @@ void main(){ vec2 c=vec2(gl_VertexID&1,0)+vec2(gl_InstanceID,gl_VertexID>>1); c=
   vec2 f=(P1-mO.xy)/S; f=vec2(dot(f,ex),dot(f,ey)); float y=f.y-mO.w, lip=exp(-f.x*f.x/.018-y*y/.0042);                      // lips that flap in the wind
   m-=ey*(S*flap.x*lip*(sin(f.x*flap.y-flap.z)*sign(y)*smoothstep(0.,.02,abs(y))+.5*sin(f.x*flap.y*.5+flap.z)))+ex*(S*flap.w*lip);
   V=P1; W=P1+m*be; swell=vec3(g,hr);
+#ifdef LIGHT
+  tone=around(dot(W-.5*(eC[0].xy+eC[1].xy),eC[1].xy-eC[0].xy)<0.?0:1,W,S);
+  f=(W-mO.xy)/S; f=vec2(dot(f,ex),dot(f,ey)); vec2 dn=(f-fN.xy)/vec2(.058,.060), db=(f-fN.xy+vec2(0.,.075))/vec2(.13,.050), d0=(f-fC[0].xy)/fC[0].zw, d1=(f-fC[1].xy)/fC[1].zw; float nn=dot(dn,dn);
+  warm=vec4(exp(-dot(d0,d0))+exp(-dot(d1,d1)),exp(-dot(db,db)),exp(-nn*nn),exp(-nn*1.6));
+#endif
   key=vec4(texelFetch(lightT,ivec2(0,slot),0).rgb, texelFetch(lightT,ivec2(2,slot),0).r*2.-1.); amb=texelFetch(lightT,ivec2(1,slot),0).rgb; skin=texelFetch(lightT,ivec2(3,slot),0).rgb;
   sun=vec4(normalize(vec3(key.w*.42,-.62,.78)),0.);                                                                          // towards the lamp, y down
   vec3 w=vec3(.3,.59,.11), a=textureLod(env,cheek.xy,3.).rgb, b=textureLod(env,cheek.zw,3.).rgb; side=clamp(pow(vec2(dot(a*a,w),dot(b*b,w))/max(dot(skin,w),.004),vec2(.55)),.40,1.); } ` // how much of the light reaches the left and the right half of the face
@@ -115,7 +127,6 @@ uniform vec4 mO, mA, mJ, mK;     // mouth: O.xy S seam | ex.xy wLeft wRight | lo
 uniform vec4 head;               // middle of the head
 uniform vec4 eC[2], eS[2], eD[2], eL[2]; // eyes: middle, axis | in the picture: half-width, up, down, distance to the middle of the nose | shown: the same, growth | upper lid, lower lid (0 open 1 closed), brow, the ball is there
 uniform vec4 eG[2], eP[2], eM[2];        // direction of the look, sine of the iris | pupil, seed, vessels, blur of a fast look | speed of the head in half a shutter px, wobble of the wet film
-uniform vec2 eT[10];                      // where the real skin around the eyes was measured, px
 const float BU=.36, BL=.29, BX=.25;      // how far the skin moves: up, down, to the temple
 vec3 lin(vec3 c){ return c*c; } float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
 vec2 toUv(vec2 p){ return vec2(p.x/size.x, 1.-p.y/size.y); }
@@ -149,34 +160,48 @@ vec3 ball(int i, vec3 n, float vis, float dr){
   float ndl=dot(n,L), wrap=pow(clamp((ndl+.42)/1.42,0.,1.),1.25);
   vec3 light=(K*wrap*1.62 + amb*(.75-.35*n.y))*vis + skin*(max(n.y,0.)*.34+.05)*(.4+.6*vis);
   float a=atan(d.y,d.x+1e-5)*.15915494, th=acos(clamp(d.z,-1.,1.))*.31830989; vec3 w=mix(vec3(.96,.945,.92),vec3(.90,.70,.62),smoothstep(.20,.62,th)*.55); // white, warmer behind
-  float v1=textureLod(noiseT,vec2(a*2.+B.y,th*.55+.1*sin(a*31.4)),1.).r, v2=textureLod(noiseT,vec2(a*4.,th*.9+B.y),.8).g; float ve=pow(1.-abs(v1*2.-1.),18.)+.45*pow(1.-abs(v2*2.-1.),20.);
+  float ve=pow(1.-abs(textureLod(noiseT,vec2(a*2.+B.y,th*.55+.1*sin(a*31.4)),1.).r*2.-1.),18.), f3=.5;
+#ifndef LIGHT
+  ve+=.45*pow(1.-abs(textureLod(noiseT,vec2(a*4.,th*.9+B.y),.8).g*2.-1.),20.);
+#endif
   w=mix(w,vec3(.70,.16,.12),ve*smoothstep(.20,.44,th)*B.z); light=mix(light,vec3(lum(light)),.30); vec3 c=w*light+vec3(.10,.022,.012)*lum(K)*exp(-ndl*ndl*14.)*vis;
   if(q<1.5 && d.z>0.){ vec3 rf=refract(-vo,no,.746); vec3 p=d*(1.+.07*cor); float t=(ci-.05-p.z)/min(rf.z,-.12); vec2 h=(p+rf*t).xy/si; float ro=length(h), f=atan(h.y,h.x+1e-5)*.15915494, pu=B.x, so=.030+B.w*.10;
     int e=slot*2+i, e2=slot*2+1-i; vec3 own=mix(texelFetch(irisT,ivec2(e,0),0).rgb,texelFetch(irisT,ivec2(e2,0),0).rgb,.45); own.r=min(own.r,own.g*2.2); float ol=lum(own);
     own=mix(vec3(.20,.10,.045),own/max(ol,1e-4)*clamp(ol*2.4+.045,.060,.20),smoothstep(.0015,.012,ol)); own=max(mix(vec3(lum(own)),own,.98),.004);
     float lo=B.w*3., rn=(ro-pu)/max(1.-pu,.1); // the fibres run from the pupil to the rim and stretch with it
-    float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g, f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
+    float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g;
+#ifndef LIGHT
+    f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
+#endif
     vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-sq((rn-.20)/.13))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
     vec2 lo2=(L*T).xy; float cau=max(dot(h,-lo2),0.); vec3 il=(K*(1.15+3.6*cau*cau+1.0*cau)+amb*1.1)*(.35+.65*vis); ic*=il*smoothstep(pu-so,pu+so,ro); ic+=vec3(.0035);
     float m=(1.-smoothstep(.93-so*.6,1.03+so*.6,ro))*(1.-smoothstep(1.06,1.22,q)); c*=1.-.42*(1.-smoothstep(.98,1.30,q)); c=mix(c,ic,m); }
   vec3 R=reflect(-V,nw), e=mirror(R,B.w*2.5); float nv=max(nw.z,0.), F=.045+.70*pow(max(1.-nv,0.),4.5), kl=lum(key.rgb);
   return c*(1.-F*.8) + e*F*1.2*dr*(.35+.65*lum(K)/kl) + key.rgb*(smoothstep(2.3,4.0,lum(e)/kl)*.92 + smoothstep(1.3,2.6,lum(mirror(R,2.2))/kl)*.07)*dr*smoothstep(.05,.4,nv); }
 
-// colour and light of the real skin next to this place: between the five spots around the eye
-vec3 around(int i, vec2 p, float S){ vec4 s=vec4(0); for(int j=0;j<5;j++){ vec2 d=(p-eT[i*5+j])/S; float w=1./(dot(d,d)+.0030); w*=w; s+=vec4(texelFetch(lightT,ivec2(4+i*5+j,slot),0).rgb,1.)*w; } return s.rgb/s.a; }
+#ifdef LIGHT
+in vec3 tone; in vec4 warm; // counted at the vertices
+#else
+${AROUND}#endif
 // ---------------------------------------------------------------- foam and warm skin
 uniform vec2 fm[17];             // the moustache: lower edge and thickness, S, from the left end to the right one
 uniform vec4 fx; uniform vec3 fk; // left end, 1/width, how wet the lip is, extra blur | how much has come, how much has gone, seed
 uniform vec4 fN, fC[2], fW[2]; uniform vec3 fS;      // the nose x y, flush of the nose, of the cheeks | cheeks: x y, radii | shine, lips
 vec2 curve(float u){ float k=clamp(u,0.,.9999)*16.; int i=int(k); float t=k-float(i); vec2 a=fm[max(i-1,0)], b=fm[i], c=fm[i+1], d=fm[min(i+2,16)]; return .5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t); }
 float foamBody(vec2 f, float fine){ // > 0 inside; grows to about 1 in the middle
-  float u=(f.x-fx.x)*fx.y, s=u*2.-1.; vec2 k=curve(u); float v=(k.x-f.y)/max(k.y,.004)*2.-1., big=textureLod(noiseT,f*3.1+fk.z,0.).r, mid=textureLod(noiseT,f*7.3+fk.z*3.,.5).g;
+  float u=(f.x-fx.x)*fx.y, s=u*2.-1.; vec2 k=curve(u); float v=(k.x-f.y)/max(k.y,.004)*2.-1., big=textureLod(noiseT,f*3.1+fk.z,0.).r, mid=.5;
+#ifndef LIGHT
+  mid=textureLod(noiseT,f*7.3+fk.z*3.,.5).g;
+#endif
   float gone=fk.y*(.55+1.5*textureLod(noiseT,f*2.2+fk.z*7.,0.).b);
   return 1.-v*v-pow(abs(s),7.)*1.2+(big-.5)*.40+(mid-.5)*.13+fine-(1.-fk.x)*(1.3+1.6*abs(s))-gone; }
 vec3 foam(vec3 c, vec2 f, vec2 lf){
   float u=(f.x-fx.x)*fx.y; if(fk.x<=.001||fk.y>=1.9||u<-.08||u>1.08) return c;
   vec2 k=curve(u); if(abs(f.y-k.x+k.y*.5)>k.y*.5+.045) return c;
-  float lod=log2(max(512./(.15*mO.z),1.))+fx.w-.4; vec2 q1=f/.15+vec2(fk.z,0.), q2=f.yx/.105+vec2(.3,fk.z); vec4 b1=textureLod(bub,q1,lod), b2=textureLod(bub,q2,lod+.5); // two layers of bubbles
+  float lod=log2(max(512./(.15*mO.z),1.))+fx.w-.4; vec2 q1=f/.15+vec2(fk.z,0.), q2=f.yx/.105+vec2(.3,fk.z); vec4 b1=textureLod(bub,q1,lod), b2=vec4(.5,.5,.42,1.); // two layers of bubbles
+#ifndef LIGHT
+  b2=textureLod(bub,q2,lod+.5);
+#endif
   float E0=foamBody(f,0.), fine=((b1.b-.42)*.13+(b2.b-.42)*.07)*(1.+1.2*exp(-E0*E0*9.)), E=E0+fine, e=.006, H=k.y*.62, A=smoothstep(-.02,.09,E);
   vec3 lit=skin/vec3(.50,.335,.26)*mix(side.x,side.y,smoothstep(-.12,.12,f.x)); float unit=lum(lit); lit=mix(vec3(unit)*vec3(1.04,1.,.92),lit,.16)*2.08; vec3 L=normalize(vec3(lf,.78)), hv=normalize(L+vec3(0,0,1));
   float sh=foamBody(f+lf*.016,0.); c*=mix(vec3(1.),vec3(.52,.36,.30),smoothstep(-.60,.30,sh)*(1.-A)*.75);                                      // shadow under the thick edge
@@ -193,12 +218,21 @@ vec3 foam(vec3 c, vec2 f, vec2 lf){
   return c; }
 vec3 blush(vec3 c, vec2 f, vec2 lf){ // blood under the skin: takes green and blue away, keeps the light and the pores
   if(fN.w+fN.z<=.001 || dot(f,f)>.6) return c;
-  for(int j=0;j<2;j++){ float k=j==0?fS.y:fS.z, sd=j==0?-1.:1.; vec4 w=fW[j]; float h=(f.y-w.y)/max(w.w-w.y,.02), x=(f.x-mix(w.x,w.z,h)-sd*.020*sin(clamp(h,0.,1.)*3.1416))*sd, in1=smoothstep(-.05,.30,h)*(1.-smoothstep(.75,1.25,h)); // the smile folds
+#ifdef LIGHT
+  { int j=f.x<fN.x?0:1; float k=j==0?fS.y:fS.z, sd=j==0?-1.:1.; vec4 w=fW[j]; // each half of the face has its own
+#else
+  for(int j=0;j<2;j++){ float k=j==0?fS.y:fS.z, sd=j==0?-1.:1.; vec4 w=fW[j];
+#endif
+    float h=(f.y-w.y)/max(w.w-w.y,.02), x=(f.x-mix(w.x,w.z,h)-sd*.020*sin(clamp(h,0.,1.)*3.1416))*sd, in1=smoothstep(-.05,.30,h)*(1.-smoothstep(.75,1.25,h)); // the smile folds
     c*=mix(vec3(1.),vec3(.52,.36,.31),k*in1*.62*exp(-x*x/(x<0.?.00004:.00016))); c*=1.+k*in1*.20*exp(-sq((x-.030)/.020)); }
-  float a=0.; for(int j=0;j<2;j++){ vec2 d=(f-fC[j].xy)/fC[j].zw; a+=exp(-dot(d,d)); } vec2 dn=(f-fN.xy)/vec2(.058,.060), db=(f-fN.xy+vec2(0.,.075))/vec2(.13,.050); float no=exp(-dot(dn,dn)*dot(dn,dn));
-  float blot=.72+.56*textureLod(noiseT,f*2.6+fk.z,0.).r, v=clamp(max(a,.55*exp(-dot(db,db)))*fN.w*blot+no*fN.z*(1.-.5*a),0.,1.), l=lum(c)/max(lum(skin),.004);
+#ifdef LIGHT
+  float a=warm.x, bridge=warm.y, no=warm.z, tip=warm.w;
+#else
+  float a=0.; for(int j=0;j<2;j++){ vec2 d=(f-fC[j].xy)/fC[j].zw; a+=exp(-dot(d,d)); } vec2 dn=(f-fN.xy)/vec2(.058,.060), db=(f-fN.xy+vec2(0.,.075))/vec2(.13,.050); float no=exp(-dot(dn,dn)*dot(dn,dn)), bridge=exp(-dot(db,db)), tip=exp(-dot(dn,dn)*1.6);
+#endif
+  float blot=.72+.56*textureLod(noiseT,f*2.6+fk.z,0.).r, v=clamp(max(a,.55*bridge)*fN.w*blot+no*fN.z*(1.-.5*a),0.,1.), l=lum(c)/max(lum(skin),.004);
   c*=mix(vec3(1.),vec3(1.10,.50,.44),v); c+=skin*vec3(.12,.010,.008)*v*min(l,.8);
-  vec2 dt=(f-fN.xy-lf*vec2(.030,.020)+vec2(0.,.004))/vec2(.017,.012); c+=key.rgb*fS.x*min(l,1.)*(.24*exp(-dot(dt,dt))+.045*exp(-dot(dn,dn)*1.6)+.030*a);                                 // the happy shine
+  vec2 dt=(f-fN.xy-lf*vec2(.030,.020)+vec2(0.,.004))/vec2(.017,.012); c+=key.rgb*fS.x*min(l,1.)*(.24*exp(-dot(dt,dt))+.045*tip+.030*a);                                 // the happy shine
   return c; }
 void main(){
   float S=mO.z, hr=swell.z; vec2 ex=mA.xy, ey=vec2(-ex.y,ex.x), P1=W; // the vertices have already undone the head and the brushes
@@ -228,13 +262,22 @@ void main(){
     if(eu<0.){ float z=clamp((vu-l.y)/max(vu+q.y*w,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,-q.y*w)+1e-5); src=mix(vec2(x1*s.x*.94,-(s.y+.014)*w),dc*border(dc,q,s,lid.x,inner).y,z); fr=1.-z; patch0=1.; }
     else if(el<0.){ float z=clamp((l.y-vl)/max(q.z*w-vl,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,q.z*w)+1e-5); src=mix(vec2(x1*s.x*.94,(s.z+.010)*w),dc*(border(dc,q,s,lid.x,inner).y),z); patch0=1.; } }
   vec2 Q1=C.xy+(a*src.x+b*src.y)*S, Q=jawWarp(Q1);
+#ifdef LIGHT
+  vec3 c=lin(texture(cam,toUv(Q)).rgb);
+#else
   float grad=clamp(length(fwidth(Q)),0.,8.);
   vec3 c=grad>2.6 ? lin((texture(cam,toUv(Q)).rgb*2.+texture(cam,toUv(Q+dFdx(Q)*.33)).rgb+texture(cam,toUv(Q-dFdx(Q)*.33)).rgb+texture(cam,toUv(Q+dFdy(Q)*.33)).rgb+texture(cam,toUv(Q-dFdy(Q)*.33)).rgb)/6.) : lin(texture(cam,toUv(Q)).rgb);
+#endif
   vec3 K=key.rgb, ls=vec3(dot(sun.xy,a),dot(sun.xy,b),sun.z); float G1=min(g,1.);
   // the skin around the big eye keeps the colour and the light of the real skin next to it; the pores stay
   float out0=max(r-Rt,0.); vec3 tn=skin;
   bool drawn=g>.001 || lid.x>.001; // far from the eye nothing of it is seen, and it is not counted there
-  if(drawn && (patch0>.5 || out0<.045 || length(src)<.27)){ tn=around(i,P1,S); float po=textureLod(noiseT,l*9.,0.).r*.6+textureLod(noiseT,l*21.,0.).g*.4, pores=1.+(po-.5)*.16;
+  if(drawn && (patch0>.5 || out0<.045 || length(src)<.27)){
+#ifdef LIGHT
+    tn=tone; float pores=1.;
+#else
+    tn=around(i,P1,S); float po=textureLod(noiseT,l*9.,0.).r*.6+textureLod(noiseT,l*21.,0.).g*.4, pores=1.+(po-.5)*.16;
+#endif
     if(patch0>.5){ vec3 fold=lin(textureLod(env,toUv(C.xy+(a*x1*s.x*.75-b*(s.y*w+.030))*S),2.).rgb); // the closed real lid goes on from the skin above it
       c=mix(c,fold*pores,.90*smoothstep(.05,.45,lid.x)*smoothstep(.0,.55,fr)); c=mix(c,tn*pores,G1); }
     else { float lod=log2(max(S/size.x*float(textureSize(env,0).x)*.030,1.)); vec3 far=lin(textureLod(env,toUv(Q),lod).rgb); float lf0=lum(far)+.002, nearEye=1.-smoothstep(.03,.12,length(src)-Rs), lm=mix(.28,.09,nearEye), dt=exp(lm*tanh(clamp(log((lum(c)+.002)/lf0)/lm,-8.,8.)))*mix(1.,pores,nearEye), /* a late tracker must not show the real eye */ edge=smoothstep(.0,.045,out0);
@@ -248,13 +291,21 @@ void main(){
   if(m.x>0.){ float deep=m.y/max(m.x,.05); vec3 en=lin(textureLod(env,toUv(Q1),5.).rgb), t=mix(en*vec3(.16,.035,.03)+K*vec3(.05,.009,.008),vec3(.006,.002,.002),smoothstep(.0,.62,deep));
     c=mix(c,t*clamp(lum(lin(textureLod(env,toUv(mO.xy),3.).rgb))/max(lum(skin),.01)*1.5,.25,1.),m.x); }
   vec2 fv=(V-mO.xy)/S; fv=vec2(dot(fv,ex),dot(fv,ey)-mK.w); c=foam(c,mix(fq,fv,mK.z),lf);
+#ifdef LIGHT
+  float fade=1.-smoothstep(.06,.10,out0); // the shadows near the eye end sooner
+  if(drawn && out0<.10){
+#else
+  const float fade=1.;
   if(drawn && r<max(Bd,Rt+.22)){
+#endif
     // light on the lids: they are drawn over a ball
     vec3 nb, loc=tn;
     if(patch0>.5) nb=normalize(vec3(l/(vec2(q.x,qv)*1.10),.55)); else nb=normalize(vec3(dir*1.5*exp(-pow(out0/.050,1.6))*(1.-smoothstep(.45,1.,(r-Ro)/(Bd-Ro)))*mid,1.));
     float lit=(max(dot(nb,ls),0.)+.22)/(ls.z+.22); if(patch0>.5) lit=mix(1.,pow(lit,1.35),mix(.6,1.,G1));
-    c*=mix(1.,clamp(lit,mix(.62,.80,patch0),1.35),mix(.42,.70,patch0)*max(G1,.55*patch0)*mix(1.,smoothstep(-.005,.045,ee),patch0)*mix(1.,smoothstep(.0,.03,out0),(1.-patch0)*smoothstep(.0,.25,lid.x)*smoothstep(.0,.3,abs(dir.y))));
+    c*=mix(1.,clamp(lit,mix(.62,.80,patch0),1.35),mix(.42,.70,patch0)*fade*max(G1,.55*patch0)*mix(1.,smoothstep(-.005,.045,ee),patch0)*mix(1.,smoothstep(.0,.03,out0),(1.-patch0)*smoothstep(.0,.25,lid.x)*smoothstep(.0,.3,abs(dir.y))));
+#ifndef LIGHT
     vec2 l2=l+ls.xy*vec2(.10,.13); float e2=(length(l2/(vec2(q.x,l2.y<0.?q.y:q.z)+.030))-1.)*Rt; c*=mix(vec3(1.),vec3(.60,.47,.44),G1*(1.-smoothstep(-.05,.075,e2))*smoothstep(.0,.05,out0)*.16*(1.-patch0)*mid);   // shadow of the ball on the cheek
+#endif
     { float hu=max(vu+q.y*w,0.), hl=max(q.z*w-vl,0.), dd=l.y<0.||eu<0.?(patch0>.5?max(l.y+q.y*w,0.):out0):(patch0>.5?max(q.z*w-l.y,0.):out0), hid=smoothstep(.015,.10,eu<0.?hu:hl);            // the one fold where the lid goes under the skin
       c*=mix(vec3(1.),vec3(.48,.35,.32),max(G1,.10*lid.x)*hid*(eu<0.?1.:.12)*(1.-.45*smoothstep(.75,1.,lid.x))*(.42*exp(-dd/.0065)+.16*exp(-dd/.030))*smoothstep(.10,.75,w));
       c+=K*tn*.22*G1*patch0*pow(max(dot(nb,normalize(ls+vec3(0,0,1))),0.),12.); }
@@ -274,14 +325,16 @@ void main(){
       vec3 bc=ball(i,n,max(vis,.03),dr)*mix(.62,1.,smoothstep(.10,.72,n.z)); bc*=mix(.55,1.,smoothstep(.0,.010,e));
       float men=exp(-sq((el-.0035)/.0024))*smoothstep(.95,.55,abs(x1)); bc+=(mirror(normalize(vec3(-.2*x1,.35,.9)),1.5)*.20+K*.30*smoothstep(.35,.75,textureLod(noiseT,vec2(l.x*3.+eM[i].z*.4,eP[i].y),1.).b))*men;    // the tear line
       c=mix(c,shoulder(max(bc,0.)),A); }
+#ifndef LIGHT
     // lashes of the upper lid: open they stand over the skin, closed they hang down
     float kd=1.-2.1*lid.x, hh=-(eu+T*.9*step(0.,kd))/(sign(kd)*max(abs(kd),.12)), LL=.047*G1*(.12+.88*w);
     if(G1>.05 && hh>0. && hh<LL && abs(x)<1.){ float sa=asin(x1), n0=floor(sa*13.+.5), al=0., h=hh/LL;
       for(int j=-1;j<=1;j++){ float id=n0+float(j), rn=h1(id+eP[i].y*31.), th=h/(.45+.55*h1(id*1.7+3.)); if(th<1.){ float cx=(id+(rn-.5)*.9)/13.+(sa*.10+(rn-.5)*.12)*th*th; float dx=abs(sa-cx)*q.x*max(w,.35), hw=.0021*(1.-th*.9), aa=.0008+px*.7/S; al=max(al,(1.-smoothstep(hw-aa,hw+aa,dx))*(1.-smoothstep(.75,1.,th))); } }
       c=mix(c,loc*vec3(.10,.075,.07)+vec3(.002),al*.85*smoothstep(.1,.5,w)*smoothstep(.10,.50,abs(kd))); }
+#endif
   }
-  vec3 plain=texture(cam,toUv(P)).rgb; float moved=length(Q-P); 
-  float own=length(P-head.xy)/S, a1=1.; for(int j=0;j<3;j++) a1*=mix(1.,smoothstep(.0,.10,length(P-other[j].xy)/max(other[j].z,1.)-own),other[j].w); // every face keeps to its own surroundings
+  vec3 plain=show<1.||!drawn?texture(cam,toUv(P)).rgb:vec3(0); float moved=length(Q-P);
+  float own=length(P-head.xy)/S, a1=1.; for(int j=0;j<3;j++) if(other[j].w>0.) a1*=mix(1.,smoothstep(.0,.10,length(P-other[j].xy)/max(other[j].z,1.)-own),other[j].w); // every face keeps to its own surroundings
   o=vec4(mix(plain,sqrt(max(c,0.)),show),a1);
   if(g<=.001 && lid.x<=.001 && moved<.02 && m.x<=0.) o.rgb=plain;
   if(show<=0. || a1<=0. || (hr>1.05 && r>=Bd && moved<.02)) discard; } `
@@ -314,11 +367,11 @@ void main(){ vec2 p=vec2(sign(q.x)*max(abs(q.x)-m.w,0.),q.y), w=dir*q.x+vec2(-di
   else { float r=sqrt(r2); al=exp(-sq((r-1.)/.07))*.7*smoothstep(.2,.7,textureLod(noiseT,vec2(atan(p.y,p.x+1e-4)*.4775,k.z),0.).r); col=key*.9+.1*amb; }
   o=vec4(sqrt(max(min(col,vec3(1.)),0.)),al*k.w/(1.+m.w*.75)); } `
 // ---------------------------------------------------------------- GL helpers
-function program(gl, vertex, fragment) {
+function program(gl, vertex, fragment, light) {
   const p = gl.createProgram()
   for (const [type, body] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
     const h = gl.createShader(type)
-    gl.shaderSource(h, HEAD + body); gl.compileShader(h)
+    gl.shaderSource(h, HEAD + (light ? '#define LIGHT\n' : '') + body); gl.compileShader(h)
     if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h) + '\n' + body.slice(0, 160))
     gl.attachShader(p, h); gl.deleteShader(h)
   }
@@ -530,6 +583,7 @@ class Face {
       e.bx = e.c[0]; e.by = e.c[1]; e.hx = hx; e.hy = hy; e.jvx -= ax * .9; e.jvy -= ay * .9; e.wv += (Math.abs(ax) + Math.abs(ay)) * .35
     }
     const span = Math.min(t - this.time, .12), n = Math.max(1, Math.ceil(span / STEP - .01)), h = span / n, t0 = t - span
+    if (t - this.time > span) hit(this.time, t0) // the movement does not catch up with a pause of the camera, but the foam blown off in it is still in the air
     // the speed of the real head changes once a frame, the push is spread over the steps
     const lx = (this.raw[m] - this.plx) / dt / S, ly = (this.raw[m + 1] - this.ply) / dt / S, vx = lx * this.ex + ly * this.ey, vy = ly * this.ex - lx * this.ey, dvx = clamp(vx - this.pvx, -3, 3) / n, dvy = clamp(vy - this.pvy, -3, 3) / n; this.plx = this.raw[m]; this.ply = this.raw[m + 1]; this.pvx = vx; this.pvy = vy
     for (let i = 0; i < n; i++) {
@@ -612,13 +666,15 @@ class Face {
 const back01 = x => { x = clamp(x, 0, 1) - 1; return 1 + 2.4 * x * x * x + 1.4 * x * x }
 
 // ---------------------------------------------------------------- effect
-export async function create(gl, W, H) {
+/** quality 0 - for weak phones, see LIGHT in the shaders. */
+export async function create(gl, W, H, quality = 1) {
+  const light = quality < 1, cells = light ? 60 : 88, make = (vertex, fragment) => program(gl, vertex, fragment, light)
   if (!gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) throw new Error('tipsy effect: no renderable half-float textures')
-  const pCopy = program(gl, VS_FULL, FS_COPY), pMask = program(gl, VS_MASK, FS_MASK), pEnv = program(gl, VS_FULL, FS_ENV), pLight = program(gl, VS_FULL, FS_LIGHT), pBub = program(gl, VS_FULL, FS_BUBBLES)
-  const pRoom = program(gl, VS_ROOM, FS_ROOM), pIris = program(gl, VS_FULL, FS_IRIS), pFace = program(gl, VS_FACE, FS_FACE), pBit = program(gl, VS_BIT, FS_BIT)
+  const pCopy = make(VS_FULL, FS_COPY), pMask = make(VS_MASK, FS_MASK), pEnv = make(VS_FULL, FS_ENV), pLight = make(VS_FULL, FS_LIGHT), pBub = make(VS_FULL, FS_BUBBLES)
+  const pRoom = make(VS_ROOM, FS_ROOM), pIris = make(VS_FULL, FS_IRIS), pFace = make(VS_FACE, FS_FACE), pBit = make(VS_BIT, FS_BIT)
   const f16 = gl.RGBA16F, long = Math.max(W, H)
   const mask = target(gl, Math.round(W / 2), Math.round(H / 2), gl.RGBA8), env = target(gl, Math.round(256 * W / long), Math.round(256 * H / long), gl.RGBA8, true), bub = target(gl, 512, 512, gl.RGBA8, true)
-  const lightT = target(gl, 14, FACES, f16), room = target(gl, 128, 128, f16, true), irisT = target(gl, FACES * 2, 1, f16), noiseT = noiseTexture(gl), empty = gl.createVertexArray()
+  const lightT = target(gl, 14, FACES, f16), room = target(gl, light ? 64 : 128, light ? 64 : 128, f16, true), irisT = target(gl, FACES * 2, 1, f16), noiseT = noiseTexture(gl), empty = gl.createVertexArray()
   const maskMax = FACES * INNER.length * 3 * 9, maskData = new Float32Array(maskMax * 4), maskVa = gl.createVertexArray(), maskBo = gl.createBuffer(); let maskN = 0
   gl.bindVertexArray(maskVa); gl.bindBuffer(gl.ARRAY_BUFFER, maskBo); gl.bufferData(gl.ARRAY_BUFFER, maskData.byteLength, gl.DYNAMIC_DRAW)
   for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 2, gl.FLOAT, false, 16, i * 8) }
@@ -773,7 +829,7 @@ export async function create(gl, W, H) {
         gl.uniform4f(u.fN, mix(A(4), A(2), .25), D(4) + .006, .92 * f.red, .72 * f.red); gl.uniform4fv(u.fC, [mix(A(205), A(50), .45), mix(D(205), D(50), .55), rx(0), .095, mix(A(425), A(280), .45), mix(D(425), D(280), .55), rx(1), .095]); gl.uniform3f(u.fS, f.red, f.fold * (f.smile ? .45 : 1), f.fold * (f.smile ? 1 : .45)); gl.uniform4fv(u.fW, [A(129) - .012, D(129), A(61) - .030, D(61) + .004, A(358) + .012, D(358), A(291) + .030, D(291) + .004])
         for (let j = 0; j < 10; j++) { eT[j * 2] = r[SKIN[j] * 3]; eT[j * 2 + 1] = r[SKIN[j] * 3 + 1] } gl.uniform2fv(u.eT, eT)
         gl.uniform4fv(u.eC, eC); gl.uniform4fv(u.eS, eS); gl.uniform4fv(u.eD, eD); gl.uniform4fv(u.eL, eL); gl.uniform4fv(u.eG, eG); gl.uniform4fv(u.eP, eP); gl.uniform4fv(u.eM, eM)
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (GRID + 1) * 2, GRID)
+        gl.uniform1f(u.cells, cells); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (cells + 1) * 2, cells)
       }
       if (bitN) {
         gl.useProgram(pBit.p); const v = pBit.u; gl.bindVertexArray(bitVa); gl.bindBuffer(gl.ARRAY_BUFFER, bitBo); gl.bufferData(gl.ARRAY_BUFFER, bitData.byteLength, gl.DYNAMIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, bitData, 0, bitN * 12)

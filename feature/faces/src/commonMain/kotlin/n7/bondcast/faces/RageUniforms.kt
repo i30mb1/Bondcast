@@ -71,7 +71,7 @@ internal class RageUniforms {
         var n = 0
         for (i in 0 until count) {
             val other = order[i]
-            if (other !== f) others.put(other.areaX, other.areaY, other.size, 1.0, at = n++ * 4)
+            if (other !== f) others.put(other.areaX, other.areaY, other.size * other.shown, 1.0, at = n++ * 4)
         }
     }
 

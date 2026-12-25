@@ -1,24 +1,35 @@
 package n7.bondcast.faces
 
-/** Две челюсти для [RageArt], нижняя первой. Считать их на телефоне слишком долго: файл пишет lab/faces/shader/jaws.mjs, порядок байтов — там. */
+/** Челюсти для [RageArt]: две подробные, две грубые, в паре нижняя первой. Считать их на телефоне слишком долго: файл пишет lab/faces/shader/jaws.mjs, порядок байтов — там. */
 internal class RageJaws(private val file: ByteArray) {
 
     /** @param vertices место, нормаль, четыре числа для [RageShaders.TEETH]: впадины, номер зуба или 0 у десны, высота, глубина во рту. */
     class Jaw(val vertices: VertexStream, val triangles: ShortArray)
 
     private var next = 0
+    private var count = 0
+    private var numbers = 0
     private var plain = ByteArray(0)
     private var from = 0
 
-    /** Следующая челюсть; на телефоне — несколько миллисекунд. */
-    fun read(): Jaw {
-        val count = short(next)
-        val triangles = ShortArray(short(next + 2) * 3)
-        val size = short(next + 4) or (short(next + 6) shl 16)
-        plain = ByteArray(count * VERTEX_BYTES + triangles.size * 2)
+    /** Грубые [read] прочтёт первыми. */
+    fun skipFine() = repeat(2) { next += HEAD + packed() }
+
+    /** Разжимает следующую челюсть: подробная — половина работы, и телефону её лучше делать в другой кадр, чем [read]. */
+    fun unpack() {
+        count = short(next)
+        numbers = short(next + 2) * 3
+        plain = ByteArray(count * VERTEX_BYTES + numbers * 2)
         from = 0
-        inflate(file, next + 8, size, plain, plain.size)
-        next += 8 + size
+        inflate(file, next + HEAD, packed(), plain, plain.size)
+        next += HEAD + packed()
+    }
+
+    private fun packed() = short(next + 4) or (short(next + 6) shl 16)
+
+    /** Челюсть после [unpack]. */
+    fun read(): Jaw {
+        val triangles = ShortArray(numbers)
         val vertices = VertexStream(count, 3, 3, 4)
         val d = vertices.data
         repeat(count) { vertices.next() }
@@ -57,6 +68,7 @@ internal class RageJaws(private val file: ByteArray) {
 
         /** Дальше этого от середины точек нет. */
         private const val REACH = .6
+        private const val HEAD = 8
         private const val VERTEX_BYTES = 13
         private const val STRIDE = 10
         private const val TOOTH = 7

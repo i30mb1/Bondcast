@@ -44,8 +44,10 @@ class AllArtsTest {
     /** Срок сборки — [FaceShow.PREPARE], а в темноте камера даёт и 10 к/с. Остаток срока — программам, которые чип собирает дольше кадра. */
     @Test
     fun every_look_is_ready_in_time() = forAll { look, isLight ->
-        val parts = prepare(faceArt(look, isLight, CheckedGpu()), 1920, 1080)
-        assertTrue(parts <= PARTS, "$look, простой $isLight: частей $parts")
+        for (isAside in listOf(true, false)) {
+            val parts = prepare(faceArt(look, isLight, CheckedGpu(buildsAside = isAside)), 1920, 1080)
+            assertTrue(parts <= PARTS, "$look, простой $isLight, программы в стороне $isAside: частей $parts")
+        }
     }
 
     @Test

@@ -6,7 +6,7 @@ package n7.bondcast.faces
  * Порядок проходов: маленькая камера → свет по лицам → рельеф голов → гримаса каждого лица → зубы → тени дыма → дым и кольца → кадр, поверх
  * искры и копоть.
  *
- * @param isLight вид попроще для слабых телефонов: картинки мельче, клубов на треть меньше
+ * @param isLight вид попроще для слабых телефонов: картинки мельче, клубов на треть меньше, зубы погрубее
  */
 internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: RagePrograms = RagePrograms(isLight)) : SceneArt(gpu, programs) {
 
@@ -35,8 +35,10 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
     // на весь показ
     private lateinit var puffLight: ArtTexture
     private lateinit var puffBody: ArtTexture
-    private lateinit var lowerJaw: ArtVertices
-    private lateinit var upperJaw: ArtVertices
+
+    /** Нижняя и верхняя челюсть. Подробные — одному лицу вблизи, в простом виде их нет вовсе. */
+    private var fineJaws = emptyList<ArtVertices>()
+    private lateinit var roughJaws: List<ArtVertices>
     private lateinit var rowsMap: ArtTarget
     private lateinit var teethMap: ArtTarget
     private lateinit var headMesh: ArtVertices
@@ -62,26 +64,36 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         puffs = scene.faces.map { gpu.strips(it.smoke.stream) }
         rings = gpu.strips(scene.rings)
         bits = gpu.strips(scene.bits)
-        yield(Unit)
-        puffLight = cloud("smoke-light.bin", bands = 3)
+        puffLight = cloud("smoke-light.bin", bands = 5)
         yield(Unit)
         puffBody = cloud("smoke-body.bin", bands = 2)
         yield(Unit)
         val jaws = RageJaws(appFile("jaws.bin"))
-        lowerJaw = mesh(jaws.read())
         yield(Unit)
-        upperJaw = mesh(jaws.read())
+        if (isLight) jaws.skipFine()
+        else fineJaws = List(2) {
+            if (it > 0) yield(Unit)
+            jaws.unpack()
+            yield(Unit)
+            mesh(jaws)
+        }
+        // грубые впятеро меньше, им свой кадр не нужен
+        roughJaws = List(2) {
+            jaws.unpack()
+            mesh(jaws)
+        }
     }
 
     /** @param bands сколько полос за кадр: на телефоне полоса — миллисекунда-две. */
     private suspend fun SequenceScope<Unit>.cloud(file: String, bands: Int): ArtTexture {
         val made = ReadyPicture(appFile(file))
+        yield(Unit)
         while (!(1..bands).any { made.fill() }) yield(Unit)
         yield(Unit)
         return gpu.picture(file, made.width, made.height, made.pixels, CLOUD_LEVELS)
     }
 
-    private fun mesh(jaw: RageJaws.Jaw) = gpu.mesh(jaw.vertices, gpu.numbers(jaw.triangles))
+    private fun mesh(jaws: RageJaws) = jaws.read().let { gpu.mesh(it.vertices, gpu.numbers(it.triangles)) }
 
     override suspend fun SequenceScope<Unit>.prepareSized() {
         scene.resize(width, height)
@@ -164,6 +176,7 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         teeth.set("noiseT", noise)
         teeth.set("lightT", rowsMap.texture)
         val u = scene.uniforms
+        val jaws = if (isLight || scene.count > 1) roughJaws else fineJaws
         for (i in 0 until scene.count) {
             val f = scene.order[i]
             u.bite(f, scene.teethPart)
@@ -171,9 +184,9 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
             teeth.set3("turn", u.turn)
             teeth.set("cell", u.cell[0], u.cell[1], u.cell[2])
             teeth.set("jaw", (-u.jaw * 1.25).toFloat(), RageJaws.HINGE.toFloat())
-            gpu.draw(lowerJaw)
+            gpu.draw(jaws[0])
             teeth.set("jaw", (u.jaw * .75).toFloat(), RageJaws.HINGE.toFloat())
-            gpu.draw(upperJaw)
+            gpu.draw(jaws[1])
         }
         gpu.buildMipmaps(teethMap)
     }

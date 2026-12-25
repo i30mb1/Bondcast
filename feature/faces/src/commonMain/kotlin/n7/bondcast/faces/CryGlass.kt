@@ -29,8 +29,8 @@ internal class CryGlass(private val dice: CryDice) {
     fun advance(t: Double, dt: Double, faces: Array<CryFace>, seen: Int, width: Int, height: Int) {
         val short = min(width, height).toDouble()
         while (next < CryTimeline.GLASS.size && t >= CryTimeline.GLASS[next]) {
-            next++
-            splash(t, faces, seen, width, height)
+            // камера молчала или лица не было: пропущенные не шлёпаются все разом
+            if (t - CryTimeline.GLASS[next++] < LATE_S) splash(t, faces, seen, width, height)
         }
         for (i in 0 until count) {
             val o = i * DROP
@@ -91,5 +91,8 @@ internal class CryGlass(private val dice: CryDice) {
 
     private companion object {
         const val DROP = 7
+
+        /** Капля ещё успевает упасть: в темноте кадр длится и десятую секунды. */
+        const val LATE_S = .15
     }
 }

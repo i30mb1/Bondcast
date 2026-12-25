@@ -203,6 +203,34 @@ class RageSceneTest {
         assertEquals(1.0, scene.faces[0].shown)
     }
 
+    /** Клубы и искры пропавшего не ждут его в воздухе, чтобы ожить, где застыли. */
+    @Test
+    fun returned_face_brings_no_old_smoke() {
+        val scene = scene()
+        // пропало посреди огня, а вернулось в тишине: нового дыма ещё нет
+        for (i in 0 until 82) scene.step(i, listOf(points.face(1, i, 0f)))
+        assertTrue(scene.faces[0].smoke.visible > 20 && scene.bits.count > 20)
+        for (i in 82 until 94) scene.step(i, emptyList())
+        scene.step(94, listOf(points.face(1, 94, 200f)))
+        assertTrue(scene.isPlaying)
+        assertEquals(0, scene.faces[0].smoke.visible + scene.bits.count)
+    }
+
+    /** Гаснущее лицо уступает своё место соседу плавно, а не разом в последнем кадре. */
+    @Test
+    fun fading_face_gives_its_place_away() {
+        val scene = scene()
+        for (i in 0 until 40) scene.step(i, List(2) { points.face(it + 1, i, it * 420f) })
+        var before = 1.0
+        for (i in 40 until 47) {
+            scene.step(i, listOf(points.face(1, i, 0f)))
+            scene.uniforms.fill(scene.faces[0], scene.mood, scene.order, scene.count)
+            val share = scene.uniforms.others[2] / scene.faces[1].size
+            assertTrue(share < before && share > before - .2, "кадр $i: $share после $before")
+            before = share
+        }
+    }
+
     /** Колечко — только у тех, кто был при этом: пришедшему позже его не из чего выпустить. */
     @Test
     fun late_face_has_no_ring() {
@@ -252,7 +280,8 @@ class RageSceneTest {
     @Test
     fun jaws_are_read_whole() {
         val jaws = RageJaws(appFile("jaws.bin"))
-        for ((count, triangles, sum, numbers) in listOf(LOWER, UPPER)) {
+        for ((count, triangles, sum, numbers) in listOf(LOWER, UPPER, ROUGH_LOWER, ROUGH_UPPER)) {
+            jaws.unpack()
             val jaw = jaws.read()
             assertEquals(count.toInt(), jaw.vertices.count)
             assertEquals(jaw.vertices.capacity, jaw.vertices.count)
@@ -260,6 +289,18 @@ class RageSceneTest {
             assertEquals(sum, jaw.vertices.data.raw.sumOf { it.toDouble() }, 1e-3)
             assertEquals(numbers, jaw.triangles.sumOf { (it.toInt() and 0xffff).toDouble() })
         }
+    }
+
+    /** Зубов нескольким лицам и слабому телефону — впятеро меньше, чем одному лицу вблизи. */
+    @Test
+    fun rough_jaws_are_much_lighter() {
+        val jaws = RageJaws(appFile("jaws.bin")).apply { skipFine() }
+        val rough = List(2) {
+            jaws.unpack()
+            jaws.read().triangles.size / 3
+        }
+        assertEquals(listOf(ROUGH_LOWER[1], ROUGH_UPPER[1]), rough.map { it.toDouble() })
+        assertTrue(rough.sum() <= 6000)
     }
 
     private fun RageScene.step(i: Int, seen: List<ArtFace>) = advance(seen, i / 24.0, 1 / 24.0)
@@ -272,5 +313,7 @@ class RageSceneTest {
         // вершин, треугольников, сумма всех чисел, сумма номеров
         val LOWER = listOf(11715.0, 21506.0, 40480.15943, 397424392.0)
         val UPPER = listOf(11922.0, 21872.0, 43299.73386, 409688452.0)
+        val ROUGH_LOWER = listOf(1989.0, 3004.0, 10376.20993, 9838543.0)
+        val ROUGH_UPPER = listOf(1914.0, 2891.0, 9557.36550, 9125901.0)
     }
 }

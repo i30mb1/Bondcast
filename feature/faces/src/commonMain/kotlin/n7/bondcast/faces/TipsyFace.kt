@@ -78,6 +78,8 @@ internal class TipsyFace(slot: Int) : EyedFace(slot, KIND) {
         }
         sway.follow(dt, frameWidth)
         span = min(t - before, LONGEST_S)
+        // движение паузу не догоняет, а сдутая в ней пена ещё в воздухе
+        if (t - before > span) flecks.launch(before, t - span)
         swingEyes(t, dt, frameWidth)
         before = t
         sway.pose(t)
