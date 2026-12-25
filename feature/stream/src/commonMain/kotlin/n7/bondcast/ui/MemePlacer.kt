@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -48,7 +49,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -126,16 +130,20 @@ internal fun MemePlacer(
 ) {
     val current by rememberUpdatedState(settings)
     val update by rememberUpdatedState(onUpdateSettings)
-    var place by remember { mutableStateOf(settings.memesPlace) }
-    var cardPlace by remember { mutableStateOf(settings.cardPlace) }
+    val memeSpot = remember { SharedPlace(settings.memesPlace) }
+    val cardSpot = remember { SharedPlace(settings.cardPlace) }
+    SideEffect {
+        memeSpot.onStored(settings.memesPlace)
+        cardSpot.onStored(settings.cardPlace)
+    }
     // выбрана карточка, а не мем: её двигают стрелки. Выбирает палец или Tab
     var isCard by rememberSaveable { mutableStateOf(memes == null) }
     var held by remember { mutableStateOf(false) }
     val meme by produceState<Sample?>(null, memes) {
         value = memes?.let { Sample(withContext(Dispatchers.Default) { it.sample()?.let(::decoded) }) }
     }
-    // только то, что двигали: второе тем временем могла поменять панель
-    val save = { update(if (isCard) current.copy(cardPlace = cardPlace) else current.copy(memesPlace = place)) }
+    // оба места: в настройках второе может быть ещё прежним, если его сдвинули только что
+    val save = { update(current.copy(memesPlace = memeSpot.save(), cardPlace = cardSpot.save())) }
     BackHandler(enabled = true, onBack = onDone)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -151,92 +159,90 @@ internal fun MemePlacer(
             val cardFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) { (if (isCard || memes == null) cardFocus else memeFocus).requestFocus() }
             if (memes != null) {
-                val at = { meme?.let { place.on(it, area, frame) } ?: Rect.Zero }
+                val at = { meme?.let { memeSpot.shown.on(it, area, frame) } ?: Rect.Zero }
                 KeyTarget(stringResource(Res.string.memes_place_spoken), at, memeFocus, onFocus = { isCard = false }, onSave = save) { move, zoom ->
                     val shown = meme ?: return@KeyTarget
+                    val place = memeSpot.shown
                     val center = place.on(shown, area, frame).center - frame.topLeft
                     val size = (place.size * zoom).coerceAtMost(most(shown, area, place))
-                    place = memePlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, size, shown.size, area)
+                    memeSpot.move(memePlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, size, shown.size, area))
                 }
             }
-            KeyTarget(stringResource(Res.string.card_place_spoken), { cardPlace.on(card, area, frame) }, cardFocus, onFocus = { isCard = true }, onSave = save) { move, _ ->
-                val center = cardPlace.on(card, area, frame).center - frame.topLeft
-                cardPlace = cardPlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, card.width, card.height, area)
+            KeyTarget(stringResource(Res.string.card_place_spoken), { cardSpot.shown.on(card, area, frame) }, cardFocus, onFocus = { isCard = true }, onSave = save) { move, _ ->
+                val center = cardSpot.shown.on(card, area, frame).center - frame.topLeft
+                cardSpot.move(cardPlaceAt(center.x + move.x * area.width, center.y + move.y * area.height, card.width, card.height, area))
             }
             SamplesOnFrame(
                 meme = { meme },
                 card = card,
                 frame = frame,
-                memeRect = { place.on(it, area, frame) },
-                cardRect = { cardPlace.on(card, area, frame) },
+                memeRect = { memeSpot.shown.on(it, area, frame) },
+                cardRect = { cardSpot.shown.on(card, area, frame) },
                 isCard = { isCard },
                 // линии показывают, к чему прилипло, и только пока держат
                 guides = {
-                    val x = if (isCard) cardPlace.x else place.x
-                    val y = if (isCard) cardPlace.y else place.y
+                    val x = if (isCard) cardSpot.shown.x else memeSpot.shown.x
+                    val y = if (isCard) cardSpot.shown.y else memeSpot.shown.y
                     Pair(held && abs(x - 0.5f) < SAME, held && abs(y - 0.5f) < SAME)
                 },
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(card, frame) {
+                        val reach = GrabReach(SLACK.toPx(), GRIP_HIT.toPx(), GRIP_TOUCH.toPx())
                         awaitEachGesture {
-                            val down = awaitFirstDown()
                             val shown = meme
-                            val memeAt = shown?.let { place.on(it, area, frame) }
-                            val cardAt = cardPlace.on(card, area, frame)
-                            // карточка лежит поверх мема
-                            val onCard = down.position in cardAt.inflate(SLACK.toPx())
-                            val fromGrip = memeAt?.let { (down.position - it.bottomRight).getDistance() } ?: Float.MAX_VALUE
-                            val onGrip = fromGrip < GRIP_TOUCH.toPx()
-                            val isMissed = !onCard && !onGrip && (memeAt == null || down.position !in memeAt.inflate(SLACK.toPx()))
-                            // маленький мем между двумя пальцами: щипок начинается мимо него
-                            if (isMissed && (memeAt == null || !awaitSecondFinger())) return@awaitEachGesture
+                            val memeAt = { shown?.let { memeSpot.shown.on(it, area, frame) } }
+                            val cardAt = { cardSpot.shown.on(card, area, frame) }
+                            val (finger, grab) = awaitGrab(canPinch = shown != null) { grabAt(it, memeAt(), cardAt(), reach) } ?: return@awaitEachGesture
+                            val onCard = grab == Grab.CARD
                             (if (onCard) cardFocus else memeFocus).requestFocus()
                             isCard = onCard
-                            val before = place
-                            val cardBefore = cardPlace
-                            val start = if (onCard || memeAt == null) cardAt else memeAt
-                            val fromCenter = (down.position - start.center).getDistance()
-                            // у маленького мема кружок рядом с серединой, а взяли его за неё
-                            var pulled = !onCard && onGrip && fromGrip < fromCenter
+                            val spot = if (onCard) cardSpot else memeSpot
+                            val before = memeSpot.shown
+                            val start = memeAt()?.takeIf { !onCard } ?: cardAt()
+                            val fromCenter = (finger.position - start.center).getDistance()
+                            var pulled = grab == Grab.MEME_SIZE
                             // середина и размер копятся отдельно от места: оно остановится у края и прилипнет, а палец пойдёт дальше
                             var center = start.center - frame.topLeft
                             var size = before.size
                             var moved = false
+                            spot.hold()
                             held = true
                             try {
                                 do {
                                     val event = awaitPointerEvent()
                                     // жест забрала система: свайп «назад» от края не должен ничего сдвинуть
                                     if (event.changes.any { it.isConsumed }) {
-                                        place = before
-                                        cardPlace = cardBefore
                                         moved = false
                                         break
                                     }
-                                    if (event.changes.count { it.pressed } > 1) pulled = false
-                                    if (pulled) {
-                                        size = before.size * (event.changes.first().position - start.center).getDistance() / fromCenter
+                                    // карточку ведёт только тот палец, что её взял: другой может просто лежать на экране
+                                    val own = event.changes.filter { !onCard || it.id == finger.id }
+                                    if (own.size > 1) pulled = false
+                                    if (onCard) {
+                                        own.forEach { center += it.positionChange() }
+                                    } else if (pulled) {
+                                        size = before.size * (own.first().position - start.center).getDistance() / fromCenter
                                     } else {
                                         center += event.calculatePan()
                                         size *= event.calculateZoom()
                                     }
-                                    if (event.changes.any { it.position != it.previousPosition }) {
+                                    if (own.any { it.position != it.previousPosition }) {
                                         moved = true
                                         val x = snapped(center.x, frame.width)
                                         val y = snapped(center.y, frame.height)
                                         if (onCard || shown == null) {
-                                            cardPlace = cardPlaceAt(x, y, card.width, card.height, area)
+                                            cardSpot.move(cardPlaceAt(x, y, card.width, card.height, area))
                                         } else {
                                             size = size.coerceIn(MemePlace.MIN_SIZE, most(shown, area, before))
-                                            place = memePlaceAt(x, y, size, shown.size, area)
+                                            memeSpot.move(memePlaceAt(x, y, size, shown.size, area))
                                         }
                                     }
                                     event.changes.forEach { it.consume() }
-                                } while (event.changes.any { it.pressed })
+                                } while (own.any { it.pressed })
                             } finally {
                                 held = false
-                                if (moved) save()
+                                if (moved) save() else spot.release()
                             }
                         }
                     },
@@ -263,10 +269,10 @@ internal fun MemePlacer(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StreetChip(stringResource(Res.string.memes_place_reset), selected = false, modifier = Modifier.widthIn(min = 120.dp)) {
-                        cardPlace = CardPlace()
+                        cardSpot.move(CardPlace())
                         // мема не видно — и место его не трогаем: человек не заметил бы, что оно пропало
-                        if (memes != null) place = MemePlace()
-                        update(current.copy(memesPlace = if (memes != null) place else current.memesPlace, cardPlace = cardPlace))
+                        if (memes != null) memeSpot.move(MemePlace())
+                        save()
                     }
                     StreetChip(stringResource(Res.string.memes_place_done), selected = true, modifier = Modifier.widthIn(min = 120.dp), onClick = onDone)
                 }
@@ -275,14 +281,22 @@ internal fun MemePlacer(
     }
 }
 
-/** true — поставили второй палец; false — отпустили и первый или жест забрала система. */
-private suspend fun AwaitPointerEventScope.awaitSecondFinger(): Boolean {
-    do {
-        val event = awaitPointerEvent()
-        if (event.changes.any { it.isConsumed }) return false
-        if (event.changes.count { it.pressed } > 1) return true
-    } while (event.changes.any { it.pressed })
-    return false
+/**
+ * Ждёт палец, который за что-нибудь взялся: первый может лежать мимо примеров. null — отпустили все или жест забрала система.
+ *
+ * @param canPinch маленький мем щиплют двумя пальцами по сторонам, и оба мимо него.
+ */
+private suspend fun AwaitPointerEventScope.awaitGrab(canPinch: Boolean, grabAt: (Offset) -> Grab?): Pair<PointerInputChange, Grab>? {
+    awaitFirstDown()
+    // на iPhone два пальца могут опуститься одним событием
+    var event = currentEvent
+    while (event.changes.any { it.pressed } && event.changes.none { it.isConsumed }) {
+        val downs = event.changes.filter { it.changedToDown() }
+        downs.firstNotNullOfOrNull { down -> grabAt(down.position)?.let { down to it } }?.let { return it }
+        if (canPinch && downs.isNotEmpty() && event.changes.count { it.pressed } > 1) return downs.first() to Grab.MEME
+        event = awaitPointerEvent()
+    }
+    return null
 }
 
 /**
@@ -336,6 +350,8 @@ private fun SamplesOnFrame(
         val shown = meme()
         if (shown != null) drawMeme(shown, memeRect(shown), measurer, word, edge(!isCard()))
         drawCard(card, cardRect().topLeft, edge(isCard()))
+        // поверх карточки: под ней кружка не видно, и мем не растянуть
+        if (shown != null) drawGrip(memeRect(shown).bottomRight)
         val (vertical, horizontal) = guides()
         val line = Color.White.copy(alpha = 0.8f)
         if (vertical) drawLine(line, frame.topCenter, frame.bottomCenter, 1.dp.toPx())
@@ -356,8 +372,11 @@ private fun DrawScope.drawMeme(sample: Sample, at: Rect, measurer: TextMeasurer,
         drawText(text, Color.White, at.center - Offset(text.size.width / 2f, text.size.height / 2f))
     }
     drawRect(edge, at.topLeft, at.size, style = Stroke(2.dp.toPx()))
-    drawCircle(Color.White, GRIP.toPx(), at.bottomRight)
-    drawCircle(DiscordColors.accent, (GRIP - 2.dp).toPx(), at.bottomRight)
+}
+
+private fun DrawScope.drawGrip(at: Offset) {
+    drawCircle(Color.White, GRIP.toPx(), at)
+    drawCircle(DiscordColors.accent, (GRIP - 2.dp).toPx(), at)
 }
 
 /** То же, что [DonationCard] рисует в кадр, и рамка выбранного поверх. */
@@ -401,6 +420,9 @@ private const val SAME = 0.002f
 private const val KEY_STEP = 0.02f
 private const val KEY_ZOOM = 1.08f
 private val GRIP = 10.dp
+
+/** Сам кружок: под ним может быть карточка, и лишнего у неё не отнимаем. */
+private val GRIP_HIT = 14.dp
 private val GRIP_TOUCH = 28.dp
 
 /** На маленьком кадре карточка тоньше пальца. */
