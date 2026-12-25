@@ -142,11 +142,19 @@ internal class LabActivity : ComponentActivity() {
                 )
                 button("Только я") { isAll = !isAll; it.text = if (isAll) "Все в кадре" else "Только я" }
                 button("Камера") { intent.putExtra("front", !isFront); isFront = !isFront; recreate() }
-                button("Рвота") { play(FaceLook.VOMIT, isAll) }
-                button("Радуга") { play(FaceLook.RAINBOW, isAll) }
+                for (look in FaceLook.entries) button(look.title) { play(look, isAll) }
             },
         )
     }
+
+    private val FaceLook.title
+        get() = when (this) {
+            FaceLook.VOMIT -> "Рвота"
+            FaceLook.RAINBOW -> "Радуга"
+            FaceLook.HOLE -> "Чёрная дыра"
+            FaceLook.GUM -> "Жвачка"
+            FaceLook.MIDAS -> "Золотая маска"
+        }
 
     private companion object {
         /** Кадр 720p в памяти — 3,5 МБ. */
