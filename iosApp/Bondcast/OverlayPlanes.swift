@@ -72,6 +72,33 @@ final class OverlayPlanes {
         }
     }
 
+    /// То же задом наперёд, для кадра, который на экране перевернут: `lumaEnd` и `chromaEnd` — точки сразу за местом, где левый верхний
+    /// угол слоя окажется правым.
+    func blendFlipped(lumaEnd: UnsafeMutablePointer<UInt8>, lumaStride: Int, chromaEnd: UnsafeMutablePointer<UInt8>, chromaStride: Int) {
+        luma.withUnsafeBufferPointer { luma in
+            lumaKeep.withUnsafeBufferPointer { lumaKeep in
+                chroma.withUnsafeBufferPointer { chroma in
+                    chromaKeep.withUnsafeBufferPointer { chromaKeep in
+                        for (pair, span) in spans.enumerated() where !span.isEmpty {
+                            for row in pair * 2...pair * 2 + 1 {
+                                let (add, keep) = (luma.baseAddress! + row * width, lumaKeep.baseAddress! + row * width)
+                                let end = lumaEnd + row * lumaStride
+                                for x in span { Self.mix(add[x], keep[x], &end[-1 - x]) }
+                            }
+                            let (add, keep) = (chroma.baseAddress! + pair * width, chromaKeep.baseAddress! + pair * width)
+                            let end = chromaEnd + pair * chromaStride
+                            // два цвета одной точки местами не меняются
+                            for x in stride(from: span.lowerBound, to: span.upperBound, by: 2) {
+                                Self.mix(add[x], keep[x], &end[-2 - x])
+                                Self.mix(add[x + 1], keep[x + 1], &end[-1 - x])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Доли цветов в 1/65536. Последняя — при альфе: сдвиг чёрного и серого, тоже предумноженный.
     private struct Weights {
         let y: (b: Int32, g: Int32, r: Int32, a: Int32)
@@ -140,11 +167,14 @@ final class OverlayPlanes {
     private static func mix(
         _ add: UnsafePointer<UInt8>, _ keep: UnsafePointer<UInt8>, _ line: UnsafeMutablePointer<UInt8>, _ span: Range<Int>
     ) {
-        for x in span {
-            // деление на 255 с округлением
-            let product = UInt16(line[x]) &* UInt16(keep[x]) &+ 128
-            let rest = (product &+ product >> 8) >> 8
-            line[x] = UInt8(truncatingIfNeeded: min(255, UInt16(add[x]) &+ rest))
-        }
+        for x in span { mix(add[x], keep[x], &line[x]) }
+    }
+
+    @inline(__always)
+    private static func mix(_ add: UInt8, _ keep: UInt8, _ point: inout UInt8) {
+        // деление на 255 с округлением
+        let product = UInt16(point) &* UInt16(keep) &+ 128
+        let rest = (product &+ product >> 8) >> 8
+        point = UInt8(truncatingIfNeeded: min(255, UInt16(add) &+ rest))
     }
 }

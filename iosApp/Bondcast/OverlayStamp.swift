@@ -48,9 +48,10 @@ final class OverlayStamp: @unchecked Sendable {
 
     var hasPicture: Bool { lock.withLock { isShown } }
 
+    /// @param isFlipped впечатать задом наперёд: этот кадр перевернёт экран, и надпись снова станет читаемой и на своём месте
     /// @return false — такой формат кадра не умеем, оверлея в нём нет
     @discardableResult
-    func apply(to buffer: CVPixelBuffer) -> Bool {
+    func apply(to buffer: CVPixelBuffer, isFlipped: Bool = false) -> Bool {
         lock.withLock {
             let look = Look(buffer)
             lastLook = look
@@ -60,7 +61,7 @@ final class OverlayStamp: @unchecked Sendable {
             if front.look != look { front.prepare(for: look) }
             guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return false }
             defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-            front.blend(into: buffer)
+            front.blend(into: buffer, isFlipped: isFlipped)
             return true
         }
     }
@@ -169,7 +170,7 @@ final class OverlayStamp: @unchecked Sendable {
             if isDrawn { fill(from: stretched, width: wide, height: high, look: look) }
         }
 
-        func blend(into buffer: CVPixelBuffer) {
+        func blend(into buffer: CVPixelBuffer, isFlipped: Bool) {
             guard
                 !isEmpty,
                 let luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
@@ -177,6 +178,13 @@ final class OverlayStamp: @unchecked Sendable {
             else { return }
             let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
             let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+            if isFlipped {
+                let right = CVPixelBufferGetWidth(buffer) - left
+                return planes.blendFlipped(
+                    lumaEnd: luma.advanced(by: top * lumaStride + right).assumingMemoryBound(to: UInt8.self), lumaStride: lumaStride,
+                    chromaEnd: chroma.advanced(by: top / 2 * chromaStride + right).assumingMemoryBound(to: UInt8.self), chromaStride: chromaStride
+                )
+            }
             planes.blend(
                 lumaBase: luma.advanced(by: top * lumaStride + left).assumingMemoryBound(to: UInt8.self), lumaStride: lumaStride,
                 chromaBase: chroma.advanced(by: top / 2 * chromaStride + left).assumingMemoryBound(to: UInt8.self), chromaStride: chromaStride

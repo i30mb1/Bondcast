@@ -62,8 +62,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private let cameraTurns = StreamTurns()
     /// От просьбы подключиться до конца отключения: лишний раз микшер в это время не меняют — у зрителей это пауза.
     @Locked private var isOnAir = false
-    /// Эфир для человека: от «В эфир» до «Завершить», вместе с переподключениями.
-    @Locked private var isStreaming = false
     /// Следит, чтобы система не вернула камере частоту формата; у каждой камеры свой.
     @MainActor
     private var frameRateGuard: FrameRateGuard?
@@ -91,6 +89,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// Свёрнуты ли мы и нужна ли в фоне камера. Меняются сразу, а исполняет их [syncCamera], когда бы ни дошла очередь:
     /// приложение могло заснуть с невыполненным «отпустить», и на возврате оно убрало бы уже нужную камеру.
     @Locked private var isInBackground = false
+    /// Открыто ли окошко «картинки в картинке».
+    @Locked private var isWindowOpen = false
     @Locked private var isCameraReleased = false {
         didSet { onCameraAway?(KotlinBoolean(bool: isCameraReleased)) }
     }
@@ -98,12 +98,12 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
 
     override init() {
         insetPicture = InsetPicture()
-        overlay = OverlayOutput(insetPicture, faces)
+        overlay = OverlayOutput(insetPicture, faces, preview)
         super.init()
         InBandCodecFactory.shared.onFirstKey { [liveResize] in liveResize.onFirstKey($0) }
         InBandCodecFactory.shared.onEncoding { [weak self] in self?.frameGate?.onEncoding(at: $0) }
         cameraTurns.next { [self] _ in
-            await addScreenOutputs(to: mixer)
+            await mixer.addOutput(overlay)
             await applyOrientation()
         }
         for (name, inBackground) in [
@@ -183,11 +183,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         let place = InsetPicture.Place(offsetX: offsetX, offsetY: offsetY, scale: scale)
         insetPlace = place
         insetPicture.setPlace(place)
-    }
-
-    func setOnAir(onAir: Bool) {
-        isStreaming = onAir
-        mirrorPreview()
     }
 
     func setOnInsetLost(listener: @escaping () -> Void) {
@@ -356,7 +351,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         await detachMicrophone()
         if let airInput { await old.removeOutput(airInput) }
         await old.removeOutput(overlay)
-        await old.removeOutput(preview)
         if let camera = inset {
             await old.configuration { camera.detach(from: $0) }
             inset = nil
@@ -364,7 +358,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         insetPicture.clear()
         try? await old.attachVideo(nil, track: 0)
         let fresh = MediaMixer(captureSessionMode: isPair ? .multi : .single)
-        await addScreenOutputs(to: fresh)
+        // первым: эфир получает кадр уже с врезкой и оверлеями, экран — от него же
+        await fresh.addOutput(overlay)
         await fresh.setVideoOrientation(frameOrientation)
         if !isPair { await fresh.setSessionPreset(sessionPreset) }
         // раньше микрофона: иначе система перепишет аудиосессию под себя
@@ -374,12 +369,6 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         if isMicrophoneWanted { await attachMicrophone() }
         if let airInput { await fresh.addOutput(airInput) }
         NSLog("[Camera] съёмка %@", isPair ? "двумя камерами" : "одной камерой")
-    }
-
-    private func addScreenOutputs(to mixer: MediaMixer) async {
-        // первым: и превью, и эфир получают кадр уже с врезкой и оверлеями
-        await mixer.addOutput(overlay)
-        await mixer.addOutput(preview)
     }
 
     /// Сеанс из двух камер упал или одну из них отобрали из-за нагрева: остаёмся с основной.
@@ -456,22 +445,21 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     /// иначе выключение ради охлаждения почти ничего бы не экономило. Так же сделано
     /// в Moblin: подача кадров в превью стоит под явным условием (VideoUnit.swift:916).
     func setPreviewEnabled(enabled: Bool) {
-        // Не снимаем с выходов микшера: слой нужен живым, иначе «картинка в картинке»
+        // Сам слой не трогаем: он нужен живым, иначе «картинка в картинке»
         // не поднимется и эфир в фоне оборвётся. Флаг останавливает саму передачу кадра
         // в слой — это и есть вся работа, которую выключение превью должно убирать.
         Task { @MainActor in preview.isFeeding = enabled }
     }
 
     /// Фронтальную камеру стример видит зеркальной — как в зеркале, иначе двигаться неудобно.
-    /// В эфир при этом уходит незеркальный кадр, как на Android.
+    /// В эфир при этом уходит незеркальный кадр, как на Android, а надписи и на экране читаются — см. [OverlayOutput].
     private func mirrorPreview() {
         Task { @MainActor in
-            preview.setMirrored(InsetRules.shared.mirrorsPreview(
+            preview.isMirrored = InsetRules.shared.mirrorsPreview(
                 mainIsFront: currentCamera?.position == .front,
                 insetShown: isInsetShown && inset != nil,
-                overlayShown: overlay.stamp.hasPicture,
-                onAir: isStreaming
-            ))
+                inWindow: isWindowOpen
+            )
         }
     }
 
@@ -723,15 +711,12 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         pixels: UnsafeMutableRawPointer?, rowBytes: Int32, width: Int32, height: Int32,
         left: Int32, top: Int32, frameWidth: Int32, frameHeight: Int32
     ) {
-        let hadPicture = overlay.stamp.hasPicture
         overlay.stamp.show(pixels.map {
             OverlayStamp.Picture(
                 pixels: UnsafeRawPointer($0), rowBytes: Int(rowBytes), width: Int(width), height: Int(height),
                 left: Int(left), top: Int(top), frameWidth: Int(frameWidth), frameHeight: Int(frameHeight)
             )
         })
-        // во время мема картинка новая двадцать раз в секунду, а зеркало от неё меняется, только когда она появилась или ушла
-        if overlay.stamp.hasPicture != hadPicture { mirrorPreview() }
     }
 
     func setOnDisconnected(listener: @escaping (String?) -> Void) {
@@ -796,9 +781,15 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         pipController.stopPictureInPicture()
     }
 
+    private func setWindowOpen(_ isOpen: Bool) {
+        isWindowOpen = isOpen
+        mirrorPreview()
+    }
+
     private func stopPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
+        setWindowOpen(false)
     }
 
     /// Микрофон нужен только в эфире.
@@ -1152,18 +1143,21 @@ final class FrameRateGuard {
     }
 }
 
-/// Стоит у микшера первым и впечатывает эффект на лицах, врезку и оверлеи в кадр, пока его не получили превью и эфир.
+/// Стоит у микшера первым и впечатывает эффект на лицах, врезку и оверлеи в кадр, пока его не получил эфир. Экран получает кадр отсюда же.
 private final class OverlayOutput: MediaMixerOutput, @unchecked Sendable {
     let videoTrackId: UInt8? = UInt8.max
     let audioTrackId: UInt8? = nil
     let stamp = OverlayStamp()
     private let inset: InsetPicture
     private let faces: FaceTap
+    private let screen: PreviewView
+    private let screenFrames = ScreenFrames()
     private var isRefusalLogged = false
 
-    init(_ inset: InsetPicture, _ faces: FaceTap) {
+    init(_ inset: InsetPicture, _ faces: FaceTap, _ screen: PreviewView) {
         self.inset = inset
         self.faces = faces
+        self.screen = screen
     }
 
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
@@ -1175,9 +1169,21 @@ private final class OverlayOutput: MediaMixerOutput, @unchecked Sendable {
         faces.draw(into: sampleBuffer)
         // под оверлеями: шаги, поставленные поверх врезки, должны остаться видны
         inset.apply(to: sampleBuffer)
-        guard let pixels = sampleBuffer.imageBuffer, !stamp.apply(to: pixels), !isRefusalLogged else { return }
+        let isMirrored = screen.isMirrored
+        let own = isMirrored ? ownForScreen(sampleBuffer) : nil
+        let isStamped = sampleBuffer.imageBuffer.map { stamp.apply(to: $0) } ?? true
+        screen.show(own ?? sampleBuffer, isMirrored: isMirrored)
+        guard !isStamped, !isRefusalLogged, let pixels = sampleBuffer.imageBuffer else { return }
         isRefusalLogged = true
         NSLog("[Overlay] формат кадра %u не поддержан, оверлеев в эфире нет", CVPixelBufferGetPixelFormatType(pixels))
+    }
+
+    /// Свой кадр экрану нужен, только когда он зеркальный и на нём есть оверлей. Камера остаётся зеркальной, а надпись читается и стоит там
+    /// же, где у зрителей. Переворачивать ради неё весь кадр нельзя: мем или донат приходит сам, и картинка прыгала бы перед глазами.
+    private func ownForScreen(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
+        guard screen.isFeeding, stamp.hasPicture, let copy = screenFrames.copy(sampleBuffer) else { return nil }
+        guard let pixels = copy.imageBuffer, stamp.apply(to: pixels, isFlipped: true) else { return nil }
+        return copy
     }
 }
 
@@ -1210,6 +1216,12 @@ private enum CameraCatalog {
 }
 
 extension HaishinMediaBridge: AVPictureInPictureControllerDelegate {
+    func pictureInPictureControllerWillStartPictureInPicture(_: AVPictureInPictureController) { setWindowOpen(true) }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) { setWindowOpen(false) }
+
+    func pictureInPictureController(_: AVPictureInPictureController, failedToStartPictureInPictureWithError _: Error) { setWindowOpen(false) }
+
     /// Свернули очень быстро: окошко открылось уже после того, как камеру отпустили.
     func pictureInPictureControllerDidStartPictureInPicture(_: AVPictureInPictureController) {
         guard isCameraReleased else { return }

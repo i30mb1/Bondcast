@@ -31,6 +31,7 @@
 		3F9A6C21D4E84B07B5C2A1F0 /* FaceTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A1F1 /* FaceTap.swift */; };
 		D62D9FA93242FF90869D84E0 /* InsetCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132240 /* InsetCamera.swift */; };
 		D62D9FA93242FF90869D84E1 /* InsetPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132241 /* InsetPicture.swift */; };
+		3F9A6C21D4E84B07B5C2A1D0 /* ScreenFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A1D1 /* ScreenFrames.swift */; };
 		D62D9FA93242FF90869D84E2 /* ForwardOnlyOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */; };
 		3F9A6C21D4E84B07B5C2A1E0 /* BondcastFaces in Frameworks */ = {isa = PBXBuildFile; productRef = 3F9A6C21D4E84B07B5C2A1E1 /* BondcastFaces */; };
 		3F9A6C21D4E84B07B5C2A1E3 /* faces.task in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A1E4 /* faces.task */; };
@@ -61,6 +62,7 @@
 		3F9A6C21D4E84B07B5C2A1F1 /* FaceTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceTap.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132240 /* InsetCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsetCamera.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132241 /* InsetPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsetPicture.swift; sourceTree = "<group>"; };
+		3F9A6C21D4E84B07B5C2A1D1 /* ScreenFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenFrames.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForwardOnlyOutput.swift; sourceTree = "<group>"; };
 		3F9A6C21D4E84B07B5C2A1E4 /* faces.task */ = {isa = PBXFileReference; lastKnownFileType = file; name = faces.task; path = ../feature/faces/src/androidMain/assets/faces.task; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -116,6 +118,7 @@
 				FF66EE55DD44CC33BB22AA11 /* PreviewView.swift */,
 				670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */,
 				670FA82C177FDBB574132241 /* InsetPicture.swift */,
+				3F9A6C21D4E84B07B5C2A1D1 /* ScreenFrames.swift */,
 				3F9A6C21D4E84B07B5C2A1F1 /* FaceTap.swift */,
 				670FA82C177FDBB574132240 /* InsetCamera.swift */,
 				C29F6DB06F667967DF3A6186 /* Assets.xcassets */,
@@ -246,6 +249,7 @@
 				AA11BB22CC33DD44EE55FF66 /* PreviewView.swift in Sources */,
 				D62D9FA93242FF90869D84E2 /* ForwardOnlyOutput.swift in Sources */,
 				D62D9FA93242FF90869D84E1 /* InsetPicture.swift in Sources */,
+				3F9A6C21D4E84B07B5C2A1D0 /* ScreenFrames.swift in Sources */,
 				3F9A6C21D4E84B07B5C2A1F0 /* FaceTap.swift in Sources */,
 				D62D9FA93242FF90869D84E0 /* InsetCamera.swift in Sources */,
 			);

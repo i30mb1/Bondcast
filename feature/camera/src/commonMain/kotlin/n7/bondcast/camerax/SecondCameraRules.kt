@@ -38,24 +38,13 @@ public fun insetFor(
 }
 
 /**
- * Зеркалить ли картинку на экране. Себя стример привык видеть как в зеркале, но зеркалится весь кадр сразу: врезка и шаги
- * уже в нём, и они встали бы не там, где их видят зрители и ведёт палец.
+ * Зеркалить ли картинку на экране: себя стример привык видеть как в зеркале. Оверлеи на это не влияют, иначе картинка
+ * переворачивалась бы перед глазами на каждый мем и донат: надписи в зеркальном кадре мост разворачивает отдельно.
+ *
+ * @param insetShown врезка уже в кадре, и зеркальной она встала бы не там, где её видят зрители и ведёт палец.
+ * @param inWindow открыто окошко поверх других приложений: в нём тот же кадр, что и в эфире.
  */
-public fun mirrorsPreview(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean): Boolean =
-    mainIsFront && !insetShown && !overlayShown
-
-/**
- * То же правило, но с памятью об эфире: был в нём оверлей — не зеркалим уже до конца. Мемы и донаты приходят и уходят сами,
- * и картинка перед глазами переворачивалась бы на каждый.
- */
-public class PreviewMirror {
-    private var hadOverlay = false
-
-    /** @param onAir эфир начали и не завершили; переподключение — тот же эфир */
-    public fun isOn(mainIsFront: Boolean, insetShown: Boolean, overlayShown: Boolean, onAir: Boolean): Boolean {
-        hadOverlay = onAir && (hadOverlay || overlayShown)
-        return mirrorsPreview(mainIsFront, insetShown, overlayShown || hadOverlay)
-    }
-}
+public fun mirrorsPreview(mainIsFront: Boolean, insetShown: Boolean, inWindow: Boolean): Boolean =
+    mainIsFront && !insetShown && !inWindow
 
 private const val INSET_WIDTH_STEP = 32

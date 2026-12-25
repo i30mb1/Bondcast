@@ -62,12 +62,7 @@ internal class BridgeCameraHost(private val bridge: MediaBridge) : CameraHost {
 
     /** За эфиром и нагревом вторая камера следит всё время, а не пока открыт её экран. */
     fun follow(onAir: Flow<Boolean>, heat: Flow<CameraHeat>) {
-        scope.launch {
-            onAir.collect {
-                second.setOnAir(it)
-                pair.setOnAir(it)
-            }
-        }
+        scope.launch { onAir.collect(second::setOnAir) }
         scope.launch { heat.collect(second::onHeat) }
     }
 
