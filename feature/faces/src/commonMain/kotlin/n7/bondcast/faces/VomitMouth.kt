@@ -1,8 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.PI
-import kotlin.math.sin
-
 /**
  * Маски рта: горло и верхняя губа, за которой жидкость прячется. Ещё сетки лица — для бледной кожи и для плёнки.
  *
@@ -19,11 +16,7 @@ internal class VomitMouth(cell: Double) {
     /** x, y; место на плёнке, её доля. */
     val skin = VertexStream(FaceMesh.POINTS, 2, 3)
 
-    private val soft = 1.5 * cell
-
-    /** Сглаженный край губ и глубина горла вдоль него. */
-    private val ring = Floats(RING * 2)
-    private val deep = Floats(RING)
+    private val ring = LipRing(1.5 * cell)
 
     private val toneShare = Floats(FaceMesh.POINTS)
     private val skinShare = Floats(FaceMesh.POINTS)
@@ -47,7 +40,7 @@ internal class VomitMouth(cell: Double) {
             if (!f.isUsed) continue
             val open = clamp(jaw * f.shown * 2.2, 0.0, 1.0)
             if (open < .02) continue
-            contour(f, open)
+            ring.build(f.moved, open)
             throat(f, open)
             lip(f)
         }
@@ -65,69 +58,19 @@ internal class VomitMouth(cell: Double) {
         d[o + 5] = depth
     }
 
-    private fun contour(f: VomitFace, open: Double) {
-        val ids = FaceMesh.INNER
-        val n = ids.size
-        val p = f.moved
-        for (i in 0 until n) {
-            val a = ids[(i + n - 1) % n] * 2
-            val b = ids[i] * 2
-            val c = ids[(i + 1) % n] * 2
-            val d = ids[(i + 2) % n] * 2
-            for (k in 0 until SMOOTH) {
-                val u = k / SMOOTH.toDouble()
-                val o = i * SMOOTH + k
-                ring[o * 2] = curve(p[a], p[b], p[c], p[d], u)
-                ring[o * 2 + 1] = curve(p[a + 1], p[b + 1], p[c + 1], p[d + 1], u)
-                // верхняя губа — точки 0..10
-                deep[o] = if (i + u <= 10) open * sin(PI * (i + u) / 10) else 0.0
-            }
-        }
-    }
-
     private fun throat(f: VomitFace, open: Double) {
-        val cx = f.x - f.axisY * f.size * .02
-        val cy = f.y + f.axisX * f.size * .02
-        for (i in 0 until RING) {
-            val j = (i + 1) % RING
-            val before = (i + RING - 1) % RING
-            val after = (i + 2) % RING
-            val ax = ring[i * 2]
-            val ay = ring[i * 2 + 1]
-            val bx = ring[j * 2]
-            val by = ring[j * 2 + 1]
-            vertex(cx, cy, 0.0, open, open * .34)
-            vertex(ax, ay, 0.0, open, deep[i])
-            vertex(bx, by, 0.0, open, deep[j])
-            // мягкий край наружу, по нормалям на обоих концах
-            var tx = bx - ring[before * 2]
-            var ty = by - ring[before * 2 + 1]
-            var tl = length(tx, ty).orOne()
-            val ux = ax + ty / tl * soft
-            val uy = ay - tx / tl * soft
-            tx = ring[after * 2] - ax
-            ty = ring[after * 2 + 1] - ay
-            tl = length(tx, ty).orOne()
-            val vx = bx + ty / tl * soft
-            val vy = by - tx / tl * soft
-            vertex(ax, ay, 0.0, open, deep[i])
-            vertex(bx, by, 0.0, open, deep[j])
-            vertex(ux, uy, 0.0, 0.0, 0.0)
-            vertex(ux, uy, 0.0, 0.0, 0.0)
-            vertex(bx, by, 0.0, open, deep[j])
-            vertex(vx, vy, 0.0, 0.0, 0.0)
-        }
+        ring.throat(f.screenX(0.0, .02), f.screenY(0.0, .02), open, open * .34) { x, y, hole, depth -> vertex(x, y, 0.0, hole, depth) }
     }
 
     /** Полоса над верхней губой прячет жидкость за собой. */
     private fun lip(f: VomitFace) {
         val upX = f.axisY * f.size * .22
         val upY = -f.axisX * f.size * .22
-        for (i in 0 until 10 * SMOOTH) {
-            val ax = ring[i * 2]
-            val ay = ring[i * 2 + 1]
-            val bx = ring[i * 2 + 2]
-            val by = ring[i * 2 + 3]
+        for (i in 0 until LipRing.UPPER) {
+            val ax = ring.points[i * 2]
+            val ay = ring.points[i * 2 + 1]
+            val bx = ring.points[i * 2 + 2]
+            val by = ring.points[i * 2 + 3]
             vertex(ax, ay, 1.0, 0.0, 0.0)
             vertex(bx, by, 1.0, 0.0, 0.0)
             vertex(ax + upX, ay + upY, 1.0, 0.0, 0.0)
@@ -162,15 +105,5 @@ internal class VomitMouth(cell: Double) {
             d[o + 3] = (f.canon[i * 2 + 1] - VomitFilm.TOP) / VomitFilm.HEIGHT
             d[o + 4] = skinShare[i]
         }
-    }
-
-    private companion object {
-        /** Отрезков между соседними точками губ. */
-        const val SMOOTH = 3
-        val RING = FaceMesh.INNER.size * SMOOTH
-
-        /** Кривая Катмулла — Рома. */
-        fun curve(a: Double, b: Double, c: Double, d: Double, u: Double): Double =
-            .5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u)
     }
 }

@@ -18,6 +18,9 @@ internal class GlArtGpu : ArtGpu {
     /** Сюда влезет любой поток. */
     private var through: FloatBuffer = floatBuffer(0)
 
+    /** Открытая картинка, если у неё есть глубина. */
+    private var deep: GlTarget? = null
+
     override val name: String get() = GLES30.glGetString(GLES30.GL_RENDERER).orEmpty()
 
     override val buildsAside: Boolean get() = hasExtension("GL_KHR_parallel_shader_compile")
@@ -36,11 +39,13 @@ internal class GlArtGpu : ArtGpu {
 
     override fun program(spec: ProgramSpec): ArtProgram = GlProgram(spec).also { programs += it }
 
-    override fun target(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean): ArtTarget {
+    override fun target(
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean,
+    ): ArtTarget {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        return GlTarget(width, height, *formats, isMipmapped = isMipmapped).also {
+        return GlTarget(width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth).also {
             targets += it
             it.check(name)
         }
@@ -50,18 +55,29 @@ internal class GlArtGpu : ArtGpu {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         val texture = GlTexture(newTexture(side, side, GLES30.GL_RGBA16F, levels.size, GLES30.GL_REPEAT))
         textures += texture
+        val through = floatBuffer(levels[0].size)
+        for (i in levels.indices) load(i, side shr i, side shr i, levels[i], through)
+        return texture
+    }
+
+    override fun table(name: String, width: Int, height: Int, points: FloatArray): ArtTexture {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val texture = GlTexture(newTexture(width, height, GLES30.GL_RGBA16F, levels = 1, GLES30.GL_CLAMP_TO_EDGE))
+        textures += texture
+        load(0, width, height, points, floatBuffer(width * height * 4))
+        return texture
+    }
+
+    /** В только что созданную картинку. */
+    private fun load(level: Int, width: Int, height: Int, points: FloatArray, through: FloatBuffer) {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_ROWS, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_PIXELS, 0)
-        val through = floatBuffer(levels[0].size)
-        for (i in levels.indices) {
-            through.clear()
-            through.put(levels[i]).flip()
-            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, i, 0, 0, side shr i, side shr i, GLES30.GL_RGBA, GLES30.GL_FLOAT, through)
-        }
-        return texture
+        through.clear()
+        through.put(points, 0, width * height * 4).flip()
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, level, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_FLOAT, through)
     }
 
     override fun numbers(triangles: ShortArray): ArtNumbers = GlNumbers(triangles).also { numbers += it }
@@ -101,11 +117,20 @@ internal class GlArtGpu : ArtGpu {
         for (state in UNWANTED) GLES30.glDisable(state)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
+        GLES30.glDepthMask(true)
+        GLES30.glDepthFunc(GLES30.GL_LESS)
+        GLES30.glFrontFace(GLES30.GL_CW)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        deep = null
         for (i in 0 until UNITS) GLES30.glBindSampler(i, 0)
     }
 
     /** Остальное хозяин ставит сам. */
     override fun end() {
+        dropDepth()
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
@@ -115,15 +140,26 @@ internal class GlArtGpu : ArtGpu {
     }
 
     override fun open(surface: ArtSurface, start: ArtStart) {
+        dropDepth()
         when (surface) {
             is GlTarget -> surface.open(isOverwritten = start == ArtStart.Overwrite)
             is GlOutput -> surface.open()
             else -> error("чужая картинка")
         }
-        if (start is ArtStart.Clear) (surface as GlTarget).clear(start.color)
+        if (surface !is GlTarget) return
+        if (start is ArtStart.Clear) surface.clear(start.color)
+        if (!surface.hasDepth) return
+        surface.clearDepth()
+        deep = surface
+    }
+
+    private fun dropDepth() {
+        deep?.dropDepth()
+        deep = null
     }
 
     override fun clear(target: ArtTarget, cut: IntArray) {
+        dropDepth()
         (target as GlTarget).open(isOverwritten = false)
         inside(cut) { target.clear() }
     }
@@ -132,7 +168,11 @@ internal class GlArtGpu : ArtGpu {
         program as GlProgram
         program.use()
         blend(program.spec.blend, share)
+        turn(GLES30.GL_DEPTH_TEST, program.spec.depth == ArtDepth.NEAREST)
+        turn(GLES30.GL_CULL_FACE, program.spec.isOneSided)
     }
+
+    private fun turn(state: Int, isOn: Boolean) = if (isOn) GLES30.glEnable(state) else GLES30.glDisable(state)
 
     private fun blend(blend: ArtBlend, share: Float) {
         if (blend == ArtBlend.NONE) return GLES30.glDisable(GLES30.GL_BLEND)
@@ -145,6 +185,8 @@ internal class GlArtGpu : ArtGpu {
             }
             ArtBlend.OVER ->
                 GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ZERO, GLES30.GL_ONE)
+            ArtBlend.LAYER -> GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ZERO, GLES30.GL_ONE)
+            ArtBlend.GLOW -> GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_COLOR, GLES30.GL_ZERO, GLES30.GL_ONE)
             else -> GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
         }
     }
@@ -166,14 +208,13 @@ internal class GlArtGpu : ArtGpu {
     override fun draw(vertices: ArtVertices) = (vertices as GlVertices).draw(through)
 
     override fun buildMipmaps(target: ArtTarget) {
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, (target as GlTarget).texture.id)
-        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        dropDepth()
+        (target as GlTarget).buildMipmaps()
     }
 
     private companion object {
         /** Столько картинок сразу хватает любой программе. */
-        const val UNITS = 7
+        const val UNITS = 8
         val UNWANTED = intArrayOf(
             GLES30.GL_DEPTH_TEST, GLES30.GL_STENCIL_TEST, GLES30.GL_CULL_FACE, GLES30.GL_BLEND, GLES30.GL_SCISSOR_TEST,
             GLES30.GL_POLYGON_OFFSET_FILL, GLES30.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES30.GL_SAMPLE_COVERAGE, GLES30.GL_RASTERIZER_DISCARD,

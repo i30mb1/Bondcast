@@ -14,18 +14,24 @@ import platform.Metal.MTLBlendFactorBlendAlpha
 import platform.Metal.MTLBlendFactorOne
 import platform.Metal.MTLBlendFactorOneMinusBlendAlpha
 import platform.Metal.MTLBlendFactorOneMinusSourceAlpha
+import platform.Metal.MTLBlendFactorOneMinusSourceColor
 import platform.Metal.MTLBlendFactorSourceAlpha
 import platform.Metal.MTLBlendFactorZero
 import platform.Metal.MTLBlendOperationAdd
 import platform.Metal.MTLBlendOperationMax
 import platform.Metal.MTLCommandQueueProtocol
+import platform.Metal.MTLCompareFunctionAlways
+import platform.Metal.MTLCompareFunctionLess
 import platform.Metal.MTLCompileOptions
 import platform.Metal.MTLCreateSystemDefaultDevice
+import platform.Metal.MTLDepthStencilDescriptor
+import platform.Metal.MTLDepthStencilStateProtocol
 import platform.Metal.MTLDeviceProtocol
 import platform.Metal.MTLFunctionProtocol
 import platform.Metal.MTLLanguageVersion2_3
 import platform.Metal.MTLLibraryProtocol
 import platform.Metal.MTLPixelFormat
+import platform.Metal.MTLPixelFormatDepth32Float
 import platform.Metal.MTLRenderPipelineColorAttachmentDescriptor
 import platform.Metal.MTLRenderPipelineDescriptor
 import platform.Metal.MTLRenderPipelineStateProtocol
@@ -74,6 +80,19 @@ internal class MetalChip private constructor(val device: MTLDeviceProtocol, val 
         return checkNotNull(device.newSamplerStateWithDescriptor(descriptor)) { "выборка не создалась" }
     }
 
+    /** Рисовать только то, что ближе уже нарисованного. */
+    val nearest = depth(isNearest = true)
+
+    /** Глубину не смотреть и не менять. */
+    val anyDepth = depth(isNearest = false)
+
+    private fun depth(isNearest: Boolean): MTLDepthStencilStateProtocol {
+        val descriptor = MTLDepthStencilDescriptor()
+        descriptor.depthCompareFunction = if (isNearest) MTLCompareFunctionLess else MTLCompareFunctionAlways
+        descriptor.depthWriteEnabled = isNearest
+        return checkNotNull(device.newDepthStencilStateWithDescriptor(descriptor)) { "глубина не создалась" }
+    }
+
     /** Картинка в видеопамяти: процессору она не видна. */
     fun texture(name: String, format: MTLPixelFormat, width: Int, height: Int, usage: MTLTextureUsage, isMipmapped: Boolean = false): MTLTextureProtocol {
         val descriptor = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(format, width.convert(), height.convert(), isMipmapped)
@@ -83,6 +102,9 @@ internal class MetalChip private constructor(val device: MTLDeviceProtocol, val 
     }
 
     companion object {
+        /** Умеет любой чип. */
+        val DEPTH = MTLPixelFormatDepth32Float
+
         /** null — Metal нет: так бывает у незагруженного симулятора. */
         fun create(): MetalChip? {
             val device = MTLCreateSystemDefaultDevice() ?: return null
@@ -116,17 +138,17 @@ internal class MetalPipeline {
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal class MetalPipelines(private val device: MTLDeviceProtocol) {
 
-    /** Всё, от чего зависит собранное. */
+    /** Всё, от чего зависит собранное. Ступени — текстами: у разных эффектов бывают одинаковые. */
     private data class Key(
-        val vertex: MetalStage,
-        val fragment: MetalStage,
+        val vertex: String,
+        val fragment: String,
         val formats: List<MTLPixelFormat>,
         val blend: ArtBlend,
         val isCopied: Boolean,
+        val hasDepth: Boolean,
     )
 
-    private val libraries = HashMap<String, Lazy<MTLLibraryProtocol>>()
-    private val functions = HashMap<MetalStage, Lazy<MTLFunctionProtocol>>()
+    private val functions = HashMap<String, Lazy<MTLFunctionProtocol>>()
     private val pipelines = HashMap<Key, MetalPipeline>()
 
     /** Две, а не по одной на программу: рядом идёт эфир. */
@@ -142,8 +164,9 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         formats: List<MTLPixelFormat>,
         blend: ArtBlend = ArtBlend.NONE,
         isCopied: Boolean = false,
+        hasDepth: Boolean = false,
     ): MetalPipeline {
-        val key = Key(vertex, fragment, formats, blend, isCopied)
+        val key = Key(vertex.text, fragment.text, formats, blend, isCopied, hasDepth)
         // сорвавшуюся не помним: со второго раза может и собраться
         pipelines[key]?.takeUnless { it.isBroken }?.let { return it }
         val pipeline = MetalPipeline()
@@ -152,15 +175,14 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         val second = function(fragment)
         dispatch_async(queues[turn++ % queues.size]) {
             autoreleasepool {
-                pipeline.put(runCatching { build(first.value, second.value, vertex.attributes, formats, blend, isCopied) })
+                pipeline.put(runCatching { build(first.value, second.value, vertex.attributes, formats, blend, isCopied, hasDepth) })
             }
         }
         return pipeline
     }
 
-    private fun function(stage: MetalStage) = functions.getOrPut(stage) {
-        val library = libraries.getOrPut(stage.text) { lazy { compile(stage) } }
-        lazy { checkNotNull(library.value.newFunctionWithName(stage.entry)) { "нет функции ${stage.entry}" } }
+    private fun function(stage: MetalStage) = functions.getOrPut(stage.text) {
+        lazy { checkNotNull(compile(stage).newFunctionWithName(stage.entry)) { "нет функции ${stage.entry}" } }
     }
 
     private fun compile(stage: MetalStage): MTLLibraryProtocol = memScoped {
@@ -176,6 +198,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         formats: List<MTLPixelFormat>,
         blend: ArtBlend,
         isCopied: Boolean,
+        hasDepth: Boolean,
     ): MTLRenderPipelineStateProtocol = memScoped {
         val descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = fragment.name
@@ -185,6 +208,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
             pixelFormat = format
             mix(blend)
         }
+        if (hasDepth) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
         if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes, isCopied)
         val error = alloc<ObjCObjectVar<NSError?>>()
         checkNotNull(device.newRenderPipelineStateWithDescriptor(descriptor, error.ptr)) { "${fragment.name}: ${error.value?.localizedDescription}" }
@@ -207,6 +231,12 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
                 sourceRGBBlendFactor = MTLBlendFactorSourceAlpha
                 sourceAlphaBlendFactor = MTLBlendFactorZero
                 destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha
+                destinationAlphaBlendFactor = MTLBlendFactorOne
+            }
+            ArtBlend.LAYER, ArtBlend.GLOW -> {
+                sourceRGBBlendFactor = MTLBlendFactorOne
+                sourceAlphaBlendFactor = MTLBlendFactorZero
+                destinationRGBBlendFactor = if (blend == ArtBlend.GLOW) MTLBlendFactorOneMinusSourceColor else MTLBlendFactorOneMinusSourceAlpha
                 destinationAlphaBlendFactor = MTLBlendFactorOne
             }
             else -> {

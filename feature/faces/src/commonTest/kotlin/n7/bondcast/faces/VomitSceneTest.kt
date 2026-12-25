@@ -227,18 +227,6 @@ class VomitSceneTest {
     }
 
     @Test
-    fun shaders_start_with_the_version_and_have_only_ascii() {
-        for (isLight in listOf(false, true)) assertTrue(VomitShaders.header(isLight).startsWith("#version 300 es\n"))
-        val all = with(VomitShaders) {
-            listOf(
-                FULL_VERTEX, COPY, ROOM, LIGHT, FILM, DAB_VERTEX, DAB, MASK_VERTEX, MASK, SEGMENT_VERTEX, SEGMENT, SKIN_VERTEX, SKIN, SURFACE, BLUR,
-                PICTURE_VERTEX, PICTURE, DROP_VERTEX, DROP,
-            )
-        }
-        for (text in all) assertTrue(text.all { it.code < 128 }, text.filter { it.code >= 128 })
-    }
-
-    @Test
     fun triangles_point_to_the_mesh() {
         assertEquals(2562, FaceMesh.triangles.size)
         assertContentEquals(shortArrayOf(0, 11, 37, 0, 11, 267, 0, 37), FaceMesh.triangles.copyOf(8))

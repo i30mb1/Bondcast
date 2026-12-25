@@ -16,13 +16,12 @@ internal class VomitSizes(val width: Int, val height: Int, isLight: Boolean) {
     val blurWidth = max(1, (width / BLUR.toDouble()).roundToInt())
     val blurHeight = max(1, (height / BLUR.toDouble()).roundToInt())
 
-    /** Маленькая камера: для отражений и света. */
-    val roomWidth = max(1, (ROOM * width / max(width, height)).roundToInt())
-    val roomHeight = max(1, (ROOM * height / max(width, height)).roundToInt())
+    val room = RoomSize(width, height)
+    val roomWidth get() = room.width
+    val roomHeight get() = room.height
 
     companion object {
         const val BLUR = 8
-        private const val ROOM = 256.0
     }
 }
 
@@ -58,7 +57,10 @@ internal class VomitScene(isStriped: Boolean, private val isLight: Boolean) {
     private val spray = VomitSpray(isStriped)
     private val stream = VomitStream(spray, isStriped, isLight)
     private val chin = VomitChin(spray, isStriped)
-    private val taken = BooleanArray(FACES)
+    private val slots = FaceSlots(faces) {
+        spray.forget(it.slot)
+        isTileStale[it.slot] = true
+    }
 
     /** Докуда дошёл расчёт. */
     private var stepped = 0.0
@@ -83,7 +85,8 @@ internal class VomitScene(isStriped: Boolean, private val isLight: Boolean) {
     /** @param t секунды от начала показа. @param dt с прошлого кадра. */
     fun advance(seen: List<ArtFace>, t: Double, dt: Double) {
         val frame = clamp(dt, .001, .1)
-        track(seen, t, max(dt, .001))
+        slots.track(seen, t, max(dt, .001))
+        count()
         for (f in faces) if (f.isUsed) f.place(JAW * VomitTimeline.jaw(t) * f.shown)
         // шаги одинаковые; что в кадр не влезло, пропускаем, а не копим
         var steps = max(0, floor((t - stepped) / STEP + 1e-4).toInt())
@@ -104,63 +107,16 @@ internal class VomitScene(isStriped: Boolean, private val isLight: Boolean) {
         isLit = uniforms.count > 0
     }
 
-    // ---------- лица
-
-    private fun track(seen: List<ArtFace>, t: Double, dt: Double) {
-        taken.fill(false)
-        for (i in seen.indices) {
-            val f = known(seen[i].id) ?: continue
-            taken[f.slot] = true
-            f.update(seen[i].id, seen[i].mesh, dt, isSudden = false)
-        }
-        for (i in seen.indices) {
-            if (known(seen[i].id) != null) continue
-            val f = place(seen[i].mesh) ?: continue
-            taken[f.slot] = true
-            f.update(seen[i].id, seen[i].mesh, dt, isSudden = t > SUDDEN_S)
-        }
+    private fun count() {
         var count = 0
         biggest = 1.0
         for (f in faces) {
             if (!f.isUsed) continue
-            if (!taken[f.slot]) f.hold(dt)
-            if (f.lost > FORGET_S) {
-                free(f)
-                continue
-            }
             if (f.shown > 0) count++
             biggest = max(biggest, f.size)
         }
         // лишние пряди посреди показа не добавляем
         isCrowd = isCrowd || count > 1
-    }
-
-    private fun known(id: Int): VomitFace? {
-        for (f in faces) if (f.isUsed && f.id == id) return f
-        return null
-    }
-
-    /** Место новому номеру: то же лицо, если нашлось рядом с потерянным; пустое; занятое тем, кого уже не видно. */
-    private fun place(mesh: FloatArray): VomitFace? {
-        var best: VomitFace? = null
-        var nearest = SAME_FACE
-        for (f in faces) {
-            if (!f.isUsed || taken[f.slot]) continue
-            val distance = f.distanceTo(mesh)
-            if (distance >= nearest) continue
-            nearest = distance
-            best = f
-        }
-        if (best != null) return best
-        for (f in faces) if (!f.isUsed) return f
-        for (f in faces) if (!taken[f.slot] && f.shown == 0.0 && f.lost > (best?.lost ?: 0.0)) best = f
-        return best?.also(::free)
-    }
-
-    private fun free(f: VomitFace) {
-        f.forget()
-        spray.forget(f.slot)
-        isTileStale[f.slot] = true
     }
 
     // ---------- шаг
@@ -189,15 +145,6 @@ internal class VomitScene(isStriped: Boolean, private val isLight: Boolean) {
 
         /** Хватает на 10 к/с: в темноте камера сама опускается до 15, а пропущенный шаг — это поперечный шов на струе. */
         private const val MAX_STEPS = 6
-
-        /** Лицо ближе стольких высот к потерянному — то же самое. */
-        private const val SAME_FACE = 1.3
         private const val EMIT_S = .1
-
-        /** К этому времени улетели и последние капли пропавшего лица. */
-        private const val FORGET_S = 1.6
-
-        /** До этого рот ещё закрыт, и раскрывать его плавно незачем. */
-        private const val SUDDEN_S = .1
     }
 }

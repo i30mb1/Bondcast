@@ -1,7 +1,7 @@
 package n7.bondcast.faces
 
 /**
- * Видеочип глазами эффекта: здесь проходы, а не вызовы GL или Metal. Порядок проходов — в эффекте ([VomitArt]), платформа только исполняет.
+ * Видеочип глазами эффекта: здесь проходы, а не вызовы GL или Metal. Порядок проходов — в эффекте ([SceneArt]), платформа только исполняет.
  * Android — `GlArtGpu`.
  *
  * Свой у каждого эффекта и живёт вместе с ним: всё созданное отпускает [release]. Зовут с одного потока — того, что рисует кадр.
@@ -43,8 +43,12 @@ internal interface ArtGpu {
      *
      * @param formats по одному на выход шейдера, все одного размера.
      * @param isMipmapped с уменьшенными копиями до 1×1 и плавным переходом между ними; наполняет их [buildMipmaps].
+     * @param hasDepth есть глубина, см. [ArtDepth]. Живёт она один проход: в начале каждого — самая дальняя, что бы ни сказал [ArtStart], а
+     * после него не нужна. Прочесть её нельзя.
      */
-    fun target(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false): ArtTarget
+    fun target(
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false, hasDepth: Boolean = false,
+    ): ArtTarget
 
     /**
      * Неизменная квадратная картинка [ArtFormat.HALF]: шум. Выборка линейная и между копиями тоже, за краем — повтор.
@@ -54,7 +58,14 @@ internal interface ArtGpu {
      */
     fun texture(side: Int, levels: List<FloatArray>): ArtTexture
 
-    /** Номера вершин, по три на треугольник: один раз и навсегда. */
+    /**
+     * Таблица, которую эффект посчитал сам: неизменная [ArtFormat.HALF] без уменьшенных копий. Выборка линейная, за краем — крайняя точка.
+     *
+     * @param points по четыре числа на точку, строки подряд, первая — нижняя. Точность — как у [texture].
+     */
+    fun table(name: String, width: Int, height: Int, points: FloatArray): ArtTexture
+
+    /** Номера вершин, по три на треугольник, каждый меньше 65536: один раз и навсегда. */
     fun numbers(triangles: ShortArray): ArtNumbers
 
     /** Полоски из четырёх вершин, по одной на запись [stream]: углы шейдер берёт из номера вершины. */
@@ -104,7 +115,7 @@ internal interface ArtGpu {
      */
     fun draw(vertices: ArtVertices)
 
-    /** Уменьшенные копии из только что нарисованного. */
+    /** Уменьшенные копии из только что нарисованного, у каждого выхода. */
     fun buildMipmaps(target: ArtTarget)
 }
 
@@ -114,7 +125,7 @@ internal interface ArtGpu {
  * Числа помнит сама, и между кадрами тоже; рисование берёт те, что заданы к этому мигу, а поменять их потом можно не трогая уже
  * нарисованного. Картинки — не помнит: задать после каждого [ArtGpu.use].
  *
- * Имена — из текстов [VomitShaders]. Нужны они могут быть вершинному шейдеру, основному или обоим. Незнакомое имя молча пропустить:
+ * Имена — из текстов шейдеров. Нужны они могут быть вершинному шейдеру, основному или обоим. Незнакомое имя молча пропустить:
  * в простом виде часть чисел не нужна, и сборщик их выбросил.
  */
 internal interface ArtProgram {
@@ -133,13 +144,22 @@ internal interface ArtProgram {
     /** `vec2`. */
     fun set(name: String, x: Float, y: Float)
 
+    /** `vec3`. */
+    fun set(name: String, x: Float, y: Float, z: Float)
+
+    /** `vec4`. */
+    fun set(name: String, x: Float, y: Float, z: Float, w: Float)
+
     /** `int[]`. Числа подряд; если в блоке Metal каждое занимает 16 байт, раздвигает платформа. */
     fun set(name: String, values: IntArray)
+
+    /** `vec2` или `vec2[]`, по два числа подряд. Про 16 байт — то же. */
+    fun set2(name: String, values: FloatArray)
 
     /** `vec3` или `vec3[]`, по три числа подряд. Про 16 байт — то же. */
     fun set3(name: String, values: FloatArray)
 
-    /** `vec4[]`, по четыре числа подряд. */
+    /** `vec4` или `vec4[]`, по четыре числа подряд. */
     fun set4(name: String, values: FloatArray)
 
     fun set(name: String, texture: ArtTexture)
@@ -148,13 +168,16 @@ internal interface ArtProgram {
 /**
  * Всё, что о программе надо знать до её сборки: в Metal формат цели, смешивание и вид вершин — часть собранного.
  *
- * @param name по нему и по [isLight] платформа со своими текстами находит перевод.
- * @param header начало обоих текстов: версия GLSL и `CELL`.
+ * @param kit чья программа. По нему, [name] и [isLight] платформа со своими текстами находит перевод.
+ * @param header начало обоих текстов: версия GLSL, точность и у кого что ещё.
  * @param into форматы открытой картинки, в том же порядке.
  * @param vertices сколько чисел в каждом атрибуте вершины, номер атрибута — `location`; числа лежат подряд, без пропусков. Пусто — вершин нет.
  * @param isCopied атрибуты одни на всю полоску ([ArtGpu.strips]), а не свои у каждой вершины.
+ * @param isOneSided рисует только треугольники, которые на экране идут по часовой стрелке. Экран — где строка 0 внизу; в Metal из-за
+ * переворота в вершинах те же треугольники идут против часовой.
  */
 internal class ProgramSpec(
+    val kit: ArtKit,
     val name: String,
     val isLight: Boolean,
     val header: String,
@@ -164,7 +187,12 @@ internal class ProgramSpec(
     val blend: ArtBlend = ArtBlend.NONE,
     val vertices: List<Int> = emptyList(),
     val isCopied: Boolean = false,
+    val depth: ArtDepth = ArtDepth.NONE,
+    val isOneSided: Boolean = false,
 )
+
+/** Чьи программы: у каждого эффекта свои, имена между ними повторяются. */
+internal enum class ArtKit { VOMIT, HOLE, GUM, MIDAS }
 
 internal enum class ArtFormat {
     /** RGBA по байту, без sRGB. */
@@ -193,6 +221,24 @@ internal enum class ArtBlend {
 
     /** s·s.a + d·(1 − s.a); прозрачность остаётся прежней. */
     OVER,
+
+    /** s + d·(1 − s.a): краска уже умножена на свою прозрачность. Прозрачность остаётся прежней. */
+    LAYER,
+
+    /** s + d·(1 − s) по каждому цвету: свет, и чем ярче было, тем меньше прибавит. Прозрачность остаётся прежней. */
+    GLOW,
+}
+
+/** Что программа делает с глубиной открытой картинки. В Metal это часть собранного, поэтому наличие глубины знает и тот, кому она не нужна. */
+internal enum class ArtDepth {
+    /** У картинки её нет. */
+    NONE,
+
+    /** Есть, но программа рисует поверх всего и глубину не меняет. */
+    SKIPPED,
+
+    /** Рисует только то, что ближе уже нарисованного: ближе — у кого меньше `gl_Position.z`, она от −1 до 1, как в GL. */
+    NEAREST,
 }
 
 /** Что в картинке к началу прохода. */

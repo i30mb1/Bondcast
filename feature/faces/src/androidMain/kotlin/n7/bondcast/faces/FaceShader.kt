@@ -28,7 +28,7 @@ public class FaceShader internal constructor(
 ) : FrameShader, FacePlayer {
 
     public constructor(context: Context) : this(
-        arts = { look, isLight -> VomitArt(look, isLight, GlArtGpu()) },
+        arts = { look, isLight -> faceArt(look, isLight, GlArtGpu()) },
         finder = { MediaPipeFaceFinder(context.applicationContext, FaceShows.MAX_FACES) },
         isHot = { context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE },
     )

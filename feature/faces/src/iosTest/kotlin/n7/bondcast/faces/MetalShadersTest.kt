@@ -29,7 +29,6 @@ import platform.Metal.MTLLoadActionClear
 import platform.Metal.MTLOriginMake
 import platform.Metal.MTLPipelineOptionBindingInfo
 import platform.Metal.MTLPipelineOptionBufferTypeInfo
-import platform.Metal.MTLPixelFormat
 import platform.Metal.MTLPixelFormatRGBA16Float
 import platform.Metal.MTLPixelFormatRGBA8Unorm
 import platform.Metal.MTLPrimitiveTypeTriangle
@@ -56,96 +55,52 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Перевод шейдеров на Metal: не отстал ли от VomitShaders, собирается ли и туда ли указывают таблицы. */
+/** Перевод шейдеров на Metal: не отстал ли от GLSL, собирается ли и туда ли указывают таблицы. */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-class VomitMetalShadersTest {
+class MetalShadersTest {
 
-    private val sources = mapOf(
-        "copy" to (VomitShaders.FULL_VERTEX to VomitShaders.COPY),
-        "room" to (VomitShaders.FULL_VERTEX to VomitShaders.ROOM),
-        "light" to (VomitShaders.FULL_VERTEX to VomitShaders.LIGHT),
-        "film" to (VomitShaders.FULL_VERTEX to VomitShaders.FILM),
-        "dab" to (VomitShaders.DAB_VERTEX to VomitShaders.DAB),
-        "mask" to (VomitShaders.MASK_VERTEX to VomitShaders.MASK),
-        "segment" to (VomitShaders.SEGMENT_VERTEX to VomitShaders.SEGMENT),
-        "skin" to (VomitShaders.SKIN_VERTEX to VomitShaders.SKIN),
-        "surface" to (VomitShaders.FULL_VERTEX to VomitShaders.SURFACE),
-        "blur" to (VomitShaders.FULL_VERTEX to VomitShaders.BLUR),
-        "picture" to (VomitShaders.PICTURE_VERTEX to VomitShaders.PICTURE),
-        "drop" to (VomitShaders.DROP_VERTEX to VomitShaders.DROP),
-    )
-
-    /** Во что рисует каждая программа. */
-    private val formats = mapOf(
-        "copy" to MTLPixelFormatRGBA8Unorm,
-        "room" to MTLPixelFormatRGBA8Unorm,
-        "light" to MTLPixelFormatRGBA16Float,
-        "film" to MTLPixelFormatRGBA16Float,
-        "dab" to MTLPixelFormatRGBA16Float,
-        "mask" to MTLPixelFormatRGBA8Unorm,
-        "segment" to MTLPixelFormatRGBA16Float,
-        "skin" to MTLPixelFormatRGBA16Float,
-        "surface" to MTLPixelFormatRGBA16Float,
-        "blur" to MTLPixelFormatRGBA16Float,
-        "picture" to MTLPixelFormatRGBA8Unorm,
-        "drop" to MTLPixelFormatRGBA8Unorm,
-    )
+    private val specs = listOf(false, true).flatMap { allPrograms(it).values.flatten() }
 
     @Test
     fun `перевод сделан из нынешних шейдеров`() {
-        for (isLight in listOf(false, true)) {
-            val programs = VomitMetalShaders.programs(isLight)
-            assertEquals(sources.keys, programs.keys)
-            val header = VomitShaders.header(isLight)
-            val stale = sources.filter { (name, texts) ->
-                fingerprint(header + texts.first + header + texts.second) != programs.getValue(name).fingerprint
-            }
-            assertTrue(stale.isEmpty(), "VomitShaders.kt поменяли, а перевод старый: ${stale.keys}. Запустить feature/faces/metal.py")
-        }
+        val stale = specs.filter { it.fingerprint() != it.metal().fingerprint }.map { "${it.kit} ${it.name}" }
+        assertTrue(stale.isEmpty(), "шейдеры поменяли, а перевод старый: $stale. Запустить feature/faces/metal.py")
     }
 
     @Test
     fun `атрибуты вершин совпадают с потоками`() {
-        val scene = VomitScene(isStriped = false, isLight = false)
-        val streams = mapOf(
-            "dab" to listOf(scene.film.dabs),
-            "mask" to listOf(scene.mouth.mouth, scene.mouth.tone),
-            "segment" to listOf(scene.liquid.segments),
-            "skin" to listOf(scene.mouth.skin),
-            "drop" to listOf(scene.liquid.drops),
-        )
-        for ((name, program) in VomitMetalShaders.programs(isLight = false)) {
-            val attributes = program.vertex.attributes
-            assertEquals(attributes.indices.toList(), attributes.map { it.index }, name)
-            assertEquals(name in streams, attributes.isNotEmpty(), name)
-            for (stream in streams[name].orEmpty()) assertContentEquals(stream.parts, attributes.map { it.size }.toIntArray(), name)
+        for (spec in specs) {
+            val attributes = spec.metal().vertex.attributes
+            assertEquals(attributes.indices.toList(), attributes.map { it.index }, "${spec.kit} ${spec.name}")
+            // а потоки с этим же списком сверяет AllArtsTest
+            assertEquals(spec.vertices, attributes.map { it.size }, "${spec.kit} ${spec.name}")
         }
     }
 
     @Test
     fun `все программы собираются и таблицы указывают куда надо`() {
         val metal = device() ?: return
-        val functions = HashMap<MetalStage, MTLFunctionProtocol>()
-        var pipelines = 0
-        for (isLight in listOf(false, true)) for ((name, program) in VomitMetalShaders.programs(isLight)) {
-            val vertex = functions.getOrPut(program.vertex) { metal.function(program.vertex) }
-            val fragment = functions.getOrPut(program.fragment) { metal.function(program.fragment) }
-            assertEquals(if (name == "segment" || name == "skin") 2 else 1, program.fragment.outputs, name)
-            val (_, reflection) = metal.pipeline(program, vertex, fragment, formats.getValue(name))
+        val functions = HashMap<String, MTLFunctionProtocol>()
+        for (spec in specs) {
+            val name = "${spec.kit} ${spec.name}"
+            val program = spec.metal()
+            val vertex = functions.getOrPut(program.vertex.text) { metal.function(program.vertex) }
+            val fragment = functions.getOrPut(program.fragment.text) { metal.function(program.fragment) }
+            assertEquals(spec.into.size, program.fragment.outputs, name)
+            val (_, reflection) = metal.pipeline(spec, vertex, fragment)
             check(name, program.vertex, reflection.vertexBindings)
             check(name, program.fragment, reflection.fragmentBindings)
-            pipelines++
         }
-        println("Metal, ${metal.name}: собрано текстов ${functions.size}, программ $pipelines")
-        assertEquals(24, pipelines)
+        println("Metal, ${metal.name}: собрано текстов ${functions.size}, программ ${specs.size}")
     }
 
     /** Без переворота в вершинах строки встали бы вверх ногами. */
     @Test
     fun `копия кадра не переворачивается`() {
         val metal = device() ?: return
-        val program = VomitMetalShaders.programs(isLight = false).getValue("copy")
-        val (pipeline) = metal.pipeline(program, metal.function(program.vertex), metal.function(program.fragment), MTLPixelFormatRGBA8Unorm)
+        val spec = VomitPrograms(isLight = false).copy
+        val program = spec.metal()
+        val (pipeline) = metal.pipeline(spec, metal.function(program.vertex), metal.function(program.fragment))
         val description = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(MTLPixelFormatRGBA8Unorm, 2u, 2u, false)
         description.usage = MTLTextureUsageShaderRead or MTLTextureUsageRenderTarget
         val from = assertNotNull(metal.newTextureWithDescriptor(description))
@@ -187,10 +142,6 @@ class VomitMetalShadersTest {
         assertContentEquals(pixels, ByteArray(16) { bytes[it] })
     }
 
-    /** FNV-1a, 64 бита: столько же считает metal.py. */
-    private fun fingerprint(text: String): ULong =
-        text.fold(0xcbf29ce484222325uL) { mark, char -> (mark xor char.code.toULong()) * 0x100000001b3uL }
-
     /** Metal есть только у загруженного симулятора, а Gradle по умолчанию запускает тесты без загрузки. */
     private fun device(): MTLDeviceProtocol? =
         MTLCreateSystemDefaultDevice().also { if (it == null) println("ПРОПУЩЕНО: у симулятора нет Metal, шейдеры не проверены") }
@@ -204,21 +155,25 @@ class VomitMetalShadersTest {
     }
 
     private fun MTLDeviceProtocol.pipeline(
-        program: MetalProgram,
+        spec: ProgramSpec,
         vertex: MTLFunctionProtocol,
         fragment: MTLFunctionProtocol,
-        format: MTLPixelFormat,
     ): Pair<MTLRenderPipelineStateProtocol, MTLRenderPipelineReflection> = memScoped {
         val descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
-        for (i in 0 until program.fragment.outputs) descriptor.colorAttachments.objectAtIndexedSubscript(i.toULong()).pixelFormat = format
-        if (program.vertex.attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(program.vertex.attributes)
+        for ((i, format) in spec.into.withIndex()) {
+            descriptor.colorAttachments.objectAtIndexedSubscript(i.toULong()).pixelFormat =
+                if (format == ArtFormat.HALF) MTLPixelFormatRGBA16Float else MTLPixelFormatRGBA8Unorm
+        }
+        if (spec.depth != ArtDepth.NONE) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
+        val attributes = spec.metal().vertex.attributes
+        if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes)
         val error = alloc<ObjCObjectVar<NSError?>>()
         val reflection = alloc<ObjCObjectVar<MTLRenderPipelineReflection?>>()
         val details = MTLPipelineOptionBindingInfo or MTLPipelineOptionBufferTypeInfo
         val state = newRenderPipelineStateWithDescriptor(descriptor, details, reflection.ptr, error.ptr)
-        assertNotNull(state, "${program.fragment.entry}: ${error.value?.localizedDescription}") to assertNotNull(reflection.value)
+        assertNotNull(state, "${spec.kit} ${spec.name}: ${error.value?.localizedDescription}") to assertNotNull(reflection.value)
     }
 
     private fun layout(attributes: List<MetalAttribute>): MTLVertexDescriptor {

@@ -98,8 +98,8 @@ internal class FaceShows(
         private val recent = LongArray(RECENT)
         private var offered = 0
 
-        /** Готовое держим до следующего показа, но одного вида: оба сразу — лишняя видеопамять. */
-        private val ready = HashMap<FaceLook, FaceArt>()
+        /** Готовое держим до следующего показа: одного вида и не больше [READY], последний показанный — в конце. Все сразу — лишняя видеопамять. */
+        private val ready = LinkedHashMap<FaceLook, FaceArt>()
         private var isLight = false
         private val retried = HashSet<FaceLook>()
 
@@ -181,7 +181,10 @@ internal class FaceShows(
                 dropAll()
                 isLight = show.isLight
             }
-            return ready.getOrPut(show.look) { gpu.art(show.look, show.isLight) }
+            ready[show.look]?.let { if (ready.keys.last() == show.look) return it }
+            val art = ready.remove(show.look)
+            if (art == null && ready.size == READY) drop(ready.keys.first())
+            return (art ?: gpu.art(show.look, show.isLight)).also { ready[show.look] = it }
         }
 
         fun drop(look: FaceLook) {
@@ -211,6 +214,7 @@ internal class FaceShows(
     companion object {
         private const val TAG = "FaceShader"
         private const val RECENT = 8
+        private const val READY = 2
 
         /** Столько лиц ищет модель. Не один: с одним MediaPipe сглаживает точки сама, и вместе с [FaceTracker] вышло бы дважды. */
         const val MAX_FACES = VomitScene.FACES

@@ -19,7 +19,7 @@ internal class VomitUniforms {
         private set
 
     fun fill(faces: Array<VomitFace>, t: Double, width: Int, height: Int) {
-        cheeks.fill(.5f)
+        fillCheeks(faces, width, height, cheeks)
         gravity.fill(0f)
         count = 0
         val drop = VomitScene.JAW * VomitTimeline.jaw(t)
@@ -29,10 +29,6 @@ internal class VomitUniforms {
         for (f in faces) {
             if (!f.isUsed) continue
             val s = f.slot * 4
-            for (j in 0..1) {
-                cheeks[s + j * 2] = (f.landmarks[FaceMesh.CHEEKS[j] * 3] / width).toFloat()
-                cheeks[s + j * 2 + 1] = (1 - f.landmarks[FaceMesh.CHEEKS[j] * 3 + 1] / height).toFloat()
-            }
             gravity[s] = (f.axisY / VomitFilm.WIDTH).toFloat()
             gravity[s + 1] = (f.axisX / VomitFilm.HEIGHT).toFloat()
             gravity[s + 2] = dry
@@ -41,17 +37,17 @@ internal class VomitUniforms {
             origin[o] = f.x.toFloat()
             origin[o + 1] = f.y.toFloat()
             origin[o + 2] = f.size.toFloat()
-            origin[o + 3] = f.seam.toFloat()
+            origin[o + 3] = f.jaw.seam.toFloat()
             axis[o] = f.axisX.toFloat()
             axis[o + 1] = f.axisY.toFloat()
-            axis[o + 2] = f.mouthLeft.toFloat()
-            axis[o + 3] = f.mouthRight.toFloat()
+            axis[o + 2] = f.jaw.mouthLeft.toFloat()
+            axis[o + 3] = f.jaw.mouthRight.toFloat()
             jaw[o] = (drop * f.shown).toFloat()
             jaw[o + 1] = (puff * f.shown).toFloat()
-            jaw[o + 2] = f.cornerLeft.toFloat()
-            jaw[o + 3] = f.cornerRight.toFloat()
-            lips[o] = f.widenLeft.toFloat()
-            lips[o + 1] = f.widenRight.toFloat()
+            jaw[o + 2] = f.jaw.cornerLeft.toFloat()
+            jaw[o + 3] = f.jaw.cornerRight.toFloat()
+            lips[o] = f.jaw.widenLeft.toFloat()
+            lips[o + 1] = f.jaw.widenRight.toFloat()
             lips[o + 2] = f.lipLow.toFloat()
             slots[count++] = f.slot
         }

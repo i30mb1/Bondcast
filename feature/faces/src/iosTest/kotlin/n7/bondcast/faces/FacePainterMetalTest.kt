@@ -191,6 +191,66 @@ class FacePainterMetalTest {
     fun `радуга простого вида в другом размере`() =
         shows(FaceLook.RAINBOW, 1280, 720, isHot = true) { r, g, b -> maxOf(g, b) > r + .1f }
 
+    /**
+     * Показ целиком; цвет эффекта, которого в комнате нет, виден у лица в середине показа и пропал к концу.
+     *
+     * @param at в какие секунды смотреть, что цвет есть. Числа взяты из проигранной в Chrome записи того же показа.
+     */
+    private fun plays(look: FaceLook, width: Int, height: Int, isHot: Boolean, at: List<Double>, isIt: (r: Float, g: Float, b: Float) -> Boolean) {
+        if (!hasMetal()) return
+        val sight = Sight(width)
+        val clean = room(width, height)
+        val (mouthX, mouthY) = mouth(width)
+        fun share(picture: ByteArray): Float {
+            val half = width / 8
+            var found = 0
+            var all = 0
+            for (y in maxOf(0, mouthY - half) until minOf(height, mouthY + half) step 4) for (x in mouthX - half until mouthX + half step 4) {
+                all++
+                if (Yuv.rgb(picture, width, height, x, y).let { isIt(it[0], it[1], it[2]) }) found++
+            }
+            return found.toFloat() / all
+        }
+        assertEquals(0f, share(clean), "в комнате такой цвет уже есть, проверять нечего")
+
+        val moments = (listOf(.3, .8, 1.3, 1.8, 2.3, 2.8, 3.3, 3.8, 4.3, 4.8) + at).distinct().sorted()
+        val seen = ArrayList<ByteArray>()
+        var last = clean
+        val result = painter(sight, isHot).run {
+            show(start(look), sight, clean, width, height) { t, after ->
+                if (seen.size < moments.size && t >= moments[seen.size]) seen += after
+                last = after
+            }
+        }
+        assertEquals(Unit, result.getOrThrow())
+        assertEquals(moments.size, seen.size)
+        for ((i, picture) in seen.withIndex()) save(picture, width, height, "${look.id}-$width${if (isHot) "-light" else ""}-${moments[i]}")
+        for (moment in at) share(seen[moments.indexOf(moment)]).let { assertTrue(it > .03f, "$look, $moment с: цвета эффекта у лица $it") }
+        assertEquals(0f, share(last), "$look не ушёл с лица")
+    }
+
+    private fun isBlack(r: Float, g: Float, b: Float) = maxOf(r, g, b) < .1f
+    private fun isPink(r: Float, g: Float, b: Float) = r > g + .2f && b > g
+    private fun isGold(r: Float, g: Float, b: Float) = r > b + .4f && g > b + .15f
+
+    @Test
+    fun `чёрная дыра прилетает ко рту`() = plays(FaceLook.HOLE, 1920, 1080, isHot = false, at = listOf(1.8), ::isBlack)
+
+    @Test
+    fun `чёрная дыра простого вида в другом размере`() = plays(FaceLook.HOLE, 1280, 720, isHot = true, at = listOf(1.8), ::isBlack)
+
+    @Test
+    fun `жвачка надувается и липнет к лицу`() = plays(FaceLook.GUM, 1920, 1080, isHot = false, at = listOf(1.8, 3.3), ::isPink)
+
+    @Test
+    fun `жвачка простого вида в другом размере`() = plays(FaceLook.GUM, 1280, 720, isHot = true, at = listOf(1.8, 3.3), ::isPink)
+
+    @Test
+    fun `золотая маска застывает на лице`() = plays(FaceLook.MIDAS, 1920, 1080, isHot = false, at = listOf(1.8, 2.8), ::isGold)
+
+    @Test
+    fun `золотая маска простого вида в другом размере`() = plays(FaceLook.MIDAS, 1280, 720, isHot = true, at = listOf(1.8, 2.8), ::isGold)
+
     @Test
     fun `без эффекта кадр возвращается тем же`() {
         if (!hasMetal()) return

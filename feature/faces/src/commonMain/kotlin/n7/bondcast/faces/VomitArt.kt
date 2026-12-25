@@ -1,8 +1,5 @@
 package n7.bondcast.faces
 
-import n7.bondcast.logging.Log
-import kotlin.math.min
-
 /**
  * Рвота и радуга: [VomitScene] считает, где жидкость, здесь её рисует видеочип.
  *
@@ -10,39 +7,30 @@ import kotlin.math.min
  * высота → кадр: камера, поверх лицо с жидкостью, поверх капли.
  *
  * @param isLight вид попроще для слабых телефонов
- * @param gpu свой, не общий с другими эффектами: [release] отпустит в нём всё
  */
-internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGpu) : FaceArt {
+internal class VomitArt(look: FaceLook, isLight: Boolean, gpu: ArtGpu, programs: VomitPrograms = VomitPrograms(isLight)) :
+    SceneArt(gpu, programs) {
 
     override val lengthNs: Long = (VomitTimeline.LENGTH_S * 1e9).toLong()
-    override var isBroken: Boolean = false
-        private set
 
-    private val palette = when (look) {
-        FaceLook.VOMIT -> VomitPalette.NATURAL
-        FaceLook.RAINBOW -> VomitPalette.RAINBOW
-    }
+    private val palette = if (look == FaceLook.RAINBOW) VomitPalette.RAINBOW else VomitPalette.NATURAL
     private val scene = VomitScene(palette.isStriped, isLight)
     private val sizes get() = scene.sizes
 
-    private val specs = VomitPrograms(isLight)
-    private val built = specs.all.associateWith(gpu::program)
-    private val copy = built.getValue(specs.copy)
-    private val room = built.getValue(specs.room)
-    private val light = built.getValue(specs.light)
-    private val film = built.getValue(specs.film)
-    private val dab = built.getValue(specs.dab)
-    private val mask = built.getValue(specs.mask)
-    private val segment = built.getValue(specs.segment)
-    private val skin = built.getValue(specs.skin)
-    private val surface = built.getValue(specs.surface)
-    private val blur = built.getValue(specs.blur)
-    private val picture = built.getValue(specs.picture)
-    private val drop = built.getValue(specs.drop)
-    private val programs = built.values
+    private val copy = built(programs.copy)
+    private val room = built(programs.room)
+    private val light = built(programs.light)
+    private val film = built(programs.film)
+    private val dab = built(programs.dab)
+    private val mask = built(programs.mask)
+    private val segment = built(programs.segment)
+    private val skin = built(programs.skin)
+    private val surface = built(programs.surface)
+    private val blur = built(programs.blur)
+    private val picture = built(programs.picture)
+    private val drop = built(programs.drop)
 
     // живут до конца
-    private lateinit var noise: ArtTexture
     private var isFilmTurned = false
     private lateinit var lightMap: ArtTarget
     private lateinit var filmA: ArtTarget
@@ -61,78 +49,13 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
     private lateinit var surfaceMap: ArtTarget
     private lateinit var blurA: ArtTarget
     private lateinit var blurB: ArtTarget
-    private val sizedTargets = ArrayList<ArtTarget>()
-
-    private val steady = prepareSteady()
-    private var sized = emptyList<Unit>().iterator()
 
     private val cut = IntArray(4)
-    private val nothing = ArtStart.Clear()
     private val farBelow = ArtStart.Clear(floatArrayOf(-.2f, 0f, .5f, 0f))
-    private var lastNs = NEVER
 
     // ---------- подготовка
 
-    override fun prepare(width: Int, height: Int): Boolean {
-        if (isBroken) return false
-        try {
-            if (width != sizes.width || height != sizes.height) {
-                sizedTargets.forEach(gpu::release)
-                sizedTargets.clear()
-                scene.resize(width, height)
-                sized = prepareSized()
-            }
-            return !steady.isWorking() && !sized.isWorking()
-        } catch (e: Throwable) {
-            // и нехватка памяти: поток общий с камерой
-            Log.w(TAG, "эффект не собрался на ${gpu.name}", e)
-            isBroken = true
-            release()
-            return false
-        }
-    }
-
-    /** Делает следующую часть. */
-    private fun Iterator<Unit>.isWorking(): Boolean = gpu.portion { hasNext().also { if (it) next() } }
-
-    private fun prepareSteady() = iterator {
-        gpu.start()
-        val isAside = gpu.buildsAside
-        for (program in programs) {
-            program.submit()
-            if (!isAside) program.finish()
-            yield(Unit)
-        }
-        val tile = NoiseTile()
-        while (!tile.fill(NOISE_ROWS)) yield(Unit)
-        yield(Unit)
-        // половинная точность, а не байты: вдоль струи шум сильно растянут, и на байтах видны ступени
-        noise = gpu.texture(NoiseTile.SIDE, tile.levels())
-        yield(Unit)
-        makeSteady()
-        yield(Unit)
-        if (isAside) for (program in programs) {
-            while (!program.isReady) yield(Unit)
-            program.finish()
-        }
-    }
-
-    private fun prepareSized() = iterator {
-        val s = sizes
-        roomMap = sizedTarget("room", s.roomWidth, s.roomHeight, ArtFormat.BYTES, isMipmapped = true)
-        maskMap = sizedTarget("mask", s.fieldWidth, s.fieldHeight, ArtFormat.BYTES)
-        liquid = sizedTarget("liquid", s.fieldWidth, s.fieldHeight, ArtFormat.HALF, ArtFormat.HALF)
-        yield(Unit)
-        surfaceMap = sizedTarget("surface", s.fieldWidth, s.fieldHeight, ArtFormat.HALF)
-        blurA = sizedTarget("blur", s.blurWidth, s.blurHeight, ArtFormat.HALF)
-        blurB = sizedTarget("blur", s.blurWidth, s.blurHeight, ArtFormat.HALF)
-        yield(Unit)
-    }
-
-    private fun sizedTarget(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false) =
-        gpu.target(name, width, height, *formats, isMipmapped = isMipmapped).also { sizedTargets += it }
-
-    private fun makeSteady() {
+    override suspend fun SequenceScope<Unit>.prepareSteady() {
         lightMap = gpu.target("light", VomitScene.FACES, 1, ArtFormat.HALF)
         filmA = gpu.target("film", VomitFilm.TILE * VomitScene.FACES, VomitFilm.TILE, ArtFormat.HALF)
         filmB = gpu.target("film", VomitFilm.TILE * VomitScene.FACES, VomitFilm.TILE, ArtFormat.HALF)
@@ -145,61 +68,42 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
         skinMesh = gpu.triangles(scene.mouth.skin, numbers)
     }
 
-    override fun restart() {
-        scene.restart()
-        lastNs = NEVER
+    override suspend fun SequenceScope<Unit>.prepareSized() {
+        scene.resize(width, height)
+        val s = sizes
+        roomMap = sizedTarget("room", s.roomWidth, s.roomHeight, ArtFormat.BYTES, isMipmapped = true)
+        maskMap = sizedTarget("mask", s.fieldWidth, s.fieldHeight, ArtFormat.BYTES)
+        liquid = sizedTarget("liquid", s.fieldWidth, s.fieldHeight, ArtFormat.HALF, ArtFormat.HALF)
+        yield(Unit)
+        surfaceMap = sizedTarget("surface", s.fieldWidth, s.fieldHeight, ArtFormat.HALF)
+        blurA = sizedTarget("blur", s.blurWidth, s.blurHeight, ArtFormat.HALF)
+        blurB = sizedTarget("blur", s.blurWidth, s.blurHeight, ArtFormat.HALF)
     }
 
-    override fun release() {
-        sizedTargets.clear()
-        gpu.release()
+    override fun restart() {
+        super.restart()
+        scene.restart()
     }
 
     // ---------- кадр
 
-    override fun draw(frame: ArtFrame, faces: List<ArtFace>, passedNs: Long) {
-        val t = passedNs / 1e9
-        val dt = if (lastNs == NEVER) FIRST_S else (passedNs - lastNs) / 1e9
-        lastNs = passedNs
-        scene.advance(faces, t, dt)
-        gpu.begin()
-        try {
-            drawLight(frame.picture)
-            val wet = drawFilm(clamp(dt, .001, .1))
-            drawMask(t)
-            drawLiquid(t, wet)
-            drawSurface(t)
-            drawPicture(t, frame)
-        } finally {
-            gpu.end()
-        }
+    override fun advance(faces: List<ArtFace>, t: Double, dt: Double) = scene.advance(faces, t, dt)
+
+    override fun paint(frame: ArtFrame, t: Double, dt: Double) {
+        gpu.drawRoom(room, frame.picture, roomMap)
+        gpu.drawLight(light, roomMap, lightMap, scene.uniforms.cheeks, scene.lightShare.toFloat())
+        val wet = drawFilm(clamp(dt, .001, .1))
+        drawMask(t)
+        drawLiquid(t, wet)
+        drawSurface(t)
+        drawPicture(t, frame)
     }
 
-    private fun inBoxes(scale: Double, into: ArtSurface) {
+    private fun drawInBoxes(scale: Double, into: ArtSurface) {
         for (i in 0 until scene.boxes.count) {
             scene.boxes.cut(i, scale, cut)
-            // размер цели округлён, и вырез бывает на точку больше: GL лишнее отбросит, а Metal за такое роняет
-            cut[2] = min(cut[2], into.width - cut[0])
-            cut[3] = min(cut[3], into.height - cut[1])
-            if (cut[2] > 0 && cut[3] > 0) gpu.drawFull(cut)
+            drawInside(cut, into)
         }
-    }
-
-    private fun ArtProgram.setSize() = set("size", sizes.width.toFloat(), sizes.height.toFloat())
-
-    private fun drawLight(camera: ArtTexture) {
-        gpu.open(roomMap, ArtStart.Overwrite)
-        gpu.use(room)
-        room.set("cam", camera)
-        room.set("px", 1f / roomMap.width, 1f / roomMap.height)
-        gpu.drawFull()
-        gpu.buildMipmaps(roomMap)
-
-        gpu.open(lightMap, ArtStart.Keep)
-        gpu.use(light, share = scene.lightShare.toFloat())
-        light.set("env", roomMap.texture)
-        light.set4("cheeks", scene.uniforms.cheeks)
-        gpu.drawFull()
     }
 
     /** Двигает плёнку и добавляет новое; возвращает текстуру с результатом. */
@@ -287,7 +191,7 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
         surface.set("S0", scene.biggest.toFloat())
         surface.set("stripe", if (palette.isStriped) 1f else 0f)
         surface.set("time", t.toFloat())
-        inBoxes(1.0 / sizes.cell, surfaceMap)
+        drawInBoxes(1.0 / sizes.cell, surfaceMap)
 
         val radius = (clamp(scene.biggest / 650, .5, 1.7) * 1.3).toFloat()
         drawBlur(surfaceMap, blurA, radius / sizes.blurWidth, 0f)
@@ -303,10 +207,7 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
     }
 
     private fun drawPicture(t: Double, frame: ArtFrame) {
-        gpu.open(frame.output, ArtStart.Overwrite)
-        gpu.use(copy)
-        copy.set("cam", frame.picture)
-        gpu.drawFull()
+        gpu.drawCamera(copy, frame)
         if (scene.boxes.count > 0) drawFaces(t, frame)
         if (scene.liquid.drops.count > 0) drawDrops(frame.picture)
     }
@@ -332,7 +233,7 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
         picture.set4("fJ", u.jaw)
         picture.set4("fK", u.lips)
         picture.set("slot", u.slots)
-        inBoxes(1.0, frame.output)
+        drawInBoxes(1.0, frame.output)
     }
 
     private fun drawDrops(camera: ArtTexture) {
@@ -354,14 +255,5 @@ internal class VomitArt(look: FaceLook, isLight: Boolean, private val gpu: ArtGp
         set3("absorbK", palette.absorb)
         set("tintK", palette.tint)
         set("envK", short / sizes.width, short / sizes.height)
-    }
-
-    private companion object {
-        const val TAG = "VomitArt"
-        const val NEVER = -1L
-        const val FIRST_S = 1.0 / 30
-
-        /** Строк шума за кадр: на телефоне около миллисекунды. */
-        const val NOISE_ROWS = 64
     }
 }

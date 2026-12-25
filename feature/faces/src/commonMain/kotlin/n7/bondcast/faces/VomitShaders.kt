@@ -1,51 +1,14 @@
 package n7.bondcast.faces
 
-/**
- * Тексты шейдеров, GLSL ES 3.00. В самих текстах — только ASCII и без комментариев: чужие знаки ломают часть драйверов.
- *
- * Шум читаем с явным уровнем ([NOISE]). После раннего выхода и на стыке ±π у `atan` видеочип сам уровень выбирает как попало: на
- * настольных картах не видно, на телефоне по краю жидкости пошли бы искры.
- */
+/** Тексты шейдеров рвоты и радуги; общие куски и правила — в [SceneShaders]. */
 internal object VomitShaders {
 
-    /** `#version` обязан стоять самым первым; числа — строкой, чтобы язык телефона не поставил запятую. */
-    fun header(isLight: Boolean): String = "#version 300 es\nprecision highp float; precision highp sampler2D;\n" +
+    /** Числа — строкой, чтобы язык телефона не поставил запятую. */
+    fun header(isLight: Boolean): String = SceneShaders.HEADER +
         if (isLight) "#define LIGHT\nconst float CELL=3.0;\n" else "const float CELL=2.0;\n"
 
-    /** Производные места в шуме → уровень картинки: столько же точек шума на точку экрана. Шум 256×256, отсюда 8. */
-    private const val NOISE = """uniform sampler2D noiseT;
-float lodOf(vec2 dx, vec2 dy){ return .5*log2(max(max(dot(dx,dx),dot(dy,dy)),1e-12))+8.; }
-float turnOf(vec2 q){ return dot(q,q)>1e-8?atan(q.y,q.x)*.159155:0.; }
-"""
-
-    /** Один треугольник больше экрана. */
-    const val FULL_VERTEX = """out vec2 uv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1);}
-"""
-
-    const val COPY = """in vec2 uv; uniform sampler2D cam; out vec4 o; void main(){ o=vec4(texture(cam,uv).rgb,1.);}
-"""
-
-    const val ROOM = """in vec2 uv; uniform sampler2D cam; uniform vec2 px; out vec4 o;
-void main(){
-  vec3 s=vec3(0);
-  for(int y=0;y<4;y++) for(int x=0;x<4;x++) s+=texture(cam, uv+(vec2(x,y)-1.5)*px*.25).rgb;
-  o=vec4(s/16.,1); }
-"""
-
-    /** Точка на лицо: цвет главного света и сторона, с более яркой щеки. Ложится на прежнее значение — меняется медленно. */
-    const val LIGHT = """uniform sampler2D env; uniform vec4 cheeks[4]; out vec4 o;
-void main(){
-  vec4 k=cheeks[int(gl_FragCoord.x)];
-  vec3 a=textureLod(env,k.xy,2.).rgb, b=textureLod(env,k.zw,2.).rgb;
-  float la=dot(a,vec3(.3,.6,.1)), lb=dot(b,vec3(.3,.6,.1)), m=max(la,lb);
-  float side=clamp((lb-la)/(la+lb+.05)*2.5,-1.,1.);
-  vec3 room=textureLod(env,vec2(.5,.6),7.).rgb; room*=room;
-  vec3 c=mix(room,max(a*a,b*b),.35); c/=max(max(c.r,c.g),max(c.b,.02));
-  o=vec4(c*clamp(m*m*3.5+.20,.17,1.35), side); }
-"""
-
     /** Плёнка: ползёт вниз, стягивается, сохнет. grav — направление, высыхание, сход в конце. */
-    const val FILM = NOISE + """in vec2 uv; uniform sampler2D film; uniform vec4 grav[4]; uniform float dt; out vec4 o;
+    const val FILM = SceneShaders.NOISE + """in vec2 uv; uniform sampler2D film; uniform vec4 grav[4]; uniform float dt; out vec4 o;
 void main(){
   float tile=floor(uv.x*4.); vec4 k=grav[int(tile)]; vec2 g=k.xy; float dry=k.z;
   vec2 t=vec2(uv.x*4.-tile, uv.y);
@@ -90,7 +53,7 @@ void main(){
      * A: F, F·радиус, F·место поперёк, F·возраст (не время: на секундах половинной точности уже мало). B: F·цвет, F·S/1000, высота комков,
      * F текущей струи.
      */
-    const val SEGMENT = NOISE + """in vec2 q; flat in vec4 vb, vc, vd; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
+    const val SEGMENT = SceneShaders.NOISE + """in vec2 q; flat in vec4 vb, vc, vd; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 void main(){
   float L=vd.x, F, r, v;
   if(vd.y<.5){
@@ -113,8 +76,8 @@ void main(){
 void main(){ t=b; gl_Position=vec4(a.x/size.x*2.-1., 1.-a.y/size.y*2., 0,1);}
 """
 
-    /** Плёнка ложится в то же поле. Сходит сначала у губы, потом у подбородка; толстые потёки держатся дольше. shown — см. [VomitFace.shown]. */
-    const val SKIN = NOISE + """in vec3 t; uniform sampler2D film; uniform float tile, S, drain, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
+    /** Плёнка ложится в то же поле. Сходит сначала у губы, потом у подбородка; толстые потёки держатся дольше. shown — см. [SlotFace.shown]. */
+    const val SKIN = SceneShaders.NOISE + """in vec3 t; uniform sampler2D film; uniform float tile, S, drain, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 vec2 gx, gy;
 vec4 noiseAt(vec2 k, float shift){ return textureLod(noiseT, t.xy*k+tile*shift, lodOf(gx*k,gy*k)); }
 void main(){
@@ -133,7 +96,7 @@ void main(){
      *
      * У пены место в шуме сдвигает другой шум; его производную не посчитать, поэтому прямая увеличена втрое — примерно столько он и добавляет.
      */
-    const val SURFACE = NOISE + """in vec2 uv; uniform sampler2D A, B, mask; uniform vec2 px; uniform float S0, stripe, time; out vec4 o;
+    const val SURFACE = SceneShaders.NOISE + """in vec2 uv; uniform sampler2D A, B, mask; uniform vec2 px; uniform float S0, stripe, time; out vec4 o;
 vec2 gx, gy;
 vec4 noiseAt(vec2 p, vec2 k){ return textureLod(noiseT, p, lodOf(gx*k,gy*k)); }
 vec2 flowAt(vec2 p){ return texture(A,p).zw/max(texture(B,p).w,1e-4); }
@@ -208,19 +171,13 @@ vec3 liquid(vec2 u, vec3 n, float T, float col, float cav, vec3 back, vec4 k, fl
 """
 
     /**
-     * Опущенная челюсть и надутые щёки; прямая версия для точек — [VomitFace.place], профиль обязан совпадать.
+     * Опущенная челюсть и надутые щёки; прямая версия для точек — [JawWarp].
      * fO: середина рта, S, линия рта. fA: ось поперёк, рот влево, вправо. fJ: челюсть, щёки, уголки слева и справа.
      * fK: расширение под уголками слева и справа, низ губы.
-     *
-     * Длина цикла по лицам — число, а не uniform: иначе Adreno 825 местами считает мусор, и по кадру мелькают квадратики 8×8.
      */
     private const val WARP = """
 uniform int faces; uniform vec4 fO[4], fA[4], fJ[4], fK[4];
-vec2 lipShift(float x, float y, float w, float k, float a, float b){
-  float W=w+y*k, g=x/W, e=max(0.,1.-g*g), t=clamp((y-a)/(b-a),0.,1.);
-  float p=e*e*(3.-2.*e), dp=6.*e*(1.-e)*2.*g*g*k/W, f=1.-t*t*(3.-2.*t), df=-6.*t*(1.-t)/(b-a);
-  return vec2(p*f, dp*f+p*df); }
-vec2 warp(vec2 P){
+""" + SceneShaders.LIP_SHIFT + """vec2 warp(vec2 P){
   for(int i=0;i<4;i++){ if(i>=faces) break;
     vec2 O=fO[i].xy; float S=fO[i].z; vec2 ex=fA[i].xy, ey=vec2(-ex.y,ex.x), d=(P-O)/S; if(dot(d,d)>.6) continue;
     vec2 q=vec2(dot(d,ex),dot(d,ey)); bool right=q.x>=0.; float x=abs(q.x), J=fJ[i].x;
@@ -289,7 +246,7 @@ void main(){
 """
 
     /** Капли и еда в полном разрешении. */
-    const val DROP = NOISE + SHADE + """in vec2 q, u; flat in vec4 vb, vc, k; flat in vec2 ax; uniform sampler2D surf; uniform vec3 chunkC[3]; out vec4 o;
+    const val DROP = SceneShaders.NOISE + SHADE + """in vec2 q, u; flat in vec4 vb, vc, k; flat in vec2 ax; uniform sampler2D surf; uniform vec3 chunkC[3]; out vec4 o;
 vec4 rim(float turn, float shift, float layer){ return textureLod(noiseT, vec2(turnOf(q)*turn+shift, vc.x*layer), log2(40.744*turn/max(length(q)*vb.x,1.))); }
 vec4 grain(vec2 p, float k){ return textureLod(noiseT, p, log2(256.*k/vb.x)); }
 void main(){

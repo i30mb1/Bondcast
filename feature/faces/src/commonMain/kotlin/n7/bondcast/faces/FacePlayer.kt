@@ -1,7 +1,13 @@
 package n7.bondcast.faces
 
 /** Вид эффекта, нарисованного шейдером. @param id как его называет панель. */
-public enum class FaceLook(public val id: String) { VOMIT("vomit"), RAINBOW("rainbow") }
+public enum class FaceLook(public val id: String) {
+    VOMIT("vomit"),
+    RAINBOW("rainbow"),
+    HOLE("hole"),
+    GUM("gum"),
+    MIDAS("midas"),
+}
 
 /** Играет эффекты на лицах в кадре камеры. */
 public interface FacePlayer {

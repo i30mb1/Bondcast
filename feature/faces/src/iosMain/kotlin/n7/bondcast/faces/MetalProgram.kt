@@ -5,7 +5,7 @@ package n7.bondcast.faces
  *
  * Строка 0 у всех картинок — нижняя, как в GL: переворот уже в текстах вершин.
  *
- * @param fingerprint отпечаток текстов GLSL, из которых это переведено; сверяет VomitMetalShadersTest
+ * @param fingerprint отпечаток текстов GLSL, из которых это переведено; сверяет MetalTextsTest
  */
 internal class MetalProgram(val vertex: MetalStage, val fragment: MetalStage, val fingerprint: ULong)
 
@@ -47,3 +47,11 @@ internal class MetalNumbers(val offset: Int, val size: Int, val count: Int = 1, 
 
 /** @param size сколько Float */
 internal class MetalAttribute(val name: String, val index: Int, val size: Int)
+
+/** Перевод программы эффекта. */
+internal fun ProgramSpec.metal(): MetalProgram = when (kit) {
+    ArtKit.VOMIT -> VomitMetalShaders.programs(isLight)
+    ArtKit.HOLE -> HoleMetalShaders.programs(isLight)
+    ArtKit.GUM -> GumMetalShaders.programs(isLight)
+    ArtKit.MIDAS -> MidasMetalShaders.programs(isLight)
+}.getValue(name)

@@ -15,6 +15,8 @@ import platform.Metal.MTLBufferProtocol
 import platform.Metal.MTLClearColorMake
 import platform.Metal.MTLCommandBufferProtocol
 import platform.Metal.MTLCommandBufferStatusError
+import platform.Metal.MTLCullModeBack
+import platform.Metal.MTLCullModeNone
 import platform.Metal.MTLIndexTypeUInt16
 import platform.Metal.MTLLoadActionClear
 import platform.Metal.MTLLoadActionDontCare
@@ -32,10 +34,12 @@ import platform.Metal.MTLResourceStorageModeShared
 import platform.Metal.MTLSamplerStateProtocol
 import platform.Metal.MTLScissorRect
 import platform.Metal.MTLSizeMake
+import platform.Metal.MTLStoreActionDontCare
 import platform.Metal.MTLStoreActionStore
 import platform.Metal.MTLTextureProtocol
 import platform.Metal.MTLTextureUsageRenderTarget
 import platform.Metal.MTLTextureUsageShaderRead
+import platform.Metal.MTLWindingCounterClockwise
 import platform.posix.memcpy
 
 /** Картинка и как из неё читать: в Metal это порознь. */
@@ -94,45 +98,57 @@ internal class MetalArtGpu(
 
     override fun program(spec: ProgramSpec): ArtProgram = Program(spec)
 
-    override fun target(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean): ArtTarget {
+    override fun target(
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean,
+    ): ArtTarget {
         val usage = MTLTextureUsageRenderTarget or MTLTextureUsageShaderRead
         val sampler = if (isMipmapped) chip.edgeWithLevels else chip.edge
-        val target = Target(width, height, formats.map { MetalTexture(chip.texture(name, it.metal, width, height, usage, isMipmapped), sampler) })
+        val parts = formats.map { MetalTexture(chip.texture(name, it.metal, width, height, usage, isMipmapped), sampler) }
+        val depth = if (hasDepth) chip.texture(name, MetalChip.DEPTH, width, height, MTLTextureUsageRenderTarget) else null
+        val target = Target(width, height, parts, depth)
         targets += target
-        aside.draw(passInto(target.parts.map { it.texture }, ArtStart.Clear()))
+        aside.draw(passInto(target.parts.map { it.texture }, depth, ArtStart.Clear()))
         aside.close()
         return target
     }
 
     override fun texture(side: Int, levels: List<FloatArray>): ArtTexture {
         val texture = chip.texture("noise", MTLPixelFormatRGBA16Float, side, side, MTLTextureUsageShaderRead, isMipmapped = true)
-        for ((level, numbers) in levels.withIndex()) {
-            val across = side shr level
-            val row = aligned(across * HALF_POINT)
-            val buffer = buffer(row * across)
-            numbers.usePinned { from ->
-                memScoped {
-                    val full = alloc<vImage_Buffer>()
-                    full.data = from.addressOf(0)
-                    full.width = (across * 4).convert()
-                    full.height = across.convert()
-                    full.rowBytes = (across * 4 * Float.SIZE_BYTES).convert()
-                    val half = alloc<vImage_Buffer>()
-                    half.data = buffer.contents()
-                    half.width = full.width
-                    half.height = full.height
-                    half.rowBytes = row.convert()
-                    check(vImageConvert_PlanarFtoPlanar16F(full.ptr, half.ptr, 0u) == 0L) { "шум не перевёлся в половинную точность" }
-                }
-            }
-            aside.copy {
-                copyFromBuffer(
-                    buffer, 0u, row.convert(), (row * across).convert(), MTLSizeMake(across.convert(), across.convert(), 1u),
-                    texture, 0u, level.convert(), MTLOriginMake(0u, 0u, 0u),
-                )
+        for ((level, numbers) in levels.withIndex()) load(texture, level, side shr level, side shr level, numbers)
+        return MetalTexture(texture, chip.repeatWithLevels)
+    }
+
+    override fun table(name: String, width: Int, height: Int, points: FloatArray): ArtTexture {
+        val texture = chip.texture(name, MTLPixelFormatRGBA16Float, width, height, MTLTextureUsageShaderRead)
+        load(texture, level = 0, width, height, points)
+        return MetalTexture(texture, chip.edge)
+    }
+
+    /** Числа обычной точности — в картинку половинной. */
+    private fun load(texture: MTLTextureProtocol, level: Int, width: Int, height: Int, points: FloatArray) {
+        val row = aligned(width * HALF_POINT)
+        val buffer = buffer(row * height)
+        points.usePinned { from ->
+            memScoped {
+                val full = alloc<vImage_Buffer>()
+                full.data = from.addressOf(0)
+                full.width = (width * 4).convert()
+                full.height = height.convert()
+                full.rowBytes = (width * 4 * Float.SIZE_BYTES).convert()
+                val half = alloc<vImage_Buffer>()
+                half.data = buffer.contents()
+                half.width = full.width
+                half.height = full.height
+                half.rowBytes = row.convert()
+                check(vImageConvert_PlanarFtoPlanar16F(full.ptr, half.ptr, 0u) == 0L) { "числа не перевелись в половинную точность" }
             }
         }
-        return MetalTexture(texture, chip.repeatWithLevels)
+        aside.copy {
+            copyFromBuffer(
+                buffer, 0u, row.convert(), (row * height).convert(), MTLSizeMake(width.convert(), height.convert(), 1u),
+                texture, 0u, level.convert(), MTLOriginMake(0u, 0u, 0u),
+            )
+        }
     }
 
     private fun buffer(size: Int): MTLBufferProtocol =
@@ -181,12 +197,19 @@ internal class MetalArtGpu(
             is MetalOutput -> listOf(screen.open(surface))
             else -> error("чужая картинка")
         }
-        pass = frame.draw(passInto(textures, start))
+        pass = frame.draw(passInto(textures, (surface as? Target)?.depth, start))
         opened = surface
     }
 
-    private fun passInto(textures: List<MTLTextureProtocol>, start: ArtStart): MTLRenderPassDescriptor {
+    private fun passInto(textures: List<MTLTextureProtocol>, depth: MTLTextureProtocol?, start: ArtStart): MTLRenderPassDescriptor {
         val descriptor = MTLRenderPassDescriptor()
+        if (depth != null) descriptor.depthAttachment.run {
+            texture = depth
+            loadAction = MTLLoadActionClear
+            clearDepth = 1.0
+            // после прохода не нужна: в память чип её не выносит
+            storeAction = MTLStoreActionDontCare
+        }
         for ((i, into) in textures.withIndex()) descriptor.colorAttachments.objectAtIndexedSubscript(i.convert()).run {
             texture = into
             storeAction = MTLStoreActionStore
@@ -222,6 +245,10 @@ internal class MetalArtGpu(
         val pass = checkNotNull(pass) { "проход не открыт" }
         pass.setRenderPipelineState(program.state())
         if (program.spec.blend == ArtBlend.MIX) pass.setBlendColorRed(0f, 0f, 0f, share)
+        if (program.spec.depth != ArtDepth.NONE) pass.setDepthStencilState(if (program.spec.depth == ArtDepth.NEAREST) chip.nearest else chip.anyDepth)
+        pass.setCullMode(if (program.spec.isOneSided) MTLCullModeBack else MTLCullModeNone)
+        // переворот в текстах вершин меняет обход: по часовой у GL — против часовой у Metal
+        pass.setFrontFacingWinding(MTLWindingCounterClockwise)
         used = program
     }
 
@@ -266,12 +293,14 @@ internal class MetalArtGpu(
 
     override fun buildMipmaps(target: ArtTarget) {
         close()
-        frame.copy { generateMipmapsForTexture((target as Target).texture.texture) }
+        frame.copy { for (part in (target as Target).parts) generateMipmapsForTexture(part.texture) }
     }
 
     // ---------- части
 
-    private class Target(override val width: Int, override val height: Int, val parts: List<MetalTexture>) : ArtTarget {
+    private class Target(
+        override val width: Int, override val height: Int, val parts: List<MetalTexture>, val depth: MTLTextureProtocol?,
+    ) : ArtTarget {
         override val texture: MetalTexture get() = parts[0]
         override val second: MetalTexture get() = parts[1]
     }
@@ -282,7 +311,7 @@ internal class MetalArtGpu(
 
     private inner class Program(val spec: ProgramSpec) : ArtProgram {
 
-        private val metal = VomitMetalShaders.programs(spec.isLight).getValue(spec.name)
+        private val metal = spec.metal()
         private val inVertex = MetalBlock(metal.vertex)
         private val inFragment = MetalBlock(metal.fragment)
         private var pipeline: MetalPipeline? = null
@@ -291,7 +320,9 @@ internal class MetalArtGpu(
         fun state() = checkNotNull(state) { "${spec.name} не собрана" }
 
         override fun submit() {
-            pipeline = chip.pipelines.submit(metal.vertex, metal.fragment, spec.into.map { it.metal }, spec.blend, spec.isCopied)
+            pipeline = chip.pipelines.submit(
+                metal.vertex, metal.fragment, spec.into.map { it.metal }, spec.blend, spec.isCopied, hasDepth = spec.depth != ArtDepth.NONE,
+            )
         }
 
         override val isReady: Boolean get() = pipeline?.isReady == true && extra.all { it.isReady }
@@ -316,7 +347,12 @@ internal class MetalArtGpu(
         override fun set(name: String, value: Int) = put(name, 1) { value }
         override fun set(name: String, value: Float) = put(name, 1) { value.toRawBits() }
         override fun set(name: String, x: Float, y: Float) = put(name, 2) { (if (it == 0) x else y).toRawBits() }
+        override fun set(name: String, x: Float, y: Float, z: Float) =
+            put(name, 3) { (if (it == 0) x else if (it == 1) y else z).toRawBits() }
+        override fun set(name: String, x: Float, y: Float, z: Float, w: Float) =
+            put(name, 4) { (if (it == 0) x else if (it == 1) y else if (it == 2) z else w).toRawBits() }
         override fun set(name: String, values: IntArray) = put(name, values.size) { values[it] }
+        override fun set2(name: String, values: FloatArray) = put(name, values.size) { values[it].toRawBits() }
         override fun set3(name: String, values: FloatArray) = put(name, values.size) { values[it].toRawBits() }
         override fun set4(name: String, values: FloatArray) = put(name, values.size) { values[it].toRawBits() }
 

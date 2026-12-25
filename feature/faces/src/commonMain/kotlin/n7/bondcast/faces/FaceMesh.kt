@@ -61,6 +61,21 @@ internal object FaceMesh {
         ShortArray(packed.length / 2) { ((packed[it * 2].code - 48) * 64 + packed[it * 2 + 1].code - 48).toShort() }
     }
 
+    /** Те же треугольники, но все по часовой стрелке, если смотреть на лицо. */
+    val oriented: ShortArray by lazy {
+        triangles.copyOf().also {
+            for (i in 0 until it.size / 3) if ((FLIPPED[i / 6].code - 48) shr (i % 6) and 1 == 1) {
+                val second = it[i * 3 + 1]
+                it[i * 3 + 1] = it[i * 3 + 2]
+                it[i * 3 + 2] = second
+            }
+        }
+    }
+
+    /** Какие из [triangles] идут против часовой стрелки: по шесть на знак, считая от нуля в ASCII. */
+    private const val FLIPPED = """BVF=6=G1_YYZbEC5<ZfVVbb]B5KIMPlAJ_UI3<W:bnYF^:<bOZPo_YZG?0VVR\VKYW:Xee4bgY9jT6[TRbW[BbbJJ:eZCJ""" +
+        """6o6L;Qd<iWaZK2\5SZWK0[n0@FEX`o\\^Y<Y5FmURb7=kRWJ3"""
+
     /** Из lab/faces/shader/triangles.json: на номер два знака по шесть бит, считая от нуля в ASCII. */
     private const val TRIANGLES = """000;0U000;4;000U2T002T4;01040\01044B010C0\010C4B021N2=021N5b021Q2=021Q2W022T2W022T6902565b025669030c33030c3\033335033435
 03343\04050c04054I040\0]040]0c044B4C044C4I050c3305334I061j2X061j34062X5O06343506356S065O6S070I0Q070I1^071^2S08090g08094M

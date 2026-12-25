@@ -28,10 +28,17 @@ class FaceShowsTest {
     private var artNs = 5_000_000_000L
     private val lights = ArrayList<Boolean>()
 
+    /** Что собрано и ещё не отпущено, по порядку. */
+    private val alive = ArrayList<FaceLook>()
+
     /** Чьи лица достались эффекту. */
     private val drawnIds = ArrayList<List<Int>>()
 
-    private inner class Art : FaceArt {
+    private inner class Art(private val look: FaceLook) : FaceArt {
+        init {
+            alive += look
+        }
+
         override val lengthNs get() = artNs
         override val isBroken get() = isDamaged
         override fun prepare(width: Int, height: Int) = !isBroken
@@ -40,7 +47,9 @@ class FaceShowsTest {
             log += "эффект на ${(frame.picture as Picture).name}"
             drawnIds += faces.map { it.id }
         }
-        override fun release() = Unit
+        override fun release() {
+            alive -= look
+        }
     }
 
     private inner class Gpu : ShowGpu {
@@ -64,7 +73,7 @@ class FaceShowsTest {
         }
         override fun art(look: FaceLook, isLight: Boolean): FaceArt {
             lights += isLight
-            return Art()
+            return Art(look)
         }
         override fun begin() {
             log += "начать"
@@ -97,8 +106,8 @@ class FaceShowsTest {
         return Face.of(mesh = FloatArray(Face.MESH_POINTS * 3)) { points.x(it) to points.y(it) }
     }
 
-    private fun TestScope.play(target: FaceTarget = FaceTarget.MAIN) =
-        async { runCatching { shows.play(FaceLook.VOMIT, target) } }.also { runCurrent() }
+    private fun TestScope.play(target: FaceTarget = FaceTarget.MAIN, look: FaceLook = FaceLook.VOMIT) =
+        async { runCatching { shows.play(look, target) } }.also { runCurrent() }
 
     @Test
     fun `первый кадр сорвался — показ не начался и следующий удаётся`() = runTest {
@@ -182,6 +191,19 @@ class FaceShowsTest {
         assertEquals(listOf("снимок", "как есть ${number - 1}"), tail.last())
         assertTrue(playing.await().isSuccess)
         assertFalse(shows.isActive)
+    }
+
+    @Test
+    fun `собранными держим два последних вида`() = runTest {
+        fun show(look: FaceLook) {
+            val playing = play(look = look)
+            repeat(3) { draw(listOf(face(500f, 100f))) }
+            playing.cancel()
+            runCurrent()
+        }
+        for (look in listOf(FaceLook.VOMIT, FaceLook.HOLE, FaceLook.VOMIT, FaceLook.GUM)) show(look)
+        assertEquals(listOf(FaceLook.VOMIT, FaceLook.GUM), alive)
+        assertEquals(3, lights.size)
     }
 
     @Test

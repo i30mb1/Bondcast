@@ -56,7 +56,10 @@ internal class GlProgram(val spec: ProgramSpec) : ArtProgram {
     override fun set(name: String, value: Int) = GLES30.glUniform1i(place(name), value)
     override fun set(name: String, value: Float) = GLES30.glUniform1f(place(name), value)
     override fun set(name: String, x: Float, y: Float) = GLES30.glUniform2f(place(name), x, y)
+    override fun set(name: String, x: Float, y: Float, z: Float) = GLES30.glUniform3f(place(name), x, y, z)
+    override fun set(name: String, x: Float, y: Float, z: Float, w: Float) = GLES30.glUniform4f(place(name), x, y, z, w)
     override fun set(name: String, values: IntArray) = GLES30.glUniform1iv(place(name), values.size, values, 0)
+    override fun set2(name: String, values: FloatArray) = GLES30.glUniform2fv(place(name), values.size / 2, values, 0)
     override fun set3(name: String, values: FloatArray) = GLES30.glUniform3fv(place(name), values.size / 3, values, 0)
     override fun set4(name: String, values: FloatArray) = GLES30.glUniform4fv(place(name), values.size / 4, values, 0)
 
@@ -107,11 +110,13 @@ internal class GlTarget(
     override val width: Int,
     override val height: Int,
     vararg formats: ArtFormat,
-    isMipmapped: Boolean = false,
+    private val isMipmapped: Boolean = false,
+    val hasDepth: Boolean = false,
 ) : ArtTarget {
 
     private val frame = newName(GLES30::glGenFramebuffers)
     private val textures: List<GlTexture>
+    private val depth = if (hasDepth) newName(GLES30::glGenRenderbuffers) else 0
 
     override val texture: GlTexture get() = textures[0]
     override val second: GlTexture get() = textures[1]
@@ -125,6 +130,11 @@ internal class GlTarget(
             GlTexture(texture)
         }
         GLES30.glDrawBuffers(formats.size, COLORS, 0)
+        if (hasDepth) {
+            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, depth)
+            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, width, height)
+            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, depth)
+        }
     }
 
     /** Отдельно от создания: недоделанное надо суметь удалить. */
@@ -147,13 +157,29 @@ internal class GlTarget(
         for (i in textures.indices) GLES30.glClearBufferfv(GLES30.GL_COLOR, i, color, 0)
     }
 
+    fun clearDepth() = GLES30.glClearBufferfv(GLES30.GL_DEPTH, 0, FARTHEST, 0)
+
+    /** Пока картинка ещё открыта: плиточному видеочипу незачем выносить глубину в память. */
+    fun dropDepth() = GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, DEPTH, 0)
+
+    fun buildMipmaps() {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        for (texture in textures) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture.id)
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        }
+    }
+
     fun release() {
         GLES30.glDeleteFramebuffers(1, intArrayOf(frame), 0)
         textures.forEach { it.release() }
+        if (hasDepth) GLES30.glDeleteRenderbuffers(1, intArrayOf(depth), 0)
     }
 
     private companion object {
         val COLORS = intArrayOf(GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_COLOR_ATTACHMENT1)
+        val DEPTH = intArrayOf(GLES30.GL_DEPTH_ATTACHMENT)
+        val FARTHEST = floatArrayOf(1f)
         val CLEAR = FloatArray(4)
     }
 }

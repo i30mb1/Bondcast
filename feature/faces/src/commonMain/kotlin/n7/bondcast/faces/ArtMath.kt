@@ -5,7 +5,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * Хранит Float, считает в Double — как эталон на JS (lab/faces/shader/vomit.js). Разрывы струи решают пороги: посчитай здесь
+ * Хранит Float, считает в Double — как эталоны на JS (lab/faces/shader). Разрывы струи решают пороги: посчитай здесь
  * во Float — и брызги лягут иначе, чем в одобренном виде.
  */
 @JvmInline
@@ -39,6 +39,10 @@ internal fun bump(t: Double, a: Double, b: Double, c: Double, d: Double): Double
 internal fun length(x: Double, y: Double): Double = sqrt(x * x + y * y)
 
 internal fun length(x: Double, y: Double, z: Double): Double = sqrt(x * x + y * y + z * z)
+
+/** Кривая Катмулла — Рома от [b] до [c]. */
+internal fun curve(a: Double, b: Double, c: Double, d: Double, u: Double): Double =
+    .5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u)
 
 /** Делитель: ноль заменяет единицей. */
 internal fun Double.orOne(): Double = if (this == 0.0) 1.0 else this

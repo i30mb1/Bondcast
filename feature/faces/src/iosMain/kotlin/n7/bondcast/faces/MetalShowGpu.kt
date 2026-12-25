@@ -81,7 +81,7 @@ internal class MetalShowGpu(
 
     override fun art(look: FaceLook, isLight: Boolean): FaceArt {
         isWarm = false
-        return VomitArt(look, isLight, MetalArtGpu(chip, commands, screen, extra = passes))
+        return faceArt(look, isLight, MetalArtGpu(chip, commands, screen, extra = passes))
     }
 
     override fun begin() {
