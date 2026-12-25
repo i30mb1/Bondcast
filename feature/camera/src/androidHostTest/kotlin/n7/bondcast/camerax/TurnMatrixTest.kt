@@ -28,4 +28,25 @@ class TurnMatrixTest {
             assertEquals(.25f to .75f, at(-turn, x, y))
         }
     }
+
+    /** Поворот сенсора под эфир, как его считает CameraX: у фронтальной камеры экран крутится в обратную сторону. */
+    private fun sensorTurn(sensor: Int, isFront: Boolean, screen: Int) = (if (isFront) sensor + screen else sensor - screen + 360) % 360
+
+    @Test
+    fun `слой оверлеев стоит прямо любым боком и с одной камерой и с двумя`() {
+        for ((sensor, isFront) in listOf(90 to false, 270 to true)) for (screen in listOf(90, 270)) for (isComposed in listOf(false, true)) {
+            val sensorDegrees = sensorTurn(sensor, isFront, screen)
+            // две камеры CameraX поворачивает до эффекта, одну — после
+            val before = if (isComposed) sensorDegrees else 0
+            val after = sensorDegrees - before
+            assertEquals(after, turnAfterEffect(sensorDegrees, isComposed), "сенсор $sensor, экран $screen, две камеры $isComposed")
+        }
+    }
+
+    @Test
+    fun `вверх ногами одну камеру доворачиваем а две уже стоят прямо`() {
+        assertEquals(180, turnAfterEffect(sensorTurn(90, isFront = false, screen = 270), isComposed = false))
+        assertEquals(0, turnAfterEffect(sensorTurn(90, isFront = false, screen = 270), isComposed = true))
+        assertEquals(0, turnAfterEffect(null, isComposed = false))
+    }
 }

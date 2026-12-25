@@ -281,6 +281,14 @@ internal fun workSize(size: Size, turn: Int): Size {
     return if (turn % 180 == 0) Size(width, height) else Size(height, width)
 }
 
+/**
+ * На сколько градусов по часовой CameraX довернёт кадр уже после эффекта. Одну камеру — на весь поворот сенсора. Две она сшивает до
+ * эффекта и сразу повёрнутыми (StreamSharing.transformDualSurfacesAndOutputToChildUseCases), доворачивать там нечего.
+ *
+ * @param sensorDegrees поворот сенсора под горизонтальный эфир; null — камера о себе не рассказала.
+ */
+internal fun turnAfterEffect(sensorDegrees: Int?, isComposed: Boolean): Int = if (isComposed) 0 else sensorDegrees ?: 0
+
 /** Точка стоящего кадра → та же точка кадра, который ещё надо повернуть на [degrees] по часовой. Начало координат снизу слева. */
 internal fun turnMatrix(degrees: Int): FloatArray {
     val angle = degrees * PI / 180

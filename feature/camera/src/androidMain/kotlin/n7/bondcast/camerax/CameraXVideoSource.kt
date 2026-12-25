@@ -268,7 +268,7 @@ internal class CameraXVideoSource(
                     // новый источник обязан очистить старую камеру (открыть две сразу нельзя) — здесь
                     // unbindAll() уместен; опасен именно teardown старого источника, см. unbind()
                     cameraProvider.unbindAll()
-                    onUnbound(landscapeRotation, cameraInfo)
+                    onUnbound(landscapeRotation, turnAfterEffect(cameraInfo?.getSensorRotationDegrees(landscapeRotation), isComposed = false))
                     lifecycleOwner.resume()
                     val camera = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, sessionConfig)
                     this.camera = camera
@@ -299,12 +299,14 @@ internal class CameraXVideoSource(
     /**
      * Прежняя камера снята, следующая соберётся сразу под [rotation]. Раньше доворот не снимать: прежняя успела бы отдать кадр
      * без него, и он, вверх ногами, стоял бы у зрителя всю пересборку.
+     *
+     * @param turn см. [turnAfterEffect].
      */
-    private fun onUnbound(rotation: Int, camera: CameraInfo?) {
+    private fun onUnbound(rotation: Int, turn: Int) {
         // из PiP вышли — дальше unbind() снова работает точечно
         concurrentCamera = null
         boundRotation = rotation
-        turn = camera?.getSensorRotationDegrees(rotation) ?: 0
+        this.turn = turn
         publishFlip(0)
     }
 
@@ -390,7 +392,7 @@ internal class CameraXVideoSource(
 
         runCatching {
             provider.unbindAll()
-            onUnbound(rotation, combo.firstOrNull { it.lensFacing == mainLens })
+            onUnbound(rotation, turnAfterEffect(combo.firstOrNull { it.lensFacing == mainLens }?.getSensorRotationDegrees(rotation), isComposed = true))
             lifecycleOwner.resume()
             val concurrent = provider.bindToLifecycle(configs)
             concurrentCamera = concurrent
