@@ -1,7 +1,10 @@
 package n7.bondcast.faces
 
 import kotlin.jvm.JvmInline
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -71,3 +74,15 @@ internal fun noise(x: Double, y: Double): Double {
 }
 
 internal fun noise(x: Double, y: Int): Double = noise(x, y.toDouble())
+
+/** Затухающее качание после толчка: tail — с самого верха, ring — с нуля. До толчка — ноль. @param w частота, радиан в секунду. @param d как быстро гаснет. */
+internal fun tail(t: Double, w: Double, d: Double): Double = if (t < 0) 0.0 else exp(-t * d) * cos(t * w)
+
+internal fun ring(t: Double, w: Double, d: Double): Double = if (t < 0) 0.0 else exp(-t * d) * sin(t * w)
+
+/** Ступенька с упругим перелётом. */
+internal fun jump(t: Double, w: Double, d: Double): Double = if (t <= 0) 0.0 else 1 - tail(t, w, d)
+
+/** Моргание: опустилось, подержалось, поднялось. */
+internal fun blink(t: Double, at: Double, down: Double, hold: Double, up: Double): Double =
+    smooth(at, at + down, t) * (1 - smooth(at + down + hold, at + down + hold + up, t))

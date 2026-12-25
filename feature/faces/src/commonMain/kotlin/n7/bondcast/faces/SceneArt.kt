@@ -10,6 +10,10 @@ internal val FaceLook.kit: ArtKit
         FaceLook.HOLE -> ArtKit.HOLE
         FaceLook.GUM -> ArtKit.GUM
         FaceLook.MIDAS -> ArtKit.MIDAS
+        FaceLook.CRAZY -> ArtKit.CRAZY
+        FaceLook.RAGE -> ArtKit.RAGE
+        FaceLook.CRY -> ArtKit.CRY
+        FaceLook.TIPSY -> ArtKit.TIPSY
     }
 
 /** @param gpu свой, не общий с другими эффектами: [FaceArt.release] отпустит в нём всё */
@@ -18,6 +22,10 @@ internal fun faceArt(look: FaceLook, isLight: Boolean, gpu: ArtGpu): FaceArt = w
     ArtKit.HOLE -> HoleArt(isLight, gpu)
     ArtKit.GUM -> GumArt(isLight, gpu)
     ArtKit.MIDAS -> MidasArt(isLight, gpu)
+    ArtKit.CRAZY -> CrazyArt(isLight, gpu)
+    ArtKit.RAGE -> RageArt(isLight, gpu)
+    ArtKit.CRY -> CryArt(isLight, gpu)
+    ArtKit.TIPSY -> TipsyArt(isLight, gpu)
 }
 
 /** Показ, нарисованный видеочипом: сборка по частям, часы и ошибки. Эффекту остаётся сказать, что собрать, и нарисовать кадр. */

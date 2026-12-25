@@ -6,15 +6,6 @@ internal object HoleShaders {
     /** @param isLight вид попроще. */
     fun header(isLight: Boolean): String = SceneShaders.HEADER + if (isLight) "#define LIGHT\n" else ""
 
-    /** Голова: сетка лица с закрытыми глазами и ртом, вокруг — волосы, ниже — плечи. b: нормаль и покров, см. [HoleHead]. */
-    const val HEAD_VERTEX = """layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform vec2 size; uniform float depth; out vec4 v; out float z;
-void main(){ v=b; z=-a.z*depth; gl_Position=vec4(a.x/size.x*2.-1., 1.-a.y/size.y*2., clamp(a.z*depth*.4,-.98,.98), 1);}
-"""
-
-    /** Нормаль, высота к зрителю над ушами в высотах лица, покров. */
-    const val HEAD = """in vec4 v; in float z; out vec4 o; void main(){ vec3 n=normalize(v.xyz+vec3(0,0,1e-4)); o=vec4(n.xy, z, v.w); }
-"""
-
     /** Раскрытый рот: раскрытие и темнота горла. */
     const val MOUTH_VERTEX = """layout(location=0) in vec2 a; layout(location=1) in vec2 b; uniform vec2 size; out vec2 v;
 void main(){ v=b; gl_Position=vec4(a.x/size.x*2.-1., 1.-a.y/size.y*2., 0, 1);}

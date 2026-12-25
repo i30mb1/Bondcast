@@ -12,6 +12,13 @@ COPY = {"copy": ("SceneShaders.FULL_VERTEX", "SceneShaders.COPY")}
 ROOM = {"room": ("SceneShaders.FULL_VERTEX", "SceneShaders.ROOM")}
 LIGHT = {"light": ("SceneShaders.FULL_VERTEX", "SceneShaders.LIGHT")}
 
+EYES = {
+    "rows": ("SceneShaders.FULL_VERTEX", "LiveShaders.LIGHT_ROWS"),
+    "iris": ("SceneShaders.FULL_VERTEX", "EyeShaders.IRIS"),
+    "mirror": ("LiveShaders.MIRROR_VERTEX", "LiveShaders.MIRROR"),
+    "mouth": ("LiveShaders.MOUTH_VERTEX", "LiveShaders.MOUTH"),
+}
+
 # набор → вершинный и фрагментный текст каждой программы; те же пары — в наследниках ArtPrograms
 KITS = {
     "Vomit": COPY | ROOM | LIGHT | {
@@ -26,7 +33,7 @@ KITS = {
         "drop": ("DROP_VERTEX", "DROP"),
     },
     "Hole": COPY | {
-        "head": ("HEAD_VERTEX", "HEAD"),
+        "head": ("LiveShaders.HEAD_VERTEX", "LiveShaders.HEAD"),
         "mouth": ("MOUTH_VERTEX", "MOUTH"),
         "street": ("SceneShaders.FULL_VERTEX", "STREET"),
         "lamp": ("SceneShaders.FULL_VERTEX", "LAMP"),
@@ -56,6 +63,12 @@ KITS = {
         "glow": ("SceneShaders.FULL_VERTEX", "GLOW"),
         "picture": ("PICTURE_VERTEX", "PICTURE"),
     },
+    "Crazy": COPY | ROOM | EYES | {
+        "face": ("FACE_VERTEX", "FACE"),
+    },
+    "Rage": COPY,
+    "Cry": COPY,
+    "Tipsy": COPY,
 }
 NUMBERS = {"float": 1, "int": 1, "vec2": 2, "vec3": 3, "vec4": 4}
 UNIFORM = re.compile(r"\buniform\s+(\w+)\s+([^;(){}]+);")

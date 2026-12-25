@@ -23,7 +23,7 @@ class FacePlayerTest {
         assertEquals(listOf(FaceLook.VOMIT to FaceTarget.ALL, FaceLook.RAINBOW to FaceTarget.MAIN), played)
         assertEquals(2, started)
         // эти же имена — в server/stream/panel/memes.js
-        assertEquals(listOf("vomit", "rainbow", "hole", "gum", "midas"), FaceLook.entries.map { it.id })
+        assertEquals(listOf("vomit", "rainbow", "hole", "gum", "midas", "crazy", "rage", "cry", "tipsy"), FaceLook.entries.map { it.id })
     }
 
     @Test

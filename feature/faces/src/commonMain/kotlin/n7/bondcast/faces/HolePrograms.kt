@@ -2,7 +2,7 @@ package n7.bondcast.faces
 
 /** Программы чёрной дыры. */
 internal class HolePrograms(isLight: Boolean) : ArtPrograms(ArtKit.HOLE, isLight, HoleShaders.header(isLight)) {
-    val head = spec("head", HoleShaders.HEAD_VERTEX, HoleShaders.HEAD, HALF, vertices = listOf(3, 4), depth = ArtDepth.NEAREST)
+    val head = spec("head", LiveShaders.HEAD_VERTEX, LiveShaders.HEAD, HALF, vertices = listOf(3, 4), depth = ArtDepth.NEAREST)
     val mouth = spec("mouth", HoleShaders.MOUTH_VERTEX, HoleShaders.MOUTH, BYTES, ArtBlend.MAX, listOf(2, 2))
     val street = spec("street", SceneShaders.FULL_VERTEX, HoleShaders.STREET, listOf(ArtFormat.BYTES, ArtFormat.BYTES))
     val lamp = full("lamp", HoleShaders.LAMP, ArtFormat.HALF)

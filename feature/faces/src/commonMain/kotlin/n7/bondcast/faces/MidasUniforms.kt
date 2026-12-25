@@ -1,7 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -98,10 +96,7 @@ internal class MidasUniforms {
         box[1] = top.toFloat()
         box[2] = right.toFloat()
         box[3] = bottom.toFloat()
-        cut[0] = floor(left).toInt().coerceIn(0, sizes.width)
-        cut[1] = floor(sizes.height - bottom).toInt().coerceIn(0, sizes.height)
-        cut[2] = max(0, ceil(right).toInt().coerceIn(0, sizes.width) - cut[0])
-        cut[3] = max(0, ceil(sizes.height - top).toInt().coerceIn(0, sizes.height) - cut[1])
+        cut.cover(left, top, right, bottom, sizes.width, sizes.height)
     }
 
     private companion object {

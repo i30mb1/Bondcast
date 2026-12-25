@@ -58,6 +58,7 @@ function jaw(t) {
 // ---------------------------------------------------------------- shaders
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
+float sq(float x){ return x*x; }
 `
 const VS_FULL = `out vec2 uv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1);} `
 const FS_COPY = `in vec2 uv; uniform sampler2D cam; out vec4 o; void main(){ o=vec4(texture(cam,uv).rgb,1.);} `
@@ -73,14 +74,14 @@ void main(){ vec4 k=at[int(gl_FragCoord.x)]; vec4 s=vec4(0);
   for(int i=0;i<16;i++){ float a=(float(i)+.5)*.19635-.35, r=(i&1)==0?.62:.80; vec2 p=k.xy+vec2(cos(a*1.27),sin(a*1.27))*k.z*r; vec3 c=texture(cam,vec2(p.x/size.x,1.-p.y/size.y)).rgb; c*=c; float l=dot(c,vec3(.3,.59,.11)); s+=vec4(c,1.)/(l*l+.004); }
   o=vec4(s.rgb/s.a, k.w); } `
 // colour and side of the key light from the brighter cheek, the average of the picture, the skin; blended into the old value, so it moves slowly. A row per face
-const FS_LIGHT = `uniform sampler2D env; uniform vec4 cheeks[4]; uniform float k[4]; out vec4 o; // texels: key, mean, side, skin
+const FS_LIGHT = `uniform sampler2D env; uniform vec4 cheeks[4], share; out vec4 o; // texels: key, mean, side, skin
 void main(){ int f=int(gl_FragCoord.y); vec4 q=cheeks[f]; vec3 a=textureLod(env,q.xy,2.5).rgb, b=textureLod(env,q.zw,2.5).rgb, w=vec3(.3,.6,.1); float la=dot(a,w), lb=dot(b,w), m=max(la,lb);
   vec3 mean=textureLod(env,vec2(.5),7.).rgb; mean*=mean; vec3 top=textureLod(env,vec2(.5,.85),5.).rgb; top*=top;
   vec3 c=mix(mix(mean,top,.4),max(a*a,b*b)/vec3(1.,.72,.58),.45); c/=max(max(c.r,c.g),max(c.b,.02)); c=mix(vec3(1),c,.6); // the cheek without the colour of the skin
-  int i=int(gl_FragCoord.x); vec3 r=i==0?c*clamp(m*m*1.35+dot(mean,w)*.35+.20,.27,.72):i==1?mean:i==2?vec3(clamp((lb-la)/(la+lb+.05)*2.5,-1.,1.)*.5+.5):max(a*a,b*b); o=vec4(r,k[f]); } `
+  int i=int(gl_FragCoord.x); vec3 r=i==0?c*clamp(m*m*1.35+dot(mean,w)*.35+.20,.27,.72):i==1?mean:i==2?vec3(clamp((lb-la)/(la+lb+.05)*2.5,-1.,1.)*.5+.5):max(a*a,b*b); o=vec4(r, f==0?share.x:f==1?share.y:f==2?share.z:share.w); } `
 // the room that the metal and the wet eyes reflects, indexed by the half vector (a ball seen from the front); made from the camera frame, with real lamp-like contrast
-const VS_ROOM = `uniform sampler2D lightT; out vec2 uv; flat out vec4 key; flat out vec3 mean;
-void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); key=vec4(texelFetch(lightT,ivec2(0),0).rgb, texelFetch(lightT,ivec2(2,0),0).r*2.-1.); mean=texelFetch(lightT,ivec2(1,0),0).rgb; } `
+const VS_ROOM = `uniform sampler2D lightT; uniform int slot; out vec2 uv; flat out vec4 key; flat out vec3 mean;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); key=vec4(texelFetch(lightT,ivec2(0,slot),0).rgb, texelFetch(lightT,ivec2(2,slot),0).r*2.-1.); mean=texelFetch(lightT,ivec2(1,slot),0).rgb; } `
 const FS_ROOM = `in vec2 uv; flat in vec4 key; flat in vec3 mean; uniform sampler2D env; uniform vec2 at; uniform float drift; out vec4 o;
 vec3 frame(vec2 u,float l){ vec3 c=textureLod(env,clamp(u,.01,.99),l).rgb; return c*c; }
 float box(vec2 p,vec2 c,vec2 h,float s){ vec2 q=abs(p-c)-h; float d=length(max(q,0.))+min(max(q.x,q.y),0.); return 1.-smoothstep(-s,s,d); }
@@ -93,14 +94,14 @@ void main(){
   vec3 K=key.rgb; float unit=dot(K,W);
   c*=pow((l+.004)/(ml+.004),.8); c=mix(c,mean*l/(ml+.01),.2); c*=unit*.44/(ml*.9+unit*.25); // the same scene with the range of a real one
   float sky=smoothstep(-.02,.10,el), ground=1.-sky; vec3 skyC=mix(K,mean/max(ml,.01)*unit,.35);
-  c=c*mix(.34,1.,sky)+skyC*sky*(.16+.60*exp(-pow((el-.24)/.15,2.))+.42*smoothstep(.45,1.4,el));
+  c=c*mix(.34,1.,sky)+skyC*sky*(.16+.60*exp(-sq((el-.24)/.15))+.42*smoothstep(.45,1.4,el));
   c+=K*vec3(1.,.74,.48)*ground*(.012+.11*smoothstep(-.45,-1.0,el)*smoothstep(-1.62,-1.15,el)+.10*smoothstep(.10,.0,abs(el+.36)));         // light coming back from the chest and the ground
-  float me=exp(-az*az/.10-pow((el+.18)/.50,2.)); c*=1.-.80*me;       // the phone and the person holding it: the dark heart of the metal
+  float me=exp(-az*az/.10-sq((el+.18)/.50)); c*=1.-.80*me;       // the phone and the person holding it: the dark heart of the metal
   float roofs=.13+.07*sin(az*2.3+.8)+.05*sin(az*5.9+2.)+.035*smoothstep(-.2,.2,sin(az*13.)); c*=1.-.82*(1.-smoothstep(roofs-.02,roofs+.02,el))*smoothstep(-.10,-.02,el); // dark skyline against the sky
   c+=K*vec3(1.,.76,.5)*ground*.17*smoothstep(-.1,1.,sin(el*7.5+1.3*sin(az*2.3+1.)+.4*sin(az*5.1)))*smoothstep(-1.5,-1.0,el)*(.45+.55*smoothstep(.1,.7,abs(az))); // broken light on the ground
   c*=min(1.,1.25*unit/max(dot(c,W),1e-4)); // only the lamp may be a hard glint
   float side=key.w, kaz=side*.95+(side>=0.?.12:-.12);
-  float lamp=box(vec2(az,el),vec2(kaz,.78),vec2(.46,.27),.04); lamp*=.55+.45*smoothstep(.5,1.05,el); float big=exp(-pow((az-kaz)/.95,2.)-pow((el-.85)/.60,2.));
+  float lamp=box(vec2(az,el),vec2(kaz,.78),vec2(.46,.27),.04); lamp*=.55+.45*smoothstep(.5,1.05,el); float big=exp(-sq((az-kaz)/.95)-sq((el-.85)/.60));
   float strip=box(vec2(az,el),vec2(-sign(kaz)*1.50,-.05),vec2(.20,.95),.09);
   float rim=box(vec2(az,el),vec2(sign(kaz)*2.05,-.05),vec2(.24,1.05),.10);
   float wall=box(vec2(az,el),vec2(-sign(kaz)*.90,-.12),vec2(.17,.62),.15);
@@ -161,10 +162,10 @@ vec3 ball(int i, vec3 n, float vis, float dr){
     own=mix(vec3(.20,.10,.045),own/max(ol,1e-4)*clamp(ol*2.4+.045,.060,.20),smoothstep(.0015,.012,ol)); own=max(mix(vec3(lum(own)),own,.98),.004);
     float lo=B.w*3., rn=(ro-pu)/max(1.-pu,.1); // the fibres run from the pupil to the rim and stretch with it
     float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g, f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
-    vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-pow((rn-.20)/.13,2.))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
+    vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-sq((rn-.20)/.13))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
     vec2 lo2=(L*T).xy; float cau=max(dot(h,-lo2),0.); vec3 il=(K*(1.15+3.6*cau*cau+1.0*cau)+amb*1.1)*(.35+.65*vis); ic*=il*smoothstep(pu-so,pu+so,ro); ic+=vec3(.0035);
     float m=(1.-smoothstep(.93-so*.6,1.03+so*.6,ro))*(1.-smoothstep(1.06,1.22,q)); c*=1.-.42*(1.-smoothstep(.98,1.30,q)); c=mix(c,ic,m); }
-  vec3 R=reflect(-V,nw), e=mirror(R,B.w*2.5); float nv=max(nw.z,0.), F=.045+.70*pow(1.-nv,4.5), kl=lum(key.rgb);
+  vec3 R=reflect(-V,nw), e=mirror(R,B.w*2.5); float nv=max(nw.z,0.), F=.045+.70*pow(max(1.-nv,0.),4.5), kl=lum(key.rgb);
   return c*(1.-F*.8) + e*F*1.2*dr*(.35+.65*lum(K)/kl) + key.rgb*(smoothstep(2.3,4.0,lum(e)/kl)*.92 + smoothstep(1.3,2.6,lum(mirror(R,2.2))/kl)*.07)*dr*smoothstep(.05,.4,nv); }
 
 void main(){
@@ -188,7 +189,7 @@ void main(){
   vec2 src=l; float patch0=0.;
   if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
     float f=r>=Bd?r:(2.*t3-3.*t2+1.)*Rs+(t3-2.*t2+t)*H*m0+(-2.*t3+3.*t2)*Bd+(t3-t2)*H; src=dir*f;
-    src.y+=lid.z*.040*exp(-pow((l.y+q.y+.105)/.055,2.)-pow(l.x/.15,2.))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
+    src.y+=lid.z*.040*exp(-sq((l.y+q.y+.105)/.055)-sq(l.x/.15))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
   else if(e<0. || lid.w<.5){ // the lid itself comes out of its fold and lies on the ball
     if(eu<0.){ float z=clamp((vu-l.y)/max(vu+q.y*w,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,-q.y*w)+1e-5); src=mix(vec2(x1*s.x*.94,-(s.y+.014)*w),dc*border(dc,q,s,lid.x,inner).y,z); patch0=1.; }
     else if(el<0.){ float z=clamp((l.y-vl)/max(q.z*w-vl,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,q.z*w)+1e-5); src=mix(vec2(x1*s.x*.94,(s.z+.010)*w),dc*(border(dc,q,s,lid.x,inner).y),z); patch0=1.; } }
@@ -200,7 +201,7 @@ void main(){
   vec2 m=texture(mask,toUv(Q1)).xy;
   if(m.x>0.){ float deep=m.y/max(m.x,.05); vec3 en=lin(textureLod(env,toUv(Q1),5.).rgb), t=mix(en*vec3(.16,.035,.03)+K*vec3(.05,.009,.008),vec3(.006,.002,.002),smoothstep(.0,.62,deep));
     c=mix(c,t*clamp(lum(lin(textureLod(env,toUv(mO.xy),3.).rgb))/max(lum(skin),.01)*1.5,.25,1.),m.x); }
-  if(g>.001 || lid.x>.001){
+  if((g>.001 || lid.x>.001) && r<max(Bd,Rt+.22)){ // farther away nothing of this is left, and most of the quad is there
     // light on the lids: they are drawn over a ball
     float out0=max(r-Rt,0.), here=i==0?side.x:side.y; vec3 nb;
     if(patch0>.5) nb=normalize(vec3(l/(vec2(q.x,qv)*1.10),.55)); else nb=normalize(vec3(dir*1.5*exp(-pow(out0/.050,1.6))*(1.-smoothstep(.45,1.,(r-Ro)/(Bd-Ro)))*mid,1.));
@@ -208,8 +209,8 @@ void main(){
     float sp=clamp(length(eM[i].xy)/S*2.,0.,.06), lit=(max(dot(nb,ls),0.)+.22)/(ls.z+.22); { vec3 near=lin(textureLod(env,toUv(C.xy-b*(s.y+mix(.020,.042,G1))*S),1.2).rgb); c=mix(c,min(c,near*2.+.008),max(G1,patch0)*(1.-smoothstep(.03+sp,.08+sp,out0))*smoothstep(.35,.8,-dir.y)*mid); // a glint of the real eye must not slip through
             vec3 under=lin(textureLod(env,toUv(C.xy+b*(s.z+.055)*S),2.2).rgb), tone=mix(max(near,under*.62),mix(under,skin*here*.80,.5),mix(.55,.70,G1));
       float fr=eu<0.?clamp((l.y+q.y*w)/max(vu+q.y*w,.002),0.,1.):1.; vec3 fold=lin(textureLod(env,toUv(C.xy+(a*x1*s.x*.75-b*(s.y*w+.034))*S),2.).rgb), real=mix(fold,tone*1.02,patch0*smoothstep(.12,.95,fr)*.85*smoothstep(.1,.8,w)); // the closed real lid: from the colour above it to its own
-      c=mix(c,mix(real,tone,G1),patch0>.5?mix(.88*smoothstep(.05,.45,lid.x)*smoothstep(.0,.45,w),.70,G1):max(.62*G1*exp(-out0/.036),.80*(1.-G1)*smoothstep(.3,1.,lid.x)*exp(-pow(out0/.016,2.))*smoothstep(.0,.35,-dir.y))*mid); } if(patch0>.5) lit=mix(1.,pow(lit,1.35),mix(.6,1.,G1)); c*=mix(1.,clamp(lit,.36,1.40),.85*max(G1,.55*patch0));
-    c*=mix(vec3(1.),vec3(.66,.54,.52),G1*.50*exp(-pow((out0-.058)/.024,2.))*(.25+.75*up)*(1.-patch0)*mid);                                  // the fold above the ball
+      c=mix(c,mix(real,tone,G1),patch0>.5?mix(.88*smoothstep(.05,.45,lid.x)*smoothstep(.0,.45,w),.70,G1):max(.62*G1*exp(-out0/.036),.80*(1.-G1)*smoothstep(.3,1.,lid.x)*exp(-sq(out0/.016))*smoothstep(.0,.35,-dir.y))*mid); } if(patch0>.5) lit=mix(1.,pow(lit,1.35),mix(.6,1.,G1)); c*=mix(1.,clamp(lit,.36,1.40),.85*max(G1,.55*patch0));
+    c*=mix(vec3(1.),vec3(.66,.54,.52),G1*.50*exp(-sq((out0-.058)/.024))*(.25+.75*up)*(1.-patch0)*mid);                                  // the fold above the ball
     vec2 l2=l+ls.xy*vec2(.10,.13); float e2=(length(l2/(vec2(q.x,l2.y<0.?q.y:q.z)+.030))-1.)*Rt; c*=mix(vec3(1.),vec3(.60,.47,.44),G1*(1.-smoothstep(-.05,.075,e2))*smoothstep(.0,.05,out0)*.38*(1.-patch0)*mid);   // shadow of the ball on the cheek
     if(G1>.01||lid.x>.01){ float hu=max(vu+q.y*w,0.), hl=max(q.z*w-vl,0.), dd=l.y<0.||eu<0.?(patch0>.5?max(l.y+q.y*w,0.):out0):(patch0>.5?max(q.z*w-l.y,0.):out0), hid=smoothstep(.015,.10,eu<0.?hu:hl);            // the fold where the lid goes under the skin
       c*=mix(vec3(1.),vec3(.34,.25,.24),max(G1,.10*lid.x)*hid*(eu<0.?1.:.45)*(.40*exp(-dd/.0085)+.26*exp(-dd/.036))*smoothstep(.0,.45,w));
@@ -221,15 +222,15 @@ void main(){
     if(eb<1.8 && lid.w>.5){ vec2 od=normalize(mix(l/vec2(q.x*q.x,qv*qv),vec2(l.x*2.,-.1),top*step(.3,lid.x))+1e-5); vec3 nr=normalize(vec3(od*(clamp(eb,0.,1.2)*1.6-1.05),.70)); float rl=max(dot(nr,ls)+.25,0.)/1.25, wet=textureLod(noiseT,vec2(l.x*2.6,l.y*2.6+eP[i].y),1.).b;
       vec3 rim=mix(loc,skin,.45); rim=mix(rim,vec3(lum(rim))*vec3(1.30,.90,.80),.35)*(.20+1.0*rl); rim+=K*.34*pow(max(dot(nr,normalize(ls+vec3(0,0,1.))),0.),30.)*smoothstep(.35,.8,wet)*(1.-.7*top); rim*=mix(vec3(1.),vec3(.80,.74,.73),top); rim=mix(rim,rim*vec3(1.22,.86,.82),smoothstep(.55,.95,x*inner)*smoothstep(-.06,.0,l.y)*(1.-smoothstep(.02,.07,l.y)));
       c=mix(c,rim,(1.-smoothstep(.55,1.75,eb))*G1*mix(.35,1.,gapv)); }
-    c*=1.-.72*(1.-gapv)*max(G1,.8*lid.x)*exp(-pow((l.y-.5*(vu+vl))/.0038,2.))*smoothstep(.0,.2,w);                                                                  // the closed seam
-    c*=1.-mix(.10,.55,top*smoothstep(.1,.6,w))*exp(-pow((eb-1.5)/.8,2.))*smoothstep(-.2,.6,eb)*max(G1,lid.x);                                                        // roots of the lashes
+    c*=1.-.72*(1.-gapv)*max(G1,.8*lid.x)*exp(-sq((l.y-.5*(vu+vl))/.0038))*smoothstep(.0,.2,w);                                                                  // the closed seam
+    c*=1.-mix(.10,.55,top*smoothstep(.1,.6,w))*exp(-sq((eb-1.5)/.8))*smoothstep(-.2,.6,eb)*max(G1,lid.x);                                                        // roots of the lashes
     // the ball
     float A=lid.w*smoothstep(-px,px,e*S)*smoothstep(.0,.02*q.x+1e-4,(vl-vu));
     if(A>.002){ float Rb=q.x*1.055; vec2 p=l/Rb; float pr=dot(p,p); p*=min(1.,.985/sqrt(max(pr,1e-4))); vec3 n=vec3(p,sqrt(max(1.-dot(p,p),.02))); n=vec3(a*n.x+b*n.y,n.z);
       n=normalize(n+vec3(eM[i].zw*(textureLod(noiseT,l*2.2+eP[i].y,2.).rg-.5),0.));                                                               // the film trembles
       float vis=(1.-.70*exp(-max(eu,0.)/.020)-.26*exp(-max(eu,0.)/.075))*(1.-.45*exp(-max(el,0.)/.012))*(1.-.30*exp(-max(ee,0.)/.020)); float dr=smoothstep(.0,.028,eu)*smoothstep(-.002,.010,el)*.85;
       vec3 bc=ball(i,n,max(vis,.03),dr)*mix(.62,1.,smoothstep(.10,.72,n.z)); bc*=mix(.55,1.,smoothstep(.0,.010,e));
-      float men=exp(-pow((el-.0035)/.0024,2.))*smoothstep(.95,.55,abs(x1)); bc+=(mirror(normalize(vec3(-.2*x1,.35,.9)),1.5)*.20+K*.30*smoothstep(.35,.75,textureLod(noiseT,vec2(l.x*3.+eM[i].z*.4,eP[i].y),1.).b))*men;    // the tear line
+      float men=exp(-sq((el-.0035)/.0024))*smoothstep(.95,.55,abs(x1)); bc+=(mirror(normalize(vec3(-.2*x1,.35,.9)),1.5)*.20+K*.30*smoothstep(.35,.75,textureLod(noiseT,vec2(l.x*3.+eM[i].z*.4,eP[i].y),1.).b))*men;    // the tear line
       c=mix(c,shoulder(max(bc,0.)),A); }
     // lashes of the upper lid: open they stand over the skin, closed they hang down
     float kd=1.-2.1*lid.x, hh=-(eu+T*.9*step(0.,kd))/(sign(kd)*max(abs(kd),.12)), LL=.047*G1*(.12+.88*w);
@@ -420,7 +421,7 @@ class Face {
       const hx = (e.c[0] - e.bx) / dt / S, hy = (e.c[1] - e.by) / dt / S, soft = x => Math.abs(x) < .25 ? 0 : clamp(x - Math.sign(x) * .25, -4, 4), ax = soft(hx - e.hx), ay = soft(hy - e.hy)
       e.bx = e.c[0]; e.by = e.c[1]; e.hx = hx; e.hy = hy; e.jvx -= ax * .9; e.jvy -= ay * .9; e.wv += (Math.abs(ax) + Math.abs(ay)) * .35
     }
-    const span = Math.min(t - this.time, .12), n = Math.max(1, Math.ceil(span / STEP)), h = span / n, t0 = t - span
+    const span = Math.min(t - this.time, .12), n = Math.max(1, Math.ceil(span / STEP - .01)), h = span / n, t0 = t - span
     for (let i = 0; i < n; i++) {
       const now = t0 + h * (i + 1), old = now - h, hit = x => old < x && now >= x
       for (const e of this.eyes) {
@@ -429,7 +430,7 @@ class Face {
         const room = (this.R1 ?? 0), px = e.R * S * 1.05, lo = clamp((S * .055 - e.c[0]) / px, -.62, .2), hi = clamp((W - S * .055 - e.c[0]) / px, -.2, .62), gx = clamp(go[0], lo, hi)
         e.vx += ((gx - e.gx) * w * w - 1.05 * w * e.vx) * h; e.vy += ((go[1] - e.gy) * w * w - 1.05 * w * e.vy) * h; e.gx += e.vx * h; e.gy += e.vy * h
         e.pv += ((this.pupil(e, now) - e.pu) * 1500 - 34 * e.pv) * h; e.pu = clamp(e.pu + e.pv * h, .10, .74)
-        for (const k of T_STEPS) if (hit(k + .03)) e.wv += 2.2
+        for (const k of T_STEPS) if (hit(k + .028)) e.wv += 2.2
         if (hit(T_SHOCK)) { e.wv += 5 } if (hit(T_SLAP + .16)) e.wv -= 4
         e.wv += (-e.wob * 1500 - e.wv * 13) * h; e.wob = clamp(e.wob + e.wv * h, -.10, .10)
         e.jvx += (-e.jx * 1300 - e.jvx * 11) * h; e.jvy += (-e.jy * 1300 - e.jvy * 11) * h; e.jx = clamp(e.jx + e.jvx * h, -.09, .09); e.jy = clamp(e.jy + e.jvy * h, -.09, .09)
@@ -477,16 +478,19 @@ export async function create(gl, W, H) {
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
 
   const slots = Array.from({length: FACES}, (_, i) => new Face(i))
-  let seed0 = 1
-  function restart(s = (Math.random() * 1e6) | 0) { seed0 = s | 0; for (const f of slots) f.reset(seed0 * 97 + f.slot * 7919) }
-  restart(1)
+  // seed picks how the eyes play; without it every show takes its own from where the first face stands
+  let fixed, started = false
+  const reset = s => { for (const f of slots) f.reset(s * 97 + f.slot * 7919) }, grain = x => Math.floor(x * 64 + .5)
+  function restart(seed) { fixed = seed; started = false; reset(0) }
+  restart()
 
   // every face goes to its nearest slot
   function track(list, dt) {
     const used = [false, false, false, false]
+    if (!started && list.length) { started = true; reset(fixed ?? Math.floor(hash(grain(list[0][13 * 3]), grain(list[0][13 * 3 + 1])) * 65536)) }
     for (const f of slots) f.lost += dt
-    const big = list.map(p => ({p, x: p[4 * 3], y: p[4 * 3 + 1], s: Math.hypot(p[152 * 3] - p[10 * 3], p[152 * 3 + 1] - p[10 * 3 + 1])})).sort((a, b) => b.s - a.s)
-    for (const o of big) {
+    const all = list.map(p => ({p, x: p[4 * 3], y: p[4 * 3 + 1], s: Math.hypot(p[152 * 3] - p[10 * 3], p[152 * 3 + 1] - p[10 * 3 + 1])}))
+    for (const o of all) {
       let best = -1, score = 1.2 * o.s
       for (const f of slots) if (f.has && !used[f.slot]) { const d = Math.hypot(o.x - f.raw[4 * 3], o.y - f.raw[4 * 3 + 1]); if (d < score) { score = d; best = f.slot } }
       if (best < 0) for (const f of slots) if (!f.has && !used[f.slot]) { best = f.slot; break }
@@ -543,11 +547,11 @@ export async function create(gl, W, H) {
         if (f.irisOn === 0 || t < .05) { iris = true; f.irisOn++; for (const e of f.eyes) { const m = EYE[e.i][4]; at.set([r[m * 3], r[m * 3 + 1], e.iris * f.S, f.irisOn === 1 ? 1 : smooth(.02, .05, e.U + e.L) / f.irisOn], (f.slot * 2 + e.i) * 4) } }
       }
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-      out(lightT); full(pLight); bind(0, env.tex, pLight.u.env); gl.uniform4fv(pLight.u.cheeks, cheeks); gl.uniform1fv(pLight.u.k, k); tri()
+      out(lightT); full(pLight); bind(0, env.tex, pLight.u.env); gl.uniform4fv(pLight.u.cheeks, cheeks); gl.uniform4fv(pLight.u.share, k); tri()
       if (iris) { out(irisT); full(pIris); bind(0, camera, pIris.u.cam); gl.bindSampler(0, smp); gl.uniform2f(pIris.u.size, W, H); gl.uniform4fv(pIris.u.at, at); tri(); gl.bindSampler(0, null) }
       gl.disable(gl.BLEND)
       const m = live.reduce((a, b) => b.S > a.S ? b : a)
-      out(room); full(pRoom); bind(0, env.tex, pRoom.u.env); bind(1, lightT.tex, pRoom.u.lightT); gl.uniform1f(pRoom.u.drift, .06 * Math.sin(t * 1.25 + .4)); gl.uniform2f(pRoom.u.at, (m.raw[234 * 3] + m.raw[454 * 3]) / 2 / W, 1 - (m.raw[10 * 3 + 1] + m.raw[152 * 3 + 1]) / 2 / H); tri()
+      out(room); full(pRoom); bind(0, env.tex, pRoom.u.env); bind(1, lightT.tex, pRoom.u.lightT); gl.uniform1i(pRoom.u.slot, m.slot); gl.uniform1f(pRoom.u.drift, .06 * Math.sin(t * 1.25 + .4)); gl.uniform2f(pRoom.u.at, (m.raw[234 * 3] + m.raw[454 * 3]) / 2 / W, 1 - (m.raw[10 * 3 + 1] + m.raw[152 * 3 + 1]) / 2 / H); tri()
       bind(0, room.tex); gl.generateMipmap(gl.TEXTURE_2D)
       out(mask); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT)
       if (maskN) {

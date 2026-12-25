@@ -1,4 +1,6 @@
 // "Rage" face effect: the streamer boils over like a kettle. WebGL2 / GLSL ES 3.00, written to be ported to Android OpenGL ES 3.0.
+import {readPicture} from './ready-picture.js'
+
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x
 const mix = (a, b, t) => a + (b - a) * t
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
@@ -11,6 +13,7 @@ const hash = (x, y) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0,
 
 const HEAD = `#version 300 es
 precision highp float; precision highp sampler2D;
+float sq(float x){ return x*x; }
 `
 const VS_FULL = `out vec2 uv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1);} `
 const FS_COPY = `in vec2 uv; uniform sampler2D cam; out vec4 o; void main(){ o=vec4(texture(cam,uv).rgb,1.);} `
@@ -102,50 +105,16 @@ function jawModel(upper) {
 
 // ---------------------------------------------------------------- the smoke: a baked atlas of real little volumes
 // 4 shapes x 16 ages. Every cell is a cloud of 3D density marched once with six lamps around it (left, right, top, bottom, front, back),
-// so a sprite can later be lit from any side and shades itself like a volume. On the phone the two pictures ship as assets.
-const CELL = 160, GRID = 8, NOISE3 = 64
-const FS_NOISE3 = `in vec2 uv; uniform float layer; out vec4 o;
-float h1(ivec3 p){ uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u^uint(p.z)*2798796415u; n=(n^(n>>15u))*2246822519u; n=(n^(n>>13u))*3266489917u; return float(n^(n>>16u))/4294967295.; }
-vec3 h3(ivec3 p,int s){ return vec3(h1(p+ivec3(s,0,0)*101),h1(p+ivec3(0,s+3,0)*103),h1(p+ivec3(0,0,s+7)*107)); }
-float worley(vec3 p,int n,int s){ p*=float(n); ivec3 i=ivec3(floor(p)); vec3 f=fract(p); float d=9.; for(int z=-1;z<=1;z++) for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ ivec3 c=ivec3(x,y,z), k=(i+c+n)%n; vec3 r=vec3(c)+h3(k,s)-f; d=min(d,dot(r,r)); } return 1.-min(sqrt(d),1.); }
-float value(vec3 p,int n,int s){ p*=float(n); ivec3 i=ivec3(floor(p)); vec3 f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); float r=0.; for(int k=0;k<8;k++){ ivec3 c=ivec3(k&1,(k>>1)&1,k>>2); vec3 w=mix(1.-f,f,vec3(c)); r+=w.x*w.y*w.z*h1((i+c)%n+ivec3(s*31,s*17,s*7)); } return r; }
-void main(){ vec3 p=vec3(uv,(layer+.5)/${NOISE3}.);
-  float a=worley(p,4,1), b=worley(p,8,2), c=worley(p,16,3);
-  o=vec4(a*.62+b*.27+c*.11, value(p,4,5)*.55+value(p,8,6)*.3+value(p,16,7)*.15, value(p,4,8)*.55+value(p,8,9)*.3+value(p,16,10)*.15, b*.6+c*.4); } `
-const FS_PUFF = `layout(location=0) out vec4 A; layout(location=1) out vec4 B; uniform highp sampler3D noise3;
-float age; vec3 off; vec4 blobs[5];
-float smax(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return max(a,b)+h*h*k*.25; }
-float field(vec3 p){ // above zero inside
-  vec3 w=texture(noise3,p*.16+off).gbg-.5; w.z=texture(noise3,p*.16+off.zxy+.37).g-.5; vec3 q=p+w*(.45+.70*age);
-  float d=-9.; for(int i=0;i<5;i++) d=smax(d,blobs[i].w*(1.+.10*age)-length(q-blobs[i].xyz*(1.+.12*age)),.10);
-  float b=texture(noise3,q*.40+off.yzx-vec3(0,age*.10,0)).r, f=texture(noise3,q*.95+off.zyx+vec3(0,age*.16,0)).r;
-  d+=(b-.50)*mix(.62,.86,age)+(f-.50)*mix(.24,.40,age); 
-  return d-age*age*.10; }
-float dens(vec3 p){ float r=length(p); if(r>.97) return 0.; float d=field(p); return smoothstep(0.,mix(.10,.42,age),d)*(1.-smoothstep(.80,.97,r)); }
-void main(){
-  vec2 g=gl_FragCoord.xy/${CELL}.; ivec2 c=ivec2(g); vec2 q=(fract(g)*2.-1.)*1.03; int n=c.y*${GRID}+c.x, v=n/16; age=float(n%16)/15.; float s=float(v);
-  off=vec3(.13,.47,.71)*(s+1.)*1.37;
-  for(int i=0;i<5;i++){ float a=float(i)*2.4+s*1.9, k=i==0?0.:.26+.14*fract(sin(float(i)*7.1+s*3.3)*43.7); blobs[i]=vec4(cos(a)*k,sin(a)*k*.9,(fract(sin(float(i)*3.7+s*9.1)*91.3)-.5)*.34,i==0?.50:.27+.13*fract(sin(float(i)*5.3+s*2.1)*57.1)); }
-  float T=1., heat=0.; vec3 la=vec3(0), lb=vec3(0); const float dz=.0475; float SG=mix(15.,6.,age);
-  vec3 dirs[6]; dirs[0]=vec3(1,0,0); dirs[1]=vec3(-1,0,0); dirs[2]=vec3(0,1,0); dirs[3]=vec3(0,-1,0); dirs[4]=vec3(0,0,1); dirs[5]=vec3(0,0,-1);
-  if(dot(q,q)<.96) for(int i=0;i<40;i++){
-    vec3 p=vec3(q,.95-dz*float(i)); float d=dens(p); if(d<.004) continue;
-    float st=d*SG*dz, tr=exp(-st); float l[6];
-    for(int k=0;k<6;k++){ float od=0., at=.03, w=.055; for(int j=0;j<5;j++){ od+=dens(p+dirs[k]*(at+w*.5))*w; at+=w; w*=1.6; } od*=SG; l[k]=.62*exp(-od)+.25*exp(-od*.30)+.13*exp(-od*.08); }
-    float gain=T*(1.-tr); la+=vec3(l[0],l[1],l[2])*gain; lb+=vec3(l[3],l[4],l[5])*gain;
-    float b=texture(noise3,p*.33+off.zxy+vec3(0,age*.2,0)).r, dd=field(p); heat+=gain*clamp(smoothstep(.0,.42,dd)*.75+(.60-b)*1.6+.25,0.,1.);
-    T*=tr; if(T<.01) break; }
-  A=vec4(la,lb.x); B=vec4(lb.yz,1.-T,heat); } `
-
+// so a sprite can later be lit from any side and shades itself like a volume. Baked by smoke-bake.js, smoke.mjs writes them for the phone too.
 // one puff on the screen: two ages of the atlas mixed, lit by the lamp of the scene, the light from everywhere, the fire and the red face
 const VS_SMOKE = `layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c; layout(location=3) in vec4 d; // x y z(S) opacity | two half-axes, px | age shape shadow heat | albedo seed erosion red
 uniform vec2 size; uniform sampler2D env; uniform vec4 fire, blush; uniform float S; uniform sampler2D lightT; uniform vec3 lampD; // fire, blush: x y z(S) power
 out vec2 q, u0, u1, un; out float mixA; flat out float al, heat, erode; flat out vec3 alb, key, kdir, amb, back, hot, hdir, red, rdir; out vec3 w; out vec2 suv;
-const vec2 K=vec2(1./${GRID}.);
+const vec2 K=vec2(1./8.);
 vec3 turn(vec3 L,vec2 u,vec2 v){ return vec3(dot(L.xy,u),dot(L.xy,v),L.z); }
 void main(){
   q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vec2 p=a.xy+b.xy*q.x+b.zw*q.y; gl_Position=vec4(p.x/size.x*2.-1.,1.-p.y/size.y*2.,0,1); suv=vec2(p.x/size.x,1.-p.y/size.y);
-  float f=clamp(c.x,0.,1.)*14.999, i=floor(f), s=c.y*16.; mixA=f-i; vec2 z=q*.5+.5; float n0=s+i, n1=n0+1.; u0=(vec2(mod(n0,${GRID}.),floor(n0/${GRID}.))+z)*K; u1=(vec2(mod(n1,${GRID}.),floor(n1/${GRID}.))+z)*K;
+  float f=clamp(c.x,0.,1.)*14.999, i=floor(f), s=c.y*16.; mixA=f-i; vec2 z=q*.5+.5; float n0=s+i, n1=n0+1.; u0=(vec2(mod(n0,8.),floor(n0/8.))+z)*K; u1=(vec2(mod(n1,8.),floor(n1/8.))+z)*K;
   un=q*.17+vec2(d.y,d.y*.37); al=a.w; heat=c.w; erode=d.z; alb=vec3(d.x);
   vec2 u=normalize(b.xy), v=normalize(b.zw); w=vec3(p,a.z);
   vec4 lampK=vec4(texelFetch(lightT,ivec2(0),0).rgb,texelFetch(lightT,ivec2(2,0),0).r*2.-1.); key=mix(vec3(dot(lampK.rgb,vec3(.3,.59,.11))),lampK.rgb,.6)*c.z*1.45; kdir=turn(normalize(vec3(lampK.w*.75,-.62,.55)),u,v);
@@ -179,17 +148,16 @@ void main(){ float c=cos(form.z), s=sin(form.z); M=mat3(1,0,0, 0,c,s, 0,-s,c); v
   for(int i=0;i<26;i++){ vec3 p=vec3(X.xy,h-dz*(float(i)+.5)); float d=dens(p); if(d<.01) continue; float q=dz*k*.045, tr=exp(-d*q*2.2), od=0.; for(int j=1;j<4;j++) od+=dens(p+L*form.y*.42*float(j)); float g=T*(1.-tr); lit+=g*(.70*exp(-od*.85)+.30*exp(-od*.18)); up+=g*(.6-.4*clamp(p.y/form.x,-1.,1.)); T*=tr; }
   o=vec4((lampK.rgb*lit*1.35+amb*up*.9)*.92,1.-T)*fade.x; } `
 
-function bakeSmoke(gl, full, triangle) {
-  const pN = program(gl, VS_FULL, FS_NOISE3), pP = program(gl, VS_FULL, FS_PUFF), n3 = gl.createTexture(), fb = gl.createFramebuffer()
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, n3); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, NOISE3, NOISE3, NOISE3); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_3D, a, b) // wrap is REPEAT
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, NOISE3, NOISE3); full(pN)
-  for (let i = 0; i < NOISE3; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, n3, 0, i); gl.uniform1f(pN.u.layer, i); triangle() }
-  gl.deleteFramebuffer(fb)
-  const side = CELL * GRID, t = target(gl, side, side, [gl.RGBA8, gl.RGBA8], true); gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, side, side); full(pP); gl.uniform1i(pP.u.noise3, 0); gl.enable(gl.SCISSOR_TEST)
-  for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x += 2) { gl.scissor(x * CELL, y * CELL, CELL * 2, CELL); triangle() } gl.disable(gl.SCISSOR_TEST) // in small pieces: no long stop
-  gl.bindTexture(gl.TEXTURE_3D, null)
-  for (const x of t.tex) { gl.bindTexture(gl.TEXTURE_2D, x); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4); gl.generateMipmap(gl.TEXTURE_2D) }
-  gl.deleteTexture(n3); return t
+// two ready pictures: light from the left, right, top, bottom | from the front, the back, density, heat
+async function smokePictures(gl) {
+  const tex = []
+  for (const name of ['light', 'body']) {
+    const {width, height, pixels} = await readPicture(`/smoke/smoke-${name}.bin`), t = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, width, height); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels); gl.generateMipmap(gl.TEXTURE_2D)
+    for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b)
+    tex.push(t)
+  }
+  return {tex}
 }
 // ---------------------------------------------------------------- shaders of the face and of the final picture
 const VS_GEO = `layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform vec2 size; uniform float depth; out vec4 v; out float z;
@@ -221,7 +189,7 @@ vec2 warp(vec2 q){
     vec2 r=vec2(max(k,.55),1.); vec2 a=(q-b.xy-di)/r; float wd=max(drop[n]/.075,1.); wd=mix(1.,wd,min(mood.x,1.)); float g=exp(-dot(a,a)/(.0060*wd)); q-=di*g; a=(q-mid-dm)/r; g=exp(-dot(a,a)/(.0048*wd))*.8; q-=dm*g; a=(q-b.zw-dx)/r; q-=dx*exp(-dot(a,a)/.0055);
     vec2 c=n==0?fE.xy:fE.zw, e=q-c; g=exp(-e.x*e.x/(.0085*k*k+.001)-e.y*e.y/.0052); q.y+=e.y*min(mood.z,2.)*g; q.x+=e.x*.10*min(mood.z,1.)*g;
     if(mood.w>.001){ vec2 h=n==0?eyeH.xy:eyeH.zw; e=q-c; float t=e.x/(eyeW[n]*1.22), v=sqrt(max(1.-t*t,0.)), yc=mix(-h.x,h.y*1.05,mood.w)*v, sh=yc+h.x*v+.011*smoothstep(0.,.25,mood.w)*step(.002,h.x)*min(v*3.,1.); if(e.y<yc) q.y-=sh*(1.-smoothstep(0.,max(.125,(h.x+h.y)*1.75),yc-e.y)); } } // the lid slides down like skin
-  { vec2 e=q-fN.xy; float g=exp(-e.x*e.x/.0075-pow(e.y-.012,2.)/.0022); q.x-=e.x*.36*fN.z*g; q.y+=(.010+e.y*.25)*fN.z*g; q.y+=.020*fN.w*exp(-e.x*e.x/.004-pow(e.y+.05,2.)/.008); } // nostrils
+  { vec2 e=q-fN.xy; float g=exp(-e.x*e.x/.0075-sq(e.y-.012)/.0022); q.x-=e.x*.36*fN.z*g; q.y+=(.010+e.y*.25)*fN.z*g; q.y+=.020*fN.w*exp(-e.x*e.x/.004-sq(e.y+.05)/.008); } // nostrils
   for(int n=0;n<2;n++){ float w=n==0?-fA.z:fA.w, k=n==0?fC.x:fC.y; vec2 e=q-vec2(w*mix(1.80,2.05,clamp(k-1.,0.,1.)),.015); float g=exp(-dot(e,e)/(.0165+.013*clamp(k-1.,0.,1.))); q-=e*clamp(.36*k*g,-.3,.52); }
   float x=q.x-mB.w*exp(-q.y*q.y/.03), s=x>0.?1.:-1., w=s>0.?fA.w:fA.z, wo=w*mA.x, a=abs(x); vec4 l=lens(vec2(x+mB.w,q.y)); float t2=l.z*l.z, cs=s>0.?fL.w:fL.z;
   float out1=max(max(l.x-q.y,q.y-l.y),0.), gy=1.-(q.y<l.x?smoothstep(.02,.125,out1):smoothstep(.03,.21,out1)), xs=a<wo?mix(a,a/mA.x,gy):a+(w-wo)*(1.-smoothstep(wo,wo+.24,a))*gy;
@@ -251,11 +219,11 @@ float relief(vec2 q,out float fold,out float ves){
     vec2 b=q-vec2(mix(g0.x,fN.x,.35),mix(g0.y,fN.y,.42)); float f=exp(-b.x*b.x/.0011-b.y*b.y/.0007)*max(fN.w,0.); h+=.0045*sin(b.y*230.+b.x*b.x*1500.)*f; }
   { vec2 e=q-g0+vec2(0,.105); float yy=e.y+.55*e.x*e.x+.012*sin(e.x*23.); float f=exp(-e.x*e.x/.013-yy*yy/.0013)*mood.y; h+=.0040*cos(yy*175.)*f; } // surprised forehead
   for(int n=0;n<2;n++){ float s=n==0?-1.:1., ww=n==0?fA.z:fA.w, k=ww/.115; float px=(q.x-mB.w)*s/ww, y=q.y;
-    float v=clamp((y+.165)/.215,0.,1.), d=(px*.115-max(mA.x-1.,0.)*.13*v-(.070+.085*pow(v,.62)))*.9, a=fN.w*sin(v*3.1416); float f=exp(-d*d/.00022)*a; h+=-.0095*f+.011*exp(-pow((d-.026)/.022,2.))*a; fold+=f*.6; // from the nostril round the mouth
+    float v=clamp((y+.165)/.215,0.,1.), d=(px*.115-max(mA.x-1.,0.)*.13*v-(.070+.085*pow(v,.62)))*.9, a=fN.w*sin(v*3.1416); float f=exp(-d*d/.00022)*a; h+=-.0095*f+.011*exp(-sq((d-.026)/.022))*a; fold+=f*.6; // from the nostril round the mouth
     vec2 e=vec2((px-1.80)*.115,y-.015); h+=(n==0?fC.x:fC.y)*.046*exp(-dot(e,e)/.0090);
     e=vec2((px-2.75)*.115,y-.085); h+=fC.z*.020*exp(-e.x*e.x/.0016-e.y*e.y/.0060); // jaw muscle
     vec2 vn=veinAt(q,n)*vein.x*bare[n]; h+=vn.x; ves=max(ves,vn.y); }
-  { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-pow(q.y-fO.w*.78-mA.z,2.)/.0030-x*x/.0050)*fC.w; } // the chin is pushed up
+  { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-sq(q.y-fO.w*.78-mA.z)/.0030-x*x/.0050)*fC.w; } // the chin is pushed up
   return h; }
 void main(){
   vec2 P=vec2(uv.x,1.-uv.y)*size, b=min(P,size-P)/min(size.x,size.y); vec2 be=1.-exp(-b/.05); vec2 q=face(P); float edge=be.x*be.y*(1.-smoothstep(.70,1.0,length(q-vec2(0,-.12))));
@@ -300,7 +268,7 @@ void main(){
   // relief of the folds and the swelling, lit by the lamp of the scene
   float df=dot(N,sun)/sun.z; vec3 dark=pow(vec3(clamp(df,.10,1.9)),vec3(.80,1.05,1.10)); c*=mix(vec3(1),dark,.92*mix(.45,1.,like)*step(.001,cover)); c*=1.-vec3(.30,.45,.45)*clamp(B.z,0.,1.);
   // blood: a hot column that rises like in a thermometer
-  float yy=q.y+(big-.5)*.16+.018*sin(q.x*21.+sootK.z*5.), col=1.-smoothstep(-.05,.10,flush.x-yy), front=exp(-pow((flush.x+.03-yy)/.075,2.)); 
+  float yy=q.y+(big-.5)*.16+.018*sin(q.x*21.+sootK.z*5.), col=1.-smoothstep(-.05,.10,flush.x-yy), front=exp(-sq((flush.x+.03-yy)/.075)); 
   float blood=clamp(col*(.80+.45*(big-.4))+.0,0.,1.)*flush.y*sk; float lv=lum(c); vec3 al=c/max(lv,.002);
   vec3 redc=vec3(1.18,.30,.235)*mix(vec3(lv),c,.35)*1.10; c=mix(c,redc,blood*.90); 
   float heat=flush.y*sk*(front*.9+col*(.30+.40*flush.z)); c+=vec3(.34,.030,.012)*heat*(.18+.82*lv/(lv+.12))*(.35+lum(key.rgb));  // glows from inside
@@ -532,7 +500,7 @@ export async function create(gl, W, H, options = {}) {
   const hinge = s => s.replaceAll('HINGE', '(' + HINGE_Z.toFixed(3) + ')')
   const pCopy = program(gl, VS_FULL, FS_COPY), pGeo = program(gl, VS_GEO, FS_GEO), pEnv = program(gl, VS_FULL, FS_ENV), pLight = program(gl, VS_FULL, FS_LIGHT), pFace = program(gl, VS_FACE, FS_FACE), pComp = program(gl, VS_COMP, FS_COMP), pSmoke = program(gl, VS_SMOKE, FS_SMOKE), pShade = program(gl, VS_SHADE, FS_SHADE), pBit = program(gl, VS_BIT, FS_BIT), pTeeth = program(gl, hinge(VS_TEETH), FS_TEETH), pRing = program(gl, VS_RING, FS_RING)
   const f16 = gl.RGBA16F, long = Math.max(W, H), short = Math.min(W, H), r = x => Math.round(x)
-  const env = target(gl, r(256 * W / long), r(256 * H / long), [gl.RGBA8], true), lightT = target(gl, 4, 1, [f16]), geo = target(gl, r(W / 4), r(H / 4), [f16], false, true), faceT = target(gl, r(W / 2), r(H / 2), [f16, f16, f16]), smokeT = target(gl, r(W / 3), r(H / 3), [f16], true), shadeT = target(gl, r(W / 8), r(H / 8), [gl.RGBA8]), tile = target(gl, TILE, TILE, [gl.RGBA8], true), noiseT = noiseTexture(gl), puff = bakeSmoke(gl, full, triangle)
+  const env = target(gl, r(256 * W / long), r(256 * H / long), [gl.RGBA8], true), lightT = target(gl, 4, 1, [f16]), geo = target(gl, r(W / 4), r(H / 4), [f16], false, true), faceT = target(gl, r(W / 2), r(H / 2), [f16, f16, f16]), smokeT = target(gl, r(W / 3), r(H / 3), [f16], true), shadeT = target(gl, r(W / 8), r(H / 8), [gl.RGBA8]), tile = target(gl, TILE, TILE, [gl.RGBA8], true), noiseT = noiseTexture(gl), puff = await smokePictures(gl)
   const ms = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, ms)
   for (const [format, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) { const b = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, TILE, TILE); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, b) }
   const jaws = [false, true].map(upper => { const {vertices, index: ix} = jawModel(upper), va = gl.createVertexArray(), vb = gl.createBuffer(), ib = index(ix); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW); [3, 3, 4].reduce((o, n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, o * 4); return o + n }, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null); return {va, count: ix.length} })

@@ -86,10 +86,10 @@ class HoleSceneTest {
     private fun FloatArray.doubles() = map { it.toDouble() }
 
     private fun HoleScene.heads(): List<Double> {
-        val head = HoleHead()
+        val head = HeadShape()
         val all = ArrayList<Float>()
         for (f in faces) if (f.isUsed) {
-            head.fill(f)
+            head.fill(f, f.jaw.moved, f.normals)
             all += head.vertices.data.raw.toList()
         }
         return digest(all.toFloatArray(), head.vertices.stride)
@@ -190,10 +190,12 @@ class HoleSceneTest {
 
     @Test
     fun triangles_of_the_head_point_to_its_vertices() {
-        val count = HoleHead().vertices.capacity
-        assertEquals(0, HoleHead.TRIANGLES.size % 3)
-        assertTrue(HoleHead.TRIANGLES.all { it in 0 until count })
-        assertEquals(count, HoleHead.TRIANGLES.toSet().size, "есть точки, которых не касается ни один треугольник")
+        for (shape in listOf(HeadShape(), HeadShape(hasBody = false))) {
+            val count = shape.vertices.capacity
+            assertEquals(0, shape.triangles.size % 3)
+            assertTrue(shape.triangles.all { it in 0 until count })
+            assertEquals(count, shape.triangles.toSet().size, "есть точки, которых не касается ни один треугольник")
+        }
     }
 
     private fun scene(width: Int = 1920, height: Int = 1080, isLight: Boolean = false) = HoleScene(isLight).apply { resize(width, height) }

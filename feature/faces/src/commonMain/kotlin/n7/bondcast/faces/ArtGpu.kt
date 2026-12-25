@@ -9,7 +9,7 @@ package n7.bondcast.faces
  * **Строки снизу вверх**, как в GL: нулевая строка любой картинки — нижняя, вырез отсчитан от левого нижнего угла, `uv` (0, 0) — там же.
  * Где у платформы наоборот, переворот делают вершинные шейдеры и приём кадра камеры, а не этот интерфейс и не тексты шейдеров.
  *
- * **Сборка** идёт вне кадра, по части за кадр камеры: [start], [program], [texture], [target], [numbers], вершины — всё внутри [portion].
+ * **Сборка** идёт вне кадра, по части за кадр камеры: [start], [program], [texture], [picture], [target], [numbers], вершины — всё внутри [portion].
  *
  * **Кадр**: [begin], потом проходы, потом [end]. Проход — это [open], за ним сколько угодно пар [use] и рисования; кончается он следующим
  * [open], [clear], [buildMipmaps] или [end]. Рисовать без [open] нельзя. Картинку, открытую сейчас, программа не читает, а законченную
@@ -39,15 +39,17 @@ internal interface ArtGpu {
     fun program(spec: ProgramSpec): ArtProgram
 
     /**
-     * Картинка, в которую рисуют и из которой потом читают. Новая — в нулях. Выборка линейная, за краем — крайняя точка.
+     * Картинка, в которую рисуют и из которой потом читают. Новая — в нулях. Выборка линейная.
      *
      * @param formats по одному на выход шейдера, все одного размера.
      * @param isMipmapped с уменьшенными копиями до 1×1 и плавным переходом между ними; наполняет их [buildMipmaps].
      * @param hasDepth есть глубина, см. [ArtDepth]. Живёт она один проход: в начале каждого — самая дальняя, что бы ни сказал [ArtStart], а
      * после него не нужна. Прочесть её нельзя.
+     * @param isRepeated за краем — повтор, а не крайняя точка.
      */
     fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false, hasDepth: Boolean = false,
+        isRepeated: Boolean = false,
     ): ArtTarget
 
     /**
@@ -65,6 +67,14 @@ internal interface ArtGpu {
      */
     fun table(name: String, width: Int, height: Int, points: FloatArray): ArtTexture
 
+    /**
+     * Готовая неизменная картинка [ArtFormat.BYTES], например из [ReadyPicture]. Выборка линейная и между копиями тоже, за краем — крайняя точка.
+     *
+     * @param pixels по четыре числа на точку, строки подряд, первая — нижняя.
+     * @param levels сколько всего копий, считая полную: остальные уменьшает платформа.
+     */
+    fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int = 1): ArtTexture
+
     /** Номера вершин, по три на треугольник, каждый меньше 65536: один раз и навсегда. */
     fun numbers(triangles: ShortArray): ArtNumbers
 
@@ -73,6 +83,9 @@ internal interface ArtGpu {
 
     /** Треугольники: три записи [stream] подряд или, если даны [numbers], по номерам — тогда рисуются всегда все. */
     fun triangles(stream: VertexStream, numbers: ArtNumbers? = null): ArtVertices
+
+    /** Неизменные треугольники по номерам: [stream] уже наполнен и в видеопамять уходит один раз, сейчас. Менять его потом нельзя. */
+    fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices
 
     /** Одну картинку раньше остальных: кадр сменил размер. Рисованный с ней кадр мог ещё не закончиться. */
     fun release(target: ArtTarget)
@@ -168,6 +181,8 @@ internal interface ArtProgram {
 /**
  * Всё, что о программе надо знать до её сборки: в Metal формат цели, смешивание и вид вершин — часть собранного.
  *
+ * Картинок у программы не больше 16, обе части вместе: столько обещают и OpenGL ES 3.0, и Metal.
+ *
  * @param kit чья программа. По нему, [name] и [isLight] платформа со своими текстами находит перевод.
  * @param header начало обоих текстов: версия GLSL, точность и у кого что ещё.
  * @param into форматы открытой картинки, в том же порядке.
@@ -192,7 +207,7 @@ internal class ProgramSpec(
 )
 
 /** Чьи программы: у каждого эффекта свои, имена между ними повторяются. */
-internal enum class ArtKit { VOMIT, HOLE, GUM, MIDAS }
+internal enum class ArtKit { VOMIT, HOLE, GUM, MIDAS, CRAZY, RAGE, CRY, TIPSY }
 
 internal enum class ArtFormat {
     /** RGBA по байту, без sRGB. */
@@ -224,6 +239,9 @@ internal enum class ArtBlend {
 
     /** s + d·(1 − s.a): краска уже умножена на свою прозрачность. Прозрачность остаётся прежней. */
     LAYER,
+
+    /** s + d·(1 − s.a), и у прозрачности тоже: краска, уже умноженная на свою прозрачность, копится в картинке, начатой с нуля. */
+    PAINT,
 
     /** s + d·(1 − s) по каждому цвету: свет, и чем ярче было, тем меньше прибавит. Прозрачность остаётся прежней. */
     GLOW,

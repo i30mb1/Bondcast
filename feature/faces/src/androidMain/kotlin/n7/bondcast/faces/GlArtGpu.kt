@@ -1,6 +1,7 @@
 package n7.bondcast.faces
 
 import android.opengl.GLES30
+import java.nio.ByteBuffer
 import java.nio.FloatBuffer
 
 /** Проходы эффекта на OpenGL ES 3.0. Живёт в одном контексте. */
@@ -40,12 +41,12 @@ internal class GlArtGpu : ArtGpu {
     override fun program(spec: ProgramSpec): ArtProgram = GlProgram(spec).also { programs += it }
 
     override fun target(
-        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean,
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
     ): ArtTarget {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        return GlTarget(width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth).also {
+        return GlTarget(width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth, isRepeated = isRepeated).also {
             targets += it
             it.check(name)
         }
@@ -68,16 +69,32 @@ internal class GlArtGpu : ArtGpu {
         return texture
     }
 
+    override fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int): ArtTexture {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val texture = GlTexture(newTexture(width, height, GLES30.GL_RGBA8, levels, GLES30.GL_CLAMP_TO_EDGE))
+        textures += texture
+        readInRow()
+        val through = ByteBuffer.allocateDirect(width * height * 4).also { it.put(pixels, 0, width * height * 4).flip() }
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, through)
+        if (levels > 1) GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        return texture
+    }
+
     /** В только что созданную картинку. */
     private fun load(level: Int, width: Int, height: Int, points: FloatArray, through: FloatBuffer) {
+        readInRow()
+        through.clear()
+        through.put(points, 0, width * height * 4).flip()
+        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, level, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_FLOAT, through)
+    }
+
+    /** Точки для картинки лежат подряд: хозяин мог оставить другое. */
+    private fun readInRow() {
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_ROWS, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_PIXELS, 0)
-        through.clear()
-        through.put(points, 0, width * height * 4).flip()
-        GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, level, 0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_FLOAT, through)
     }
 
     override fun numbers(triangles: ShortArray): ArtNumbers = GlNumbers(triangles).also { numbers += it }
@@ -86,6 +103,9 @@ internal class GlArtGpu : ArtGpu {
 
     override fun triangles(stream: VertexStream, numbers: ArtNumbers?): ArtVertices =
         add(GlVertices(stream, isCopied = false, numbers = numbers as GlNumbers?))
+
+    override fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices =
+        GlVertices(stream, isCopied = false, numbers = numbers as GlNumbers, isSteady = true).also { vertices += it }
 
     private fun add(made: GlVertices): ArtVertices {
         vertices += made
@@ -186,6 +206,7 @@ internal class GlArtGpu : ArtGpu {
             ArtBlend.OVER ->
                 GLES30.glBlendFuncSeparate(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ZERO, GLES30.GL_ONE)
             ArtBlend.LAYER -> GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA, GLES30.GL_ZERO, GLES30.GL_ONE)
+            ArtBlend.PAINT -> GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             ArtBlend.GLOW -> GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_COLOR, GLES30.GL_ZERO, GLES30.GL_ONE)
             else -> GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
         }
@@ -213,8 +234,8 @@ internal class GlArtGpu : ArtGpu {
     }
 
     private companion object {
-        /** Столько картинок сразу хватает любой программе. */
-        const val UNITS = 8
+        /** Больше картинок сразу программам не обещают, см. [ProgramSpec]. */
+        const val UNITS = 16
         val UNWANTED = intArrayOf(
             GLES30.GL_DEPTH_TEST, GLES30.GL_STENCIL_TEST, GLES30.GL_CULL_FACE, GLES30.GL_BLEND, GLES30.GL_SCISSOR_TEST,
             GLES30.GL_POLYGON_OFFSET_FILL, GLES30.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES30.GL_SAMPLE_COVERAGE, GLES30.GL_RASTERIZER_DISCARD,

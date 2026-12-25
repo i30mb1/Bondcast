@@ -38,6 +38,7 @@ const burst = (a, up, d) => a <= 0 ? 0 : a < up ? smooth(0, up, a) : Math.exp(-(
 // ---------------------------------------------------------------- shaders
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
+float sq(float x){ return x*x; }
 `
 const VS_FULL = `out vec2 uv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1);} `
 const FS_COPY = `in vec2 uv; uniform sampler2D cam; out vec4 o; void main(){ o=vec4(texture(cam,uv).rgb,1.);} `
@@ -77,14 +78,14 @@ void main(){
   vec3 K=key.rgb; float unit=dot(K,W);
   c*=pow((l+.004)/(ml+.004),.8); c=mix(c,mean*l/(ml+.01),.2); c*=unit*.44/(ml*.9+unit*.25); // the same scene with the range of a real one
   float sky=smoothstep(-.02,.10,el), ground=1.-sky; vec3 skyC=mix(K,mean/max(ml,.01)*unit,.35);
-  c=c*mix(.34,1.,sky)+skyC*sky*(.16+.60*exp(-pow((el-.24)/.15,2.))+.42*smoothstep(.45,1.4,el));
+  c=c*mix(.34,1.,sky)+skyC*sky*(.16+.60*exp(-sq((el-.24)/.15))+.42*smoothstep(.45,1.4,el));
   c+=K*vec3(1.,.74,.48)*ground*(.012+.11*smoothstep(-.45,-1.0,el)*smoothstep(-1.62,-1.15,el)+.10*smoothstep(.10,.0,abs(el+.36)));         // light coming back from the chest and the ground
-  float me=exp(-az*az/.10-pow((el+.18)/.50,2.)); c*=1.-.80*me;       // the phone and the person holding it: the dark heart of the metal
+  float me=exp(-az*az/.10-sq((el+.18)/.50)); c*=1.-.80*me;       // the phone and the person holding it: the dark heart of the metal
   float roofs=.13+.07*sin(az*2.3+.8)+.05*sin(az*5.9+2.)+.035*smoothstep(-.2,.2,sin(az*13.)); c*=1.-.82*(1.-smoothstep(roofs-.02,roofs+.02,el))*smoothstep(-.10,-.02,el); // dark skyline against the sky
   c+=K*vec3(1.,.76,.5)*ground*.17*smoothstep(-.1,1.,sin(el*7.5+1.3*sin(az*2.3+1.)+.4*sin(az*5.1)))*smoothstep(-1.5,-1.0,el)*(.45+.55*smoothstep(.1,.7,abs(az))); // broken light on the ground
   c*=min(1.,1.25*unit/max(dot(c,W),1e-4)); // only the lamp may be a hard glint
   float side=key.w, kaz=side*.95+(side>=0.?.12:-.12);
-  float lamp=box(vec2(az,el),vec2(kaz,.78),vec2(.46,.27),.04); lamp*=.55+.45*smoothstep(.5,1.05,el); float big=exp(-pow((az-kaz)/.95,2.)-pow((el-.85)/.60,2.));
+  float lamp=box(vec2(az,el),vec2(kaz,.78),vec2(.46,.27),.04); lamp*=.55+.45*smoothstep(.5,1.05,el); float big=exp(-sq((az-kaz)/.95)-sq((el-.85)/.60));
   float strip=box(vec2(az,el),vec2(-sign(kaz)*1.50,-.05),vec2(.20,.95),.09);
   float rim=box(vec2(az,el),vec2(sign(kaz)*2.05,-.05),vec2(.24,1.05),.10);
   float wall=box(vec2(az,el),vec2(-sign(kaz)*.90,-.12),vec2(.17,.62),.15);
@@ -156,10 +157,10 @@ vec3 ball(int i, vec3 n, float vis, float dr){
     own=mix(vec3(.20,.10,.045),own/max(ol,1e-4)*clamp(ol*2.4+.045,.060,.20),smoothstep(.0015,.012,ol)); own=max(mix(vec3(lum(own)),own,.98),.004);
     float lo=B.w*3., rn=(ro-pu)/max(1.-pu,.1); // the fibres run from the pupil to the rim and stretch with it
     float f1=textureLod(noiseT,vec2(f*5.,rn*.10+B.y),lo).r, f2=textureLod(noiseT,vec2(f*14.,rn*.20+B.y),lo).g, f3=textureLod(noiseT,vec2(f*3.,rn*.5),0.).b;
-    vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-pow((rn-.20)/.13,2.))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
+    vec3 ic=own*(.34+2.2*f1*f1+1.7*f2*f2)*(.8+.4*f3); ic+=own*vec3(1.6,1.2,.8)*exp(-sq((rn-.20)/.13))*(.4+f2); ic*=1.-.90*smoothstep(.72,1.,ro);
     vec2 lo2=(L*T).xy; float cau=max(dot(h,-lo2),0.); vec3 il=(K*(1.15+3.6*cau*cau+1.0*cau)+amb*1.1)*(.35+.65*vis); ic*=il*smoothstep(pu-so,pu+so,ro); ic+=vec3(.0035);
     float m=(1.-smoothstep(.93-so*.6,1.03+so*.6,ro))*(1.-smoothstep(1.06,1.22,q)); c*=1.-.42*(1.-smoothstep(.98,1.30,q)); c=mix(c,ic,m); }
-  vec3 R=reflect(-V,nw), e=mirror(R,B.w*2.5); float nv=max(nw.z,0.), F=.045+.70*pow(1.-nv,4.5), kl=lum(key.rgb);
+  vec3 R=reflect(-V,nw), e=mirror(R,B.w*2.5); float nv=max(nw.z,0.), F=.045+.70*pow(max(1.-nv,0.),4.5), kl=lum(key.rgb);
   return c*(1.-F*.8) + e*F*1.2*dr*(.35+.65*lum(K)/kl) + key.rgb*(smoothstep(2.3,4.0,lum(e)/kl)*.92 + smoothstep(1.3,2.6,lum(mirror(R,2.2))/kl)*.07)*dr*smoothstep(.05,.4,nv); }
 
 // colour and light of the real skin next to this place: between the five spots around the eye
@@ -194,7 +195,7 @@ vec3 foam(vec3 c, vec2 f, vec2 lf){
 vec3 blush(vec3 c, vec2 f, vec2 lf){ // blood under the skin: takes green and blue away, keeps the light and the pores
   if(fN.w+fN.z<=.001) return c;
   for(int j=0;j<2;j++){ float k=j==0?fS.y:fS.z, sd=j==0?-1.:1.; vec4 w=fW[j]; float h=(f.y-w.y)/max(w.w-w.y,.02), x=(f.x-mix(w.x,w.z,h)-sd*.020*sin(clamp(h,0.,1.)*3.1416))*sd, in1=smoothstep(-.05,.30,h)*(1.-smoothstep(.75,1.25,h)); // the smile folds
-    c*=mix(vec3(1.),vec3(.52,.36,.31),k*in1*.62*exp(-x*x/(x<0.?.00004:.00016))); c*=1.+k*in1*.20*exp(-pow((x-.030)/.020,2.)); }
+    c*=mix(vec3(1.),vec3(.52,.36,.31),k*in1*.62*exp(-x*x/(x<0.?.00004:.00016))); c*=1.+k*in1*.20*exp(-sq((x-.030)/.020)); }
   float a=0.; for(int j=0;j<2;j++){ vec2 d=(f-fC[j].xy)/fC[j].zw; a+=exp(-dot(d,d)); } vec2 dn=(f-fN.xy)/vec2(.058,.060), db=(f-fN.xy+vec2(0.,.075))/vec2(.13,.050); float no=exp(-dot(dn,dn)*dot(dn,dn));
   float blot=.72+.56*textureLod(noiseT,f*2.6+fk.w,0.).r, v=clamp(max(a,.55*exp(-dot(db,db)))*fN.w*blot+no*fN.z*(1.-.5*a),0.,1.), l=lum(c)/max(lum(skin),.004);
   c*=mix(vec3(1.),vec3(1.10,.50,.44),v); c+=skin*vec3(.12,.010,.008)*v*min(l,.8);
@@ -219,7 +220,7 @@ void main(){
   vec2 src=l; float patch0=0., fr=1.;
   if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
     float f=r>=Bd?r:(2.*t3-3.*t2+1.)*Rs+(t3-2.*t2+t)*H*m0+(-2.*t3+3.*t2)*Bd+(t3-t2)*H; src=dir*f;
-    src.y+=lid.z*.040*(lid.z<0.?1.25*smoothstep(-.13,.10,l.x*inner)-.30*smoothstep(.0,.14,-l.x*inner):1.)*exp(-pow((l.y+q.y+.105)/(lid.z<0.?.075:.055),2.)-pow(l.x/.17,2.))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
+    src.y+=lid.z*.040*(lid.z<0.?1.25*smoothstep(-.13,.10,l.x*inner)-.30*smoothstep(.0,.14,-l.x*inner):1.)*exp(-sq((l.y+q.y+.105)/(lid.z<0.?.075:.055))-sq(l.x/.17))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
   else if(e<0. || lid.w<.5){ // the lid itself comes out of its fold and lies on the ball
     if(eu<0.){ float z=clamp((vu-l.y)/max(vu+q.y*w,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,-q.y*w)+1e-5); src=mix(vec2(x1*s.x*.94,-(s.y+.014)*w),dc*border(dc,q,s,lid.x,inner).y,z); fr=1.-z; patch0=1.; }
     else if(el<0.){ float z=clamp((l.y-vl)/max(q.z*w-vl,.002),0.,1.); vec2 dc=normalize(vec2(q.x*x1,q.z*w)+1e-5); src=mix(vec2(x1*s.x*.94,(s.z+.010)*w),dc*(border(dc,q,s,lid.x,inner).y),z); patch0=1.; } }
@@ -259,15 +260,15 @@ void main(){
     if(eb<1.8 && lid.w>.5){ vec2 od=normalize(mix(l/vec2(q.x*q.x,qv*qv),vec2(l.x*2.,-.1),top*step(.3,lid.x))+1e-5); vec3 nr=normalize(vec3(od*(clamp(eb,0.,1.2)*1.6-1.05),.70)); float rl=max(dot(nr,ls)+.25,0.)/1.25, wet=textureLod(noiseT,vec2(l.x*2.6,l.y*2.6+eP[i].y),1.).b;
       vec3 rim=mix(loc,vec3(lum(loc))*vec3(1.30,.90,.80),.15)*vec3(1.06,.92,.88)*(.20+1.0*rl); rim+=K*.34*min(lum(tn)/max(lum(skin),.004),1.)*pow(max(dot(nr,normalize(ls+vec3(0,0,1.))),0.),30.)*smoothstep(.35,.8,wet)*(1.-.7*top); rim*=mix(vec3(1.),vec3(.80,.74,.73),top); rim=mix(rim,rim*vec3(1.22,.86,.82),smoothstep(.55,.95,x*inner)*smoothstep(-.06,.0,l.y)*(1.-smoothstep(.02,.07,l.y)));
       c=mix(c,rim,(1.-smoothstep(.55,1.75,eb))*G1*mix(.35,1.,gapv)); }
-    c*=1.-.72*(1.-gapv)*max(G1,.8*lid.x)*exp(-pow((l.y-.5*(vu+vl))/.0038,2.))*smoothstep(.0,.2,w);                                                                  // the closed seam
-    c*=1.-mix(.10,.55,top*smoothstep(.1,.6,w))*exp(-pow((eb-1.5)/.8,2.))*smoothstep(-.2,.6,eb)*max(G1,lid.x);                                                        // roots of the lashes
+    c*=1.-.72*(1.-gapv)*max(G1,.8*lid.x)*exp(-sq((l.y-.5*(vu+vl))/.0038))*smoothstep(.0,.2,w);                                                                  // the closed seam
+    c*=1.-mix(.10,.55,top*smoothstep(.1,.6,w))*exp(-sq((eb-1.5)/.8))*smoothstep(-.2,.6,eb)*max(G1,lid.x);                                                        // roots of the lashes
     // the ball
     float A=lid.w*smoothstep(-px,px,e*S)*smoothstep(.0,.02*q.x+1e-4,(vl-vu));
     if(A>.002){ float Rb=q.x*1.055; vec2 p=l/Rb; float pr=dot(p,p); p*=min(1.,.985/sqrt(max(pr,1e-4))); vec3 n=vec3(p,sqrt(max(1.-dot(p,p),.02))); n=vec3(a*n.x+b*n.y,n.z);
       n=normalize(n+vec3(eM[i].zw*(textureLod(noiseT,l*2.2+eP[i].y,2.).rg-.5),0.));                                                               // the film trembles
       float vis=(1.-.70*exp(-max(eu,0.)/.020)-.26*exp(-max(eu,0.)/.075))*(1.-.45*exp(-max(el,0.)/.012))*(1.-.30*exp(-max(ee,0.)/.020)); float dr=smoothstep(.0,.028,eu)*smoothstep(-.002,.010,el)*.85;
       vec3 bc=ball(i,n,max(vis,.03),dr)*mix(.62,1.,smoothstep(.10,.72,n.z)); bc*=mix(.55,1.,smoothstep(.0,.010,e));
-      float men=exp(-pow((el-.0035)/.0024,2.))*smoothstep(.95,.55,abs(x1)); bc+=(mirror(normalize(vec3(-.2*x1,.35,.9)),1.5)*.20+K*.30*smoothstep(.35,.75,textureLod(noiseT,vec2(l.x*3.+eM[i].z*.4,eP[i].y),1.).b))*men;    // the tear line
+      float men=exp(-sq((el-.0035)/.0024))*smoothstep(.95,.55,abs(x1)); bc+=(mirror(normalize(vec3(-.2*x1,.35,.9)),1.5)*.20+K*.30*smoothstep(.35,.75,textureLod(noiseT,vec2(l.x*3.+eM[i].z*.4,eP[i].y),1.).b))*men;    // the tear line
       c=mix(c,shoulder(max(bc,0.)),A); }
     // lashes of the upper lid: open they stand over the skin, closed they hang down
     float kd=1.-2.1*lid.x, hh=-(eu+T*.9*step(0.,kd))/(sign(kd)*max(abs(kd),.12)), LL=.047*G1*(.12+.88*w);
@@ -302,11 +303,11 @@ void main(){ vec2 p=vec2(sign(q.x)*max(abs(q.x)-m.w,0.),q.y), w=dir*q.x+vec2(-di
     al=smoothstep(-.05-m.x*.9,.16+m.x*.9,E); al*=1.-smoothstep(.25,1.25,abs(q.x)/(1.+m.w))*min(m.w*1.4,1.); if(al<.004) discard; vec3 n=normalize(vec3(p*.95+(b.rg*2.-1.)*.20,sqrt(max(E,.05))+.15)); float d=clamp((dot(n,L)+.45)/1.45,0.,1.); vec3 lit=skin/vec3(.50,.335,.26); lit=mix(vec3(lum(lit))*vec3(1.04,1.,.92),lit,.16)*2.2*m.y; lit*=mix(1.,1.25,min(m.x*2.,1.));
     col=mix(vec3(.95,.84,.66),vec3(1.,.98,.93),clamp(E+.3,0.,1.))*lit*mix(d*.52+d*d*.36+.20,.80,min(m.x*1.6,1.))*mix(vec3(.80,.69,.54),vec3(1.),mix(b.a,1.,.25)); col+=lit*.35*pow(max(dot(n,normalize(L+vec3(0,0,1))),0.),50.); }
   else if(k.y>2.5){ al=1.-smoothstep(.5,1.,sqrt(r2)); col=skin*.8+key*(.25+.9*smoothstep(.5,.1,length(p+vec2(.2,.3)))); }
-  else if(k.y<1.5){ float r=sqrt(r2), aa=1.6/k.x+m.x*.3; al=1.-smoothstep(1.-aa,1.+aa*.3,r); if(al<.004) discard; vec3 n=vec3(p,sqrt(max(1.-r2,.0))); float f=pow(1.-n.z,1.7);
+  else if(k.y<1.5){ float r=sqrt(r2), aa=1.6/k.x+m.x*.3; al=1.-smoothstep(1.-aa,1.+aa*.3,r); if(al<.004) discard; vec3 n=vec3(p,sqrt(max(1.-r2,.0))); float f=pow(max(1.-n.z,0.),1.7);
     vec3 h=normalize(n+vec3(0.,0.,.02)); vec3 e=textureLod(room,h.xy*vec2(1.,1.)*.5+.5,.6+m.x*3.).rgb, e2=textureLod(room,-h.xy*.35+.5,2.).rgb; float sw=textureLod(noiseT,p*.13+k.z+vec2(0.,m.y*.05),0.).r;
     vec3 film=.55+.45*cos(6.2832*(vec3(1.,1.22,1.5)*(f*1.1+sw*.9+p.y*.25)+vec3(0.,.33,.62))); float lp=smoothstep(.030,.012,length((p-vec2(sd*.30,-.52))*mat2(.95,.3,-.3,.95)*vec2(.55,1.))-.06), lq=smoothstep(.10,.0,abs(length(p+vec2(sd*.05,-.10))-.72))*smoothstep(.15,.9,dot(normalize(p+1e-4),normalize(vec2(-sd*.4,.8))));
     float fr=.06+.94*f; col=(e*film*1.5+e2*.25*vec3(1.,.8,.5))*fr+key*(lp*1.8+lq*.45); col+=key*.55*smoothstep(.86,.96,r); float a1=clamp(.07+.75*f+lp*.95+lq*.30,0.,1.); col/=max(a1,.05); al*=a1; }
-  else { float r=sqrt(r2); al=exp(-pow((r-1.)/.07,2.))*.7*smoothstep(.2,.7,textureLod(noiseT,vec2(atan(p.y,p.x+1e-4)*.4775,k.z),0.).r); col=key*.9+.1*amb; }
+  else { float r=sqrt(r2); al=exp(-sq((r-1.)/.07))*.7*smoothstep(.2,.7,textureLod(noiseT,vec2(atan(p.y,p.x+1e-4)*.4775,k.z),0.).r); col=key*.9+.1*amb; }
   o=vec4(sqrt(max(min(col,vec3(1.)),0.)),al*k.w/(1.+m.w*.75)); } `
 // ---------------------------------------------------------------- GL helpers
 function program(gl, vertex, fragment) {
@@ -522,7 +523,7 @@ class Face {
       const hx = (e.c[0] - e.bx) / dt / S, hy = (e.c[1] - e.by) / dt / S, soft = x => Math.abs(x) < .25 ? 0 : clamp(x - Math.sign(x) * .25, -4, 4), ax = soft(hx - e.hx), ay = soft(hy - e.hy)
       e.bx = e.c[0]; e.by = e.c[1]; e.hx = hx; e.hy = hy; e.jvx -= ax * .9; e.jvy -= ay * .9; e.wv += (Math.abs(ax) + Math.abs(ay)) * .35
     }
-    const span = clamp(t - this.time, 1e-4, .12), n = Math.max(1, Math.ceil(span / STEP)), h = span / n, t0 = t - span
+    const span = clamp(t - this.time, 1e-4, .12), n = Math.max(1, Math.ceil(span / STEP - .01)), h = span / n, t0 = t - span
     // the speed of the real head changes once a frame, the push is spread over the steps
     const lx = (this.raw[m] - this.plx) / dt / S, ly = (this.raw[m + 1] - this.ply) / dt / S, vx = lx * this.ex + ly * this.ey, vy = ly * this.ex - lx * this.ey, dvx = clamp(vx - this.pvx, -3, 3) / n, dvy = clamp(vy - this.pvy, -3, 3) / n; this.plx = this.raw[m]; this.ply = this.raw[m + 1]; this.pvx = vx; this.pvy = vy
     for (let i = 0; i < n; i++) {

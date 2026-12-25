@@ -318,7 +318,7 @@ test('эффект на лицах: файл не нужен, свой звук 
 
 test('телефон узнаёт каждый эффект по его имени', async (t) => {
   const s = await stand(t);
-  for (const look of ['vomit', 'rainbow', 'hole', 'gum', 'midas']) {
+  for (const look of ['vomit', 'rainbow', 'hole', 'gum', 'midas', 'crazy', 'rage', 'cry', 'tipsy']) {
     assert.equal((await s.post('face', { reward: 'r1', look, everyone: false })).status, 200);
     assert.deepEqual(s.memes.forPhone({ rewards: null, have: 0 }).memes[0].face, { look, everyone: false });
   }

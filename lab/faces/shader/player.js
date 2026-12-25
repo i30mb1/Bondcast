@@ -53,6 +53,7 @@ export function player(gl, camera, floats, W, H) {
     if (how === 'MIX') gl.blendColor(0, 0, 0, share)
     if (how === 'OVER') gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
     if (how === 'LAYER') gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+    if (how === 'PAINT') gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     if (how === 'GLOW') gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ZERO, gl.ONE)
   }
 
@@ -74,12 +75,12 @@ export function player(gl, camera, floats, W, H) {
     program(id, name, header, vertex, fragment, blend, isDeep, isOneSided) {
       all.set(id, {...compile(name, header, vertex, fragment), blend, isDeep, isOneSided})
     },
-    target(id, name, width, height, formats, isMipmapped, hasDepth) {
+    target(id, name, width, height, formats, isMipmapped, hasDepth, isRepeated) {
       const image = {width, height, names: [], frame: gl.createFramebuffer(), hasDepth}
       gl.bindFramebuffer(gl.FRAMEBUFFER, image.frame)
       const levels = isMipmapped ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1
       formats.forEach((format, i) => {
-        const t = texture(i ? `${id}-2` : `${id}`, width, height, inner[format], levels, gl.CLAMP_TO_EDGE)
+        const t = texture(i ? `${id}-2` : `${id}`, width, height, inner[format], levels, isRepeated ? gl.REPEAT : gl.CLAMP_TO_EDGE)
         image.names.push(t)
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)
       })
@@ -103,6 +104,11 @@ export function player(gl, camera, floats, W, H) {
       texture(`${id}`, width, height, gl.RGBA16F, 1, gl.CLAMP_TO_EDGE)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, slice(data))
     },
+    picture(id, width, height, [from, size], levels) {
+      texture(`${id}`, width, height, gl.RGBA8, levels, gl.CLAMP_TO_EDGE)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(floats.buffer, from * 4, size * 4))
+      if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D)
+    },
     vertices(id, parts, isCopied, triangles) {
       const vertices = gl.createVertexArray()
       const buffer = gl.createBuffer()
@@ -122,6 +128,10 @@ export function player(gl, camera, floats, W, H) {
       }
       gl.bindVertexArray(null)
       all.set(id, {vertices, buffer, isCopied, count: triangles?.length ?? 0})
+    },
+    fill(id, count, data) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, all.get(id).buffer)
+      gl.bufferData(gl.ARRAY_BUFFER, slice(data), gl.STATIC_DRAW)
     },
     release(id) {
       const image = all.get(id)
@@ -187,8 +197,10 @@ export function player(gl, camera, floats, W, H) {
       const s = all.get(id)
       clip(null)
       gl.bindVertexArray(s.vertices)
-      gl.bindBuffer(gl.ARRAY_BUFFER, s.buffer)
-      gl.bufferData(gl.ARRAY_BUFFER, slice(data), gl.DYNAMIC_DRAW)
+      if (data) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, s.buffer)
+        gl.bufferData(gl.ARRAY_BUFFER, slice(data), gl.DYNAMIC_DRAW)
+      }
       if (s.count) gl.drawElements(gl.TRIANGLES, s.count, gl.UNSIGNED_SHORT, 0)
       else if (s.isCopied) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
       else gl.drawArrays(gl.TRIANGLES, 0, count)

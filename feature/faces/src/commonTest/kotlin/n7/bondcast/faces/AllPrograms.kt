@@ -6,6 +6,10 @@ internal fun allPrograms(isLight: Boolean): Map<ArtKit, List<ProgramSpec>> = Art
         ArtKit.HOLE -> HolePrograms(isLight)
         ArtKit.GUM -> GumPrograms(isLight)
         ArtKit.MIDAS -> MidasPrograms(isLight)
+        ArtKit.CRAZY -> CrazyPrograms(isLight)
+        ArtKit.RAGE -> RagePrograms(isLight)
+        ArtKit.CRY -> CryPrograms(isLight)
+        ArtKit.TIPSY -> TipsyPrograms(isLight)
     }.all
 }
 

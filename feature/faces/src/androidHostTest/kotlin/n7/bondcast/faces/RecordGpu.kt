@@ -23,7 +23,9 @@ internal class RecordGpu(folder: File) : ArtGpu, Closeable {
     }
 
     private class Numbers(val triangles: List<Int>) : ArtNumbers
-    private class Vertices(val id: Int, val stream: VertexStream) : ArtVertices
+    private class Vertices(val id: Int, val stream: VertexStream) : ArtVertices {
+        var isSteady = false
+    }
 
     private inner class Program(val spec: ProgramSpec) : ArtProgram {
         val id = count++
@@ -83,8 +85,10 @@ internal class RecordGpu(folder: File) : ArtGpu, Closeable {
     override fun portion(work: () -> Boolean): Boolean = work()
     override fun program(spec: ProgramSpec): ArtProgram = Program(spec)
 
-    override fun target(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean): ArtTarget {
-        write("target", count, name, width, height, formats.toList(), isMipmapped, hasDepth)
+    override fun target(
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+    ): ArtTarget {
+        write("target", count, name, width, height, formats.toList(), isMipmapped, hasDepth, isRepeated)
         return Target(count++, width, height)
     }
 
@@ -98,9 +102,23 @@ internal class RecordGpu(folder: File) : ArtGpu, Closeable {
         return Texture("${count++}")
     }
 
+    /** Точка — ровно одно число файла. */
+    override fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int): ArtTexture {
+        write("picture", count, width, height, listOf(written, width * height), levels)
+        floats.write(pixels, 0, width * height * 4)
+        written += width * height
+        return Texture("${count++}")
+    }
+
     override fun numbers(triangles: ShortArray): ArtNumbers = Numbers(triangles.map { it.toInt() and 0xffff })
     override fun strips(stream: VertexStream): ArtVertices = vertices(stream, isCopied = true, numbers = null)
     override fun triangles(stream: VertexStream, numbers: ArtNumbers?): ArtVertices = vertices(stream, isCopied = false, numbers as Numbers?)
+
+    override fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices {
+        val made = triangles(stream, numbers) as Vertices
+        write("fill", made.id, stream.count, store(stream.data.raw, stream.count * stream.stride))
+        return made.also { it.isSteady = true }
+    }
 
     private fun vertices(stream: VertexStream, isCopied: Boolean, numbers: Numbers?): ArtVertices {
         write("vertices", count, stream.parts, isCopied, numbers?.triangles)
@@ -129,7 +147,8 @@ internal class RecordGpu(folder: File) : ArtGpu, Closeable {
     override fun drawFull(cut: IntArray?) = write("full", cut)
 
     override fun draw(vertices: ArtVertices) = with(vertices as Vertices) {
-        if (stream.count > 0) write("draw", id, stream.count, store(stream.data.raw, stream.count * stream.stride))
+        if (isSteady) write("draw", id, stream.count, null)
+        else if (stream.count > 0) write("draw", id, stream.count, store(stream.data.raw, stream.count * stream.stride))
     }
 
     override fun buildMipmaps(target: ArtTarget) = write("mipmaps", (target as Target).id)

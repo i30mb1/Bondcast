@@ -54,4 +54,8 @@ internal fun ProgramSpec.metal(): MetalProgram = when (kit) {
     ArtKit.HOLE -> HoleMetalShaders.programs(isLight)
     ArtKit.GUM -> GumMetalShaders.programs(isLight)
     ArtKit.MIDAS -> MidasMetalShaders.programs(isLight)
+    ArtKit.CRAZY -> CrazyMetalShaders.programs(isLight)
+    ArtKit.RAGE -> RageMetalShaders.programs(isLight)
+    ArtKit.CRY -> CryMetalShaders.programs(isLight)
+    ArtKit.TIPSY -> TipsyMetalShaders.programs(isLight)
 }.getValue(name)

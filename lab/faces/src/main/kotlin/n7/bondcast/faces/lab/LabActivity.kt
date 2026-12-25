@@ -154,6 +154,10 @@ internal class LabActivity : ComponentActivity() {
             FaceLook.HOLE -> "Чёрная дыра"
             FaceLook.GUM -> "Жвачка"
             FaceLook.MIDAS -> "Золотая маска"
+            FaceLook.CRAZY -> "Безумные глаза"
+            FaceLook.RAGE -> "Злость"
+            FaceLook.CRY -> "Рыдания"
+            FaceLook.TIPSY -> "Хмельное лицо"
         }
 
     private companion object {

@@ -7,6 +7,9 @@ internal object FaceMesh {
     const val POINTS = 468
 
     const val NOSE = 1
+
+    /** Под носом: середина лица, если считать с подбородком. */
+    const val NOSE_BASE = 2
     const val FOREHEAD = 10
     const val LIP_TOP = 13
     const val LIP_BOTTOM = 14

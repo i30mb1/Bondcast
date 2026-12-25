@@ -13,7 +13,7 @@ internal class HoleArt(private val isLight: Boolean, gpu: ArtGpu, programs: Hole
 
     private val scene = HoleScene(isLight)
     private val sizes get() = scene.sizes
-    private val headPoints = HoleHead()
+    private val headPoints = HeadShape()
 
     private val copy = built(programs.copy)
     private val head = built(programs.head)
@@ -49,7 +49,7 @@ internal class HoleArt(private val isLight: Boolean, gpu: ArtGpu, programs: Hole
         yield(Unit)
         val side = if (isLight) 384 else 640
         holeMap = gpu.target("hole", side, side, ArtFormat.HALF, isMipmapped = true)
-        headMesh = gpu.triangles(headPoints.vertices, gpu.numbers(HoleHead.TRIANGLES))
+        headMesh = gpu.triangles(headPoints.vertices, gpu.numbers(headPoints.triangles))
         mouthMesh = gpu.triangles(scene.mouth)
         sparks = gpu.strips(scene.sparks.stream)
     }
@@ -85,17 +85,7 @@ internal class HoleArt(private val isLight: Boolean, gpu: ArtGpu, programs: Hole
         drawSparks()
     }
 
-    private fun drawHead() {
-        gpu.open(headMap, nothing)
-        gpu.use(head)
-        head.setSize()
-        for (f in scene.faces) {
-            if (!f.isUsed || f.shown <= 0) continue
-            headPoints.fill(f)
-            head.set("depth", (1 / f.size).toFloat())
-            gpu.draw(headMesh)
-        }
-    }
+    private fun drawHead() = gpu.drawHeads(head, headMesh, headMap, scene.faces, width, height) { headPoints.fill(it, it.jaw.moved, it.normals) }
 
     private fun drawMouth() {
         gpu.open(mouthMap, nothing)

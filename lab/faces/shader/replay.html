@@ -8,6 +8,7 @@ addEventListener('error', e => fail(e.error ?? e.message))
 addEventListener('unhandledrejection', e => fail(e.reason))
 console.warn = console.error = (...a) => say(a.join(' '))
 
+const params = new URLSearchParams(location.search)
 const calls = (await (await fetch('/record/calls.jsonl')).text()).split('\n').filter(Boolean).map(l => JSON.parse(l))
 const floats = new Float32Array(await (await fetch('/record/floats.bin')).arrayBuffer())
 const [, look, clip, isLight, W, H, left, cw, ch, fps, count] = calls.find(c => c[0] === 'clip')
@@ -40,14 +41,18 @@ function context() {
 // образец
 const a = context()
 const isRainbow = look === 'rainbow'
-const module = await import(`/${isRainbow ? 'vomit' : look}.js`)
 const quality = isLight ? 0 : 1
-const effect = module.palettes
-  ? await module.create(a.gl, W, H, module.palettes[isRainbow ? 'rainbow' : 'natural'], quality)
-  : await module.create(a.gl, W, H, quality)
-// общий код
+async function prototype(folder, gl) {
+  const module = await import(`${folder}/${isRainbow ? 'vomit' : look}.js`)
+  return module.palettes
+    ? await module.create(gl, W, H, module.palettes[isRainbow ? 'rainbow' : 'natural'], quality)
+    : await module.create(gl, W, H, quality)
+}
+const effect = await prototype('', a.gl)
+// общий код или прежний образец
 const b = context()
-const play = player(b.gl, b.camera, floats, W, H)
+const was = params.has('was') ? await prototype('/was', b.gl) : null
+const play = was ? () => {} : player(b.gl, b.camera, floats, W, H)
 
 const images = new Map()
 async function image(n) {
@@ -59,7 +64,7 @@ async function image(n) {
   return images.get(n)
 }
 
-const at = new URLSearchParams(location.search).get('at')
+const at = params.get('at')
 const wanted = at === 'all' ? null : at.split(',').map(t => Math.round(+t * fps))
 const view = W > H ? [640, 360] : [405, 720]
 const sheet = new OffscreenCanvas(view[0] * 3, view[1])
@@ -82,12 +87,14 @@ while (next < calls.length) {
   const picture = await image(n)
   b.show(picture)
   while (next < calls.length && calls[next][0] !== 'frame') play(calls[next++])
-  b.read(i, 'общий код')
+  // первый кадр общий код считает по своему правилу
+  const draw = (effect, camera) =>
+    effect.draw({camera, faces: meshes.map(([from, size]) => floats.slice(from, from + size)), time: i / fps, dt: i ? 1 / fps : 1 / 30, frame: i, count})
+  if (was) draw(was, b.camera)
+  b.read(i, was ? 'прежний образец' : 'общий код')
 
   a.show(picture)
-  const faces = meshes.map(([from, size]) => floats.slice(from, from + size))
-  // первый кадр общий код считает по своему правилу
-  effect.draw({camera: a.camera, faces, time: i / fps, dt: i ? 1 / fps : 1 / 30, frame: i, count})
+  draw(effect, a.camera)
   a.read(i, 'образец')
 
   let sum = 0

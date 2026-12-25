@@ -65,7 +65,10 @@ function rewardsMemeText(meme) {
 
 const REWARDS_ALOUD = 'Читает сообщение вслух';
 // Эффекты на лицах рисует телефон: файл им не нужен.
-const REWARDS_FACES = { vomit: 'Рвота', rainbow: 'Радуга', hole: 'Чёрная дыра', gum: 'Жвачка', midas: 'Золотая маска' };
+const REWARDS_FACES = {
+  vomit: 'Рвота', rainbow: 'Радуга', hole: 'Чёрная дыра', gum: 'Жвачка', midas: 'Золотая маска',
+  crazy: 'Безумные глаза', rage: 'Злость', cry: 'Рыдания', tipsy: 'Хмельное лицо',
+};
 // Дыру глотает одно лицо, даже если в кадре их несколько.
 const rewardsIsAlone = (look) => look === 'hole';
 
@@ -366,12 +369,25 @@ function rewardsHead(x, y, size, look) {
     hole: () => `<g transform="rotate(-14 ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="${r * 1.35}" ry="${r * 0.42}" fill="none" stroke="#ff9a3c" stroke-width="${r * 0.16}"/><circle cx="${x}" cy="${y}" r="${r * 0.66}" fill="#0b0710" stroke="#ffe0a3" stroke-width="${r * 0.08}"/><path d="M${x - r * 1.35} ${y}a${r * 1.35} ${r * 0.42} 0 0 0 ${r * 2.7} 0" fill="none" stroke="#ffb75e" stroke-width="${r * 0.16}"/></g>`,
     gum: () => `<circle cx="${x}" cy="${y + r * 0.5}" r="${r * 0.62}" fill="#ff7eb6" stroke="#33201a" stroke-width="3"/><ellipse cx="${x - r * 0.22}" cy="${y + r * 0.24}" rx="${r * 0.17}" ry="${r * 0.11}" fill="#ffd9ea" transform="rotate(-35 ${x - r * 0.22} ${y + r * 0.24})"/>`,
     midas: () => `<path d="M${x - r * 0.72} ${y - r * 0.3}Q${x - r * 0.5} ${y - r * 0.8} ${x - r * 0.05} ${y - r * 0.82}" fill="none" stroke="#fff3c4" stroke-width="${r * 0.13}" stroke-linecap="round"/>${[[0.78, -0.78, 0.34], [-0.86, 0.62, 0.22]].map(([a, b, s]) => `<path d="M${x + r * a} ${y + r * (b - s)}q0 ${r * s} ${r * s} ${r * s}q${-r * s} 0 ${-r * s} ${r * s}q0 ${-r * s} ${-r * s} ${-r * s}q${r * s} 0 ${r * s} ${-r * s}z" fill="#fff3c4" stroke="#33201a" stroke-width="1.5"/>`).join('')}`,
+    rage: () => [-1, 1].map((side) => `<path d="M${x + side * r * 0.98} ${y - r * 0.2}q${side * r * 0.5} ${-r * 0.05} ${side * r * 0.62} ${-r * 0.5}" fill="none" stroke="#fff" stroke-width="${r * 0.24}" stroke-linecap="round" opacity=".85"/>`).join(''),
+    cry: () => [-1, 1].map((side) => `<path d="M${x + side * r * 0.4} ${y - r * 0.12}q${side * r * 0.95} ${-r * 0.75} ${side * r * 1.25} ${r * 0.7}" fill="none" stroke="#5fc3ff" stroke-width="${r * 0.17}" stroke-linecap="round"/>`).join(''),
+    tipsy: () => `<g fill="#fff" stroke="#33201a" stroke-width="1.5">${[[-0.5, 0.2, 0.15], [0.5, 0.2, 0.15], [-0.26, 0.12, 0.2], [0.26, 0.12, 0.2], [0, 0.1, 0.19]].map(([a, b, s]) => `<circle cx="${x + r * a}" cy="${y + r * b}" r="${r * s}"/>`).join('')}</g>`,
   }[look];
-  const skin = { vomit: '#b9cf55', midas: '#d3921a' }[look] || '#ffd23f';
-  const eye = (side) => `<ellipse cx="${x + side * r * 0.36}" cy="${y - r * 0.22}" rx="${r * 0.11}" ry="${r * 0.17}" fill="#33201a"/>`;
+  const skin = { vomit: '#b9cf55', midas: '#d3921a', rage: '#f0502d' }[look] || '#ffd23f';
+  const lines = (d) => `<path d="${d}" fill="none" stroke="#33201a" stroke-width="4" stroke-linecap="round"/>`;
+  const eye = (side) => {
+    const [ex, ey] = [x + side * r * 0.36, y - r * 0.22];
+    // Глаза смотрят в разные стороны.
+    if (look === 'crazy') return `<circle cx="${ex}" cy="${ey}" r="${r * 0.34}" fill="#fff" stroke="#33201a" stroke-width="3"/><circle cx="${ex + r * 0.13}" cy="${ey - side * r * 0.14}" r="${r * 0.12}" fill="#33201a"/>`;
+    if (look === 'cry') return lines(`M${ex - r * 0.16} ${ey}q${r * 0.16} ${-r * 0.2} ${r * 0.32} 0`);
+    if (look === 'tipsy') return lines(`M${ex - r * 0.16} ${ey}h${r * 0.32}`) + `<path d="M${ex - r * 0.12} ${ey}a${r * 0.12} ${r * 0.13} 0 0 0 ${r * 0.24} 0z" fill="#33201a"/>`;
+    const brow = look === 'rage' ? lines(`M${ex + side * r * 0.22} ${ey - r * 0.36}L${ex - side * r * 0.2} ${ey - r * 0.16}`) : '';
+    return `<ellipse cx="${ex}" cy="${ey}" rx="${r * 0.11}" ry="${r * 0.17}" fill="#33201a"/>${brow}`;
+  };
+  const isSad = look === 'rage' || look === 'cry';
   return `<circle cx="${x}" cy="${y}" r="${r}" fill="${skin}" stroke="#33201a" stroke-width="3"/>${eye(-1)}${eye(1)}${stream
     ? `<ellipse cx="${x}" cy="${y + r * 0.42}" rx="${r * 0.44}" ry="${r * 0.32}" fill="#5a1f22" stroke="#33201a" stroke-width="3"/>${stream()}`
-    : `<path d="M${x - r * 0.42} ${y + r * 0.25}q${r * 0.42} ${r * 0.5} ${r * 0.84} 0" fill="none" stroke="#33201a" stroke-width="4" stroke-linecap="round"/>`}${cover ? cover() : ''}`;
+    : lines(`M${x - r * 0.42} ${y + r * (isSad ? 0.56 : 0.25)}q${r * 0.42} ${r * (isSad ? -0.44 : 0.5)} ${r * 0.84} 0`)}${cover ? cover() : ''}`;
 }
 function rewardsHeads({ look, everyone }, frame) {
   const width = Math.round((360 * frame.width) / frame.height);

@@ -1,5 +1,6 @@
 package n7.bondcast.faces
 
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -7,7 +8,9 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.plus
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import platform.Accelerate.vImageConvert_PlanarFtoPlanar16F
 import platform.Accelerate.vImage_Buffer
@@ -99,11 +102,12 @@ internal class MetalArtGpu(
     override fun program(spec: ProgramSpec): ArtProgram = Program(spec)
 
     override fun target(
-        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean,
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
     ): ArtTarget {
         val usage = MTLTextureUsageRenderTarget or MTLTextureUsageShaderRead
-        val sampler = if (isMipmapped) chip.edgeWithLevels else chip.edge
-        val parts = formats.map { MetalTexture(chip.texture(name, it.metal, width, height, usage, isMipmapped), sampler) }
+        val sampler = chip.sampler(isMipmapped, isRepeated)
+        val levels = if (isMipmapped) 32 - maxOf(width, height).countLeadingZeroBits() else 1
+        val parts = formats.map { MetalTexture(chip.texture(name, it.metal, width, height, usage, levels), sampler) }
         val depth = if (hasDepth) chip.texture(name, MetalChip.DEPTH, width, height, MTLTextureUsageRenderTarget) else null
         val target = Target(width, height, parts, depth)
         targets += target
@@ -113,15 +117,28 @@ internal class MetalArtGpu(
     }
 
     override fun texture(side: Int, levels: List<FloatArray>): ArtTexture {
-        val texture = chip.texture("noise", MTLPixelFormatRGBA16Float, side, side, MTLTextureUsageShaderRead, isMipmapped = true)
+        val texture = chip.texture("noise", MTLPixelFormatRGBA16Float, side, side, MTLTextureUsageShaderRead, levels.size)
         for ((level, numbers) in levels.withIndex()) load(texture, level, side shr level, side shr level, numbers)
-        return MetalTexture(texture, chip.repeatWithLevels)
+        return MetalTexture(texture, chip.sampler(isMipmapped = true, isRepeated = true))
     }
 
     override fun table(name: String, width: Int, height: Int, points: FloatArray): ArtTexture {
         val texture = chip.texture(name, MTLPixelFormatRGBA16Float, width, height, MTLTextureUsageShaderRead)
         load(texture, level = 0, width, height, points)
-        return MetalTexture(texture, chip.edge)
+        return MetalTexture(texture, chip.sampler(isMipmapped = false, isRepeated = false))
+    }
+
+    override fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int): ArtTexture {
+        val texture = chip.texture(name, MTLPixelFormatRGBA8Unorm, width, height, MTLTextureUsageShaderRead, levels)
+        val row = aligned(width * BYTE_POINT)
+        val buffer = buffer(row * height)
+        pixels.usePinned { from ->
+            val to = checkNotNull(buffer.contents()).reinterpret<ByteVar>()
+            for (y in 0 until height) memcpy(to + y.toLong() * row, from.addressOf(y * width * BYTE_POINT), (width * BYTE_POINT).convert())
+        }
+        copy(buffer, row, texture, level = 0, width, height)
+        if (levels > 1) aside.copy { generateMipmapsForTexture(texture) }
+        return MetalTexture(texture, chip.sampler(isMipmapped = levels > 1, isRepeated = false))
     }
 
     /** Числа обычной точности — в картинку половинной. */
@@ -143,12 +160,14 @@ internal class MetalArtGpu(
                 check(vImageConvert_PlanarFtoPlanar16F(full.ptr, half.ptr, 0u) == 0L) { "числа не перевелись в половинную точность" }
             }
         }
-        aside.copy {
-            copyFromBuffer(
-                buffer, 0u, row.convert(), (row * height).convert(), MTLSizeMake(width.convert(), height.convert(), 1u),
-                texture, 0u, level.convert(), MTLOriginMake(0u, 0u, 0u),
-            )
-        }
+        copy(buffer, row, texture, level, width, height)
+    }
+
+    private fun copy(from: MTLBufferProtocol, row: Int, to: MTLTextureProtocol, level: Int, width: Int, height: Int) = aside.copy {
+        copyFromBuffer(
+            from, 0u, row.convert(), (row * height).convert(), MTLSizeMake(width.convert(), height.convert(), 1u),
+            to, 0u, level.convert(), MTLOriginMake(0u, 0u, 0u),
+        )
     }
 
     private fun buffer(size: Int): MTLBufferProtocol =
@@ -165,6 +184,13 @@ internal class MetalArtGpu(
 
     override fun triangles(stream: VertexStream, numbers: ArtNumbers?): ArtVertices =
         Vertices(stream, isCopied = false, numbers = numbers as Numbers?)
+
+    override fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices {
+        val size = stream.count * stream.stride * Float.SIZE_BYTES
+        val steady = buffer(size)
+        stream.data.raw.usePinned { memcpy(steady.contents(), it.addressOf(0), size.convert()) }
+        return Vertices(stream, isCopied = false, numbers = numbers as Numbers, steady)
+    }
 
     override fun release(target: ArtTarget) {
         targets.remove(target)
@@ -274,8 +300,9 @@ internal class MetalArtGpu(
         val stream = vertices.stream
         if (stream.count == 0) return
         val pass = ready()
-        val buffer = this.vertices.put(stream.data.raw, stream.count * stream.stride)
-        pass.setVertexBuffer(buffer, this.vertices.offset.convert(), MetalStage.VERTEX_BUFFER.convert())
+        val buffer = vertices.steady ?: this.vertices.put(stream.data.raw, stream.count * stream.stride)
+        val offset = if (vertices.steady == null) this.vertices.offset else 0
+        pass.setVertexBuffer(buffer, offset.convert(), MetalStage.VERTEX_BUFFER.convert())
         val numbers = vertices.numbers
         when {
             vertices.isCopied -> pass.drawPrimitives(MTLPrimitiveTypeTriangleStrip, 0u, 4u, stream.count.convert())
@@ -307,7 +334,10 @@ internal class MetalArtGpu(
 
     private class Numbers(val buffer: MTLBufferProtocol, val count: Int) : ArtNumbers
 
-    private class Vertices(val stream: VertexStream, val isCopied: Boolean, val numbers: Numbers?) : ArtVertices
+    /** @param steady вершины, которые не меняются; null — их берём из [stream] при каждом рисовании. */
+    private class Vertices(
+        val stream: VertexStream, val isCopied: Boolean, val numbers: Numbers?, val steady: MTLBufferProtocol? = null,
+    ) : ArtVertices
 
     private inner class Program(val spec: ProgramSpec) : ArtProgram {
 
@@ -373,6 +403,7 @@ internal class MetalArtGpu(
     companion object {
         /** Байт в точке половинной точности — самой большой из наших. */
         private const val HALF_POINT = 8
+        private const val BYTE_POINT = 4
 
         /** Строка копии: симулятору нужна кратная 256. */
         fun aligned(bytes: Int): Int = (bytes + 255) / 256 * 256

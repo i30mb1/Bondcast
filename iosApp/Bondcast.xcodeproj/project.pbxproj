@@ -35,6 +35,8 @@
 		D62D9FA93242FF90869D84E2 /* ForwardOnlyOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */; };
 		3F9A6C21D4E84B07B5C2A1E0 /* BondcastFaces in Frameworks */ = {isa = PBXBuildFile; productRef = 3F9A6C21D4E84B07B5C2A1E1 /* BondcastFaces */; };
 		3F9A6C21D4E84B07B5C2A1E3 /* faces.task in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A1E4 /* faces.task */; };
+		3F9A6C21D4E84B07B5C2A201 /* smoke-light.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */; };
+		3F9A6C21D4E84B07B5C2A203 /* smoke-body.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -65,6 +67,8 @@
 		3F9A6C21D4E84B07B5C2A1D1 /* ScreenFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenFrames.swift; sourceTree = "<group>"; };
 		670FA82C177FDBB574132242 /* ForwardOnlyOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForwardOnlyOutput.swift; sourceTree = "<group>"; };
 		3F9A6C21D4E84B07B5C2A1E4 /* faces.task */ = {isa = PBXFileReference; lastKnownFileType = file; name = faces.task; path = ../feature/faces/src/androidMain/assets/faces.task; sourceTree = SOURCE_ROOT; };
+		3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "smoke-light.bin"; path = "../feature/faces/src/commonMain/resources/faces/smoke-light.bin"; sourceTree = SOURCE_ROOT; };
+		3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "smoke-body.bin"; path = "../feature/faces/src/commonMain/resources/faces/smoke-body.bin"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -126,6 +130,8 @@
 				6B2D1F8EA4C35079B1E2F304 /* PrivacyInfo.xcprivacy */,
 				210BE5D1DCCDF9B981CEFCD5 /* InfoPlist.strings */,
 				3F9A6C21D4E84B07B5C2A1E4 /* faces.task */,
+				3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */,
+				3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */,
 			);
 			path = Bondcast;
 			sourceTree = "<group>";
@@ -204,6 +210,8 @@
 				7F412D7B961889CE6737614F /* InfoPlist.strings in Resources */,
 				5A1C0E7D93B24F68A0D1E2F3 /* PrivacyInfo.xcprivacy in Resources */,
 				3F9A6C21D4E84B07B5C2A1E3 /* faces.task in Resources */,
+				3F9A6C21D4E84B07B5C2A201 /* smoke-light.bin in Resources */,
+				3F9A6C21D4E84B07B5C2A203 /* smoke-body.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

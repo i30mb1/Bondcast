@@ -64,12 +64,15 @@ internal class MetalChip private constructor(val device: MTLDeviceProtocol, val 
 
     val pipelines = MetalPipelines(device)
 
-    /** За краем — крайняя точка. */
-    val edge = sampler(isMipmapped = false, isRepeated = false)
-    val edgeWithLevels = sampler(isMipmapped = true, isRepeated = false)
-    val repeatWithLevels = sampler(isMipmapped = true, isRepeated = true)
+    private val samplers = List(4) { newSampler(isMipmapped = it and 1 != 0, isRepeated = it and 2 != 0) }
 
-    private fun sampler(isMipmapped: Boolean, isRepeated: Boolean): MTLSamplerStateProtocol {
+    /** @param isRepeated за краем — повтор, а не крайняя точка. */
+    fun sampler(isMipmapped: Boolean, isRepeated: Boolean): MTLSamplerStateProtocol =
+        samplers[(if (isMipmapped) 1 else 0) + (if (isRepeated) 2 else 0)]
+
+    val edge = sampler(isMipmapped = false, isRepeated = false)
+
+    private fun newSampler(isMipmapped: Boolean, isRepeated: Boolean): MTLSamplerStateProtocol {
         val descriptor = MTLSamplerDescriptor()
         val address = if (isRepeated) MTLSamplerAddressModeRepeat else MTLSamplerAddressModeClampToEdge
         descriptor.sAddressMode = address
@@ -93,9 +96,10 @@ internal class MetalChip private constructor(val device: MTLDeviceProtocol, val 
         return checkNotNull(device.newDepthStencilStateWithDescriptor(descriptor)) { "глубина не создалась" }
     }
 
-    /** Картинка в видеопамяти: процессору она не видна. */
-    fun texture(name: String, format: MTLPixelFormat, width: Int, height: Int, usage: MTLTextureUsage, isMipmapped: Boolean = false): MTLTextureProtocol {
-        val descriptor = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(format, width.convert(), height.convert(), isMipmapped)
+    /** Картинка в видеопамяти: процессору она не видна. @param levels сколько всего копий, считая полную. */
+    fun texture(name: String, format: MTLPixelFormat, width: Int, height: Int, usage: MTLTextureUsage, levels: Int = 1): MTLTextureProtocol {
+        val descriptor = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(format, width.convert(), height.convert(), mipmapped = false)
+        descriptor.mipmapLevelCount = levels.convert()
         descriptor.usage = usage
         descriptor.storageMode = MTLStorageModePrivate
         return checkNotNull(device.newTextureWithDescriptor(descriptor)) { "$name: нет памяти под $width×$height" }.also { it.label = name }
@@ -235,6 +239,12 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
                 sourceAlphaBlendFactor = MTLBlendFactorZero
                 destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha
                 destinationAlphaBlendFactor = MTLBlendFactorOne
+            }
+            ArtBlend.PAINT -> {
+                sourceRGBBlendFactor = MTLBlendFactorOne
+                sourceAlphaBlendFactor = MTLBlendFactorOne
+                destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha
+                destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha
             }
             ArtBlend.LAYER, ArtBlend.GLOW -> {
                 sourceRGBBlendFactor = MTLBlendFactorOne

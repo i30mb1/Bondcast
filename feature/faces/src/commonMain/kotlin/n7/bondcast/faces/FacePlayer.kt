@@ -7,6 +7,10 @@ public enum class FaceLook(public val id: String) {
     HOLE("hole"),
     GUM("gum"),
     MIDAS("midas"),
+    CRAZY("crazy"),
+    RAGE("rage"),
+    CRY("cry"),
+    TIPSY("tipsy"),
 }
 
 /** Играет эффекты на лицах в кадре камеры. */

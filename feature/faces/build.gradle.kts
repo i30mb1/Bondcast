@@ -37,6 +37,8 @@ kotlin {
 val booted = providers.environmentVariable("BOOTED_SIMULATOR")
 val picturesDir = providers.environmentVariable("FACES_OUT")
 tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    // файлов приложения у тестов нет, см. appFile
+    environment("SIMCTL_CHILD_FACES_FILES", layout.projectDirectory.dir("src/commonMain/resources/faces").asFile.path)
     if (!booted.isPresent) return@configureEach
     standalone = false
     device = booted

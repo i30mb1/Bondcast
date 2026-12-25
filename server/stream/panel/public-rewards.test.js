@@ -51,7 +51,8 @@ test('награды с мемом и без мема — в разных гру
 test('у каждого эффекта своё имя и свой рисунок', () => {
   const p = page();
   const looks = Object.entries(plain(p.run('REWARDS_FACES')));
-  assert.deepEqual(looks.slice(2), [['hole', 'Чёрная дыра'], ['gum', 'Жвачка'], ['midas', 'Золотая маска']]);
+  assert.deepEqual(looks.slice(2), [['hole', 'Чёрная дыра'], ['gum', 'Жвачка'], ['midas', 'Золотая маска'],
+    ['crazy', 'Безумные глаза'], ['rage', 'Злость'], ['cry', 'Рыдания'], ['tipsy', 'Хмельное лицо']]);
   const drawn = [null, ...looks.map(([look]) => look)].map((look) => p.run('rewardsHeads')({ look, everyone: true }, { width: 1920, height: 1080 }));
   assert.equal(new Set(drawn).size, looks.length + 1);
   for (const svg of drawn) assert.doesNotMatch(svg, /NaN|undefined|null/);
@@ -62,7 +63,7 @@ test('дыра на примере одна и выбирать, у кого о�
   const holes = (look, everyone, frame) => p.run('rewardsHeads')({ look, everyone }, frame).split('#0b0710').length - 1;
   for (const frame of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }]) assert.deepEqual([holes('hole', true, frame), holes('hole', false, frame)], [1, 1]);
   const isAsked = (look) => !editor({ meme: null, face: { look, everyone: true } }).box.all().find((n) => n.attrs['aria-label'] === 'У кого').hidden;
-  assert.deepEqual(['vomit', 'hole', 'gum', 'midas'].map(isAsked), [true, false, true, true]);
+  assert.deepEqual(['vomit', 'hole', 'gum', 'midas', 'crazy', 'rage', 'cry', 'tipsy'].map(isAsked), [true, false, true, true, true, true, true, true]);
   assert.match(p.run('rewardsHasText')({ face: { look: 'hole' }, meme: null }), /^Чёрная дыра на лице,/);
 });
 
@@ -496,7 +497,7 @@ test('маленькая картинка под карточкой оказыв
 test('у эффекта сказано про iPhone и про баллы, и только правда', () => {
   const said = (more) => editor({ meme: null, face: { look: 'rainbow', everyone: true }, ...more }).find('meme-hint').map((n) => n.textContent).find((text) => text.includes('iPhone'));
   assert.equal(said(), 'На iPhone и iPad эффекту нужна новая версия Bondcast. Не показался — баллы вернутся сами');
-  for (const look of ['hole', 'gum', 'midas']) assert.match(said({ face: { look, everyone: true } }), /^Эффекту и на Android, и на iPhone с iPad нужна новая версия Bondcast\. /);
+  for (const look of ['hole', 'gum', 'midas', 'crazy', 'rage', 'cry', 'tipsy']) assert.match(said({ face: { look, everyone: true } }), /^Эффекту и на Android, и на iPhone с iPad нужна новая версия Bondcast\. /);
   assert.match(said({ managed: false }), /баллы можно вернуть на Twitch$/); // чужой награде телефон баллы не вернёт
   assert.match(said({ speak: true }), /сообщение всё равно прозвучит, а баллы вернутся сами$/);
   assert.match(said({ speak: true, managed: false }), /сообщение всё равно прозвучит, а баллы можно вернуть на Twitch$/);

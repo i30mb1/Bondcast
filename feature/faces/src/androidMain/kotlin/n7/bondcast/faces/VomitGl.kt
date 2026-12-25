@@ -112,6 +112,7 @@ internal class GlTarget(
     vararg formats: ArtFormat,
     private val isMipmapped: Boolean = false,
     val hasDepth: Boolean = false,
+    isRepeated: Boolean = false,
 ) : ArtTarget {
 
     private val frame = newName(GLES30::glGenFramebuffers)
@@ -124,8 +125,9 @@ internal class GlTarget(
     init {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame)
         val levels = if (isMipmapped) 32 - Integer.numberOfLeadingZeros(maxOf(width, height)) else 1
+        val wrap = if (isRepeated) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
         textures = formats.mapIndexed { i, format ->
-            val texture = newTexture(width, height, if (format == ArtFormat.HALF) GLES30.GL_RGBA16F else GLES30.GL_RGBA8, levels, GLES30.GL_CLAMP_TO_EDGE)
+            val texture = newTexture(width, height, if (format == ArtFormat.HALF) GLES30.GL_RGBA16F else GLES30.GL_RGBA8, levels, wrap)
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, COLORS[i], GLES30.GL_TEXTURE_2D, texture, 0)
             GlTexture(texture)
         }
@@ -198,8 +200,10 @@ internal class GlNumbers(triangles: ShortArray) : ArtNumbers {
     fun release() = GLES30.glDeleteBuffers(1, intArrayOf(buffer), 0)
 }
 
-/** [stream] в видеопамяти. */
-internal class GlVertices(private val stream: VertexStream, private val isCopied: Boolean, private val numbers: GlNumbers?) : ArtVertices {
+/** [stream] в видеопамяти. @param isSteady уходит туда один раз, см. [ArtGpu.mesh]. */
+internal class GlVertices(
+    private val stream: VertexStream, private val isCopied: Boolean, private val numbers: GlNumbers?, private val isSteady: Boolean = false,
+) : ArtVertices {
 
     /** Сколько в него влезет чисел. */
     val size = stream.capacity * stream.stride
@@ -221,11 +225,16 @@ internal class GlVertices(private val stream: VertexStream, private val isCopied
         if (numbers != null) GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, numbers.buffer)
         GLES30.glBindVertexArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        if (isSteady) {
+            upload(floatBuffer(size))
+            // иначе номера вершин следующей сетки попали бы в эту
+            GLES30.glBindVertexArray(0)
+        }
     }
 
     fun draw(through: FloatBuffer) {
         if (stream.count == 0) return
-        upload(through)
+        if (isSteady) GLES30.glBindVertexArray(vertices) else upload(through)
         when {
             isCopied -> GLES30.glDrawArraysInstanced(GLES30.GL_TRIANGLE_STRIP, 0, 4, stream.count)
             numbers != null -> GLES30.glDrawElements(GLES30.GL_TRIANGLES, numbers.count, GLES30.GL_UNSIGNED_SHORT, 0)
@@ -240,7 +249,7 @@ internal class GlVertices(private val stream: VertexStream, private val isCopied
         through.put(stream.data.raw, 0, count).flip()
         GLES30.glBindVertexArray(vertices)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, size * 4, null, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, size * 4, null, if (isSteady) GLES30.GL_STATIC_DRAW else GLES30.GL_DYNAMIC_DRAW)
         GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, count * 4, through)
     }
 

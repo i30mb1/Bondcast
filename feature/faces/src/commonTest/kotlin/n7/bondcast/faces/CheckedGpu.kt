@@ -1,5 +1,6 @@
 package n7.bondcast.faces
 
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +27,8 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
 
     private class Numbers(val count: Int, val highest: Int) : ArtNumbers
     private class Vertices(val stream: VertexStream, val isCopied: Boolean, val numbers: Numbers?) : ArtVertices {
+        /** Наполнение [ArtGpu.mesh]: потом его не меняют. */
+        var steady: FloatArray? = null
         val shape = if (isCopied) "полоски" else if (numbers != null) "сетка" else "треугольники"
     }
 
@@ -40,6 +43,10 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
             .flatMap { found -> found.groupValues[2].split(',').map { it.trim().substringBefore('[') to SIZES.getValue(found.groupValues[1]) } }
             .toMap()
         val pictures = uniforms.filterValues { it == 0 }.keys
+
+        init {
+            assertTrue(pictures.size <= PICTURES, "${spec.name}: картинок ${pictures.size}")
+        }
 
         override fun submit() = Unit
         override val isReady get() = true
@@ -108,7 +115,9 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
         return Program(spec)
     }
 
-    override fun target(name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean): ArtTarget {
+    override fun target(
+        name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+    ): ArtTarget {
         assertTrue(isPortion && width > 0 && height > 0)
         val known = if (alive.any { it.name == name }) name + "2" else name
         return Target(known, width, height, formats.toList(), isMipmapped, hasDepth).also { alive += it }
@@ -126,6 +135,11 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
         return Texture(name)
     }
 
+    override fun picture(name: String, width: Int, height: Int, pixels: ByteArray, levels: Int): ArtTexture {
+        assertTrue(isPortion && pixels.size >= width * height * 4 && levels >= 1 && max(width, height) shr levels - 1 > 0)
+        return Texture(name)
+    }
+
     override fun numbers(triangles: ShortArray): ArtNumbers {
         assertTrue(isPortion && triangles.isNotEmpty() && triangles.size % 3 == 0)
         return Numbers(triangles.size, triangles.maxOf { it.toInt() and 0xffff })
@@ -136,6 +150,11 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
         numbers as Numbers?
         assertTrue(numbers == null || numbers.highest < stream.capacity, "номер вершины больше потока")
         return Vertices(stream, isCopied = false, numbers)
+    }
+
+    override fun mesh(stream: VertexStream, numbers: ArtNumbers): ArtVertices {
+        assertTrue(isPortion && stream.count == stream.capacity)
+        return (triangles(stream, numbers) as Vertices).also { it.steady = stream.data.raw.copyOf() }
     }
 
     override fun release(target: ArtTarget) {
@@ -199,6 +218,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
 
     override fun draw(vertices: ArtVertices) = with(vertices as Vertices) {
         assertTrue(stream.count > 0)
+        steady?.let { assertTrue(it.contentEquals(stream.data.raw), "сетка поменялась") }
         // по номерам рисуются все, поэтому и вершины нужны все
         if (numbers != null) assertTrue(numbers.highest < stream.count, "номер вершины больше наполненного")
         draw(stream.parts.toList(), isCopied, "$shape ${stream.count}")
@@ -229,6 +249,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true) : ArtGpu {
     }
 
     private companion object {
+        const val PICTURES = 16
         val SIZES = mapOf("sampler2D" to 0, "int" to 1, "float" to 1, "vec2" to 2, "vec3" to 3, "vec4" to 4)
     }
 }
