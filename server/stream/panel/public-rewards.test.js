@@ -346,13 +346,23 @@ async function withCard(donations) {
     return true;
   };
   s.press = (key) => card.onkeydown({ key, preventDefault() {} });
+  s.hint = () => s.find('meme-hint').at(-1).textContent;
+  // Прошло больше двух секунд, и страница спросила телефон ещё раз.
+  s.later = async (told) => {
+    s.p.answers['/api/donations'] = told;
+    s.p.run('{ const now = Date.now(); Date.now = () => now + 2000; } rewardsEditing.refresh()');
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+  };
   return s;
 }
 const CARD = { x: 0.5, y: 0.9 };
+const online = (place) => ({ phone: { isOnline: true }, place });
+const offline = (place) => ({ phone: { isOnline: false }, place });
 const place = (x, y) => ['/api/donations/set', { place: { x, y } }];
 
 test('карточку перетащили — «Сохранить» отправит место, и один раз', async () => {
-  const s = await withCard({ place: CARD });
+  const s = await withCard(online(CARD));
   assert.deepEqual([s.at, s.free()], [CARD, true]);
   s.drag(-200, -225); // свободного места 800×500: было 400 и 450
   assert.deepEqual(s.at, { x: 0.25, y: 0.45 });
@@ -361,7 +371,7 @@ test('карточку перетащили — «Сохранить» отпр�
 });
 
 test('карточка прилипает к середине, у края останавливается, стрелки её двигают', async () => {
-  const s = await withCard({ place: { x: 0.2, y: 0.9 } });
+  const s = await withCard(online({ x: 0.2, y: 0.9 }));
   s.drag(245, 0); // 160 + 245 — почти 400
   assert.deepEqual(s.at, CARD);
   s.drag(-5000, 5000);
@@ -372,42 +382,105 @@ test('карточка прилипает к середине, у края ос�
 });
 
 test('карточку не двигали или вернули на место — телефон не беспокоим', async () => {
-  const s = await withCard({ place: CARD });
+  const s = await withCard(online(CARD));
   assert.deepEqual(await s.saveCard(), []);
-  const back = await withCard({ place: CARD });
+  const back = await withCard(online(CARD));
   back.drag(-200, 0);
   back.drag(200, 0);
   assert.deepEqual([back.at, await back.saveCard()], [CARD, []]);
 });
 
-test('место не дошло до телефона — окно открыто, место прежнее, второе «Сохранить» отправит его снова', async () => {
-  const s = await withCard({ place: CARD });
+test('место не дошло до телефона — награда сохранена, окно закрыто, сказано, что не вышло', async () => {
+  const s = await withCard(online(CARD));
+  s.p.run('said = []; memesSay = (...all) => said.push(all)');
   s.drag(-200, 0);
-  assert.deepEqual(plain(await s.saveCard('Не дошло до телефона')), [place(0.25, 0.9)]);
-  assert.deepEqual([s.isOpen(), s.at], [true, { x: 0.25, y: 0.9 }]);
-  assert.equal(s.find('flow-warn')[0].textContent, 'Место сообщения не сохранилось: Не дошло до телефона');
-  assert.deepEqual([plain(await s.saveCard()), s.isOpen()], [[place(0.25, 0.9)], false]);
+  assert.deepEqual(plain(await s.saveCard('Телефон не на связи')), [place(0.25, 0.9)]);
+  assert.equal(s.isOpen(), false);
+  assert.deepEqual(plain(s.p.run('said')), [['Награда «Вжух» сохранена, а с местом сообщения не вышло: Телефон не на связи', true]]);
+});
+
+test('голос выключили — перетащенное место карточки не уходит, включили обратно — уходит', async () => {
+  for (const [presses, sent] of [[1, [['speak', { reward: 'r1', speak: false }]]], [2, [place(0.25, 0.9)]]]) {
+    const s = await withCard(online(CARD));
+    s.p.answers['/api/rewards/update'] = {};
+    s.drag(-200, 0);
+    for (let i = 0; i < presses; i++) s.find('meme-voice')[0].click();
+    const urls = plain(await s.saveCard()).filter(([url]) => url !== '/api/rewards/update');
+    assert.deepEqual([urls, s.isOpen()], [sent, false]);
+  }
 });
 
 test('телефон места не рассказал — карточка на обычном месте и не двигается', async () => {
-  for (const told of [undefined, { donations: [] }]) {
+  for (const [told, what] of [[undefined, 'откройте'], [offline(), 'откройте'], [online(), 'обновите']]) {
     const s = await withCard(told);
     assert.deepEqual([s.at, s.free(), s.drag(-200, 0)], [CARD, false, false]);
     s.press('ArrowUp');
-    assert.match(s.find('meme-hint')[0].textContent, /^Чтобы двигать сообщение/);
+    assert.equal(s.hint(), `Чтобы двигать сообщение, ${what} Bondcast на телефоне`);
     assert.deepEqual([s.at, await s.saveCard()], [CARD, []]);
   }
 });
 
 test('Bondcast открыли при открытом окне — карточка начинает двигаться', async () => {
-  const s = await withCard({ donations: [] });
-  s.p.answers['/api/donations'] = { place: { x: 0.2, y: 0.5 } };
-  const later = async () => { s.p.run('rewardsEditing.refresh()'); await new Promise(setImmediate); await new Promise(setImmediate); };
-  await later();
-  assert.equal(s.free(), false); // спрашиваем не на каждую перерисовку
-  s.p.run('{ const now = Date.now(); Date.now = () => now + 2000; }');
-  await later();
-  assert.deepEqual([s.at, s.free()], [{ x: 0.2, y: 0.5 }, true]);
+  const s = await withCard(offline());
+  const asked = () => s.p.asked.filter((url) => url === '/api/donations').length;
+  s.p.run('rewardsEditing.refresh()');
+  assert.deepEqual([asked(), s.free()], [1, false]); // спрашиваем не на каждую перерисовку
+  await s.later(online({ x: 0.2, y: 0.5 }));
+  assert.deepEqual([asked(), s.at, s.free()], [2, { x: 0.2, y: 0.5 }, true]);
+});
+
+test('телефон не на связи — карточка на известном месте, но стоит; появился — двигается', async () => {
+  const known = { x: 0.2, y: 0.5 };
+  const s = await withCard(offline(known));
+  assert.deepEqual([s.at, s.free(), s.drag(-50, 0), s.hint()], [known, false, false, 'Чтобы двигать сообщение, откройте Bondcast на телефоне']);
+  await s.later(online(known));
+  assert.deepEqual([s.free(), s.hint()], [true, 'Тащите сообщение по кадру. Место одно для всех сообщений и донатов']);
+  s.drag(-80, 0);
+  // Ушёл снова: перетащенное остаётся на экране, но дальше не двигается.
+  await s.later(offline(known));
+  assert.deepEqual([s.at, s.free(), s.drag(-50, 0)], [{ x: 0.1, y: 0.5 }, false, false]);
+});
+
+test('карточка накрыла картинку — берут картинку, но не взамен самой карточки', () => {
+  const isCovered = page().run('rewardsIsCovered');
+  const box = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height });
+  const card = box(100, 100, 160, 40);
+  assert.equal(isCovered(box(150, 98, 44, 44), card), true);
+  assert.equal(isCovered(box(150, 60, 44, 80), card), false); // сверху есть за что взяться
+  assert.equal(isCovered(box(300, 98, 44, 44), card), false); // рядом
+  assert.equal(isCovered(box(0, 0, 400, 300), card), false); // карточка целиком на картинке
+  assert.equal(isCovered(box(95, 95, 170, 50), card), false); // одного размера: картинку растянут за уголок
+});
+
+test('маленькая картинка под карточкой оказывается сверху, пока карточку можно двигать', async () => {
+  const s = await withCard(online(CARD));
+  const [frame] = s.find('meme-frame');
+  const [hold] = s.find('meme-hold');
+  s.p.run('(list) => rewardsEditing.drop(list)')([new File(['x'], 'к.png', { type: 'image/png' })]);
+  const picture = s.images.filter((n) => n.attrs.src === 'blob:x' || n.src === 'blob:x').at(-1);
+  Object.assign(picture, { naturalWidth: 100, naturalHeight: 100 });
+  hold.getBoundingClientRect = () => ({ left: 60, top: 10, right: 80, bottom: 30, width: 20, height: 20 });
+  picture.onload();
+  assert.equal(frame.classList.contains('is-covered'), true);
+  await s.later(offline(CARD));
+  assert.equal(frame.classList.contains('is-covered'), false); // такая карточка нажатий и так не берёт
+  // Уголок над карточкой всегда, а кнопок поверх кадра не закрывает.
+  const css = read('index.html');
+  assert.match(css, /\.meme-grip \{[^}]*z-index: 1;/);
+  assert.match(css, /\.is-covered > \.meme-hold \{ z-index: 1; \}/);
+  assert.match(css, /\.meme-frame \{[^}]*isolation: isolate;/);
+  // Выбрали эффект — картинки на кадре нет, и взять её вместо карточки нельзя.
+  assert.match(css, /\.meme-frame:not\(\.has-picture\) > :is\(\.meme-shot, \.meme-hold\) \{ display: none; \}/);
+  s.find('is-or')[0].click();
+  assert.equal(frame.classList.contains('has-picture'), false);
+});
+
+test('у эффекта сказано про iPhone и про баллы, и только правда', () => {
+  const said = (more) => editor({ meme: null, face: { look: 'rainbow', everyone: true }, ...more }).find('meme-hint').map((n) => n.textContent).find((text) => text.includes('iPhone'));
+  assert.equal(said(), 'На iPhone и iPad эффекту нужна новая версия Bondcast. Не показался — баллы вернутся сами');
+  assert.match(said({ managed: false }), /баллы можно вернуть на Twitch$/); // чужой награде телефон баллы не вернёт
+  assert.match(said({ speak: true }), /сообщение всё равно прозвучит, а баллы вернутся сами$/);
+  assert.match(said({ speak: true, managed: false }), /сообщение всё равно прозвучит, а баллы можно вернуть на Twitch$/);
 });
 
 test('видео ещё готовится — громкость уже можно менять', () => {

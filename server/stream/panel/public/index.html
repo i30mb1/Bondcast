@@ -554,7 +554,7 @@
   .meme-cost { margin-left: 10px; font-size: var(--fs-s); font-weight: 400; color: var(--text-secondary); white-space: nowrap; }
   /* Кадр эфира. Вертикальный — по высоте и по центру; кнопки стоят по углам всей полосы и узкий кадр не закрывают. */
   .meme-air { position: relative; border-radius: var(--r-l); overflow: hidden; background: #0b0b0b; }
-  .meme-frame { --aspect: 1.7778; position: relative; width: min(100%, calc(38vh * var(--aspect))); aspect-ratio: var(--aspect); margin: 0 auto; overflow: hidden; container-type: size; -webkit-user-select: none; user-select: none; }
+  .meme-frame { --aspect: 1.7778; position: relative; width: min(100%, calc(38vh * var(--aspect))); aspect-ratio: var(--aspect); margin: 0 auto; overflow: hidden; isolation: isolate; container-type: size; -webkit-user-select: none; user-select: none; }
   .meme-back { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .meme-back:not([src]) { visibility: hidden; }
   .meme-frame.is-empty .meme-back { opacity: .3; }
@@ -568,7 +568,11 @@
   /* маленькую картинку тоже можно взять пальцем */
   .meme-hold::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
   .is-whole > .meme-hold { touch-action: pan-y; }
-  .meme-grip { position: absolute; right: -10px; bottom: -10px; width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.4); cursor: nwse-resize; touch-action: none; }
+  .is-covered > .meme-hold { z-index: 1; }
+  /* с эффектом картинку зрители не увидят: на кадре её нет, и под карточкой она не мешает */
+  .meme-frame:not(.has-picture) > :is(.meme-shot, .meme-hold) { display: none; }
+  /* карточка с сообщением выше картинки, а уголок — над ней */
+  .meme-grip { position: absolute; z-index: 1; right: -10px; bottom: -10px; width: 20px; height: 20px; border: 2px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.4); cursor: nwse-resize; touch-action: none; }
   .meme-grip::before { content: ""; position: absolute; inset: -14px; }
   .is-edge-x > .meme-hold .meme-grip { right: 3px; }
   .is-edge-y > .meme-hold .meme-grip { bottom: 3px; }

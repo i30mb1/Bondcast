@@ -98,7 +98,9 @@ const REWARDS_COMMON = { x: 0.5, y: 1 / 11, size: 0.45 }; // пока телеф
 const REWARDS_WHOLE = { x: 0.5, y: 0.5, size: 1 };
 const REWARDS_CARD = { x: 0.5, y: 0.9 }; // то же для карточки с сообщением: размер у неё всегда свой
 const REWARDS_FRAME = { width: 1920, height: 1080 };
-const REWARDS_CARD_MS = 2000; // пока место карточки не знаем
+const REWARDS_CARD_MS = 2000; // как часто спрашивать, где карточка и на связи ли телефон
+const REWARDS_HANDLE = 44; // точек на экране: картинку меньше берут за столько же, как у .meme-hold::before
+const REWARDS_SPARE = 16; // за полоску уже этой не взяться
 const REWARDS_SNAP = 0.02;
 const REWARDS_SAME = 0.002;
 const REWARDS_STEP = 0.02;
@@ -139,6 +141,12 @@ function rewardsSpotSends(was, now) {
   if (now.mode === 'full') return [['full', { full: true }]];
   return was.mode === 'own' ? [['place', { place: null }]] : [['full', { full: false }]];
 }
+
+// Самая широкая полоска box, которую over не закрывает.
+const rewardsSpare = (box, over) => Math.max(over.left - box.left, box.right - over.right, over.top - box.top, box.bottom - over.bottom);
+
+// Карточка накрыла картинку почти целиком — нажатие отдаём картинке. Но карточке должно остаться своё место, иначе не взять уже её.
+const rewardsIsCovered = (picture, card) => rewardsSpare(picture, card) < REWARDS_SPARE && rewardsSpare(card, picture) >= REWARDS_SPARE;
 
 // --- Состояние ---
 
@@ -386,6 +394,20 @@ function rewardsStage({ placed, isBusy, touched, inside = [], card, cardPlaced }
   let afterHold = null;
   let drawn = '';     // эффект, который уже нарисован
 
+  // Что сверху, то и берут. Под рукой порядок не меняем.
+  const drawOrder = () => {
+    if (!card || held) return;
+    let isCovered = false;
+    if (picture && isCardFree && !card.hidden) {
+      const [box, air] = [hold.getBoundingClientRect(), node.getBoundingClientRect()];
+      const [dx, dy] = [box.width, box.height].map((length) => Math.max(0, REWARDS_HANDLE - length) / 2);
+      isCovered = rewardsIsCovered({
+        left: Math.max(box.left - dx, air.left), top: Math.max(box.top - dy, air.top),
+        right: Math.min(box.right + dx, air.right), bottom: Math.min(box.bottom + dy, air.bottom),
+      }, card.getBoundingClientRect());
+    }
+    node.classList.toggle('is-covered', isCovered);
+  };
   // линии показывают, к чему прилипло то, что держат
   const drawLines = () => { for (const axis of ['x', 'y']) node.classList.toggle(`is-mid-${axis}`, Boolean(held) && Math.abs(held.now()[axis] - 0.5) < REWARDS_SAME); };
   const drawCard = () => {
@@ -393,6 +415,7 @@ function rewardsStage({ placed, isBusy, touched, inside = [], card, cardPlaced }
     card.style.setProperty('--y', String(cardPlace.y));
     card.classList.toggle('is-high', cardPlace.y < 0.5); // значок — с той стороны, где больше места
     drawLines();
+    drawOrder();
   };
   const draw = () => {
     if (!picture) return;
@@ -407,6 +430,7 @@ function rewardsStage({ placed, isBusy, touched, inside = [], card, cardPlaced }
     node.classList.toggle('is-edge-x', rect.right > frame.width * 0.98);
     node.classList.toggle('is-edge-y', rect.bottom > frame.height * 0.98);
     drawLines();
+    drawOrder();
   };
   const known = (size) => {
     picture = size;
@@ -580,11 +604,19 @@ function rewardsCenter(box, hidden = []) {
 
 const rewardsField = (id, label, input) => { input.id = id; return memesNode('div', { className: 'meme-field' }, [memesNode('label', { htmlFor: id, textContent: label }), input]); };
 
-// Что можно тащить по кадру: картинку, карточку с сообщением. isFree — телефон рассказал, где она стоит.
-function rewardsHint(hasPicture, hasCard, isFree) {
+// Что можно тащить по кадру: картинку, карточку с сообщением. phone: here — на связи и место карточки знает, old — на связи, но места
+// не знает, away — не на связи.
+function rewardsHint(hasPicture, hasCard, phone) {
+  const isFree = phone === 'here';
   const what = [hasPicture && 'картинку', hasCard && isFree && 'сообщение'].filter(Boolean).join(' и ');
-  const card = isFree ? 'Место одно для всех сообщений и донатов' : 'Чтобы двигать сообщение, откройте на телефоне свежий Bondcast';
+  const card = isFree ? 'Место одно для всех сообщений и донатов' : `Чтобы двигать сообщение, ${phone === 'old' ? 'обновите' : 'откройте'} Bondcast на телефоне`;
   return [what && `Тащите ${what} по кадру`, hasCard && card].filter(Boolean).join('. ');
+}
+
+// Сам телефон возвращает баллы только за награды Bondcast. Платят за эффект: не показался — вернёт, даже если сообщение прозвучало.
+function rewardsFaceHint(isOurs, isAloud) {
+  const lost = (isAloud ? 'сообщение всё равно прозвучит, а ' : '') + (isOurs ? 'баллы вернутся сами' : 'баллы можно вернуть на Twitch');
+  return `На iPhone и iPad эффекту нужна новая версия Bondcast. Не показался — ${lost}`;
 }
 
 // r — награда для правки, null — новая.
@@ -672,12 +704,18 @@ function rewardsEdit(r) {
   // Место карточки одно на все награды и донаты, знает его телефон.
   let startCard = null;
   let movedCard = null;
+  let cardPhone = 'away';
   let cardAskedAt = -Infinity;
-  // Bondcast могли открыть уже при открытом окне, поэтому спрашиваем, пока место не узнаем.
+  // Bondcast могли открыть или закрыть уже при открытом окне, поэтому спрашиваем всё время.
   function askCard() {
-    if (startCard || Date.now() - cardAskedAt < REWARDS_CARD_MS) return;
+    if (Date.now() - cardAskedAt < REWARDS_CARD_MS) return;
     cardAskedAt = Date.now();
-    memesAsk('/api/donations').then(({ place }) => { if (place && !startCard && rewardsEditing === e) { startCard = place; e.refresh(); } }).catch(() => {});
+    memesAsk('/api/donations').then(({ place, phone }) => {
+      if (rewardsEditing !== e) return;
+      startCard = place || null;
+      cardPhone = !phone.isOnline ? 'away' : place ? 'here' : 'old';
+      e.refresh();
+    }).catch(() => {});
   }
 
   // Что увидят зрители: своя картинка или эффект на лицах.
@@ -688,7 +726,8 @@ function rewardsEdit(r) {
   const change = (key, value) => { if (isBusy()) return; chosen[key] = value; if (chosen.look) lastLook = chosen.look; if (memesPlaying) memesPlaying.stop(); e.refresh(); };
   const looks = rewardsChoice('Эффект', Object.entries(REWARDS_FACES), () => chosen.look, (value) => change('look', value));
   const whose = rewardsChoice('У кого', [[true, 'У всех в кадре'], [false, 'У одного']], () => chosen.everyone, (value) => change('everyone', value));
-  const effect = memesNode('div', { className: 'meme-line' }, [looks.node, whose.node]);
+  const faceHint = memesNode('span', { className: 'meme-hint' });
+  const effect = memesNode('div', { className: 'stack-s' }, [memesNode('div', { className: 'meme-line' }, [looks.node, whose.node]), faceHint]);
 
   let startSpeak = Boolean(r && r.speak);
   let isAloud = startSpeak;
@@ -820,7 +859,7 @@ function rewardsEdit(r) {
     stage.show(spotNow());
     nothing.hidden = isAloud || isFile || isFace;
     card.hidden = !isAloud;
-    stage.card(movedCard || startCard || REWARDS_CARD, Boolean(startCard));
+    stage.card(movedCard || startCard || REWARDS_CARD, cardPhone === 'here');
     if (isAloud) askCard();
     voiceWord.textContent = isFile || isFace ? 'Потом голос' : 'Голос';
     tag.hidden = !hasSound;
@@ -828,7 +867,8 @@ function rewardsEdit(r) {
     clearCorner();
 
     effect.hidden = !isFace;
-    hint.textContent = rewardsHint(Boolean(shot), isAloud, Boolean(startCard));
+    faceHint.textContent = rewardsFaceHint(isOurs, isAloud);
+    hint.textContent = rewardsHint(Boolean(shot), isAloud, cardPhone);
     where.hidden = !hint.textContent;
     spots.node.hidden = !shot;
     sound.node.hidden = !hasSound;
@@ -846,6 +886,7 @@ function rewardsEdit(r) {
     note.hidden = !text;
   };
 
+  let cardLost = ''; // награда сохранилась, а место карточки до телефона не дошло
   // after — что сделать, когда всё сохранилось и окно закрылось.
   async function run(work, after) {
     if (isBusy()) return;
@@ -857,7 +898,7 @@ function rewardsEdit(r) {
     await memesRun('editor', async () => { done = await work(); }, (text) => { failed.textContent = text; });
     step('');
     if (!done) return;
-    memesSay(after ? '' : done);
+    memesSay(cardLost || (after ? '' : done), Boolean(cardLost));
     rewardsClose();
     if (after) after();
   }
@@ -886,13 +927,12 @@ function rewardsEdit(r) {
       // Правка остаётся открытой, выбранный файл — на месте: «Сохранить» попробует ещё раз.
       throw new Error(`${isNew ? 'Награда уже на Twitch, но мем не загрузился' : 'Мем не сохранился'}: ${error.message}. Нажмите «Сохранить» ещё раз или выберите другой файл`);
     }
-    if (movedCard) {
+    // Голос выключили — карточки не будет, и место не трогаем. Не дошло — окно всё равно закроется: награда уже сохранена.
+    if (movedCard && isAloud) {
       step('Сохраняю место сообщения…');
       await memesSendJson('/api/donations/set', { place: movedCard }).catch((error) => {
-        throw new Error(`${isNew ? 'Награда уже на Twitch, но место сообщения не сохранилось' : 'Место сообщения не сохранилось'}: ${error.message}`);
+        cardLost = `Награда «${isOurs ? sent.title : r.title}» ${isNew ? 'появилась на Twitch' : 'сохранена'}, а с местом сообщения не вышло: ${error.message}`;
       });
-      startCard = movedCard;
-      movedCard = null;
     }
     if (isNew) return `Награда «${sent.title}» появилась на Twitch.`;
     return Object.keys(changed).length ? 'Сохранено, зрители уже видят изменения.' : 'Сохранено.';
