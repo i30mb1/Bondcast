@@ -39,8 +39,6 @@ internal class TipsyArt(
         grid = gpu.mesh(points, gpu.numbers(GumMesh.grid(CELLS, CELLS)))
     }
 
-    override fun drift(t: Double): Double = TipsyTimeline.drift(t)
-
     override fun ArtProgram.setRows() {
         tipsy.fillSpots(roomMap.width)
         set3("spots", tipsy.spots)

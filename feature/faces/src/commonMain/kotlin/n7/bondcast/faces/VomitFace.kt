@@ -104,7 +104,7 @@ internal object Drool {
 /** Одно лицо и вся его жидкость. Место [slot] — ещё и номер плитки плёнки и точки света в видеопамяти. */
 internal class VomitFace(slot: Int) : SlotFace(slot) {
 
-    private var seed = 0
+    private val dice = Dice()
 
     val jaw = JawWarp(this)
 
@@ -146,7 +146,7 @@ internal class VomitFace(slot: Int) : SlotFace(slot) {
     /** Случайные числа — с начала: показ повторяется точь-в-точь. */
     override fun forget() {
         super.forget()
-        seed = 7919 * (slot + 1)
+        dice.state = 7919 * (slot + 1)
         lipLow = 0.0
         knots.clear()
         head.fill(0)
@@ -174,13 +174,7 @@ internal class VomitFace(slot: Int) : SlotFace(slot) {
         }
     }
 
-    /** mulberry32. Порядок вызовов менять нельзя: от него зависит весь рисунок брызг. */
-    fun random(): Double {
-        seed += 0x6D2B79F5
-        var t = (seed xor (seed ushr 15)) * (1 or seed)
-        t = (t + (t xor (t ushr 7)) * (61 or t)) xor t
-        return (t xor (t ushr 14)).toShare()
-    }
+    fun random(): Double = dice.next()
 
     override fun update(id: Int, mesh: FloatArray, dt: Double, isSudden: Boolean) {
         val isNew = !isUsed

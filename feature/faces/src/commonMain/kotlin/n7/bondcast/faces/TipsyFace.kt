@@ -45,11 +45,6 @@ internal class TipsyFace(slot: Int) : EyedFace(slot, KIND) {
     private var before = 0.0
     private var span = 0.0
 
-    // куда глазу сейчас надо и как быстро
-    private var toX = 0.0
-    private var toY = 0.0
-    private var haste = 0.0
-
     override fun forget() {
         super.forget()
         hasSmile = false
@@ -126,13 +121,7 @@ internal class TipsyFace(slot: Int) : EyedFace(slot, KIND) {
         if (hits(secondHiccup, before, now)) e.kick(3.0)
         if (hits(BLOW + .12, before, now)) e.kick(3.0)
         if (hits(POP, before, now)) e.kick(3.0)
-        e.step(h, e.keepInside(toX, size, frameWidth), toY, haste, pupil(e, now), kind.damping)
-    }
-
-    private fun look(x: Double, y: Double, haste: Double) {
-        toX = x
-        toY = y
-        this.haste = haste
+        follow(e, pupil(e, now), h, frameWidth)
     }
 
     /** Главный глаз старается смотреть на зрителя, у другого свой вечер. Миги — не на границе шага: туда они попадали бы то раньше её, то позже. */
@@ -235,9 +224,7 @@ internal class TipsyFace(slot: Int) : EyedFace(slot, KIND) {
         val push = blink(t, BLOW - .02, .045, .07, .05)
         val gulp = smooth(0.0, .09, t) * (1 - smooth(.4, .5, t))
         u = max(u, max(max(gulp, push), max(blink(t, POP + .035, .055, .13, .10), blink(t, SOBER - .06 + late, .06, .02, .07))))
-        l = max(l, smooth(.55, 1.0, u))
-        e.upperLid = clamp(u, 0.0, 1.0)
-        e.lowerLid = clamp(l, 0.0, 1.0)
+        e.close(u, l)
         val startled = if (a > 0) 1 - smooth(.22, .55, a) else 0.0
         e.brow = ((if (isLead) .75 else -.15) + .35 * sin(t * 2.2 + e.index * 2)) * k * (1 - startled) + 1.35 * startled * min(k * 2, 1.0) +
             .5 * bump(t, .05, .2, .5, .9) - 1.7 * sober + (if (isLead) .9 else .5) * puff - .9 * push + 1.4 * shock * (1 - smooth(POP + .04, OUT, t))

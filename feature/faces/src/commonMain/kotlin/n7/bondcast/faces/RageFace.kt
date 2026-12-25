@@ -19,7 +19,7 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
 
     var seed = 0
         private set
-    private var state = 0
+    private val dice = Dice()
 
     /** Куда уплывает колечко. */
     var side = 1.0
@@ -82,8 +82,6 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
     val forwardX: Double get() = normalX
     val forwardY: Double get() = normalY
 
-    val isSeen: Boolean get() = isUsed && shown > 0
-
     // середина места, которое лицо меняет в кадре: на экране, радиусом в высоту лица
     val areaX: Double get() = screenX(0.0, -.12)
     val areaY: Double get() = screenY(0.0, -.12)
@@ -94,7 +92,7 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
     /** Новый показ — новые случайности. */
     fun shuffle(show: Int) {
         seed = show + slot * 31
-        state = seed * 7919 + 13
+        dice.state = seed * 7919 + 13
         side = if (random() < .5) -1.0 else 1.0
         forget()
     }
@@ -106,13 +104,7 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
         bursts.clear()
     }
 
-    /** mulberry32, как в образце. Порядок вызовов менять нельзя: от него зависит весь дым. */
-    fun random(): Double {
-        state += 0x6D2B79F5
-        var x = (state xor (state ushr 15)) * (1 or state)
-        x = (x + (x xor (x ushr 7)) * (61 or x)) xor x
-        return (x xor (x ushr 14)).toShare()
-    }
+    fun random(): Double = dice.next()
 
     /** От −[a] до [a]. */
     fun spread(a: Double): Double = (random() - .5) * 2 * a

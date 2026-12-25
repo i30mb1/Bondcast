@@ -73,8 +73,8 @@ internal class RageMood {
         vein = smooth(.55, 1.0, t) * (1 - smooth(RageTimeline.SHUT, RageTimeline.CALM + .1, t)) * (.75 + .35 * beat)
         val end = 1 - smooth(RageTimeline.CLEAN, RageTimeline.LENGTH_S - .06, t)
         val wonder = RageTimeline.step(RageTimeline.BLINK + .14, RageTimeline.BLINK + .34, t)
-        innocent = RageTimeline.back(wonder, 2.4) * end
-        wideEyes = .22 * RageTimeline.back(wonder) * end
+        innocent = overshoot(wonder, 2.4) * end
+        wideEyes = .22 * overshoot(wonder, 1.9) * end
         val first = RageTimeline.BLINK
         blink = bump(t, first - .06, first, first + .03, first + .10) + bump(t, first + .76, first + .82, first + .85, first + .93)
     }

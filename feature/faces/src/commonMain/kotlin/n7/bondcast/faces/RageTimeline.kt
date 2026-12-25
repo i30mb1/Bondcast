@@ -38,7 +38,7 @@ internal object RageTimeline {
     }
 
     /** Насколько рот раскрыт рыком; с перелётом. */
-    fun roar(t: Double): Double = if (t < ROAR) 0.0 else back(step(ROAR, ROAR + .13, t), 2.0) * (1 - smooth(SHUT - .16, SHUT + .04, t))
+    fun roar(t: Double): Double = if (t < ROAR) 0.0 else overshoot(step(ROAR, ROAR + .13, t), 2.0) * (1 - smooth(SHUT - .16, SHUT + .04, t))
 
     fun fire(t: Double): Double = bump(t, FIRE, FIRE + .07, FIRE + .36, FIRE + .56)
 
@@ -47,7 +47,4 @@ internal object RageTimeline {
 
     /** От 0 до 1 ровно. */
     fun step(a: Double, b: Double, x: Double): Double = clamp((x - a) / (b - a), 0.0, 1.0)
-
-    /** Ступенька с перелётом [k]. */
-    fun back(x: Double, k: Double = 1.9): Double = (x - 1).let { 1 + (k + 1) * it * it * it + k * it * it }
 }

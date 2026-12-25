@@ -62,7 +62,4 @@ internal object CrazyTimeline {
 
     /** Под конец эффект сходит в чистый кадр. */
     fun shown(t: Double): Double = 1 - smooth(LENGTH_S - .06, LENGTH_S - .005, t)
-
-    /** Комната в отражениях чуть плывёт. */
-    fun drift(t: Double): Double = .06 * sin(t * 1.25 + .4)
 }

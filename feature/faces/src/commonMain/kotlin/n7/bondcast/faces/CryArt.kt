@@ -1,8 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.max
-import kotlin.math.roundToInt
-
 /**
  * Рыдания: лицо морщится и вопит, из глаз бьют две струи. Расчёт — в [CryScene], здесь его рисует видеочип.
  *
@@ -67,8 +64,6 @@ internal class CryArt(isLight: Boolean, gpu: ArtGpu, programs: CryPrograms = Cry
         foldsMap = sizedTarget("folds", part(width, coarse), part(height, coarse), ArtFormat.HALF)
         waterMap = sizedTarget("water", part(width, coarse), part(height, coarse), ArtFormat.HALF)
     }
-
-    private fun part(side: Int, k: Int) = max(1, (side / k.toDouble()).roundToInt())
 
     // ---------- кадр
 

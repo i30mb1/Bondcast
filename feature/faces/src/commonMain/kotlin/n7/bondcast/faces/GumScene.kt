@@ -1,7 +1,6 @@
 package n7.bondcast.faces
 
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -57,7 +56,7 @@ internal class GumScene(isLight: Boolean) {
     fun advance(seen: List<ArtFace>, t: Double, dt: Double) {
         val frame = clamp(dt, .001, .1)
         slots.track(seen, t, max(dt, .001))
-        if (show == NONE && seen.isNotEmpty()) show = pick(seen[0].mesh)
+        if (show == NONE && seen.isNotEmpty()) show = pickShow(seen[0].mesh)
         for (f in faces) {
             if (!f.isUsed) continue
             if (f.lost == 0.0) f.swing(t, frame)
@@ -68,11 +67,6 @@ internal class GumScene(isLight: Boolean) {
         lightShare = if (isLit) 1 - exp(-frame * 4) else 1.0
         isLit = faces.any { it.isUsed }
     }
-
-    /** Случайное число показа — из того, где стоит первое лицо: так его повторит и образец. */
-    private fun pick(mesh: FloatArray): Int = floor(hash(grain(mesh[FaceMesh.LIP_TOP * 3]), grain(mesh[FaceMesh.LIP_TOP * 3 + 1])) * 65536).toInt()
-
-    private fun grain(x: Float): Int = floor(x * 64.0 + .5).toInt()
 
     companion object {
         const val FACES = 4

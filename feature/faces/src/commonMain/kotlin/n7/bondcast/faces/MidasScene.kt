@@ -1,7 +1,6 @@
 package n7.bondcast.faces
 
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 /** Размеры промежуточных картинок. */
 internal class MidasSizes(val width: Int, val height: Int, val isLight: Boolean) {
@@ -24,8 +23,6 @@ internal class MidasSizes(val width: Int, val height: Int, val isLight: Boolean)
 
     /** Комната, которая отражается. */
     val mirror = if (isLight) 128 else 256
-
-    private fun part(it: Int, of: Double) = max(1, (it / of).roundToInt())
 
     companion object {
         /** Плитка объёма лица. */

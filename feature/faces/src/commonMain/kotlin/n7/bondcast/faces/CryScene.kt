@@ -1,6 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -17,9 +16,9 @@ internal class CryScene {
     private val mood = CryMood()
 
     /** Кого рисовать, от дальних к близким, первые [count]. */
-    val order: Array<CryFace> = faces.copyOf()
-    var count = 0
-        private set
+    val order: Array<CryFace> get() = queue.faces
+    val count: Int get() = queue.count
+    private val queue = FaceQueue(faces)
 
     /** Самое близкое лицо: от него свет у всей воды, иначе он менялся бы на границе двух лиц. */
     val near: CryFace get() = order[count - 1]
@@ -59,17 +58,17 @@ internal class CryScene {
             light.forget(f.slot)
         }
         water.clear()
-        count = 0
+        queue.clear()
         isPlaying = false
     }
 
     /** @param t секунды от начала показа. @param dt с прошлого кадра, как есть. */
     fun advance(seen: List<ArtFace>, t: Double, dt: Double) {
         val frame = clamp(dt, .001, .1)
-        if (show == NONE && seen.isNotEmpty()) begin(pick(seen[0].mesh))
+        if (show == NONE && seen.isNotEmpty()) begin(pickShow(seen[0].mesh))
         slots.track(seen, t, max(dt, .001))
         for (f in faces) if (f.isUsed && !f.isSeen) f.tears.dry()
-        sort()
+        queue.sort()
         water.clear()
         isPlaying = count > 0 && t > 0 && t < CryTimeline.LENGTH_S
         if (!isPlaying) return
@@ -94,24 +93,6 @@ internal class CryScene {
         for (i in 0 until count) share = max(share, order[i].shown)
         return share
     }
-
-    private fun sort() {
-        count = 0
-        for (f in faces) {
-            if (!f.isSeen) continue
-            var at = count++
-            while (at > 0 && order[at - 1].size > f.size) {
-                order[at] = order[at - 1]
-                at--
-            }
-            order[at] = f
-        }
-    }
-
-    /** Случайное число показа — из того, где стоит первое лицо: так его повторит и образец. */
-    private fun pick(mesh: FloatArray): Int = floor(hash(grain(mesh[FaceMesh.LIP_TOP * 3]), grain(mesh[FaceMesh.LIP_TOP * 3 + 1])) * 65536).toInt()
-
-    private fun grain(x: Float): Int = floor(x * 64.0 + .5).toInt()
 
     // ---------- для шейдера
 

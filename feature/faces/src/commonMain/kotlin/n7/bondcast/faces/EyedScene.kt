@@ -1,6 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -19,9 +18,9 @@ internal abstract class EyedScene<F : EyedFace>(val faces: Array<F>) {
         private set
 
     /** Кого рисовать, от дальних к близким, первые [count]. */
-    val order: Array<F> = faces.copyOf()
-    var count = 0
-        private set
+    val order: Array<F> get() = queue.faces
+    val count: Int get() = queue.count
+    private val queue = FaceQueue(faces)
 
     /** Номер показа: от него зависят случайности. До первого лица — [NONE]. */
     var show = NONE
@@ -51,7 +50,7 @@ internal abstract class EyedScene<F : EyedFace>(val faces: Array<F>) {
             light.forget(f.slot)
         }
         mouth.clear()
-        count = 0
+        queue.clear()
     }
 
     /** @param t секунды от начала показа. @param dt с прошлого кадра. */
@@ -59,7 +58,7 @@ internal abstract class EyedScene<F : EyedFace>(val faces: Array<F>) {
         val frame = clamp(dt, .001, .1)
         slots.track(seen, t, max(dt, .001))
         if (show == NONE && seen.isNotEmpty()) {
-            show = pick(seen[0].mesh)
+            show = pickShow(seen[0].mesh)
             for (f in faces) f.shuffle(show * 97 + f.slot * 7919)
         }
         mouth.clear()
@@ -70,7 +69,7 @@ internal abstract class EyedScene<F : EyedFace>(val faces: Array<F>) {
         }
         light.fill(faces, width, height, frame)
         fillIris(t)
-        sort()
+        queue.sort()
     }
 
     /** Числа одного лица — в [uniforms]. */
@@ -91,24 +90,6 @@ internal abstract class EyedScene<F : EyedFace>(val faces: Array<F>) {
             }
         }
     }
-
-    private fun sort() {
-        count = 0
-        for (f in faces) {
-            if (!f.isSeen) continue
-            var at = count++
-            while (at > 0 && order[at - 1].size > f.size) {
-                order[at] = order[at - 1]
-                at--
-            }
-            order[at] = f
-        }
-    }
-
-    /** Случайное число показа — из того, где стоит первое лицо: так его повторит и образец. */
-    private fun pick(mesh: FloatArray): Int = floor(hash(grain(mesh[FaceMesh.LIP_TOP * 3]), grain(mesh[FaceMesh.LIP_TOP * 3 + 1])) * 65536).toInt()
-
-    private fun grain(x: Float): Int = floor(x * 64.0 + .5).toInt()
 
     companion object {
         const val FACES = 4

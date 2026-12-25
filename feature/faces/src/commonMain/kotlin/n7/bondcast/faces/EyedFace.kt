@@ -34,7 +34,10 @@ internal abstract class EyedFace(slot: Int, val kind: EyeKind) : SlotFace(slot) 
     private var isSettled = false
     private var time = 0.0
 
-    val isSeen: Boolean get() = isUsed && shown > 0
+    // куда глазу сейчас надо и как быстро
+    private var toX = 0.0
+    private var toY = 0.0
+    private var haste = 0.0
 
     override fun forget() {
         super.forget()
@@ -81,8 +84,24 @@ internal abstract class EyedFace(slot: Int, val kind: EyeKind) : SlotFace(slot) 
         time = t
     }
 
-    /** Один шаг глаза: решить, куда он смотрит, и позвать [WetEye.step]. */
+    /** Один шаг глаза: решить, куда он смотрит, — [look], и позвать [follow]. */
     protected abstract fun act(e: WetEye, before: Double, now: Double, h: Double, frameWidth: Double)
+
+    /** Куда глазу надо, в его радиусах, и как быстро. */
+    protected fun look(x: Double, y: Double, haste: Double) {
+        toX = x
+        toY = y
+        this.haste = haste
+    }
+
+    protected fun follow(e: WetEye, pupil: Double, h: Double, frameWidth: Double) =
+        e.step(h, e.keepInside(toX, size, frameWidth), toY, haste, pupil, kind.damping)
+
+    /** Веки, 0 — распахнуты: почти закрытое верхнее поднимает нижнее. */
+    protected fun WetEye.close(upper: Double, lower: Double) {
+        upperLid = clamp(upper, 0.0, 1.0)
+        lowerLid = clamp(max(lower, smooth(.55, 1.0, upper)), 0.0, 1.0)
+    }
 
     /** Шаг для остального, что качается на лице. */
     protected open fun stepped(before: Double, now: Double, h: Double) = Unit

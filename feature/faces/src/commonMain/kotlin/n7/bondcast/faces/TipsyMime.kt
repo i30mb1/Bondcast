@@ -59,7 +59,7 @@ internal class TipsyMime(private val face: TipsyFace) {
         gape = smooth(.025, .085, y(FaceMesh.LIP_BOTTOM) - y(FaceMesh.LIP_TOP))
         puffed = max(puff(0, t), puff(1, t))
         fold = smile
-        flush = overshoot((t - .42) / .75) * (1 - smooth(SHRINK - .02, LENGTH_S - .06, t))
+        flush = overshoot(clamp((t - .42) / .75, 0.0, 1.0), 1.4) * (1 - smooth(SHRINK - .02, LENGTH_S - .06, t))
         moveCheeks(t, k, gulp, smile, sober)
         moveMiddle(t, k, gulp, smile, sober, hiccup)
         openJaw(t, k, sober, hiccup)
@@ -130,7 +130,7 @@ internal class TipsyMime(private val face: TipsyFace) {
             4, x, (y(FaceMesh.LIP_TOP) + y(FaceMesh.LIP_BOTTOM)) / 2 + .022 * (sober + puffed) * gape, hangX * .35, hangY * .25 - .006 * sober,
             .150, .100, -.62 * gulp + .42 * puffed + .10 * sober, -(shut + .10 * gulp),
         )
-        val nose = overshoot((t - .50) / .55) * (1 - smooth(SHRINK, OUT + .04, t))
+        val nose = overshoot(clamp((t - .50) / .55, 0.0, 1.0), 1.4) * (1 - smooth(SHRINK, OUT + .04, t))
         val landed = .10 * ring(t - LAND, 30.0, 9.0)
         brush(
             9, mix(x(TIP), x(FaceMesh.NOSE_BASE), .4), y(TIP) + .010, hangX * .30, hangY * .2, .082, .078, .36 * nose + landed, .32 * nose - landed,

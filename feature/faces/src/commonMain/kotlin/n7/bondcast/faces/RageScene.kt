@@ -2,7 +2,6 @@ package n7.bondcast.faces
 
 import kotlin.math.ceil
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -25,9 +24,9 @@ internal class RageScene(private val isLight: Boolean) {
     val rings = VertexStream(FACES, 4, 4, 4)
 
     /** Кого рисовать, от дальних к близким, первые [count]. */
-    val order: Array<RageFace> = faces.copyOf()
-    var count = 0
-        private set
+    val order: Array<RageFace> get() = queue.faces
+    val count: Int get() = queue.count
+    private val queue = FaceQueue(faces)
 
     /** Номер показа: от него зависят случайности. До первого лица — [NONE]. */
     var show = NONE
@@ -66,7 +65,7 @@ internal class RageScene(private val isLight: Boolean) {
             f.forget()
             light.forget(f.slot)
         }
-        count = 0
+        queue.clear()
         bits.count = 0
         rings.count = 0
     }
@@ -74,13 +73,13 @@ internal class RageScene(private val isLight: Boolean) {
     /** @param t секунды от начала показа. @param dt с прошлого кадра, как есть. */
     fun advance(seen: List<ArtFace>, t: Double, dt: Double) {
         if (show == NONE && seen.isNotEmpty()) {
-            show = pick(seen[0].mesh)
+            show = 1 + pickShow(seen[0].mesh, 256)
             for (f in faces) f.shuffle(show)
         }
         slots.track(seen, t, max(dt, .001))
-        count = 0
+        queue.clear()
         if (t <= 0 || t >= RageTimeline.LENGTH_S) return
-        sort()
+        queue.sort()
         if (count == 0) return
         val frame = clamp(dt, .001, .1)
         mood.at(t)
@@ -104,18 +103,6 @@ internal class RageScene(private val isLight: Boolean) {
         val n = max(1, ceil(dt * 50 - .001).toInt())
         for (i in 1..n) f.bursts.step(f, mood, t - dt + dt * i / n, dt / n, thin, width, height)
         f.smoke.fill(f, mood, width, height)
-    }
-
-    private fun sort() {
-        for (f in faces) {
-            if (!f.isSeen) continue
-            var at = count++
-            while (at > 0 && order[at - 1].size > f.size) {
-                order[at] = order[at - 1]
-                at--
-            }
-            order[at] = f
-        }
     }
 
     /** @param age секунд, как кольцо вылетело. */
@@ -145,11 +132,6 @@ internal class RageScene(private val isLight: Boolean) {
             d[o + 11] = 0.0
         }
     }
-
-    /** Случайное число показа — из того, где стоит первое лицо: так его повторит и образец. */
-    private fun pick(mesh: FloatArray): Int = 1 + floor(hash(grain(mesh[FaceMesh.LIP_TOP * 3]), grain(mesh[FaceMesh.LIP_TOP * 3 + 1])) * 256).toInt()
-
-    private fun grain(x: Float): Int = floor(x * 64.0 + .5).toInt()
 
     companion object {
         const val FACES = 4

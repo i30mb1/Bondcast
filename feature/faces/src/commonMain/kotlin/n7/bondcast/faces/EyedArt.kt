@@ -1,5 +1,7 @@
 package n7.bondcast.faces
 
+import kotlin.math.sin
+
 /**
  * Проходы, общие для видов с нарисованными глазами: маленькая камера → свет по лицам → цвет радужек → комната для отражений → просвет рта.
  * Дальше — кадр и лица, это у каждого вида своё: [setPictures] один раз на программу и [setFace] на каждое лицо.
@@ -70,9 +72,6 @@ internal abstract class EyedArt<F : EyedFace>(
     /** Лица поверх камеры, в том же проходе; их [EyedScene.count] в [EyedScene.order]. */
     protected abstract fun paintFaces(frame: ArtFrame, t: Double)
 
-    /** Насколько уплыла комната в отражениях. */
-    protected abstract fun drift(t: Double): Double
-
     /** Свои числа в свет по лицам. */
     protected open fun ArtProgram.setRows() = Unit
 
@@ -94,7 +93,8 @@ internal abstract class EyedArt<F : EyedFace>(
         mirror.set("env", roomMap.texture)
         mirror.set("lightT", rowsMap.texture)
         mirror.set("slot", near.slot)
-        mirror.set("drift", drift(t).toFloat())
+        // комната чуть плывёт
+        mirror.set("drift", (.06 * sin(t * 1.25 + .4)).toFloat())
         mirror.set("at", near.middle(FaceMesh.EAR_LEFT, FaceMesh.EAR_RIGHT, 0) / width, 1 - near.middle(FaceMesh.FOREHEAD, FaceMesh.CHIN_TIP, 1) / height)
         gpu.drawFull()
         gpu.buildMipmaps(mirrorMap)

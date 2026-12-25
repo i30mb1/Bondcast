@@ -1,5 +1,6 @@
 package n7.bondcast.faces
 
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -23,6 +24,7 @@ internal abstract class SlotFace(val slot: Int) {
     /** 1 — лицо в кадре; пропало — за [FADE_S] сходит в ноль, чтобы эффект не висел в воздухе. */
     var shown = 1.0
         private set
+    val isSeen: Boolean get() = isUsed && shown > 0
 
     val landmarks = Floats(Face.MESH_POINTS * 3)
 
@@ -240,3 +242,34 @@ internal class FaceSlots<F : SlotFace>(private val faces: Array<F>, private val 
         const val SUDDEN_S = .1
     }
 }
+
+/** Кого рисовать, от дальних к близким: первые [count] в [faces]. */
+internal class FaceQueue<F : SlotFace>(private val all: Array<F>) {
+
+    val faces: Array<F> = all.copyOf()
+    var count = 0
+        private set
+
+    fun clear() {
+        count = 0
+    }
+
+    fun sort() {
+        count = 0
+        for (f in all) {
+            if (!f.isSeen) continue
+            var at = count++
+            while (at > 0 && faces[at - 1].size > f.size) {
+                faces[at] = faces[at - 1]
+                at--
+            }
+            faces[at] = f
+        }
+    }
+}
+
+/** Случайное число показа, меньше [limit], — из того, где стоит первое лицо: так его повторит и образец. */
+internal fun pickShow(mesh: FloatArray, limit: Int = 65536): Int =
+    floor(hash(grain(mesh[FaceMesh.LIP_TOP * 3]), grain(mesh[FaceMesh.LIP_TOP * 3 + 1])) * limit).toInt()
+
+private fun grain(x: Float): Int = floor(x * 64.0 + .5).toInt()

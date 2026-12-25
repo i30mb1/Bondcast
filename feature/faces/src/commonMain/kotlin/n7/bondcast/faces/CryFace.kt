@@ -166,8 +166,6 @@ internal class CryFace(slot: Int, dice: CryDice) : SlotFace(slot) {
     var movedY = 0.0
         private set
 
-    val isSeen: Boolean get() = isUsed && shown > 0
-
     override fun forget() {
         super.forget()
         mostLeft = 1e9

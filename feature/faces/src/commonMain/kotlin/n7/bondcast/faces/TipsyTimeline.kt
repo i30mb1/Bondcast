@@ -1,7 +1,6 @@
 package n7.bondcast.faces
 
 import kotlin.math.exp
-import kotlin.math.sin
 
 /**
  * Что и когда происходит, секунды от начала показа: глоток, пенные усы, тёплые щёки, сонные глаза, два раза икает, притворяется трезвым,
@@ -35,16 +34,7 @@ internal object TipsyTimeline {
 
     /** Под конец эффект сходит в чистый кадр. */
     fun shown(t: Double): Double = 1 - smooth(LENGTH_S - .06, LENGTH_S - .005, t)
-
-    /** Комната в отражениях чуть плывёт. */
-    fun drift(t: Double): Double = .06 * sin(t * 1.25 + .4)
 }
 
 /** Быстро поднялось за [up] и медленно опало. */
 internal fun burst(t: Double, up: Double, d: Double): Double = if (t <= 0) 0.0 else if (t < up) smooth(0.0, up, t) else exp(-(t - up) * d)
-
-/** От нуля до единицы с небольшим перелётом. */
-internal fun overshoot(x: Double): Double {
-    val u = clamp(x, 0.0, 1.0) - 1
-    return 1 + 2.4 * u * u * u + 1.4 * u * u
-}

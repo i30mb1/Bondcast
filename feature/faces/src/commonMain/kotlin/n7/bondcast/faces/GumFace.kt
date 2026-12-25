@@ -58,8 +58,6 @@ internal class GumFace(slot: Int) : SlotFace(slot) {
     var isPopped = false
         private set
 
-    val isSeen: Boolean get() = isUsed && shown > 0
-
     override fun forget() {
         super.forget()
         lag.fill(0.0)

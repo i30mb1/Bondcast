@@ -14,8 +14,6 @@ internal class CrazyArt(
 
     private val face = built(programs.face)
 
-    override fun drift(t: Double): Double = CrazyTimeline.drift(t)
-
     override fun paintFaces(frame: ArtFrame, t: Double) {
         gpu.use(face)
         face.setPictures(frame.picture)

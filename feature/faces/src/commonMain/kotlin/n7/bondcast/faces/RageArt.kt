@@ -1,8 +1,5 @@
 package n7.bondcast.faces
 
-import kotlin.math.max
-import kotlin.math.roundToInt
-
 /**
  * Злость: [RageScene] считает гримасу, пар и огонь, здесь их рисует видеочип.
  *
@@ -97,8 +94,6 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         faceMap = sizedTarget("face", part(width, facePart), part(height, facePart), ArtFormat.HALF, ArtFormat.HALF)
         smokeMap = sizedTarget("smoke", part(width, rough), part(height, rough), ArtFormat.HALF, isMipmapped = true)
     }
-
-    private fun part(side: Int, k: Int) = max(1, (side / k.toDouble()).roundToInt())
 
     // ---------- кадр
 

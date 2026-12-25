@@ -60,6 +60,18 @@ internal fun hash(x: Int, y: Int): Double {
     return (h xor (h ushr 16)).toShare()
 }
 
+/** Случайные числа образцов, mulberry32. Порядок вызовов менять нельзя: от него зависит рисунок брызг и дыма. */
+internal class Dice {
+    var state = 0
+
+    fun next(): Double {
+        state += 0x6D2B79F5
+        var x = (state xor (state ushr 15)) * (1 or state)
+        x = (x + (x xor (x ushr 7)) * (61 or x)) xor x
+        return (x xor (x ushr 14)).toShare()
+    }
+}
+
 /** Гладкий шум по решётке. */
 internal fun noise(x: Double, y: Double): Double {
     val left = floor(x)
@@ -82,6 +94,9 @@ internal fun ring(t: Double, w: Double, d: Double): Double = if (t < 0) 0.0 else
 
 /** Ступенька с упругим перелётом. */
 internal fun jump(t: Double, w: Double, d: Double): Double = if (t <= 0) 0.0 else 1 - tail(t, w, d)
+
+/** Приехало с перелётом [k]. @param x от 0 до 1 */
+internal fun overshoot(x: Double, k: Double): Double = (x - 1).let { 1 + (k + 1) * it * it * it + k * it * it }
 
 /** Моргание: опустилось, подержалось, поднялось. */
 internal fun blink(t: Double, at: Double, down: Double, hold: Double, up: Double): Double =

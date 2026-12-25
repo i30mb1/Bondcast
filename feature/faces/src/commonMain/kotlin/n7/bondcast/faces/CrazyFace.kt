@@ -21,11 +21,6 @@ internal class CrazyFace(slot: Int) : EyedFace(slot, KIND) {
     private val rollTo get() = rollFrom + CrazyTimeline.ROLL_S
     private val flyTo get() = flyFrom + CrazyTimeline.FLY_S
 
-    // куда глазу сейчас надо и как быстро
-    private var toX = 0.0
-    private var toY = 0.0
-    private var haste = 0.0
-
     override fun shuffle(seed: Int) {
         super.shuffle(seed)
         var t = CrazyTimeline.ACT
@@ -66,13 +61,7 @@ internal class CrazyFace(slot: Int) : EyedFace(slot, KIND) {
         for (at in CrazyTimeline.STEPS) if (hits(at + .028, before, now)) e.kick(2.2)
         if (hits(CrazyTimeline.SHOCK, before, now)) e.kick(5.0)
         if (hits(CrazyTimeline.SLAP + .16, before, now)) e.kick(-4.0)
-        e.step(h, e.keepInside(toX, size, frameWidth), toY, haste, pupil(e, now), kind.damping)
-    }
-
-    private fun look(x: Double, y: Double, haste: Double) {
-        toX = x
-        toY = y
-        this.haste = haste
+        follow(e, pupil(e, now), h, frameWidth)
     }
 
     private fun aim(e: WetEye, time: Double) {
@@ -185,9 +174,7 @@ internal class CrazyFace(slot: Int) : EyedFace(slot, KIND) {
         l = max(l, strain * .26)
         val slapped = blink(t, slap + if (isLead) 0.0 else .012, .055, .065, .08)
         u = max(u, max(blink(t, 0.0, .085, .035, .10), max(slapped, blink(t, CrazyTimeline.SHRINK + .06, .09, .05, .12))))
-        l = max(l, smooth(.55, 1.0, u))
-        e.upperLid = clamp(u, 0.0, 1.0)
-        e.lowerLid = clamp(l, 0.0, 1.0)
+        e.close(u, l)
         val quizzical = (if (isLead) .55 else -.10) + .5 * up - .5 * down
         e.brow = (quizzical * live + shock * .9 - wary * .7 - strain * (if (isLead) .5 else .9) - slapped * 1.1) * min(e.growth, 1.0)
     }

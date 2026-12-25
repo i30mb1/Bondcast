@@ -17,6 +17,11 @@ internal class RoomSize(width: Int, height: Int) {
     }
 }
 
+/** Сторона картинки мельче кадра в [k] раз. */
+internal fun part(side: Int, k: Double): Int = max(1, (side / k).roundToInt())
+
+internal fun part(side: Int, k: Int): Int = part(side, k.toDouble())
+
 /** Кадр как есть; остальное рисуют поверх, в том же проходе. */
 internal fun ArtGpu.drawCamera(copy: ArtProgram, frame: ArtFrame) {
     open(frame.output, ArtStart.Overwrite)
