@@ -50,9 +50,19 @@ internal class MemeQueue(
 
         /** Мем отыграл, или его и не было: осталось только сообщение. */
         var isMemeOver = meme.isOnlySpeech
+
+        /** Показался ли эффект на лицах. null — его в заказе нет, или до него ещё не дошло. */
+        var isFaceShown: Boolean? = if (meme.isFaceAbsent) false else null
         val isProbe get() = order == null
         private val memeMs = meme.durationMs + if (meme.face != null) FaceStage.SEARCH_MS else 0
         val durationMs get() = (if (isMemeOver) 0 else memeMs) + (message?.durationMs ?: 0)
+
+        /** Платят за эффект на лицах: без него заказ не показан, даже если сообщение дошло. @param other судьба заказа без эффекта. */
+        fun fate(other: MemeFate): MemeFate = when (isFaceShown) {
+            null -> other
+            false -> MemeFate.FAILED
+            true -> if (other == MemeFate.STOPPED) other else MemeFate.PLAYED
+        }
 
         fun close() {
             prepared?.close()
@@ -162,7 +172,7 @@ internal class MemeQueue(
     private fun forget(fate: MemeFate) {
         waiting.forEach { entry ->
             entry.close()
-            entry.order?.let { tell(it, fate) }
+            entry.order?.let { tell(it, entry.fate(fate)) }
         }
         waiting.clear()
         expiry?.cancel()
@@ -221,6 +231,8 @@ internal class MemeQueue(
             // без камеры немой мем — просто тишина перед сообщением, а эффекту не найти лица
             val isUnseen = message != null && !meme.isHeardAlone && air == AirState.NO_PICTURE
             val isPlayed = prepared != null && !isUnseen && playMeme(prepared)
+            // после обрыва связи сюда приходят второй раз, уже только с сообщением: что стало с эффектом, решено в первый
+            if (meme.face != null && !entry.isMemeOver) entry.isFaceShown = isPlayed || prepared?.hasBegun == true
             isCutOff = message != null && !entry.isProbe && air == AirState.WAITING
             if (!isCutOff) message?.play(volume(), withCard = air != AirState.NO_PICTURE, withChime = !isPlayed)
         }
@@ -257,18 +269,20 @@ internal class MemeQueue(
                 TurnEnd.Hung -> "завис"
                 is TurnEnd.Failed -> "не сыграл, ${end.why?.message}"
             }
-            val timings = prepared?.timings ?: MemeTimings()
-            report(entry, waitedMs, timings, problem)
+            report(entry, waitedMs, prepared?.timings ?: MemeTimings(), problem)
             val fate = when {
                 end == TurnEnd.Done -> MemeFate.PLAYED
                 end == TurnEnd.Stopped -> MemeFate.STOPPED
                 // сломался на полпути — зритель своё уже получил, и сами баллы за это не возвращаем
-                timings != MemeTimings() || message?.isDelivered == true -> MemeFate.PLAYED
+                prepared?.hasBegun == true || message?.isDelivered == true -> MemeFate.PLAYED
                 else -> MemeFate.FAILED
             }
-            entry.order?.let { tell(it, fate) }
+            entry.order?.let { tell(it, entry.fate(fate)) }
         }
     }
+
+    /** Зритель успел что-то увидеть или услышать. */
+    private val PreparedMeme.hasBegun get() = timings != MemeTimings()
 
     private fun report(entry: Entry, waitedMs: Long, timings: MemeTimings, problem: String?) {
         val order = entry.order
@@ -279,6 +293,7 @@ internal class MemeQueue(
             meme?.frames?.let { "кадр ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не показан"}" },
             meme?.face?.let { "лицо ${timings.pictureMs?.let { ms -> "через $ms мс" } ?: "не нашлось"}" },
             entry.message?.let { "сообщение ${if (it.isDelivered) "дошло" else "не дошло"}" },
+            "без эффекта заказ не засчитан".takeIf { entry.isFaceShown == false },
             problem,
         )
         Log.i(TAG, "«${entry.meme.title}»: ${parts.joinToString()}")
@@ -297,7 +312,7 @@ internal class MemeQueue(
                 Log.i(TAG, "зритель не видит эфир дольше $MAX_HELD: отброшено ${late.size}")
                 late.forEach { entry ->
                     entry.close()
-                    entry.order?.let { tell(it, MemeFate.NO_AIR) }
+                    entry.order?.let { tell(it, entry.fate(MemeFate.NO_AIR)) }
                 }
                 waiting -= late.toSet()
                 current.update { it.copy(dropped = it.dropped + late.size) }

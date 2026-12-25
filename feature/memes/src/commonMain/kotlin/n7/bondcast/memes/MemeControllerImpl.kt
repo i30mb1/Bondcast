@@ -128,11 +128,16 @@ internal class MemeControllerImpl(
         val meme = memes.content.value.memes.firstOrNull { it.reward == rewardId }
         val isAloud = rewardId in (spoken ?: return meme)
         return when {
-            meme == null -> if (isAloud) Meme(rewardId, title, durationMs = 0, gainDb = 0f, sound = null, frames = null, speak = true) else null
+            meme == null -> if (isAloud) onlySpeech(rewardId, title) else null
             meme.isOnlySpeech && !isAloud -> null
             else -> meme.copy(speak = isAloud)
         }
     }
+
+    private fun onlySpeech(rewardId: String, title: String) = Meme(
+        rewardId, title, durationMs = 0, gainDb = 0f, sound = null, frames = null, speak = true,
+        isFaceAbsent = rewardId in memes.content.value.faces,
+    )
 
     private fun tell(order: RewardOrder, fate: MemeFate) {
         fates.tryEmit(MemeOutcome(order.id, order.rewardId, fate))

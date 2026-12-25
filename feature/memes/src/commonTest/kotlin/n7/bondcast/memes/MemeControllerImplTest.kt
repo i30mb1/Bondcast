@@ -36,6 +36,7 @@ class MemeControllerImplTest {
     private val asked = ArrayList<List<RewardInfo>?>()
     private val volumes = ArrayList<Float>()
     private var isReady = false
+    private var isFree = true
     private var place: MemePlace? = null
 
     private var list = listOf(meme("r1", sound = bytes.asMemeFile()))
@@ -69,7 +70,7 @@ class MemeControllerImplTest {
             return FileReply.DONE
         }
 
-        override suspend fun isFree(server: MemeServer) = true
+        override suspend fun isFree(server: MemeServer) = isFree
     }
 
     private val player = object : MemePlayer {
@@ -195,6 +196,23 @@ class MemeControllerImplTest {
         assertEquals(2, read.size)
         assertEquals(2, volumes.size)
         assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun `эффект ещё не скачан — сообщение читаем а заказ не засчитан`() = controllerTest { memes ->
+        list = listOf(meme("r1", sound = bytes.asMemeFile()).copy(face = FaceMeme("vomit", everyone = false)), meme("r2", sound = bytes.asMemeFile()))
+        isFree = false
+        memes.refresh()
+        after(100)
+        assertEquals(emptyList(), memes.state.value.items)
+        memes.air(AirState.LIVE)
+        memes.speak(setOf("r1", "r2"))
+        val fates = ArrayList<MemeOutcome>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { memes.outcomes.collect(fates::add) }
+        for (reward in listOf("r1", "r2")) memes.order(order(reward).copy(rewardId = reward, text = reward))
+        after(5_000)
+        assertEquals(listOf("Вася: r1 0.4", "Вася: r2 0.4"), read)
+        assertEquals(listOf("r1" to MemeFate.FAILED, "r2" to MemeFate.PLAYED), fates.filter { it.fate != MemeFate.STARTED }.map { it.rewardId to it.fate })
     }
 
     @Test

@@ -43,6 +43,7 @@ public fun memeController(
     overlays: OverlayCompositor,
     stage: Stage,
     messages: ViewerMessages,
+    faces: FaceStage? = null,
 ): MemeController {
     val scope = stage.scope
     val dir = ownDirectory("memes")
@@ -58,6 +59,7 @@ public fun memeController(
         time = stage.time,
         io = Dispatchers.IO,
         pictures = newSingleThreadContext("memes-picture"),
+        faces = faces,
     )
     return MemeControllerImpl(
         scope = scope,

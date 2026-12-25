@@ -16,8 +16,12 @@ import n7.bondcast.logging.Log
 import okio.use
 import kotlin.time.Duration.Companion.seconds
 
-/** @param memes что можно играть прямо сейчас. */
-internal data class LibraryContent(val state: LibraryState = LibraryState.Empty, val memes: List<Meme> = emptyList())
+/** @param memes что можно играть прямо сейчас. @param faces награды с эффектом на лицах, в том числе ещё не скачанные. */
+internal data class LibraryContent(
+    val state: LibraryState = LibraryState.Empty,
+    val memes: List<Meme> = emptyList(),
+    val faces: Set<String> = emptySet(),
+)
 
 /**
  * Мемы на телефоне: docs/memes.md, «Телефон». Новый список вступает в силу, только когда все его файлы целы, до этого
@@ -48,9 +52,9 @@ internal class MemeLibrary(
     private var isHeld = false
 
     private val loading = scope.launch {
-        val list = withContext(io) { runCatching { files.load()?.let { it.copy(memes = it.memes.filter(files::hasAll)) } }.getOrNull() }
-        val memes = list?.memes.orEmpty()
-        current.value = LibraryContent(ready(memes), memes)
+        val list = withContext(io) { runCatching { files.load()?.let { it to it.memes.filter(files::hasAll) } }.getOrNull() }
+        val memes = list?.second.orEmpty()
+        current.value = LibraryContent(ready(memes), memes, list?.first?.faces.orEmpty())
     }
 
     fun refresh(allowMetered: Boolean) {
@@ -115,6 +119,7 @@ internal class MemeLibrary(
                 ListReply.OldServer -> return failed(LibraryFailure.OLD_SERVER)
                 is ListReply.Silent -> return failed(LibraryFailure.NO_ANSWER)
             }
+            current.value = current.value.copy(faces = list.faces)
             when (val end = download(server, list)) {
                 End.Done -> {
                     apply(list)

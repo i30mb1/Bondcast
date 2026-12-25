@@ -26,6 +26,7 @@ internal data class MemeFile(val sha256: String, val size: Long)
  *
  * @param full во весь кадр, где бы ни стояли остальные. @param speak после мема прочесть вслух, что написал зритель.
  * @param place своё место в кадре; null — общее, из настроек.
+ * @param isFaceAbsent эффект на лицах заказан, но на телефон ещё не скачан: сыграет только сообщение.
  */
 internal data class Meme(
     val reward: String,
@@ -38,6 +39,7 @@ internal data class Meme(
     val speak: Boolean = false,
     val face: FaceMeme? = null,
     val place: MemePlace? = null,
+    val isFaceAbsent: Boolean = false,
 ) {
     /** Самого мема нет: только прочесть сообщение. */
     val isOnlySpeech: Boolean get() = sound == null && frames == null && face == null
@@ -51,6 +53,9 @@ internal data class Meme(
 internal data class MemeList(val version: String, val memes: List<Meme>) {
     /** Разные мемы могут ссылаться на один файл — на диске он один. */
     val files: List<MemeFile> get() = memes.flatMap { it.files }.distinctBy { it.sha256 }
+
+    /** Награды с эффектом на лицах. */
+    val faces: Set<String> get() = memes.filter { it.face != null }.map { it.reward }.toSet()
 }
 
 /** Список мемов в JSON: в том же виде приходит с сервера и лежит на диске. */

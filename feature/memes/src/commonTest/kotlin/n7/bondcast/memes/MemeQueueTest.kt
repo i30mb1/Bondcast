@@ -556,6 +556,126 @@ class MemeQueueTest {
         assertEquals(listOf("лицо@5000", "v2@6000 карточка"), log.drop(1))
     }
 
+    private fun onFace(reward: String) = meme(reward).copy(face = FaceMeme("vomit", everyone = true))
+
+    @Test
+    fun `маска не показалась — сообщение читаем а заказ не засчитан`() = queueTest {
+        player.behave = { error("лица нет") }
+        val message = message("v")
+        order("a", id = "a", meme = onFace("a"), message = message)
+        after(5_000)
+        assertEquals(listOf("a@0", "v@0 перезвон карточка"), log)
+        assertTrue(message.isDelivered)
+        assertEquals(listOf("a STARTED", "a FAILED"), fates)
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `маска показалась — заказ засчитан чем бы ни кончилось остальное`() = queueTest {
+        player.heard = MemeTimings(pictureMs = 40)
+        order("a", id = "a", meme = onFace("a"), message = message("va"))
+        after(5_000)
+        order("b", id = "b", meme = onFace("b"), message = message("vb").also { it.fails = true })
+        after(5_000)
+        player.behave = { error("сломалась на полпути") }
+        order("c", id = "c", meme = onFace("c"), message = message("vc").also { it.fails = true })
+        after(5_000)
+        assertEquals(listOf("a PLAYED", "b PLAYED", "c PLAYED"), fates.filter { "STARTED" !in it })
+    }
+
+    @Test
+    fun `маска без сообщения — как прежде`() = queueTest {
+        order("a", id = "a", meme = onFace("a"))
+        after(5_000)
+        player.behave = { error("лица нет") }
+        order("b", id = "b", meme = onFace("b"))
+        after(5_000)
+        assertEquals(listOf("a PLAYED", "b FAILED"), fates.filter { "STARTED" !in it })
+    }
+
+    @Test
+    fun `камеры нет — маске негде показаться и заказ не засчитан а мем со звуком засчитан`() = queueTest(AirState.NO_PICTURE) {
+        order("a", id = "a", meme = onFace("a"), message = message("va"))
+        order("b", id = "b", message = message("vb"))
+        order("немой", id = "n", meme = meme("немой", sound = null, frames = MemeFile("b".repeat(64), 1)), message = message("vn"))
+        after(10_000)
+        assertEquals(listOf("va@0 перезвон", "b@2300", "vb@3300", "vn@5600 перезвон"), log)
+        assertEquals(listOf("a FAILED", "b PLAYED", "n PLAYED"), fates.filter { "STARTED" !in it })
+    }
+
+    @Test
+    fun `речь оборвали — без маски заказ не засчитан а после неё решает стоп`() = queueTest {
+        player.behave = { if (it.reward == "a") error("лица нет") else delay(it.durationMs) }
+        order("a", id = "a", meme = onFace("a"), message = message("va"))
+        after(500)
+        queue.skip()
+        after(1_000)
+        order("b", id = "b", meme = onFace("b"), message = message("vb"))
+        after(1_500)
+        queue.skip()
+        after(1_000)
+        // лицо ещё искали
+        player.behave = { delay(it.durationMs) }
+        order("c", id = "c", meme = onFace("c"), message = message("vc"))
+        after(500)
+        queue.stop()
+        after(1_000)
+        assertEquals(listOf("a FAILED", "b STOPPED", "c STOPPED"), fates.filter { "STARTED" !in it })
+    }
+
+    /** Маска на 1 с, связь пропала на 500-й мс, сообщение ждёт. */
+    private fun Rig.cutOff(id: String, isShown: Boolean, message: FakeMessage = message("v$id")) {
+        player.behave = {
+            delay(it.durationMs)
+            if (!isShown) error("лица нет")
+        }
+        order(id, id = id, meme = onFace(id), message = message)
+        after(500)
+        queue.air(AirState.WAITING)
+        after(1_000)
+        assertEquals(1, state.waiting)
+    }
+
+    @Test
+    fun `связь вернулась к сообщению — помним показалась ли маска`() = queueTest {
+        cutOff("a", isShown = false)
+        queue.air(AirState.LIVE)
+        after(5_000)
+        cutOff("b", isShown = true)
+        queue.air(AirState.LIVE)
+        after(5_000)
+        cutOff("c", isShown = true, message("vc").also { it.fails = true })
+        queue.air(AirState.LIVE)
+        after(5_000)
+        assertEquals(listOf("a FAILED", "b PLAYED", "c PLAYED"), fates.filter { "STARTED" !in it })
+        assertEquals(listOf("a", "va", "b", "vb", "c", "vc"), log.map { it.substringBefore("@") })
+    }
+
+    @Test
+    fun `связь к сообщению не вернулась — за показанную маску баллы остаются`() = queueTest {
+        cutOff("a", isShown = false)
+        after(60_000)
+        queue.air(AirState.LIVE)
+        cutOff("b", isShown = true)
+        after(60_000)
+        queue.air(AirState.LIVE)
+        cutOff("c", isShown = true)
+        queue.air(AirState.OFF)
+        after(1_000)
+        assertEquals(listOf("a FAILED", "b PLAYED", "c PLAYED"), fates.filter { "STARTED" !in it })
+        assertEquals(0, player.open)
+    }
+
+    @Test
+    fun `проба маски без лица читает сообщение и судьбы не имеет`() = queueTest {
+        player.behave = { error("лица нет") }
+        queue.probe(onFace("p"), message("v"))
+        after(5_000)
+        assertEquals(listOf("p@0", "v@0 перезвон карточка"), log)
+        assertEquals(emptyList(), fates)
+        assertEquals(0, player.open)
+    }
+
     @Test
     fun `проба читает и вне эфира`() = queueTest(AirState.OFF) {
         val first = message("v1")
