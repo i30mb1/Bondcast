@@ -5,6 +5,7 @@ import n7.srtla.abr.AbrSample
 import n7.srtla.abr.InputRate
 import n7.srtla.abr.LinksSignal
 import n7.srtla.abr.SendPace
+import n7.srtla.abr.Sparing
 import n7.srtla.abr.abrController
 import n7.srtla.scheduler.WindowParams
 import java.io.File
@@ -105,10 +106,7 @@ private val scenarios: Map<String, List<LinkSpec>> = mapOf(
     ),
 )
 
-private class Sent(val frame: Int)
-
-/** Пакет SRT вместе с заголовками SRT, UDP и IP. */
-private const val PACKET_BYTES = 1_360L
+private class Sent(val frame: Int, val voice: Boolean, val bytes: Int)
 
 /** Темп сокету задаём как приложение: плюс звук и 15 % на повторы, ещё четверть добавит сама libsrt. */
 private const val AUDIO_KBPS = 128
@@ -117,13 +115,15 @@ fun main(args: Array<String>) {
     val opt = args.associate { it.substringBefore('=') to it.substringAfter('=') }
     val scenario = opt.getValue("scenario")
     if (scenario in goLiveScenarios) return goLive(opt, scenario)
-    val specs = requireNotNull(scenarios[scenario]) { "нет сценария $scenario: ${scenarios.keys}" }
+    val specs = if (scenario == "walk25") listOf(walk25(opt["from"]?.toInt() ?: 0, opt["good"]?.toDouble() ?: 10.0)) else requireNotNull(scenarios[scenario]) { "нет сценария $scenario: ${scenarios.keys}" }
     val seconds = opt["sec"]?.toInt() ?: 32
     val latency = opt["latency"]?.toInt() ?: 1_000
     val kbps = opt["kbps"]?.toInt() ?: 4_000
     val bwScale = opt["bw"] ?: "8"
     val abrOn = opt["abr"] == "1"
     val trace = opt["trace"] == "1"
+    // голос отдельно от картинки, как в приложении
+    val voice = opt["voice"] == "1"
 
     val over = opt["over"]?.toDouble() ?: 1.0
     val floor = opt["floor"]?.toInt() ?: 150
@@ -135,29 +135,36 @@ fun main(args: Array<String>) {
 
     val received = File("/tmp/received.txt")
     val sender = ProcessBuilder(
-        "standsrt", "send", "127.0.0.1", "${bond.localPort}", opt.getValue("pub"), "$latency", "$kbps", "$seconds", bwScale,
+        "standsrt", "send", "127.0.0.1", "${bond.localPort}", opt.getValue("pub"), "$latency", opt["start"] ?: "$kbps", "$seconds", bwScale,
         opt["oh"] ?: "25",
-    ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    ).apply { if (voice) environment()["VOICE"] = "1" }.redirectError(ProcessBuilder.Redirect.INHERIT).start()
     val receiver = ProcessBuilder(
         "standsrt", "recv", "127.0.0.1", opt.getValue("playPort"), opt.getValue("play"), "120", received.path,
     ).redirectErrorStream(true).redirectOutput(File("/tmp/recv.log")).start()
 
-    val abrConfig = AbrConfig(minKbps = 800, maxKbps = kbps, latencyMs = latency, floorKbps = floor)
-    val abr = if (abrOn) abrController(abrConfig).apply { reset(abrConfig.startKbps) } else null
+    val abrConfig = AbrConfig(minKbps = 800, maxKbps = kbps, latencyMs = latency, floorKbps = floor).let {
+        if (voice) it.copy(extraKbps = 200, thinExtraKbps = 80) else it
+    }
+    // с какого битрейта начать: в приложении после обрыва на слабой сети — с 800, см. WeakStart
+    val start = opt["start"]?.toInt() ?: abrConfig.startKbps
+    val abr = if (abrOn) abrController(abrConfig, voiceFirst = voice).apply { reset(start) } else null
     val links = LinksSignal()
-    val pace = SendPace().apply { onBitrate(abrConfig.startKbps, System.nanoTime()) }
+    val pace = SendPace().apply { onBitrate(start, System.nanoTime()) }
     val input = InputRate()
     // least — ниже этого кодер не сжимает, как ни проси; measured=0 — темп верит заданному битрейту, как до 20.12.2026
     val least = opt["least"]?.toInt() ?: 0
     val measured = opt["measured"] != "0"
     val sent = ArrayList<Sent>()
+    var sentBytes = 0L
+    var sparing = Sparing.None
     val rates = ArrayList<Double>()
     val rtts = ArrayList<Double>()
     val commands = sender.outputStream.bufferedWriter()
     sender.inputStream.bufferedReader().forEachLine { line ->
         val f = line.split(' ')
         if (f[0] == "P") {
-            sent.add(Sent(f[2].toInt()))
+            sent.add(Sent(f[2].toInt(), f[3] == "1", f[4].toInt()))
+            sentBytes += f[4].toLong()
         } else {
             rtts.add(f[1].toDouble())
             rates.add(f[8].toDouble())
@@ -175,15 +182,20 @@ fun main(args: Array<String>) {
                         linkQueueMs = links.queueMs,
                         lostShare = links.lostShare,
                         freeLink = links.freeLink,
+                        thinAudio = sparing.thinAudio,
                     ),
                 )
                 if (trace && decision.changed) println("A|$scenario|${decision.targetKbps}|${decision.reason}")
                 val now = System.nanoTime()
-                input.onTotal(sent.size * PACKET_BYTES, now)
+                input.onTotal(sentBytes, now)
                 val paceChanged = pace.onStats(f[5].toInt(), f[1].toDouble().toInt(), now, if (measured) input.kbps else 0) or
                     (decision.changed && pace.onBitrate(decision.targetKbps, now))
                 runCatching {
                     if (decision.changed) commands.write("b${maxOf(least, (decision.targetKbps * over).toInt())}\n")
+                    if (voice && decision.sparing != sparing) {
+                        sparing = decision.sparing
+                        commands.write("s${if (sparing.stillPicture) 1 else 0}\na${if (sparing.thinAudio) 1 else 0}\n")
+                    }
                     if (paceChanged) commands.write("p${(pace.kbps + AUDIO_KBPS) * 115 / 100}\n")
                     commands.flush()
                 }
@@ -193,11 +205,42 @@ fun main(args: Array<String>) {
     val code = sender.waitFor()
     if (!receiver.waitFor(3, TimeUnit.SECONDS)) receiver.destroy()
     bond.stop()
+    if (scenario == "walk25" && received.exists()) return reportWalk(opt, bond, sent, received, seconds, code != 0)
     if (code != 0 || !received.exists()) {
         println(File("/tmp/recv.log").readText())
         fail("отправитель завершился с кодом $code")
     }
     report(opt, scenario, specs, bond, sent, received, rates, rtts, seconds)
+}
+
+/** Сколько кадров дошло до зрителя за весь отрезок. Обрыв прогон заканчивает: дальше приложение переподключалось бы. */
+private fun reportWalk(opt: Map<String, String>, bond: Bond, sent: List<Sent>, received: File, seconds: Int, broken: Boolean) {
+    val delays = HashMap<Int, Double>()
+    received.forEachLine { line -> line.split(' ').takeIf { it.size == 2 }?.let { (seq, ns) -> delays.putIfAbsent(seq.toInt(), ns.toLong() / 1e6) } }
+    val frames = sent.indices.filter { !sent[it].voice }.groupBy { sent[it].frame }.toSortedMap()
+    val seen = frames.filterValues { all -> all.all { (delays[it] ?: 1e9) <= LATE_MS } }.keys.toIntArray()
+    val voices = sent.indices.filter { sent[it].voice }
+    if (voices.isNotEmpty()) {
+        val inTime = voices.filter { (delays[it] ?: 1e9) <= LATE_MS }
+        // без кадров видео OBS молчит, даже если голос дошёл
+        val heard = inTime.map { sent[it].frame }.filter { frame -> seen.any { it in frame - 2 * FPS..frame } }
+        val silence = (listOf(0) + heard + (seconds * FPS)).zipWithNext { a, b -> b - a }.max().toDouble() / FPS
+        println("A|voice|${opt["start"]}|с ${opt["from"] ?: 0}|голос ${inTime.size * 100 / voices.size}|слышно ${heard.size * 100 / voices.size}|тишина ${"%.1f".format(Locale.ROOT, silence)}")
+    }
+    val whole = frames.values.filter { all -> all.all { it in delays } }
+    val total = seconds * FPS
+    val inTime = whole.count { all -> all.all { delays.getValue(it) <= LATE_MS } }
+    println(
+        "A|walk25|с ${opt["from"] ?: 0}|вовремя ${inTime * 100 / total} %|поздно ${(whole.size - inTime) * 100 / total} %|" +
+            if (broken) "обрыв на ${(sent.lastOrNull()?.frame ?: 0) / FPS} с" else "без обрыва",
+    )
+    val bySecond = sent.indices.groupBy { sent[it].frame / FPS }
+    println("T|walk25|задержка по секундам|" + (0 until seconds).joinToString(" ") { second ->
+        val all = bySecond[second].orEmpty()
+        val came = all.mapNotNull(delays::get)
+        if (came.isEmpty()) "-" else "%.1f/%d".format(Locale.ROOT, came.average() / 1_000, came.size * 100 / all.size)
+    })
+    println("RESULT|walk25")
 }
 
 private fun report(
