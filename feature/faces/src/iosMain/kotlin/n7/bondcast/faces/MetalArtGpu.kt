@@ -321,7 +321,7 @@ internal class MetalArtGpu(
 
         override fun submit() {
             pipeline = chip.pipelines.submit(
-                metal.vertex, metal.fragment, spec.into.map { it.metal }, spec.blend, spec.isCopied, hasDepth = spec.depth != ArtDepth.NONE,
+                metal.vertex, metal.fragment, spec.into.map { it.metal }, spec.blend, spec.vertices, spec.isCopied, spec.depth != ArtDepth.NONE,
             )
         }
 

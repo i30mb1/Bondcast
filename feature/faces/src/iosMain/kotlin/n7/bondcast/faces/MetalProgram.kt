@@ -17,7 +17,7 @@ internal class MetalProgram(val vertex: MetalStage, val fragment: MetalStage, va
  * @param numbers числа блока по имени uniform
  * @param textures номер картинки по имени uniform
  * @param samplers номер выборки по имени того же uniform
- * @param attributes у вершинной: что лежит в буфере вершин [VERTEX_BUFFER], по порядку и вплотную, как в [VertexStream]
+ * @param attributes у вершинной: что она читает из записи [VertexStream] в буфере [VERTEX_BUFFER]: с начала и вплотную; хвост бывает не нужен
  * @param outputs у фрагментной: во сколько картинок рисует сразу
  */
 internal class MetalStage(

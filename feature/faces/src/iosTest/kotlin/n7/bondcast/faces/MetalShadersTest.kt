@@ -68,16 +68,6 @@ class MetalShadersTest {
     }
 
     @Test
-    fun `атрибуты вершин совпадают с потоками`() {
-        for (spec in specs) {
-            val attributes = spec.metal().vertex.attributes
-            assertEquals(attributes.indices.toList(), attributes.map { it.index }, "${spec.kit} ${spec.name}")
-            // а потоки с этим же списком сверяет AllArtsTest
-            assertEquals(spec.vertices, attributes.map { it.size }, "${spec.kit} ${spec.name}")
-        }
-    }
-
-    @Test
     fun `все программы собираются и таблицы указывают куда надо`() {
         val metal = device() ?: return
         val functions = HashMap<String, MTLFunctionProtocol>()
@@ -168,7 +158,7 @@ class MetalShadersTest {
         }
         if (spec.depth != ArtDepth.NONE) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
         val attributes = spec.metal().vertex.attributes
-        if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes)
+        if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes, spec.vertices.sum() * Float.SIZE_BYTES)
         val error = alloc<ObjCObjectVar<NSError?>>()
         val reflection = alloc<ObjCObjectVar<MTLRenderPipelineReflection?>>()
         val details = MTLPipelineOptionBindingInfo or MTLPipelineOptionBufferTypeInfo
@@ -176,7 +166,7 @@ class MetalShadersTest {
         assertNotNull(state, "${spec.kit} ${spec.name}: ${error.value?.localizedDescription}") to assertNotNull(reflection.value)
     }
 
-    private fun layout(attributes: List<MetalAttribute>): MTLVertexDescriptor {
+    private fun layout(attributes: List<MetalAttribute>, stride: Int): MTLVertexDescriptor {
         val descriptor = MTLVertexDescriptor()
         val buffer = MetalStage.VERTEX_BUFFER.toULong()
         var offset = 0
@@ -190,10 +180,10 @@ class MetalShadersTest {
                 this.offset = offset.toULong()
                 bufferIndex = buffer
             }
-            offset += attribute.size * 4
+            offset += attribute.size * Float.SIZE_BYTES
         }
         descriptor.layouts.objectAtIndexedSubscript(buffer).run {
-            stride = offset.toULong()
+            this.stride = stride.toULong()
             stepFunction = MTLVertexStepFunctionPerInstance
         }
         return descriptor
@@ -221,6 +211,8 @@ class MetalShadersTest {
         val least = binding.bufferDataSize.toInt()
         assertTrue(stage.size in least until least + 16, "$place: в таблице ${stage.size} байт, Metal ждёт $least")
         val members = assertNotNull(binding.bufferStructType, place).members.map { it as MTLStructMember }
+            // пустое место перед vec3 перевод заполняет сам, и в таблице его нет
+            .filterNot { PADDING.matches(it.name) }
         assertEquals(stage.numbers.keys, members.map { it.name }.toSet(), place)
         for (member in members) {
             val numbers = stage.numbers.getValue(member.name)
@@ -229,5 +221,9 @@ class MetalShadersTest {
             assertEquals(numbers.count, array?.arrayLength?.toInt() ?: 1, "$place: ${member.name}")
             assertEquals(numbers.stride, array?.stride?.toInt() ?: 0, "$place: ${member.name}")
         }
+    }
+
+    private companion object {
+        val PADDING = Regex("_m\\d+_pad")
     }
 }

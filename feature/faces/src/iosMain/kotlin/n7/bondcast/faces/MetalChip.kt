@@ -144,6 +144,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         val fragment: String,
         val formats: List<MTLPixelFormat>,
         val blend: ArtBlend,
+        val vertices: List<Int>,
         val isCopied: Boolean,
         val hasDepth: Boolean,
     )
@@ -157,16 +158,21 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
     }
     private var turn = 0
 
-    /** Зовут из одного потока. Прошлая сборка годится и другому показу, и другому виду: общего у них больше половины. */
+    /**
+     * Зовут из одного потока. Прошлая сборка годится и другому показу, и другому виду: общего у них больше половины.
+     *
+     * @param vertices см. [ProgramSpec.vertices]
+     */
     fun submit(
         vertex: MetalStage,
         fragment: MetalStage,
         formats: List<MTLPixelFormat>,
         blend: ArtBlend = ArtBlend.NONE,
+        vertices: List<Int> = emptyList(),
         isCopied: Boolean = false,
         hasDepth: Boolean = false,
     ): MetalPipeline {
-        val key = Key(vertex.text, fragment.text, formats, blend, isCopied, hasDepth)
+        val key = Key(vertex.text, fragment.text, formats, blend, vertices, isCopied, hasDepth)
         // сорвавшуюся не помним: со второго раза может и собраться
         pipelines[key]?.takeUnless { it.isBroken }?.let { return it }
         val pipeline = MetalPipeline()
@@ -175,7 +181,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         val second = function(fragment)
         dispatch_async(queues[turn++ % queues.size]) {
             autoreleasepool {
-                pipeline.put(runCatching { build(first.value, second.value, vertex.attributes, formats, blend, isCopied, hasDepth) })
+                pipeline.put(runCatching { build(first.value, second.value, vertex.attributes, key) })
             }
         }
         return pipeline
@@ -195,21 +201,18 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         vertex: MTLFunctionProtocol,
         fragment: MTLFunctionProtocol,
         attributes: List<MetalAttribute>,
-        formats: List<MTLPixelFormat>,
-        blend: ArtBlend,
-        isCopied: Boolean,
-        hasDepth: Boolean,
+        key: Key,
     ): MTLRenderPipelineStateProtocol = memScoped {
         val descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = fragment.name
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
-        for ((i, format) in formats.withIndex()) descriptor.colorAttachments.objectAtIndexedSubscript(i.convert()).run {
+        for ((i, format) in key.formats.withIndex()) descriptor.colorAttachments.objectAtIndexedSubscript(i.convert()).run {
             pixelFormat = format
-            mix(blend)
+            mix(key.blend)
         }
-        if (hasDepth) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
-        if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes, isCopied)
+        if (key.hasDepth) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
+        if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes, key.vertices, key.isCopied)
         val error = alloc<ObjCObjectVar<NSError?>>()
         checkNotNull(device.newRenderPipelineStateWithDescriptor(descriptor, error.ptr)) { "${fragment.name}: ${error.value?.localizedDescription}" }
     }
@@ -248,7 +251,8 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         }
     }
 
-    private fun layout(attributes: List<MetalAttribute>, isCopied: Boolean): MTLVertexDescriptor {
+    /** Запись в потоке бывает длиннее того, что читает программа, поэтому её длина — из [vertices]. */
+    private fun layout(attributes: List<MetalAttribute>, vertices: List<Int>, isCopied: Boolean): MTLVertexDescriptor {
         val descriptor = MTLVertexDescriptor()
         var place = 0
         for (attribute in attributes) {
@@ -265,7 +269,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
             place += attribute.size * Float.SIZE_BYTES
         }
         descriptor.layouts.objectAtIndexedSubscript(MetalStage.VERTEX_BUFFER.convert()).run {
-            stride = place.convert()
+            stride = (vertices.sum() * Float.SIZE_BYTES).convert()
             stepFunction = if (isCopied) MTLVertexStepFunctionPerInstance else MTLVertexStepFunctionPerVertex
         }
         return descriptor
