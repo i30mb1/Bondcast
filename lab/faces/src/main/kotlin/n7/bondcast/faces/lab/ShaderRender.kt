@@ -86,12 +86,6 @@ internal class ShaderRender(private val context: Context) {
         Log.i(TAG, "DONE")
     }
 
-    /** У GL первая строка — нижняя. */
-    private fun flipped(picture: Bitmap, width: Int, height: Int): Bitmap {
-        val matrix = android.graphics.Matrix().apply { postScale(width / picture.width.toFloat(), -height / picture.height.toFloat()) }
-        return Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, matrix, true)
-    }
-
     private fun save(pixels: ByteBuffer, width: Int, height: Int, file: File) {
         val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         pixels.rewind()
@@ -127,4 +121,10 @@ internal class ShaderRender(private val context: Context) {
         const val WIDTH = 1920
         const val MODEL_MS = 25L
     }
+}
+
+/** У GL первая строка — нижняя. */
+internal fun flipped(picture: Bitmap, width: Int, height: Int): Bitmap {
+    val matrix = android.graphics.Matrix().apply { postScale(width / picture.width.toFloat(), -height / picture.height.toFloat()) }
+    return Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, matrix, true)
 }

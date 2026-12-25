@@ -131,7 +131,9 @@ internal class LabActivity : ComponentActivity() {
 
     private fun feed() = intent.getStringExtra("feed")?.let { clip ->
         File(getExternalFilesDir(null), "frames/$clip").listFiles().orEmpty().sortedBy { it.name }.take(FEED_FRAMES)
-            .mapNotNull { BitmapFactory.decodeFile(it.path) }
+            // эффект ждёт первую строку снизу
+            .mapNotNull { file -> BitmapFactory.decodeFile(file.path)?.let { flipped(it, it.width, it.height) } }
+            .also { check(it.isNotEmpty()) { "ролик $clip не прочитался: вместо него пошла бы настоящая камера" } }
     }.orEmpty()
 
     private fun buttons() = HorizontalScrollView(this).apply {
