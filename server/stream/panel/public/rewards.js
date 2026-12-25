@@ -66,10 +66,12 @@ function rewardsMemeText(meme) {
 const REWARDS_ALOUD = 'Читает сообщение вслух';
 // Эффекты на лицах рисует телефон: файл им не нужен.
 const REWARDS_FACES = { vomit: 'Рвота', rainbow: 'Радуга', hole: 'Чёрная дыра', gum: 'Жвачка', midas: 'Золотая маска' };
+// Дыру глотает одно лицо, даже если в кадре их несколько.
+const rewardsIsAlone = (look) => look === 'hole';
 
 function rewardsHasText(r) {
   if (!r.face) return rewardsMemeText(r.meme);
-  return `${REWARDS_FACES[r.face.look]} на лицах, ${r.meme && r.meme.hasSound ? 'есть звук' : 'звука нет'}`;
+  return `${REWARDS_FACES[r.face.look]} ${rewardsIsAlone(r.face.look) ? 'на лице' : 'на лицах'}, ${r.meme && r.meme.hasSound ? 'есть звук' : 'звука нет'}`;
 }
 
 const rewardsPlaysText = (r) => [(r.meme || r.face) && rewardsHasText(r), r.speak && REWARDS_ALOUD].filter(Boolean).join('. ');
@@ -373,7 +375,8 @@ function rewardsHead(x, y, size, look) {
 }
 function rewardsHeads({ look, everyone }, frame) {
   const width = Math.round((360 * frame.width) / frame.height);
-  const heads = width > 440 ? [[0.235, 138, 0.9, everyone], [0.765, 138, 0.9, everyone], [0.5, 118, 1.1, true]] : [[0.27, 138, 0.55, everyone], [0.7, 118, 0.7, true]];
+  const isEvery = everyone && !rewardsIsAlone(look);
+  const heads = width > 440 ? [[0.235, 138, 0.9, isEvery], [0.765, 138, 0.9, isEvery], [0.5, 118, 1.1, true]] : [[0.27, 138, 0.55, isEvery], [0.7, 118, 0.7, true]];
   return `<svg viewBox="0 0 ${width} 360">${heads.map(([x, y, size, isSick]) => rewardsHead(x * width, y, size, isSick ? look : null)).join('')}</svg>`;
 }
 
@@ -621,9 +624,11 @@ function rewardsHint(hasPicture, hasCard, phone) {
 }
 
 // Сам телефон возвращает баллы только за награды Bondcast. Платят за эффект: не показался — вернёт, даже если сообщение прозвучало.
-function rewardsFaceHint(isOurs, isAloud) {
+function rewardsFaceHint(look, isOurs, isAloud) {
   const lost = (isAloud ? 'сообщение всё равно прозвучит, а ' : '') + (isOurs ? 'баллы вернутся сами' : 'баллы можно вернуть на Twitch');
-  return `На iPhone и iPad эффекту нужна новая версия Bondcast. Не показался — ${lost}`;
+  // Рвоту и радугу Android умеет давно, остальное в новинку всем.
+  const where = look === 'vomit' || look === 'rainbow' ? 'На iPhone и iPad эффекту' : 'Эффекту и на Android, и на iPhone с iPad';
+  return `${where} нужна новая версия Bondcast. Не показался — ${lost}`;
 }
 
 // r — награда для правки, null — новая.
@@ -874,7 +879,8 @@ function rewardsEdit(r) {
     clearCorner();
 
     effect.hidden = !isFace;
-    faceHint.textContent = rewardsFaceHint(isOurs, isAloud);
+    whose.node.hidden = rewardsIsAlone(chosen.look);
+    faceHint.textContent = isFace ? rewardsFaceHint(chosen.look, isOurs, isAloud) : '';
     hint.textContent = rewardsHint(Boolean(shot), isAloud, cardPhone);
     where.hidden = !hint.textContent;
     spots.node.hidden = !shot;

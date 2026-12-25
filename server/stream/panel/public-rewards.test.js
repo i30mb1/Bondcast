@@ -57,6 +57,15 @@ test('у каждого эффекта своё имя и свой рисуно�
   for (const svg of drawn) assert.doesNotMatch(svg, /NaN|undefined|null/);
 });
 
+test('дыра на примере одна и выбирать, у кого она, не просят', () => {
+  const p = page();
+  const holes = (look, everyone, frame) => p.run('rewardsHeads')({ look, everyone }, frame).split('#0b0710').length - 1;
+  for (const frame of [{ width: 1920, height: 1080 }, { width: 1080, height: 1920 }]) assert.deepEqual([holes('hole', true, frame), holes('hole', false, frame)], [1, 1]);
+  const isAsked = (look) => !editor({ meme: null, face: { look, everyone: true } }).box.all().find((n) => n.attrs['aria-label'] === 'У кого').hidden;
+  assert.deepEqual(['vomit', 'hole', 'gum', 'midas'].map(isAsked), [true, false, true, true]);
+  assert.match(p.run('rewardsHasText')({ face: { look: 'hole' }, meme: null }), /^Чёрная дыра на лице,/);
+});
+
 test('награда, которая читает вслух, — среди играющих и без файла', () => {
   const p = page();
   const told = [{ id: '1', title: 'Озвучить текст', managed: false, input: true }, { id: '2', title: 'Роспись', managed: false }];
@@ -487,6 +496,7 @@ test('маленькая картинка под карточкой оказыв
 test('у эффекта сказано про iPhone и про баллы, и только правда', () => {
   const said = (more) => editor({ meme: null, face: { look: 'rainbow', everyone: true }, ...more }).find('meme-hint').map((n) => n.textContent).find((text) => text.includes('iPhone'));
   assert.equal(said(), 'На iPhone и iPad эффекту нужна новая версия Bondcast. Не показался — баллы вернутся сами');
+  for (const look of ['hole', 'gum', 'midas']) assert.match(said({ face: { look, everyone: true } }), /^Эффекту и на Android, и на iPhone с iPad нужна новая версия Bondcast\. /);
   assert.match(said({ managed: false }), /баллы можно вернуть на Twitch$/); // чужой награде телефон баллы не вернёт
   assert.match(said({ speak: true }), /сообщение всё равно прозвучит, а баллы вернутся сами$/);
   assert.match(said({ speak: true, managed: false }), /сообщение всё равно прозвучит, а баллы можно вернуть на Twitch$/);
