@@ -67,7 +67,15 @@ KITS = {
         "face": ("FACE_VERTEX", "FACE"),
     },
     "Rage": COPY,
-    "Cry": COPY,
+    "Cry": COPY | ROOM | {
+        "rows": ("SceneShaders.FULL_VERTEX", "LiveShaders.LIGHT_ROWS"),
+        "mirror": ("LiveShaders.MIRROR_VERTEX", "MIRROR"),
+        "head": ("LiveShaders.HEAD_VERTEX", "LiveShaders.HEAD"),
+        "folds": ("FACE_VERTEX", "FOLDS"),
+        "blob": ("BLOB_VERTEX", "BLOB"),
+        "picture": ("FACE_VERTEX", "PICTURE"),
+        "drop": ("DROP_VERTEX", "DROP"),
+    },
     "Tipsy": COPY,
 }
 NUMBERS = {"float": 1, "int": 1, "vec2": 2, "vec3": 3, "vec4": 4}
