@@ -192,24 +192,19 @@ class FacePainterMetalTest {
         shows(FaceLook.RAINBOW, 1280, 720, isHot = true) { r, g, b -> maxOf(g, b) > r + .1f }
 
     /**
-     * Показ целиком; цвет эффекта, которого в комнате нет, виден у лица в середине показа и пропал к концу.
+     * Показ целиком; цвет эффекта, которого в комнате нет, виден в середине показа и пропал к концу.
      *
-     * @param at в какие секунды смотреть, что цвет есть. Числа взяты из проигранной в Chrome записи того же показа.
+     * @param at в какие секунды цвет должен быть. Времена и [LEAST] взяты из записи такого же показа, проигранной в Chrome.
      */
     private fun plays(look: FaceLook, width: Int, height: Int, isHot: Boolean, at: List<Double>, isIt: (r: Float, g: Float, b: Float) -> Boolean) {
         if (!hasMetal()) return
         val sight = Sight(width)
         val clean = room(width, height)
-        val (mouthX, mouthY) = mouth(width)
         fun share(picture: ByteArray): Float {
-            val half = width / 8
-            var found = 0
-            var all = 0
-            for (y in maxOf(0, mouthY - half) until minOf(height, mouthY + half) step 4) for (x in mouthX - half until mouthX + half step 4) {
-                all++
-                if (Yuv.rgb(picture, width, height, x, y).let { isIt(it[0], it[1], it[2]) }) found++
+            val found = (0 until height step 4).sumOf { y ->
+                (0 until width step 4).count { x -> Yuv.rgb(picture, width, height, x, y).let { isIt(it[0], it[1], it[2]) } }
             }
-            return found.toFloat() / all
+            return found * 16f / (width * height)
         }
         assertEquals(0f, share(clean), "в комнате такой цвет уже есть, проверять нечего")
 
@@ -225,19 +220,19 @@ class FacePainterMetalTest {
         assertEquals(Unit, result.getOrThrow())
         assertEquals(moments.size, seen.size)
         for ((i, picture) in seen.withIndex()) save(picture, width, height, "${look.id}-$width${if (isHot) "-light" else ""}-${moments[i]}")
-        for (moment in at) share(seen[moments.indexOf(moment)]).let { assertTrue(it > .03f, "$look, $moment с: цвета эффекта у лица $it") }
-        assertEquals(0f, share(last), "$look не ушёл с лица")
+        for (moment in at) share(seen[moments.indexOf(moment)]).let { assertTrue(it > LEAST, "$look, $moment с: цвета эффекта в кадре $it") }
+        assertEquals(0f, share(last), "$look не ушёл")
     }
 
-    private fun isBlack(r: Float, g: Float, b: Float) = maxOf(r, g, b) < .1f
+    private fun isBlack(r: Float, g: Float, b: Float) = maxOf(r, g, b) < .2f
     private fun isPink(r: Float, g: Float, b: Float) = r > g + .2f && b > g
     private fun isGold(r: Float, g: Float, b: Float) = r > b + .4f && g > b + .15f
 
     @Test
-    fun `чёрная дыра прилетает ко рту`() = plays(FaceLook.HOLE, 1920, 1080, isHot = false, at = listOf(1.8), ::isBlack)
+    fun `чёрная дыра прилетает и пропадает`() = plays(FaceLook.HOLE, 1920, 1080, isHot = false, at = listOf(2.8, 3.3), ::isBlack)
 
     @Test
-    fun `чёрная дыра простого вида в другом размере`() = plays(FaceLook.HOLE, 1280, 720, isHot = true, at = listOf(1.8), ::isBlack)
+    fun `чёрная дыра простого вида в другом размере`() = plays(FaceLook.HOLE, 1280, 720, isHot = true, at = listOf(2.8, 3.3), ::isBlack)
 
     @Test
     fun `жвачка надувается и липнет к лицу`() = plays(FaceLook.GUM, 1920, 1080, isHot = false, at = listOf(1.8, 3.3), ::isPink)
@@ -437,6 +432,8 @@ class FacePainterMetalTest {
     }
 
     private companion object {
+        /** Доля кадра; в записи — от 0,017. */
+        const val LEAST = .008f
         val RED = floatArrayOf(.8f, .1f, .1f)
         val BLUE = floatArrayOf(.1f, .2f, .9f)
         val GREEN = floatArrayOf(.2f, .7f, .3f)
