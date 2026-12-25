@@ -1,4 +1,8 @@
 package n7.bondcast.faces
 
-/** Программы вида «Хмельное лицо». Тексты у обоих видов одни. */
-internal class TipsyPrograms(isLight: Boolean) : ArtPrograms(ArtKit.TIPSY, isLight, TipsyShaders.HEADER)
+/** Программы хмельного лица. У простого вида нет ресниц, а растянутая кожа читается одной точкой. */
+internal class TipsyPrograms(isLight: Boolean) : EyedPrograms(ArtKit.TIPSY, isLight, TipsyShaders.header(isLight), TipsyShaders.ROWS) {
+    val bubbles = full("bubbles", TipsyShaders.BUBBLES, ArtFormat.BYTES)
+    val face = spec("face", TipsyShaders.FACE_VERTEX, TipsyShaders.FACE, OUTPUT, ArtBlend.OVER, listOf(2))
+    val fleck = spec("fleck", TipsyShaders.FLECK_VERTEX, TipsyShaders.FLECK, OUTPUT, ArtBlend.OVER, TipsyFlecks.PARTS, isCopied = true)
+}

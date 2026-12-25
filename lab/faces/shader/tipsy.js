@@ -10,7 +10,7 @@ const LENGTH = 5.32                      // from here on the picture is the plai
 const JAW = .052                         // how far the lower lip drops
 const EDGE_Y = .05
 const STEP = 1 / 240
-const GRID = 88, BRUSHES = 14, CURVE = 17, BITS = 72
+const GRID = 88, BRUSHES = 14, CURVE = 17, BITS = 82
 const INNER = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
 const UPPER = [191, 80, 81, 82, 13, 312, 311, 310, 415, 185, 40, 39, 37, 0, 267, 269, 270, 409]
 const LOWER = [95, 88, 178, 87, 14, 317, 402, 318, 324]
@@ -54,18 +54,18 @@ void main(){ vec4 k=at[int(gl_FragCoord.x)]; vec4 s=vec4(0);
   for(int i=0;i<16;i++){ float a=(float(i)+.5)*.19635-.35, r=(i&1)==0?.62:.80; vec2 p=k.xy+vec2(cos(a*1.27),sin(a*1.27))*k.z*r; vec3 c=texture(cam,vec2(p.x/size.x,1.-p.y/size.y)).rgb; c*=c; float l=dot(c,vec3(.3,.59,.11)); s+=vec4(c,1.)/(l*l+.004); }
   o=vec4(s.rgb/s.a, k.w); } `
 // colour and side of the key light from the brighter cheek, the average of the picture, the skin; blended into the old value, so it moves slowly. A row per face
-const FS_LIGHT = `uniform sampler2D env; uniform vec4 cheeks[4]; uniform vec3 spots[40]; uniform float k[4]; out vec4 o; // texels: key, mean, side, skin, then five places of real skin around each eye: cheek inner, cheek outer, nose, temple, forehead
+const FS_LIGHT = `uniform sampler2D env; uniform vec4 cheeks[4]; uniform vec3 spots[40]; uniform vec4 share; out vec4 o; // texels: key, mean, side, skin, then five places of real skin around each eye: cheek inner, cheek outer, nose, temple, forehead
 vec3 spot(int n){ vec3 c=textureLod(env,spots[n].xy,spots[n].z).rgb; return c*c; }
-void main(){ int f=int(gl_FragCoord.y), n=int(gl_FragCoord.x)-4;
+void main(){ int f=int(gl_FragCoord.y), n=int(gl_FragCoord.x)-4; float k=f==0?share.x:f==1?share.y:f==2?share.z:share.w;
   if(n>=0){ int j=n%5, e=f*10+n-j; vec3 c=spot(e+j); if(j>2){ vec3 w0=vec3(.3,.59,.11), near=j==3?spot(e+1):mix(spot(e+2),spot(e+1),.5); float la=dot(c,w0)+.002, lb=dot(near,w0)+.002; vec3 dc=c/la-near/lb; // hair over the temple is not skin
-      c=mix(near,c,(1.-smoothstep(.25,.60,length(dc)))*(1.-smoothstep(.7,1.5,abs(log(la/lb))))); } o=vec4(c,k[f]); return; }
+      c=mix(near,c,(1.-smoothstep(.25,.60,length(dc)))*(1.-smoothstep(.7,1.5,abs(log(la/lb))))); } o=vec4(c,k); return; }
   vec4 q=cheeks[f]; vec3 a=textureLod(env,q.xy,2.5).rgb, b=textureLod(env,q.zw,2.5).rgb, w=vec3(.3,.6,.1); float la=dot(a,w), lb=dot(b,w), m=max(la,lb);
   vec3 mean=textureLod(env,vec2(.5),7.).rgb; mean*=mean; vec3 top=textureLod(env,vec2(.5,.85),5.).rgb; top*=top;
   vec3 c=mix(mix(mean,top,.4),max(a*a,b*b)/vec3(1.,.72,.58),.45); c/=max(max(c.r,c.g),max(c.b,.02)); c=mix(vec3(1),c,.6); // the cheek without the colour of the skin
-  int i=int(gl_FragCoord.x); vec3 r=i==0?c*clamp(m*m*1.35+dot(mean,w)*.35+.20,.27,.72):i==1?mean:i==2?vec3(clamp((lb-la)/(la+lb+.05)*2.5,-1.,1.)*.5+.5):max(a*a,b*b); o=vec4(r,k[f]); } `
+  int i=int(gl_FragCoord.x); vec3 r=i==0?c*clamp(m*m*1.35+dot(mean,w)*.35+.20,.27,.72):i==1?mean:i==2?vec3(clamp((lb-la)/(la+lb+.05)*2.5,-1.,1.)*.5+.5):max(a*a,b*b); o=vec4(r,k); } `
 // the room that the metal and the wet eyes reflects, indexed by the half vector (a ball seen from the front); made from the camera frame, with real lamp-like contrast
-const VS_ROOM = `uniform sampler2D lightT; out vec2 uv; flat out vec4 key; flat out vec3 mean;
-void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); key=vec4(texelFetch(lightT,ivec2(0),0).rgb, texelFetch(lightT,ivec2(2,0),0).r*2.-1.); mean=texelFetch(lightT,ivec2(1,0),0).rgb; } `
+const VS_ROOM = `uniform sampler2D lightT; uniform int slot; out vec2 uv; flat out vec4 key; flat out vec3 mean;
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); key=vec4(texelFetch(lightT,ivec2(0,slot),0).rgb, texelFetch(lightT,ivec2(2,slot),0).r*2.-1.); mean=texelFetch(lightT,ivec2(1,slot),0).rgb; } `
 const FS_ROOM = `in vec2 uv; flat in vec4 key; flat in vec3 mean; uniform sampler2D env; uniform vec2 at; uniform float drift; out vec4 o;
 vec3 frame(vec2 u,float l){ vec3 c=textureLod(env,clamp(u,.01,.99),l).rgb; return c*c; }
 float box(vec2 p,vec2 c,vec2 h,float s){ vec2 q=abs(p-c)-h; float d=length(max(q,0.))+min(max(q.x,q.y),0.); return 1.-smoothstep(-s,s,d); }
@@ -88,7 +88,6 @@ void main(){
   float lamp=box(vec2(az,el),vec2(kaz,.78),vec2(.46,.27),.04); lamp*=.55+.45*smoothstep(.5,1.05,el); float big=exp(-sq((az-kaz)/.95)-sq((el-.85)/.60));
   float strip=box(vec2(az,el),vec2(-sign(kaz)*1.50,-.05),vec2(.20,.95),.09);
   float rim=box(vec2(az,el),vec2(sign(kaz)*2.05,-.05),vec2(.24,1.05),.10);
-  float wall=box(vec2(az,el),vec2(-sign(kaz)*.90,-.12),vec2(.17,.62),.15);
   float low=box(vec2(az,el),vec2(kaz*.6,-.80),vec2(.55,.16),.20);
   c+=K*(low*vec3(1.,.8,.55)*1.25+lamp*4.4+big*.45+strip*1.3+rim*.5);
   o=vec4(min(c,vec3(8.)),1); } `
@@ -167,17 +166,17 @@ vec3 ball(int i, vec3 n, float vis, float dr){
 vec3 around(int i, vec2 p, float S){ vec4 s=vec4(0); for(int j=0;j<5;j++){ vec2 d=(p-eT[i*5+j])/S; float w=1./(dot(d,d)+.0030); w*=w; s+=vec4(texelFetch(lightT,ivec2(4+i*5+j,slot),0).rgb,1.)*w; } return s.rgb/s.a; }
 // ---------------------------------------------------------------- foam and warm skin
 uniform vec2 fm[17];             // the moustache: lower edge and thickness, S, from the left end to the right one
-uniform vec4 fx, fk;             // left end, 1/width, how wet the lip is, extra blur | how much has come, how much has gone, time, seed
-uniform vec4 fN, fC[2], fS, fW[2];      // the nose x y, flush of the nose, of the cheeks | cheeks: x y, radii | shine, lips
+uniform vec4 fx; uniform vec3 fk; // left end, 1/width, how wet the lip is, extra blur | how much has come, how much has gone, seed
+uniform vec4 fN, fC[2], fW[2]; uniform vec3 fS;      // the nose x y, flush of the nose, of the cheeks | cheeks: x y, radii | shine, lips
 vec2 curve(float u){ float k=clamp(u,0.,.9999)*16.; int i=int(k); float t=k-float(i); vec2 a=fm[max(i-1,0)], b=fm[i], c=fm[i+1], d=fm[min(i+2,16)]; return .5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t); }
 float foamBody(vec2 f, float fine){ // > 0 inside; grows to about 1 in the middle
-  float u=(f.x-fx.x)*fx.y, s=u*2.-1.; vec2 k=curve(u); float v=(k.x-f.y)/max(k.y,.004)*2.-1., big=textureLod(noiseT,f*3.1+fk.w,0.).r, mid=textureLod(noiseT,f*7.3+fk.w*3.,.5).g;
-  float gone=fk.y*(.55+1.5*textureLod(noiseT,f*2.2+fk.w*7.,0.).b);
+  float u=(f.x-fx.x)*fx.y, s=u*2.-1.; vec2 k=curve(u); float v=(k.x-f.y)/max(k.y,.004)*2.-1., big=textureLod(noiseT,f*3.1+fk.z,0.).r, mid=textureLod(noiseT,f*7.3+fk.z*3.,.5).g;
+  float gone=fk.y*(.55+1.5*textureLod(noiseT,f*2.2+fk.z*7.,0.).b);
   return 1.-v*v-pow(abs(s),7.)*1.2+(big-.5)*.40+(mid-.5)*.13+fine-(1.-fk.x)*(1.3+1.6*abs(s))-gone; }
 vec3 foam(vec3 c, vec2 f, vec2 lf){
   float u=(f.x-fx.x)*fx.y; if(fk.x<=.001||fk.y>=1.9||u<-.08||u>1.08) return c;
   vec2 k=curve(u); if(abs(f.y-k.x+k.y*.5)>k.y*.5+.045) return c;
-  float lod=log2(max(512./(.15*mO.z),1.))+fx.w-.4; vec2 q1=f/.15+vec2(fk.w,0.), q2=f.yx/.105+vec2(.3,fk.w); vec4 b1=textureLod(bub,q1,lod), b2=textureLod(bub,q2,lod+.5); // two layers of bubbles
+  float lod=log2(max(512./(.15*mO.z),1.))+fx.w-.4; vec2 q1=f/.15+vec2(fk.z,0.), q2=f.yx/.105+vec2(.3,fk.z); vec4 b1=textureLod(bub,q1,lod), b2=textureLod(bub,q2,lod+.5); // two layers of bubbles
   float E0=foamBody(f,0.), fine=((b1.b-.42)*.13+(b2.b-.42)*.07)*(1.+1.2*exp(-E0*E0*9.)), E=E0+fine, e=.006, H=k.y*.62, A=smoothstep(-.02,.09,E);
   vec3 lit=skin/vec3(.50,.335,.26)*mix(side.x,side.y,smoothstep(-.12,.12,f.x)); float unit=lum(lit); lit=mix(vec3(unit)*vec3(1.04,1.,.92),lit,.16)*2.08; vec3 L=normalize(vec3(lf,.78)), hv=normalize(L+vec3(0,0,1));
   float sh=foamBody(f+lf*.016,0.); c*=mix(vec3(1.),vec3(.52,.36,.30),smoothstep(-.60,.30,sh)*(1.-A)*.75);                                      // shadow under the thick edge
@@ -193,11 +192,11 @@ vec3 foam(vec3 c, vec2 f, vec2 lf){
     c=mix(c,shoulder(col),A*mix(.62,1.,smoothstep(.0,.40,E))); }
   return c; }
 vec3 blush(vec3 c, vec2 f, vec2 lf){ // blood under the skin: takes green and blue away, keeps the light and the pores
-  if(fN.w+fN.z<=.001) return c;
+  if(fN.w+fN.z<=.001 || dot(f,f)>.6) return c;
   for(int j=0;j<2;j++){ float k=j==0?fS.y:fS.z, sd=j==0?-1.:1.; vec4 w=fW[j]; float h=(f.y-w.y)/max(w.w-w.y,.02), x=(f.x-mix(w.x,w.z,h)-sd*.020*sin(clamp(h,0.,1.)*3.1416))*sd, in1=smoothstep(-.05,.30,h)*(1.-smoothstep(.75,1.25,h)); // the smile folds
     c*=mix(vec3(1.),vec3(.52,.36,.31),k*in1*.62*exp(-x*x/(x<0.?.00004:.00016))); c*=1.+k*in1*.20*exp(-sq((x-.030)/.020)); }
   float a=0.; for(int j=0;j<2;j++){ vec2 d=(f-fC[j].xy)/fC[j].zw; a+=exp(-dot(d,d)); } vec2 dn=(f-fN.xy)/vec2(.058,.060), db=(f-fN.xy+vec2(0.,.075))/vec2(.13,.050); float no=exp(-dot(dn,dn)*dot(dn,dn));
-  float blot=.72+.56*textureLod(noiseT,f*2.6+fk.w,0.).r, v=clamp(max(a,.55*exp(-dot(db,db)))*fN.w*blot+no*fN.z*(1.-.5*a),0.,1.), l=lum(c)/max(lum(skin),.004);
+  float blot=.72+.56*textureLod(noiseT,f*2.6+fk.z,0.).r, v=clamp(max(a,.55*exp(-dot(db,db)))*fN.w*blot+no*fN.z*(1.-.5*a),0.,1.), l=lum(c)/max(lum(skin),.004);
   c*=mix(vec3(1.),vec3(1.10,.50,.44),v); c+=skin*vec3(.12,.010,.008)*v*min(l,.8);
   vec2 dt=(f-fN.xy-lf*vec2(.030,.020)+vec2(0.,.004))/vec2(.017,.012); c+=key.rgb*fS.x*min(l,1.)*(.24*exp(-dot(dt,dt))+.045*exp(-dot(dn,dn)*1.6)+.030*a);                                 // the happy shine
   return c; }
@@ -206,19 +205,23 @@ void main(){
   // which eye: each one owns its half of the face
   vec2 c0=eC[0].xy, c1=eC[1].xy; int i=dot(P1-.5*(c0+c1),c1-c0)<0.?0:1; float inner=i==0?1.:-1.;
   vec4 C=eC[i], s=eS[i], q=eD[i], lid=eL[i]; vec2 a=C.zw, b=vec2(-a.y,a.x), d=(P1-C.xy)/S, l=vec2(dot(d,a),dot(d,b)); float r=max(length(l),1e-4), g=q.w; vec2 dir=l/r;
-  float T=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g+.0015, mb=dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));  // thickness of the lid; blur of the edge in a jerk of the head, px
+  bool close=r<.50; float T=.0015; vec4 rg=vec4(0); // most of the face is far from the eyes, nothing of them is counted there
+  if(close){ T+=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g; rg=border(dir,q,s,lid.x,inner); }
+  float mb=dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));  // thickness of the lid; blur of the edge in a jerk of the head, px
   float qv=l.y<0.?q.y:q.z, sv=l.y<0.?s.y:s.z;
-  vec4 rg=border(dir,q,s,lid.x,inner); float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y);
+  float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y);
   vec2 cc=c1-c0; float mid=smoothstep(.0,.045,abs(dot(P1-.5*(c0+c1),cc))/(length(cc)*S));   // the halves of the face meet without a seam
   // opening between the lids
-  float x=l.x/q.x, x1=clamp(x,-1.,1.), w=sqrt(max(1.-x1*x1,0.)), meet=q.z*mix(.88,.62,min(g,1.)), ku=mix(-q.y,meet+.004,lid.x), kl=mix(q.z,meet-.004,lid.y), vu=ku*w, vl=kl*w, wi=max(w,.10), sl=x1/(q.x*wi), su=l.y<vu?x1/(q.x*max(w,.60)):sl;
-  float eu=(l.y-vu)/sqrt(1.+ku*ku*su*su), el=(vl-l.y)/sqrt(1.+kl*kl*sl*sl), ee=(length(l/vec2(q.x,qv))-1.); ee=-ee*length(l/vec2(q.x,qv))/max(length(l/vec2(q.x*q.x,qv*qv)),1e-3); if(r<.3*Rt) ee=.7*Rt;
-  if(ku>0.&&l.y<0.) eu=min(eu,-length(vec2(max(abs(l.x)-q.x,0.),l.y)));
+  float x=0., x1=0., w=1., ku=0., kl=0., vu=0., vl=0., eu=0., el=0., ee=0.;
+  if(close){ x=l.x/q.x; x1=clamp(x,-1.,1.); w=sqrt(max(1.-x1*x1,0.)); float meet=q.z*mix(.88,.62,min(g,1.)); ku=mix(-q.y,meet+.004,lid.x); kl=mix(q.z,meet-.004,lid.y); vu=ku*w; vl=kl*w; float wi=max(w,.10), sl=x1/(q.x*wi), su=l.y<vu?x1/(q.x*max(w,.60)):sl;
+  eu=(l.y-vu)/sqrt(1.+ku*ku*su*su); el=(vl-l.y)/sqrt(1.+kl*kl*sl*sl); ee=(length(l/vec2(q.x,qv))-1.); ee=-ee*length(l/vec2(q.x,qv))/max(length(l/vec2(q.x*q.x,qv*qv)),1e-3); if(r<.3*Rt) ee=.7*Rt;
+  if(ku>0.&&l.y<0.) eu=min(eu,-length(vec2(max(abs(l.x)-q.x,0.),l.y))); }
   float e=min(min(eu,el),ee), inside=step(r,Rt), px=.75+mb;
   float top=smoothstep(-.03,.03,el-eu);                                // the nearest lid: 1 upper, 0 lower
   // where the skin comes from
   vec2 src=l; float patch0=0., fr=1.;
-  if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
+  if(!close){}
+  else if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
     float f=r>=Bd?r:(2.*t3-3.*t2+1.)*Rs+(t3-2.*t2+t)*H*m0+(-2.*t3+3.*t2)*Bd+(t3-t2)*H; src=dir*f;
     src.y+=lid.z*.040*(lid.z<0.?1.25*smoothstep(-.13,.10,l.x*inner)-.30*smoothstep(.0,.14,-l.x*inner):1.)*exp(-sq((l.y+q.y+.105)/(lid.z<0.?.075:.055))-sq(l.x/.17))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
   else if(e<0. || lid.w<.5){ // the lid itself comes out of its fold and lies on the ball
@@ -230,10 +233,11 @@ void main(){
   vec3 K=key.rgb, ls=vec3(dot(sun.xy,a),dot(sun.xy,b),sun.z); float G1=min(g,1.);
   // the skin around the big eye keeps the colour and the light of the real skin next to it; the pores stay
   float out0=max(r-Rt,0.); vec3 tn=skin;
-  if(g>.001 || lid.x>.001){ tn=around(i,P1,S); float po=textureLod(noiseT,l*9.,0.).r*.6+textureLod(noiseT,l*21.,0.).g*.4, pores=1.+(po-.5)*.16;
+  bool drawn=g>.001 || lid.x>.001; // far from the eye nothing of it is seen, and it is not counted there
+  if(drawn && (patch0>.5 || out0<.045 || length(src)<.27)){ tn=around(i,P1,S); float po=textureLod(noiseT,l*9.,0.).r*.6+textureLod(noiseT,l*21.,0.).g*.4, pores=1.+(po-.5)*.16;
     if(patch0>.5){ vec3 fold=lin(textureLod(env,toUv(C.xy+(a*x1*s.x*.75-b*(s.y*w+.030))*S),2.).rgb); // the closed real lid goes on from the skin above it
       c=mix(c,fold*pores,.90*smoothstep(.05,.45,lid.x)*smoothstep(.0,.55,fr)); c=mix(c,tn*pores,G1); }
-    else { float lod=log2(max(S/size.x*float(textureSize(env,0).x)*.030,1.)); vec3 far=lin(textureLod(env,toUv(Q),lod).rgb); float lf0=lum(far)+.002, nearEye=1.-smoothstep(.03,.12,length(src)-Rs), lm=mix(.28,.09,nearEye), dt=exp(lm*tanh(log((lum(c)+.002)/lf0)/lm))*mix(1.,pores,nearEye), /* a late tracker must not show the real eye */ edge=smoothstep(.0,.045,out0);
+    else { float lod=log2(max(S/size.x*float(textureSize(env,0).x)*.030,1.)); vec3 far=lin(textureLod(env,toUv(Q),lod).rgb); float lf0=lum(far)+.002, nearEye=1.-smoothstep(.03,.12,length(src)-Rs), lm=mix(.28,.09,nearEye), dt=exp(lm*tanh(clamp(log((lum(c)+.002)/lf0)/lm,-8.,8.)))*mix(1.,pores,nearEye), /* a late tracker must not show the real eye */ edge=smoothstep(.0,.045,out0);
       float ls0=length(src), W=(1.-smoothstep(.14,.27,ls0))*mix(1.,1.-smoothstep(.008,.055,ls0-Rs),up)*mid*(1.-smoothstep(.030,.110,ls0-Rs)*smoothstep(.20,.45,lf0/lum(tn))*smoothstep(.45,1.25,length(far/lf0-tn/(lum(tn)+.002)))); /* hair stays hair */ c=min(c,mix(vec3(9.),tn*1.9+.008,G1*(1.-edge)*up)); // a glint of the real eye must not slip through
       c=mix(c,tn*mix(pores,dt,edge),G1*mix(1.,.85,edge)*W); } }
   vec2 fq=(Q-mO.xy)/S, lf=vec2(dot(sun.xy,ex),dot(sun.xy,ey)); fq=vec2(dot(fq,ex),dot(fq,ey));
@@ -244,7 +248,7 @@ void main(){
   if(m.x>0.){ float deep=m.y/max(m.x,.05); vec3 en=lin(textureLod(env,toUv(Q1),5.).rgb), t=mix(en*vec3(.16,.035,.03)+K*vec3(.05,.009,.008),vec3(.006,.002,.002),smoothstep(.0,.62,deep));
     c=mix(c,t*clamp(lum(lin(textureLod(env,toUv(mO.xy),3.).rgb))/max(lum(skin),.01)*1.5,.25,1.),m.x); }
   vec2 fv=(V-mO.xy)/S; fv=vec2(dot(fv,ex),dot(fv,ey)-mK.w); c=foam(c,mix(fq,fv,mK.z),lf);
-  if(g>.001 || lid.x>.001){
+  if(drawn && r<max(Bd,Rt+.22)){
     // light on the lids: they are drawn over a ball
     vec3 nb, loc=tn;
     if(patch0>.5) nb=normalize(vec3(l/(vec2(q.x,qv)*1.10),.55)); else nb=normalize(vec3(dir*1.5*exp(-pow(out0/.050,1.6))*(1.-smoothstep(.45,1.,(r-Ro)/(Bd-Ro)))*mid,1.));
@@ -372,19 +376,20 @@ function lipShift(x, y, w, k, a, b) { const g = x / (w + y * k), e = Math.max(0,
 class Face {
   constructor(slot) {
     this.slot = slot; this.raw = new Float32Array(478 * 3); this.pts = new Float32Array(478 * 2)
-    this.eyes = [0, 1].map(i => ({i, side: i ? 1 : -1, c: [0, 0], ax: [1, 0], w: .1, U: .04, L: .03, iris: .045, isx: 0, isy: 0, R: .15, g: 0, cu: 0, cl: 0, brow: 0}))
+    this.bits = []; this.eyes = [0, 1].map(i => ({i, side: i ? 1 : -1, c: [0, 0], ax: [1, 0], w: .1, U: .04, L: .03, iris: .045, isx: 0, isy: 0, R: .15, g: 0, cu: 0, cl: 0, brow: 0}))
     this.a = new Float32Array(BRUSHES * 4); this.b = new Float32Array(BRUSHES * 4); this.fm = new Float32Array(CURVE * 2); this.head = {x: 0, y: 0, roll: 0, sx: 0, sy: 0}
     this.reset(1)
   }
   reset(seed) {
-    this.seed = seed | 0; this.has = false; this.lost = 0; this.started = false; this.lightOn = false; this.irisOn = 0; this.time = 0
+    this.seed = seed | 0; this.has = false; this.lost = 0; this.started = false; this.lightOn = false; this.irisOn = 0; this.time = 0; this.bits.length = 0; this.dice = this.seed * 131 + 7
     const random = () => hash(this.seed++, 31)
     const r = this.rnd = Array.from({length: 16}, random)
-    this.lead = r[0] < .5 ? 0 : 1; this.flip = r[1] < .5 ? -1 : 1; this.smile = r[3] < .5 ? 0 : 1 // steady eye; first way of the sway; the side that smiles
+    this.lead = r[0] < .5 ? 0 : 1; this.flip = r[1] < .5 ? -1 : 1 // steady eye; first way of the sway
     this.h1 = 1.52 + .14 * r[4]; this.h2 = 2.68 + .12 * r[6]
     for (const e of this.eyes) Object.assign(e, {gx: 0, gy: 0, vx: 0, vy: 0, pu: .3, pv: 0, jx: 0, jy: 0, jvx: 0, jvy: 0, wob: 0, wv: 0, bx: 0, by: 0, hx: 0, hy: 0, seed: r[8 + e.i]})
-    this.jel = [0, 1].map(() => ({x: 0, y: 0, vx: 0, vy: 0})); this.pvx = this.pvy = 0; this.plx = this.ply = 0; this.free = 1; this.wx = this.wy = undefined
+    this.jel = [0, 1].map(() => ({x: 0, y: 0, vx: 0, vy: 0})); this.pvx = this.pvy = 0; this.plx = this.ply = 0; this.free = 1
   }
+  random() { return hash(this.dice++, 77) }
   update(p) {
     const r = this.raw
     r.set(p)
@@ -394,7 +399,7 @@ class Face {
     this.ex = xx / e; this.ey = xy / e
     this.ox = (r[78 * 3] + r[308 * 3] + r[13 * 3] + r[14 * 3]) / 4
     this.oy = (r[78 * 3 + 1] + r[308 * 3 + 1] + r[13 * 3 + 1] + r[14 * 3 + 1]) / 4
-    if (!this.has) { const l = this.across(205) - this.across(234), q = this.across(454) - this.across(425); if (l > q * 1.6) this.smile = 0; else if (q > l * 1.6) this.smile = 1 } // a turned head smiles with the cheek that is seen
+    if (!this.has) { const l = this.across(205) - this.across(234), q = this.across(454) - this.across(425); this.smile = l > q * 1.6 ? 0 : q > l * 1.6 ? 1 : this.rnd[3] < .5 ? 0 : 1 } // a turned head smiles with the cheek that is seen
     this.has = true; this.lost = 0
   }
   across(i) { return ((this.raw[i * 3] - this.ox) * this.ex + (this.raw[i * 3 + 1] - this.oy) * this.ey) / this.S }
@@ -489,7 +494,7 @@ class Face {
   intent(e, t0) {
     const s = e.side, L = e.i === this.lead, v = this.flip, h1 = this.h1, h2 = this.h2, hold = .24
     const nose = [-s * .60, .40]
-    if (t0 < .55) return [0, .10, 60]
+    if (t0 < .551) return [0, .10, 60]
     if (t0 < T_SOBER + (L ? 0 : .16)) {
       if (t0 >= h1 && t0 < h1 + hold || t0 >= h2 && t0 < h2 + hold) return [0, 0, 90]
       if (L) return [.10 * Math.sin(t0 * 1.9 + this.rnd[7] * 6), .12 + .05 * Math.sin(t0 * 2.7), 15]
@@ -498,7 +503,7 @@ class Face {
       if (t0 < h2) return [-s * .06, .10, 11]                                                                      // remembers and comes back late
       const an = (t0 - h2 - hold) * 11; return [s * .40 * Math.sin(an), .10 - .34 * v * Math.sin(an * .5 + .4), 26]  // and rolls
     }
-    if (t0 < T_PUFF) { if (!L && t0 > 3.80 && t0 < 3.96) return [s * .46, .16, 24]; return [0, 0, L ? 80 : 60] }      // almost
+    if (t0 < T_PUFF + .002) { if (!L && t0 > 3.802 && t0 < 3.962) return [s * .46, .16, 24]; return [0, 0, L ? 80 : 60] }      // almost
     if (t0 < T_BLOW) return [v * .44, .16, 70]                                                                      // what is it now
     if (t0 < T_LAND - .02) return [0, -.10, 70]
     if (t0 < T_POP) return [nose[0], nose[1], 44]                                                                    // both at the bubble on the nose
@@ -516,14 +521,15 @@ class Face {
     z += .080 * smooth(T_BLOW + .12, T_BLOW + .20, t) + .030 * ring(t - T_BLOW - .14, 32, 8) + .035 * ring(t - T_POP, 40, 10); return z
   }
   simulate(t, dt, W, H, hit) {
-    { const S0 = this.S, m = Math.min(this.raw[234 * 3], this.raw[454 * 3], W - this.raw[234 * 3], W - this.raw[454 * 3]) / S0, free = mix(.40, 1, smooth(-.02, .16, m)); this.free = this.started ? mix(this.free, free, 1 - Math.exp(-dt * 5)) : free } // a face at the border of the frame sways less, the border cannot follow
-    const S = this.S, m = 2 * 3; this.W = W
-    if (!this.started) { this.started = true; this.time = t - dt; this.plx = this.raw[m]; this.ply = this.raw[m + 1]; this.pvx = this.pvy = 0; const h = this.motion(this.time); this.phx = h.x; this.phy = h.y; for (const e of this.eyes) { e.bx = e.c[0]; e.by = e.c[1]; e.hx = e.hy = 0 } }
+    const S = this.S, m = 2 * 3, x0 = this.raw[234 * 3], x1 = this.raw[454 * 3], free = mix(.40, 1, smooth(-.02, .16, Math.min(x0, x1, W - x0, W - x1) / S)); this.W = W
+    this.free = this.started ? mix(this.free, free, 1 - Math.exp(-dt * 5)) : free                                  // a face at the border of the frame sways less, the border cannot follow
+    for (const e of this.eyes) e.R = Math.max(clamp(this.gap * this.size(e, t), .05, .19), e.w * .98)
+    if (!this.started) { this.started = true; this.time = Math.max(0, t - dt); this.plx = this.raw[m]; this.ply = this.raw[m + 1]; this.pvx = this.pvy = 0; const h = this.motion(this.time); this.phx = h.x - h.roll * .25; this.phy = h.y; this.wx = this.wy = undefined; for (const e of this.eyes) { e.bx = e.c[0]; e.by = e.c[1]; e.hx = e.hy = 0 } }
     for (const e of this.eyes) { // the jerk of the head pushes the wet content
       const hx = (e.c[0] - e.bx) / dt / S, hy = (e.c[1] - e.by) / dt / S, soft = x => Math.abs(x) < .25 ? 0 : clamp(x - Math.sign(x) * .25, -4, 4), ax = soft(hx - e.hx), ay = soft(hy - e.hy)
       e.bx = e.c[0]; e.by = e.c[1]; e.hx = hx; e.hy = hy; e.jvx -= ax * .9; e.jvy -= ay * .9; e.wv += (Math.abs(ax) + Math.abs(ay)) * .35
     }
-    const span = clamp(t - this.time, 1e-4, .12), n = Math.max(1, Math.ceil(span / STEP - .01)), h = span / n, t0 = t - span
+    const span = Math.min(t - this.time, .12), n = Math.max(1, Math.ceil(span / STEP - .01)), h = span / n, t0 = t - span
     // the speed of the real head changes once a frame, the push is spread over the steps
     const lx = (this.raw[m] - this.plx) / dt / S, ly = (this.raw[m + 1] - this.ply) / dt / S, vx = lx * this.ex + ly * this.ey, vy = ly * this.ex - lx * this.ey, dvx = clamp(vx - this.pvx, -3, 3) / n, dvy = clamp(vy - this.pvy, -3, 3) / n; this.plx = this.raw[m]; this.ply = this.raw[m + 1]; this.pvx = vx; this.pvy = vy
     for (let i = 0; i < n; i++) {
@@ -537,7 +543,8 @@ class Face {
         e.wv += (-e.wob * 1500 - e.wv * 13) * h; e.wob = clamp(e.wob + e.wv * h, -.10, .10)
         e.jvx += (-e.jx * 1300 - e.jvx * 11) * h; e.jvy += (-e.jy * 1300 - e.jvy * 11) * h; e.jx = clamp(e.jx + e.jvx * h, -.09, .09); e.jy = clamp(e.jy + e.jvy * h, -.09, .09)
       }
-      const p = this.motion(now), qx = (p.x + p.roll * -.25) , qy = p.y, wx = (qx - this.phx) / h, wy = (qy - this.phy) / h; this.phx = qx; this.phy = qy                // jelly of the cheeks and of the jaw: hangs on springs behind the head
+      if (h <= 0) continue                                                                                           // the very first frame: no time has passed
+      const p = this.motion(now), qx = p.x - p.roll * .25, qy = p.y, wx = (qx - this.phx) / h, wy = (qy - this.phy) / h; this.phx = qx; this.phy = qy                // jelly of the cheeks and of the jaw: hangs on springs behind the head
       const ax = dvx + wx - (this.wx ?? wx), ay = dvy + wy - (this.wy ?? wy); this.wx = wx; this.wy = wy
       for (let j = 0; j < 2; j++) { const s = this.jel[j], w = j ? 17 : 23; s.vx -= ax * .62; s.vy -= ay * .62; s.vx += (-s.x * w * w - s.vx * 2 * .17 * w) * h; s.vy += (-s.y * w * w - s.vy * 2 * .17 * w) * h; s.x += s.vx * h; s.y += s.vy * h; const l = Math.hypot(s.x, s.y); if (l > .055) { s.x *= .055 / l; s.y *= .055 / l } }
       hit(old, now)
@@ -548,7 +555,7 @@ class Face {
     const a = this.since(t), k = this.tipsy(t), sober = bump(t, T_SOBER, T_SOBER + .10, T_PUFF - .02, T_PUFF + .05)
     for (const e of this.eyes) {
       const L = e.i === this.lead, late = L ? 0 : .05
-      e.g = smooth(T_IN + .02, T_IN + .22, t) * (1 - smooth(T_SHRINK, T_OUT - .01, t)); e.on = t >= T_IN && t < T_OUT ? 1 : 0; e.R = Math.max(clamp(this.gap * this.size(e, t), .05, .19), e.w * .98)
+      e.g = smooth(T_IN + .02, T_IN + .22, t) * (1 - smooth(T_SHRINK, T_OUT - .01, t)); e.on = t >= T_IN && t < T_OUT ? 1 : 0
       // heavy lids: each one at its own speed; the lazy one nearly falls asleep and catches itself
       const nod = L ? 0 : bump(t, this.h2 - .62, this.h2 - .16, this.h2 - .10, this.h2 - .03) * .34 + bump(t, 1.02, 1.36, 1.40, 1.48) * .22
       const sleepy = Math.max(k, smooth(.35, .7, t) * (1 - smooth(.8, 1.2, t)) * .9); let u = mix(.10, L ? .50 + .05 * Math.sin(t * 2.6) : .66 + .06 * Math.sin(t * 2.1 + 1) + nod, sleepy), l = mix(.05, .30, sleepy)
@@ -593,7 +600,6 @@ class Face {
     const sw = smooth(.18, .52, t), nk = bump(t, .16, .24, .46, .56); this.brush(11, X(152) * .8, Y(152) + mix(.03, .36, sw), 0, .02 * nk, .105, .070, .46 * nk, .22 * nk)                             // the gulp goes down the neck
     this.brush(12, cx, mix(Y(0), Y(2), .35), hx * .3, -.010 * this.puffed - .008 * gulp, .10, .05, .10 * this.puffed + .22 * gulp, .30 * this.puffed + .25 * gulp)                                          // the upper lip with air under it
     this.brush(13, cx, Y(17) + .015, 0, .008 * this.puffed + .006 * gulp, .10, .05, .10 * this.puffed + .18 * gulp, .35 * this.puffed + .25 * gulp)
-    if (t >= LENGTH - .001) this.b.fill(0)
     // jaw: how open
     let J = .45 * bump(t, .42, .52, .60, .82) + (.10 + .05 * Math.sin(t * 2.9)) * k + 1.05 * Math.min(hic, 1.2) + 1.35 * burst(t - T_BLOW, .05, 5) + .42 * bump(t, T_LAND, T_LAND + .08, T_POP, T_OUT)
     J *= (1 - sober) * (1 - Math.min(this.puffed * 1.5, 1)); this.open = Math.max(J, 0) * (1 - smooth(T_SHRINK, T_OUT + .06, t))
@@ -629,23 +635,26 @@ export async function create(gl, W, H) {
   gl.disable(gl.BLEND); out(bub); full(pBub); tri(); bind(0, bub.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
 
   const slots = Array.from({length: FACES}, (_, i) => new Face(i))
-  let bits = [], dice = 1; const random = () => hash(dice++, 77)
-  function restart(s = (Math.random() * 1e6) | 0) { const q = s | 0; dice = q * 131 + 7; bits = []; for (const f of slots) f.reset(q * 97 + f.slot * 7919) }
-  restart(1)
+  // seed picks how the face plays; without it every show takes its own from where the first face stands
+  let fixed, started = false
+  const reset = s => { for (const f of slots) f.reset(s * 97 + f.slot * 7919) }, grain = x => Math.floor(x * 64 + .5)
+  function restart(seed) { fixed = seed; started = false; reset(0) }
+  restart()
 
   // every face goes to its nearest slot
   function track(list, dt) {
     const used = [false, false, false, false]
+    if (!started && list.length) { started = true; reset(fixed ?? Math.floor(hash(grain(list[0][13 * 3]), grain(list[0][13 * 3 + 1])) * 65536)) }
     for (const f of slots) f.lost += dt
-    const big = list.map(p => ({p, x: p[4 * 3], y: p[4 * 3 + 1], s: Math.hypot(p[152 * 3] - p[10 * 3], p[152 * 3 + 1] - p[10 * 3 + 1])})).sort((a, b) => b.s - a.s)
-    for (const o of big) {
+    const all = list.map(p => ({p, x: p[4 * 3], y: p[4 * 3 + 1], s: Math.hypot(p[152 * 3] - p[10 * 3], p[152 * 3 + 1] - p[10 * 3 + 1])}))
+    for (const o of all) {
       let best = -1, score = 1.2 * o.s
       for (const f of slots) if (f.has && !used[f.slot]) { const d = Math.hypot(o.x - f.raw[4 * 3], o.y - f.raw[4 * 3 + 1]); if (d < score) { score = d; best = f.slot } }
       if (best < 0) for (const f of slots) if (!f.has && !used[f.slot]) { best = f.slot; break }
       if (best < 0) continue
       used[best] = true; slots[best].update(o.p)
     }
-    for (const f of slots) if (f.has && f.lost > .45) { f.has = false; f.started = false; f.lightOn = false; f.irisOn = 0 }
+    for (const f of slots) if (f.has && f.lost > .45) { f.has = false; f.started = false; f.lightOn = false; f.irisOn = 0; f.bits.length = 0 }
   }
 
   // ---------------------------------------------------------------- mouth
@@ -673,34 +682,35 @@ export async function create(gl, W, H) {
 
   // ---------------------------------------------------------------- flying foam; the path is a formula of the age, nothing is stored between frames
   function spawn(f, t, n, kind, power, big) {
-    for (let i = 0; i < n && bits.length < bitMax; i++) {
+    const random = () => f.random()
+    for (let i = 0; i < n; i++) {
       const w = random(), e = kind === 0 && n < 20 ? .22 : .5, u = w < .5 ? w * 2 * e : 1 - (1 - w) * 2 * e, s = u * 2 - 1, // a hiccup throws foam from the ends of the moustache: under the nostrils it would look like a cold
         k = Math.min(CURVE - 1, Math.floor(u * CURVE)), x = f.fx0 + u / f.fxw, y = f.fm[k * 2] - f.fm[k * 2 + 1] * (.1 + .8 * random()), p = f.shown(x, y), a = random(), b = random(), c = random()
       const r = kind === 1 ? mix(.012, .034, a * a) : big > 0 && i < big ? mix(.016, .030, a) : mix(.004, .013, a * a)
-      bits.push({f, kind, t0: t + (kind === 1 ? .05 * c : .03 * c), x: p[0], y: p[1], cx: f.raw[6], cy: f.raw[7], S: f.S, vx: (s * 1.0 + (b - .5) * (n < 20 && kind === 0 ? .3 : .9)) * power * .8, vy: (-.55 - .9 * random()) * power * (kind === 1 ? .9 : .75), vz: (.55 + 1.5 * b) * power * .8, r, seed: random(), life: kind === 1 ? .30 + .40 * c : 2, k: kind === 1 ? 4.5 : 2.4, g: kind === 1 ? -.5 : 2.9, light: .85 + .3 * c})
+      f.bits.push({kind, t0: t + (kind === 1 ? .05 * c : .03 * c), x: p[0], y: p[1], cx: f.raw[6], cy: f.raw[7], S: f.S, vx: (s * 1.0 + (b - .5) * (n < 20 && kind === 0 ? .3 : .9)) * power * .8, vy: (-.55 - .9 * random()) * power * (kind === 1 ? .9 : .75), vz: (.55 + 1.5 * b) * power * .8, r, seed: random(), life: kind === 1 ? .30 + .40 * c : 2, k: kind === 1 ? 4.5 : 2.4, g: kind === 1 ? -.5 : 2.9, light: .85 + .3 * c})
     }
   }
   function events(f, a, b) {
     const hit = x => a < x && b >= x
     if (hit(f.h1 + .025)) spawn(f, f.h1 + .025, 9, 0, .75, 1)
     if (hit(f.h2 + .025)) spawn(f, f.h2 + .025, 12, 0, .9, 2)
-    if (hit(T_BLOW + .02)) { spawn(f, T_BLOW + .02, 34, 0, 2.7, 6); spawn(f, T_BLOW + .03, 14, 1, 1.5, 0); f.seed2 = random() }
-    if (hit(T_POP)) { const n = f.shown(f.across(4), f.down(4)); for (let i = 0; i < 12; i++) { const an = i / 12 * 6.283 + random(), v = .5 + .5 * random(); bits.push({f, kind: 3, t0: T_POP, x: n[0] + Math.cos(an) * .05 * f.S, y: n[1] + Math.sin(an) * .05 * f.S, cx: n[0], cy: n[1], S: f.S, vx: Math.cos(an) * v, vy: Math.sin(an) * v - .2, vz: .2, r: .0035 + .003 * random(), seed: random(), life: .20, k: 5, g: 2, light: 1.2}) } }
+    if (hit(T_BLOW + .02)) { spawn(f, T_BLOW + .02, 34, 0, 2.7, 6); spawn(f, T_BLOW + .03, 14, 1, 1.5, 0) }
+    if (hit(T_POP)) { const n = f.shown(f.across(4), f.down(4)); for (let i = 0; i < 12; i++) { const an = i / 12 * 6.283 + f.random(), v = .5 + .5 * f.random(); f.bits.push({kind: 3, t0: T_POP, x: n[0] + Math.cos(an) * .05 * f.S, y: n[1] + Math.sin(an) * .05 * f.S, cx: n[0], cy: n[1], S: f.S, vx: Math.cos(an) * v, vy: Math.sin(an) * v - .2, vz: .2, r: .0035 + .003 * f.random(), seed: f.random(), life: .20, k: 5, g: 2, light: 1.2}) } }
   }
   function put(x, y, bx, by, r, kind, seed, al, soft, light, f) { if (bitN >= bitMax || al <= 0) return; bitData.set([x, y, bx, by, Math.max(r, .8), kind, seed, al, soft, light, f.S, f.slot], bitN++ * 12) }
   function flying(t) {
-    bitN = 0; const fade = 1 - smooth(LENGTH - .12, LENGTH - .02, t)
+    bitN = 0; const end = 1 - smooth(LENGTH - .12, LENGTH - .02, t)
     const at = (b, a) => { const d = (1 - Math.exp(-b.k * a)) / b.k, z = Math.min(b.vz * d, .80), q = 1 / (1 - z), X = b.x + b.vx * d * b.S, Y = b.y + (b.vy * d + .5 * b.g * a * a) * b.S; return [b.cx + (X - b.cx) * q, b.cy + (Y - b.cy) * q, q, z] }
-    for (const b of bits) {
+    for (const f of slots) if (f.has) { const fade = end * (1 - smooth(.15, .42, f.lost)); for (const b of f.bits) {
       const a = t - b.t0; if (a <= 0 || a > b.life) continue
       const p = at(b, a), o = at(b, Math.max(a - .012, 0)); if (p[0] < -200 || p[0] > W + 200 || p[1] > H + 200) continue
-      put(p[0], p[1], (p[0] - o[0]) * (b.kind ? .06 : .42), (p[1] - o[1]) * (b.kind ? .06 : .42), b.r * b.S * p[2], b.kind, b.seed, fade * (b.kind ? 1 - smooth(b.life * .7, b.life, a) : 1), clamp((p[3] - .35) * 1.1, 0, .5), b.light, b.f)
+      put(p[0], p[1], (p[0] - o[0]) * (b.kind ? .06 : .42), (p[1] - o[1]) * (b.kind ? .06 : .42), b.r * b.S * p[2], b.kind, b.seed, fade * (b.kind ? 1 - smooth(b.life * .7, b.life, a) : 1), clamp((p[3] - .35) * 1.1, 0, .5), b.light, f)
     }
-    for (const f of slots) if (f.has && t > T_BLOW + .06 && t < T_POP + .09) { // the last bubble sits down on the nose
+    if (t > T_BLOW + .06 && t < T_POP + .09) { // the last bubble sits down on the nose
       const n = f.shown(f.across(4), f.down(4) - .012), m = f.shown(f.across(13), (f.down(13) + f.down(14)) / 2), h = clamp((t - T_BLOW - .06) / (T_LAND - T_BLOW - .06), 0, 1), e = h * h * (3 - 2 * h), w = t - T_LAND, sit = .038 * ring(w, 28, 7), R = .080 * f.S * smooth(-.15, .75, h) * (1 + .3 * smooth(T_POP - .10, T_POP, t))
       const x = mix(m[0], n[0], e) + Math.sin(h * 3.14) * .16 * f.S * f.flip, y = mix(m[1], n[1] - R * .30, e) - Math.sin(h * 3.14) * .10 * f.S
-      if (t < T_POP) put(x, y, 0, 0, R * (1 + sit), 1, .37, 1, 0, 1 + t, f); else put(x, y, 0, 0, R * (1 + 7 * (t - T_POP)), 2, .3, 1 - (t - T_POP) / .09, 0, 1, f)
-    }
+      if (t < T_POP) put(x, y, 0, 0, R * (1 + sit), 1, .37, fade, 0, 1 + t, f); else put(x, y, 0, 0, R * (1 + 7 * (t - T_POP)), 2, .3, fade * (1 - (t - T_POP) / .09), 0, 1, f)
+    } }
   }
 
   // ---------------------------------------------------------------- one frame
@@ -714,7 +724,7 @@ export async function create(gl, W, H) {
     if (live.length) {
       maskN = 0
       for (const f of live) {
-        f.measureEyes(); f.measureMouth(); f.measureFoam(); f.motion(t); f.simulate(t, dt, W, H, (a, b) => events(f, a, b)); f.motion(t); f.lids(t); f.mime(t); f.fitFoam()
+        f.measureEyes(); f.measureMouth(); f.measureFoam(); f.simulate(t, dt, W, H, (a, b) => events(f, a, b)); f.motion(t); f.lids(t); f.mime(t); f.fitFoam()
         f.J = JAW * f.open * mix(1, .45, f.gape); f.U = f.J * .22
         f.place(f.J, f.U); mouth(f, clamp(f.open * 2.6, 0, 1) * (1 - smooth(.030, .065, f.down(14) - f.down(13))))      // a mouth that is already open keeps its own teeth and tongue
       }
@@ -728,11 +738,11 @@ export async function create(gl, W, H) {
         if (f.irisOn === 0 || t < .05) { iris = true; f.irisOn++; for (const e of f.eyes) { const m = EYE[e.i][4]; at.set([r[m * 3], r[m * 3 + 1], e.iris * f.S, f.irisOn === 1 ? 1 : smooth(.02, .05, e.U + e.L) / f.irisOn], (f.slot * 2 + e.i) * 4) } }
       }
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-      out(lightT); full(pLight); bind(0, env.tex, pLight.u.env); gl.uniform4fv(pLight.u.cheeks, cheeks); gl.uniform3fv(pLight.u.spots, spots); gl.uniform1fv(pLight.u.k, k); tri()
+      out(lightT); full(pLight); bind(0, env.tex, pLight.u.env); gl.uniform4fv(pLight.u.cheeks, cheeks); gl.uniform3fv(pLight.u.spots, spots); gl.uniform4fv(pLight.u.share, k); tri()
       if (iris) { out(irisT); full(pIris); bind(0, camera, pIris.u.cam); gl.bindSampler(0, smp); gl.uniform2f(pIris.u.size, W, H); gl.uniform4fv(pIris.u.at, at); tri(); gl.bindSampler(0, null) }
       gl.disable(gl.BLEND)
       const m = live.reduce((a, b) => b.S > a.S ? b : a)
-      out(room); full(pRoom); bind(0, env.tex, pRoom.u.env); bind(1, lightT.tex, pRoom.u.lightT); gl.uniform1f(pRoom.u.drift, .06 * Math.sin(t * 1.25 + .4)); gl.uniform2f(pRoom.u.at, (m.raw[234 * 3] + m.raw[454 * 3]) / 2 / W, 1 - (m.raw[10 * 3 + 1] + m.raw[152 * 3 + 1]) / 2 / H); tri()
+      out(room); full(pRoom); bind(0, env.tex, pRoom.u.env); bind(1, lightT.tex, pRoom.u.lightT); gl.uniform1i(pRoom.u.slot, m.slot); gl.uniform1f(pRoom.u.drift, .06 * Math.sin(t * 1.25 + .4)); gl.uniform2f(pRoom.u.at, (m.raw[234 * 3] + m.raw[454 * 3]) / 2 / W, 1 - (m.raw[10 * 3 + 1] + m.raw[152 * 3 + 1]) / 2 / H); tri()
       bind(0, room.tex); gl.generateMipmap(gl.TEXTURE_2D)
       out(mask); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT)
       if (maskN) {
@@ -759,8 +769,8 @@ export async function create(gl, W, H) {
         gl.uniform4f(u.quad, Math.max(x0 - x, 0), Math.max(y0 - y, 0), Math.min(x0 + x, W), Math.min(y0 + y, H)); gl.uniform1i(u.slot, f.slot); gl.uniform4fv(u.cheek, cheeksNow.subarray(f.slot * 4, f.slot * 4 + 4)); gl.uniform1f(u.show, show)
         gl.uniform4f(u.mO, f.ox, f.oy, S, f.seam); gl.uniform4f(u.mA, f.ex, f.ey, f.wl, f.wr); gl.uniform4f(u.mJ, f.J, f.U, f.yl, f.yr); gl.uniform4f(u.mK, f.kl, f.kr, f.keep, f.drop); gl.uniform4f(u.head, x0, y0, h.sx, h.sy); gl.uniform4f(u.sway, h.x, h.y, h.roll, .45)
         gl.uniform4fv(u.bA, f.a); gl.uniform4fv(u.bB, f.b); gl.uniform4f(u.flap, ...f.flap)
-        gl.uniform2fv(u.fm, f.fm); gl.uniform4f(u.fx, f.fx0, f.fxw, smooth(.15, .4, t) * (1 - smooth(T_SHRINK, T_OUT, t)), clamp(Math.log2(1 + Math.hypot(f.pvx, f.pvy) * S / 96 / 2), 0, 3)); gl.uniform4f(u.fk, f.come, f.gone, t, f.rnd[12])
-        gl.uniform4f(u.fN, mix(A(4), A(2), .25), D(4) + .006, .92 * f.red, .72 * f.red); gl.uniform4fv(u.fC, [mix(A(205), A(50), .45), mix(D(205), D(50), .55), rx(0), .095, mix(A(425), A(280), .45), mix(D(425), D(280), .55), rx(1), .095]); gl.uniform4f(u.fS, f.red, f.fold * (f.smile ? .45 : 1), f.fold * (f.smile ? 1 : .45), 0); gl.uniform4fv(u.fW, [A(129) - .012, D(129), A(61) - .030, D(61) + .004, A(358) + .012, D(358), A(291) + .030, D(291) + .004])
+        gl.uniform2fv(u.fm, f.fm); gl.uniform4f(u.fx, f.fx0, f.fxw, smooth(.15, .4, t) * (1 - smooth(T_SHRINK, T_OUT, t)), clamp(Math.log2(1 + Math.hypot(f.pvx, f.pvy) * S / 96 / 2), 0, 3)); gl.uniform3f(u.fk, f.come, f.gone, f.rnd[12])
+        gl.uniform4f(u.fN, mix(A(4), A(2), .25), D(4) + .006, .92 * f.red, .72 * f.red); gl.uniform4fv(u.fC, [mix(A(205), A(50), .45), mix(D(205), D(50), .55), rx(0), .095, mix(A(425), A(280), .45), mix(D(425), D(280), .55), rx(1), .095]); gl.uniform3f(u.fS, f.red, f.fold * (f.smile ? .45 : 1), f.fold * (f.smile ? 1 : .45)); gl.uniform4fv(u.fW, [A(129) - .012, D(129), A(61) - .030, D(61) + .004, A(358) + .012, D(358), A(291) + .030, D(291) + .004])
         for (let j = 0; j < 10; j++) { eT[j * 2] = r[SKIN[j] * 3]; eT[j * 2 + 1] = r[SKIN[j] * 3 + 1] } gl.uniform2fv(u.eT, eT)
         gl.uniform4fv(u.eC, eC); gl.uniform4fv(u.eS, eS); gl.uniform4fv(u.eD, eD); gl.uniform4fv(u.eL, eL); gl.uniform4fv(u.eG, eG); gl.uniform4fv(u.eP, eP); gl.uniform4fv(u.eM, eM)
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (GRID + 1) * 2, GRID)
