@@ -26,6 +26,8 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     private let preview = PreviewView(frame: .zero)
     /// Живёт, пока идёт эфир: держит приложение выполняющимся в фоне.
     private var pipController: AVPictureInPictureController?
+    /// Эфир идёт или восстанавливается после обрыва, см. [setWindowWanted].
+    @Locked private var isWindowWanted = false
 
     @Locked private var srtConnection: SRTConnection?
     @Locked private var srtStream: SRTStream?
@@ -662,14 +664,18 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
             closingOnPurpose = true
             await closeAll()
             if isCurrent() { isOnAir = false }
-            // эфира нет — держать приложение в фоне больше незачем
-            await MainActor.run { self.stopPictureInPicture() }
         }
         Task {
             // прошлое подключение могло ещё не ответить; оно не выйдет в эфир, и кнопке ждать его незачем
             _ = await closing.finishes(within: 2)
             done()
         }
+    }
+
+    func setWindowWanted(wanted: Bool) {
+        isWindowWanted = wanted
+        // эфира нет — держать приложение в фоне больше незачем. Открывает окошко connect(): ему нужна поднятая аудиосессия
+        if !wanted { Task { @MainActor in self.stopPictureInPicture() } }
     }
 
     func setBitrate(kbps: Int32) {
@@ -761,7 +767,11 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
     ///
     /// Делегат — обязательные заглушки: PiP думает, что проигрывает бесконечный живой поток.
     private func startPictureInPicture() {
-        guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
+        guard isWindowWanted, AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if let pipController {
+            pipController.canStartPictureInPictureAutomaticallyFromInline = true
+            return
+        }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: preview.layer,
             playbackDelegate: self
@@ -786,7 +796,20 @@ final class HaishinMediaBridge: NSObject, MediaBridge, BridgeVoiceFirst, BridgeL
         mirrorPreview()
     }
 
+    /// Открытое окошко сначала закрываем и отпускаем только потом, см. pictureInPictureControllerDidStopPictureInPicture: брошенное
+    /// открытым закрыть уже некому, и вместо превью до перезапуска стоит заглушка системы.
     private func stopPictureInPicture() {
+        // новый эфир успели начать раньше, чем дошла очередь
+        guard !isWindowWanted, let pipController else { return }
+        pipController.canStartPictureInPictureAutomaticallyFromInline = false
+        if pipController.isPictureInPictureActive {
+            pipController.stopPictureInPicture()
+        } else {
+            dropPictureInPicture()
+        }
+    }
+
+    private func dropPictureInPicture() {
         pipController?.contentSource = nil
         pipController = nil
         setWindowOpen(false)
@@ -1218,12 +1241,17 @@ private enum CameraCatalog {
 extension HaishinMediaBridge: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_: AVPictureInPictureController) { setWindowOpen(true) }
 
-    func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) { setWindowOpen(false) }
+    func pictureInPictureControllerDidStopPictureInPicture(_: AVPictureInPictureController) {
+        setWindowOpen(false)
+        if !isWindowWanted { dropPictureInPicture() }
+    }
 
     func pictureInPictureController(_: AVPictureInPictureController, failedToStartPictureInPictureWithError _: Error) { setWindowOpen(false) }
 
-    /// Свернули очень быстро: окошко открылось уже после того, как камеру отпустили.
-    func pictureInPictureControllerDidStartPictureInPicture(_: AVPictureInPictureController) {
+    func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        // Свернули и сразу вернулись: окошко открылось позже, чем мы проверили его на возврате. Или эфир за это время кончился
+        if !isWindowWanted || UIApplication.shared.applicationState == .active { controller.stopPictureInPicture() }
+        // Свернули очень быстро: окошко открылось уже после того, как камеру отпустили
         guard isCameraReleased else { return }
         isCameraReleased = false
         syncCamera()
