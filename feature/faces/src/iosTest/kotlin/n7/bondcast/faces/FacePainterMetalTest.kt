@@ -256,6 +256,12 @@ class FacePainterMetalTest {
     fun `безумные глаза простого вида в другом размере`() = plays(FaceLook.CRAZY, 1280, 720, isHot = true, at = listOf(1.3, 2.8), ::isChanged)
 
     @Test
+    fun `хмельное лицо косит на пузырь и трезвеет`() = plays(FaceLook.TIPSY, 1920, 1080, isHot = false, at = listOf(4.8, 5.0), ::isChanged)
+
+    @Test
+    fun `хмельное лицо простого вида в другом размере`() = plays(FaceLook.TIPSY, 1280, 720, isHot = true, at = listOf(4.8, 5.0), ::isChanged)
+
+    @Test
     fun `без эффекта кадр возвращается тем же`() {
         if (!hasMetal()) return
         val (width, height) = 640 to 360

@@ -68,7 +68,12 @@ KITS = {
     },
     "Rage": COPY,
     "Cry": COPY,
-    "Tipsy": COPY,
+    "Tipsy": COPY | ROOM | EYES | {
+        "rows": ("SceneShaders.FULL_VERTEX", "ROWS"),
+        "face": ("FACE_VERTEX", "FACE"),
+        "bubbles": ("SceneShaders.FULL_VERTEX", "BUBBLES"),
+        "fleck": ("FLECK_VERTEX", "FLECK"),
+    },
 }
 NUMBERS = {"float": 1, "int": 1, "vec2": 2, "vec3": 3, "vec4": 4}
 UNIFORM = re.compile(r"\buniform\s+(\w+)\s+([^;(){}]+);")
