@@ -66,7 +66,17 @@ KITS = {
     "Crazy": COPY | ROOM | EYES | {
         "face": ("FACE_VERTEX", "FACE"),
     },
-    "Rage": COPY,
+    "Rage": COPY | ROOM | {
+        "rows": ("SceneShaders.FULL_VERTEX", "LiveShaders.LIGHT_ROWS"),
+        "head": ("LiveShaders.HEAD_VERTEX", "LiveShaders.HEAD"),
+        "face": ("FACE_VERTEX", "FACE"),
+        "teeth": ("TEETH_VERTEX", "TEETH"),
+        "shade": ("RageSmokeShaders.SHADE_VERTEX", "RageSmokeShaders.SHADE"),
+        "smoke": ("RageSmokeShaders.SMOKE_VERTEX", "RageSmokeShaders.SMOKE"),
+        "ring": ("RageSmokeShaders.RING_VERTEX", "RageSmokeShaders.RING"),
+        "picture": ("SceneShaders.FULL_VERTEX", "PICTURE"),
+        "bit": ("RageSmokeShaders.BIT_VERTEX", "RageSmokeShaders.BIT"),
+    },
     "Cry": COPY,
     "Tipsy": COPY,
 }
