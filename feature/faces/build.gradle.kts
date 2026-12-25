@@ -42,3 +42,12 @@ tasks.withType<KotlinNativeSimulatorTest>().configureEach {
     device = booted
     picturesDir.orNull?.let { environment("SIMCTL_CHILD_FACES_OUT", it) }
 }
+
+// запись показа для lab/faces/shader/replay.mjs, см. README
+val record = providers.gradleProperty("faces.record").orNull
+if (record != null) tasks.withType<Test>().configureEach {
+    systemProperty("faces.record", record)
+    systemProperty("faces.clips", providers.gradleProperty("faces.clips").get())
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("пишет в build/record") { true }
+}
