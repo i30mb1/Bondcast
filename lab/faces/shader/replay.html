@@ -1,0 +1,115 @@
+<!doctype html><meta charset=utf-8><script type=module>
+import {player} from './player.js'
+
+const post = (p, b) => fetch(p, {method: 'POST', body: b})
+const say = s => post('/log', String(s))
+const fail = e => say('ошибка: ' + (e?.stack ?? e)).then(() => post('/done', ''))
+addEventListener('error', e => fail(e.error ?? e.message))
+addEventListener('unhandledrejection', e => fail(e.reason))
+console.warn = console.error = (...a) => say(a.join(' '))
+
+const calls = (await (await fetch('/record/calls.jsonl')).text()).split('\n').filter(Boolean).map(l => JSON.parse(l))
+const floats = new Float32Array(await (await fetch('/record/floats.bin')).arrayBuffer())
+const [, look, clip, isLight, W, H, left, cw, ch, fps, count] = calls.find(c => c[0] === 'clip')
+const data = await (await fetch(`/data/${clip}.json`)).json()
+
+function context() {
+  const canvas = new OffscreenCanvas(W, H)
+  const gl = canvas.getContext('webgl2', {alpha: false, antialias: false, preserveDrawingBuffer: true})
+  gl.getExtension('EXT_color_buffer_float')
+  gl.getExtension('EXT_color_buffer_half_float')
+  const camera = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, camera)
+  for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
+    gl.texParameteri(gl.TEXTURE_2D, a, b)
+  }
+  const pixels = new Uint8Array(W * H * 4)
+  return {canvas, gl, camera, pixels, show(image) {
+    for (let u = 8; u >= 0; u--) { gl.activeTexture(gl.TEXTURE0 + u); gl.bindSampler(u, null) }
+    gl.bindTexture(gl.TEXTURE_2D, camera)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+  }, read(i, who) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const e = gl.getError()
+    if (e) say(`кадр ${i}, ${who}: ошибка GL ${e}`)
+  }}
+}
+
+// образец
+const a = context()
+const isRainbow = look === 'rainbow'
+const module = await import(`/${isRainbow ? 'vomit' : look}.js`)
+const quality = isLight ? 0 : 1
+const effect = module.palettes
+  ? await module.create(a.gl, W, H, module.palettes[isRainbow ? 'rainbow' : 'natural'], quality)
+  : await module.create(a.gl, W, H, quality)
+// общий код
+const b = context()
+const play = player(b.gl, b.camera, floats, W, H)
+
+const images = new Map()
+async function image(n) {
+  if (!images.has(n)) {
+    const f = await createImageBitmap(await (await fetch(`/frames/${clip}/${data.frames[n]}`)).blob())
+    const z = f.width / data.w
+    images.set(n, await createImageBitmap(f, left * z, 0, cw * z, ch * z, {imageOrientation: 'flipY'}))
+  }
+  return images.get(n)
+}
+
+const at = new URLSearchParams(location.search).get('at')
+const wanted = at === 'all' ? null : at.split(',').map(t => Math.round(+t * fps))
+const view = W > H ? [640, 360] : [405, 720]
+const sheet = new OffscreenCanvas(view[0] * 3, view[1])
+const paper = sheet.getContext('2d')
+paper.imageSmoothingQuality = 'high'
+const third = new OffscreenCanvas(W, H)
+const difference = new ImageData(W, H)
+async function shoot(place) {
+  third.getContext('2d').putImageData(difference, 0, 0)
+  ;[a.canvas, b.canvas, third].forEach((c, i) => paper.drawImage(c, view[0] * i, 0, ...view))
+  await post('/shot?i=' + place, await sheet.convertToBlob({type: 'image/jpeg', quality: .92}))
+}
+
+const result = []
+let place = 0
+let next = calls.findIndex(c => c[0] === 'frame')
+for (const c of calls.slice(0, next)) play(c)
+while (next < calls.length) {
+  const [, i, n, meshes] = calls[next++]
+  const picture = await image(n)
+  b.show(picture)
+  while (next < calls.length && calls[next][0] !== 'frame') play(calls[next++])
+  b.read(i, 'общий код')
+
+  a.show(picture)
+  const faces = meshes.map(([from, size]) => floats.slice(from, from + size))
+  // первый кадр общий код считает по своему правилу
+  effect.draw({camera: a.camera, faces, time: i / fps, dt: i ? 1 / fps : 1 / 30, frame: i, count})
+  a.read(i, 'образец')
+
+  let sum = 0
+  let seen = 0
+  const isShot = !wanted || wanted.includes(i)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const o = (y * W + x) * 4
+    const r = Math.abs(a.pixels[o] - b.pixels[o])
+    const g = Math.abs(a.pixels[o + 1] - b.pixels[o + 1])
+    const l = Math.abs(a.pixels[o + 2] - b.pixels[o + 2])
+    sum += r + g + l
+    if (r + g + l > 36) seen++
+    if (isShot) {
+      const to = ((H - 1 - y) * W + x) * 4
+      difference.data[to] = r * 8
+      difference.data[to + 1] = g * 8
+      difference.data[to + 2] = l * 8
+      difference.data[to + 3] = 255
+    }
+  }
+  result.push({i, t: i / fps, mean: sum / (W * H * 3), seen: seen / (W * H)})
+  if (isShot) await shoot(place++)
+}
+await post('/done', JSON.stringify(result))
+</script>
