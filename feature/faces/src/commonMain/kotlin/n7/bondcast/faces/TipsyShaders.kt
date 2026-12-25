@@ -121,7 +121,7 @@ vec3 blush(vec3 c, vec2 f, vec2 lf){
     /**
      * Лицо: кожа вокруг глаз, веки, глаза, румянец, раскрытый рот, пена. mK.zw: [TipsyFoam.keep] и [TipsyFoam.drop], show — эффект виден.
      *
-     * Глаза и их тени дальше .22 от века не видны, и там их не считаем.
+     * Глаза и их тени дальше .22 от века не видны, а веки и складки — дальше .50 от середины глаза: там их не считаем, а это почти вся сетка.
      */
     const val FACE = LiveShaders.LIT + LiveShaders.JAW + LiveShaders.THROAT + LiveShaders.OTHERS + EyeShaders.EYES + BORDER + AROUND + FOAM + BLUSH + """in vec2 P, W, V; in vec3 swell; out vec4 o;
 uniform sampler2D cam, mask; uniform float show; uniform vec4 head;
@@ -131,12 +131,15 @@ void main(){
   float S=mO.z; vec2 ex=mA.xy, ey=vec2(-ex.y,ex.x), P1=W;
   vec2 c0=eC[0].xy, c1=eC[1].xy, cc=c1-c0; int i=dot(P1-.5*(c0+c1),cc)<0.?0:1; float inner=i==0?1.:-1.;
   vec4 C=eC[i], s=eS[i], q=eD[i], lid=eL[i]; vec2 a=C.zw, b=vec2(-a.y,a.x), d=(P1-C.xy)/S, l=vec2(dot(d,a),dot(d,b)); float r=max(length(l),1e-4), g=q.w, G1=min(g,1.); vec2 dir=l/r;
-  float T=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g+.0015, px=.75+dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));
-  vec3 rg=border(dir,q,s,lid.x,inner); float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y), out0=max(r-Rt,0.);
+  bool close=r<.50; float T=.0015; vec3 rg=vec3(0); Lids k=Lids(0.,0.,1.,0.,0.,0.,0.,0.,0.,0.,0.);
+  if(close){ T+=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g; rg=border(dir,q,s,lid.x,inner); k=lidsAt(i,l,rg.x,.60); }
+  float px=.75+dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));
+  float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y), out0=max(r-Rt,0.);
   float mid=smoothstep(.0,.045,abs(dot(P1-.5*(c0+c1),cc))/(length(cc)*S));
-  Lids k=lidsAt(i,l,Rt,.60); float w=k.w;
+  float w=k.w;
   vec2 src=l; float patch0=0., fr=1.;
-  if(r>Rt){
+  if(!close){}
+  else if(r>Rt){
     float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,G1), t2=t*t, t3=t2*t;
     src=dir*(r>=Bd?r:(2.*t3-3.*t2+1.)*Rs+(t3-2.*t2+t)*H*m0+(-2.*t3+3.*t2)*Bd+(t3-t2)*H);
     src.y+=lid.z*.040*(lid.z<0.?1.25*smoothstep(-.13,.10,l.x*inner)-.30*smoothstep(.0,.14,-l.x*inner):1.)*exp(-sq((l.y+q.y+.105)/(lid.z<0.?.075:.055))-sq(l.x/.17))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; }

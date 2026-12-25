@@ -205,19 +205,23 @@ void main(){
   // which eye: each one owns its half of the face
   vec2 c0=eC[0].xy, c1=eC[1].xy; int i=dot(P1-.5*(c0+c1),c1-c0)<0.?0:1; float inner=i==0?1.:-1.;
   vec4 C=eC[i], s=eS[i], q=eD[i], lid=eL[i]; vec2 a=C.zw, b=vec2(-a.y,a.x), d=(P1-C.xy)/S, l=vec2(dot(d,a),dot(d,b)); float r=max(length(l),1e-4), g=q.w; vec2 dir=l/r;
-  float T=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g+.0015, mb=dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));  // thickness of the lid; blur of the edge in a jerk of the head, px
+  bool close=r<.50; float T=.0015; vec4 rg=vec4(0); // most of the face is far from the eyes, nothing of them is counted there
+  if(close){ T+=(.0095+.0085*mix(.5,textureLod(noiseT,dir*.23+eP[i].y,1.).r,smoothstep(.02,.07,r)))*g; rg=border(dir,q,s,lid.x,inner); }
+  float mb=dot(abs(vec2(dot(eM[i].xy,a),dot(eM[i].xy,b))*dir),vec2(1.));  // thickness of the lid; blur of the edge in a jerk of the head, px
   float qv=l.y<0.?q.y:q.z, sv=l.y<0.?s.y:s.z;
-  vec4 rg=border(dir,q,s,lid.x,inner); float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y);
+  float Rt=rg.x, Rs=rg.y, Bd=rg.z, Ro=Rt+T, up=smoothstep(.0,.6,-dir.y);
   vec2 cc=c1-c0; float mid=smoothstep(.0,.045,abs(dot(P1-.5*(c0+c1),cc))/(length(cc)*S));   // the halves of the face meet without a seam
   // opening between the lids
-  float x=l.x/q.x, x1=clamp(x,-1.,1.), w=sqrt(max(1.-x1*x1,0.)), meet=q.z*mix(.88,.62,min(g,1.)), ku=mix(-q.y,meet+.004,lid.x), kl=mix(q.z,meet-.004,lid.y), vu=ku*w, vl=kl*w, wi=max(w,.10), sl=x1/(q.x*wi), su=l.y<vu?x1/(q.x*max(w,.60)):sl;
-  float eu=(l.y-vu)/sqrt(1.+ku*ku*su*su), el=(vl-l.y)/sqrt(1.+kl*kl*sl*sl), ee=(length(l/vec2(q.x,qv))-1.); ee=-ee*length(l/vec2(q.x,qv))/max(length(l/vec2(q.x*q.x,qv*qv)),1e-3); if(r<.3*Rt) ee=.7*Rt;
-  if(ku>0.&&l.y<0.) eu=min(eu,-length(vec2(max(abs(l.x)-q.x,0.),l.y)));
+  float x=0., x1=0., w=1., ku=0., kl=0., vu=0., vl=0., eu=0., el=0., ee=0.;
+  if(close){ x=l.x/q.x; x1=clamp(x,-1.,1.); w=sqrt(max(1.-x1*x1,0.)); float meet=q.z*mix(.88,.62,min(g,1.)); ku=mix(-q.y,meet+.004,lid.x); kl=mix(q.z,meet-.004,lid.y); vu=ku*w; vl=kl*w; float wi=max(w,.10), sl=x1/(q.x*wi), su=l.y<vu?x1/(q.x*max(w,.60)):sl;
+  eu=(l.y-vu)/sqrt(1.+ku*ku*su*su); el=(vl-l.y)/sqrt(1.+kl*kl*sl*sl); ee=(length(l/vec2(q.x,qv))-1.); ee=-ee*length(l/vec2(q.x,qv))/max(length(l/vec2(q.x*q.x,qv*qv)),1e-3); if(r<.3*Rt) ee=.7*Rt;
+  if(ku>0.&&l.y<0.) eu=min(eu,-length(vec2(max(abs(l.x)-q.x,0.),l.y))); }
   float e=min(min(eu,el),ee), inside=step(r,Rt), px=.75+mb;
   float top=smoothstep(-.03,.03,el-eu);                                // the nearest lid: 1 upper, 0 lower
   // where the skin comes from
   vec2 src=l; float patch0=0., fr=1.;
-  if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
+  if(!close){}
+  else if(r>Rt){ float t=clamp((r-Ro)/(Bd-Ro),0.,1.), H=Bd-Ro, m0=mix(1.,.62,min(g,1.)), t2=t*t, t3=t2*t;
     float f=r>=Bd?r:(2.*t3-3.*t2+1.)*Rs+(t3-2.*t2+t)*H*m0+(-2.*t3+3.*t2)*Bd+(t3-t2)*H; src=dir*f;
     src.y+=lid.z*.040*(lid.z<0.?1.25*smoothstep(-.13,.10,l.x*inner)-.30*smoothstep(.0,.14,-l.x*inner):1.)*exp(-sq((l.y+q.y+.105)/(lid.z<0.?.075:.055))-sq(l.x/.17))*step(l.y,0.)*smoothstep(.02,.09,r-Rt)*mid; } // the brow acts
   else if(e<0. || lid.w<.5){ // the lid itself comes out of its fold and lies on the ball
