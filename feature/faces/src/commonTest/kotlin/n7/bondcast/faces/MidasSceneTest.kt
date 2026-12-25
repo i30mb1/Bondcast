@@ -141,6 +141,19 @@ class MidasSceneTest {
         }
     }
 
+    /** Эталонное лицо во весь кадр, и на нём не видно, что струю над головой обрезало. */
+    @Test
+    fun stream_reaches_the_top_edge_over_a_small_face() {
+        val scene = MidasScene(isLight = false).apply { resize(1080, 1920) }
+        for (i in 0 until FRAMES) {
+            val t = i / 24.0
+            scene.advance(listOf(points.face(1, i, 0f, down = 700f)), t, 1 / 24.0)
+            val cut = scene.uniforms.cut
+            if (t < MidasTimeline.CALM) assertEquals(1920, cut[1] + cut[3], "$t с: струя обрезана сверху")
+        }
+        assertTrue(scene.uniforms.cut.let { it[1] + it[3] } < 1920, "лицо у самого края, проверять нечего")
+    }
+
     @Test
     fun face_outside_the_frame_leaves_an_empty_cut() {
         val scene = scene()

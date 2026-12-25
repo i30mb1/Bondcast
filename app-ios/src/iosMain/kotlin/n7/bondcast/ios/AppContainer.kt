@@ -85,9 +85,9 @@ internal class AppContainer(bridge: MediaBridge) {
         // Фоновой службы, как на Android, у iOS нет и не нужно: свёрнутый эфир держат фоновый звук
         // и окошко «картинки в картинке», см. HaishinMediaBridge.
         foreground = object : StreamForeground {
-            override fun start() = Unit
+            override fun start() = bridge.setWindowWanted(true)
 
-            override fun stop() = Unit
+            override fun stop() = bridge.setWindowWanted(false)
         },
         engineFactory = { initialCameraId ->
             StreamEngineWithHomeAddress(

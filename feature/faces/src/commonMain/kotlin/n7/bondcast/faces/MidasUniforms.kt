@@ -45,7 +45,7 @@ internal class MidasUniforms {
             look(f, t)
             count++
         }
-        if (count > 0) bound(faces, sizes)
+        if (count > 0) bound(faces, t, sizes)
     }
 
     private fun put(to: FloatArray, o: Int, x: Double, y: Double, z: Double) {
@@ -80,7 +80,7 @@ internal class MidasUniforms {
         smearY = -f.driftY * k / sizes.height
     }
 
-    private fun bound(faces: Array<MidasFace>, sizes: MidasSizes) {
+    private fun bound(faces: Array<MidasFace>, t: Double, sizes: MidasSizes) {
         var left = sizes.width.toDouble()
         var top = sizes.height.toDouble()
         var right = 0.0
@@ -90,6 +90,8 @@ internal class MidasUniforms {
             left = min(left, f.centre[0] - f.size)
             right = max(right, f.centre[0] + f.size)
             top = min(top, f.centre[1] - f.size * .95)
+            // струя льётся из-за верхнего края кадра
+            if (t < MidasTimeline.CALM && f.shown > 0) top = min(top, -f.size * .2)
             bottom = if (f.drops.count > 0) sizes.height + f.size * .2 else max(bottom, f.centre[1] + f.size * 1.15)
         }
         box[0] = left.toFloat()

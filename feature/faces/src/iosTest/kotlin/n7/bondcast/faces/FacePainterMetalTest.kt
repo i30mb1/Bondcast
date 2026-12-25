@@ -294,6 +294,8 @@ class FacePainterMetalTest {
             while (sight.found == asked && waited++ < 2000) usleep(500u)
             assertTrue(biggestShift(noise, picture.bytes()) <= 1)
             if (painter.times.count > drawn) drawn++
+            // сорвался — дальше эффекта не будет, и ждали бы вечно
+            assertFalse(playing.isCompleted, "показ сорвался")
         }
         playing.cancel()
         picture.release()
@@ -397,6 +399,7 @@ class FacePainterMetalTest {
             painter.draw(picture.buffer, timeNs)
             usleep(2000u)
             if (!picture.bytes().contentEquals(clean)) changed++
+            assertFalse(first.isCompleted, "показ сорвался")
         }
         painter.setAway(true)
         // показ уже был на экране, поэтому это не отказ
