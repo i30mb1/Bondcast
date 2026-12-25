@@ -54,7 +54,7 @@ import n7.bondcast.ui.street.streetBody
 import n7.bondcast.ui.street.streetClickable
 import org.jetbrains.compose.resources.stringResource
 
-/** Донаты: включить, войти, читать вслух. @param volume общая с мемами; null — она в карточке мемов. */
+/** Донаты: включить, войти, читать вслух. @param volume общая с мемами, как и [onPlace]; null — в карточке мемов. */
 @Composable
 internal fun DonationsSection(
     login: DonationsState,
@@ -66,6 +66,7 @@ internal fun DonationsSection(
     onVoice: (Boolean) -> Unit,
     volume: Float?,
     onVolume: (Float) -> Unit,
+    onPlace: (() -> Unit)?,
     hasDonations: Boolean,
     onList: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,6 +84,7 @@ internal fun DonationsSection(
                 if (login == DonationsState.CONNECTING) Note(stringResource(Res.string.donations_connecting))
                 StreetSwitchRow(stringResource(Res.string.donations_voice), voice, onVoice)
                 if (volume != null) Volume(volume, onVolume)
+                if (onPlace != null) StreetNavRow(stringResource(Res.string.memes_place), onClick = onPlace)
             } else {
                 val isAgain = login == DonationsState.NEEDS_LOGIN
                 when {

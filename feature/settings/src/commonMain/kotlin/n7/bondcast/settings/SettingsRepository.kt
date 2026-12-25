@@ -83,6 +83,7 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             ),
             donationsEnabled = preferences[DONATIONS_ENABLED] ?: default.donationsEnabled,
             donationsVoice = preferences[DONATIONS_VOICE] ?: default.donationsVoice,
+            cardPlace = CardPlace(x = preferences.share(CARD_X, default.cardPlace.x), y = preferences.share(CARD_Y, default.cardPlace.y)),
             onboardingCompleted = preferences[ONBOARDING_COMPLETED] ?: default.onboardingCompleted,
             twitchDirectEnabled = preferences[TWITCH_DIRECT_ENABLED] ?: default.twitchDirectEnabled,
             twitchStreamKey = preferences[TWITCH_STREAM_KEY] ?: default.twitchStreamKey,
@@ -139,6 +140,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
             preferences[MEMES_SIZE] = settings.memesPlace.size
             preferences[DONATIONS_ENABLED] = settings.donationsEnabled
             preferences[DONATIONS_VOICE] = settings.donationsVoice
+            preferences[CARD_X] = settings.cardPlace.x
+            preferences[CARD_Y] = settings.cardPlace.y
             preferences[ONBOARDING_COMPLETED] = settings.onboardingCompleted
             preferences[TWITCH_DIRECT_ENABLED] = settings.twitchDirectEnabled
             preferences[TWITCH_STREAM_KEY] = settings.twitchStreamKey
@@ -164,13 +167,21 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 
     /** Просит панель: остальное человек в это время мог поменять на телефоне. null — не менять. */
-    public suspend fun saveDonations(enabled: Boolean?, voice: Boolean?, volume: Float?) {
+    public suspend fun saveDonations(enabled: Boolean?, voice: Boolean?, volume: Float?, place: CardPlace?) {
         dataStore.edit { preferences ->
             enabled?.let { preferences[DONATIONS_ENABLED] = it }
             voice?.let { preferences[DONATIONS_VOICE] = it }
             volume?.let { preferences[MEMES_VOLUME] = it }
+            place?.let {
+                preferences[CARD_X] = it.x
+                preferences[CARD_Y] = it.y
+            }
         }
     }
+
+    /** Доля от 0 до 1. Не число — как будто ничего не записано. */
+    private fun Preferences.share(key: Preferences.Key<Float>, default: Float): Float =
+        (this[key]?.takeIf { it.isFinite() } ?: default).coerceIn(0f, 1f)
 
     private companion object {
         const val OLD_DEFAULT_HOST = "10.0.2.2"
@@ -220,6 +231,8 @@ public class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val MEMES_SIZE = floatPreferencesKey("memes_size")
         val DONATIONS_ENABLED = booleanPreferencesKey("donations_enabled")
         val DONATIONS_VOICE = booleanPreferencesKey("donations_voice")
+        val CARD_X = floatPreferencesKey("card_x")
+        val CARD_Y = floatPreferencesKey("card_y")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val TWITCH_DIRECT_ENABLED = booleanPreferencesKey("twitch_direct_enabled")
         val TWITCH_STREAM_KEY = stringPreferencesKey("twitch_stream_key")

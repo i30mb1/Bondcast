@@ -2,6 +2,7 @@ package n7.bondcast.alerts
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -9,15 +10,18 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import n7.bondcast.donations.DonationsState
 import n7.bondcast.logging.Log
 import n7.bondcast.memes.MemeServer
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
+import n7.bondcast.settings.CardPlace
 import n7.bondcast.settings.StreamSettings
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.math.roundToInt
@@ -98,6 +102,10 @@ internal object DonationsJson {
         put("enabled", settings.donationsEnabled)
         put("voice", settings.donationsVoice)
         put("volume", (settings.memesVolume * 100).roundToInt().coerceIn(0, 100))
+        putJsonObject("place") {
+            put("x", settings.cardPlace.x)
+            put("y", settings.cardPlace.y)
+        }
         putJsonArray("donations") {
             state.recent.filter { it.id in 0..MAX_ID }.take(MAX_DONATIONS).forEach { donation ->
                 addJsonObject {
@@ -127,6 +135,12 @@ internal object DonationsJson {
         put("id", id)
         put("ok", refusal == null)
         if (refusal != null) put("code", refusal)
+    }
+
+    /** null — непонятное. */
+    fun place(json: JsonElement): CardPlace? {
+        fun share(name: String) = ((json as? JsonObject)?.get(name) as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+        return CardPlace(x = share("x") ?: return null, y = share("y") ?: return null)
     }
 
     fun read(text: String): DonationsReply {

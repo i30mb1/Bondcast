@@ -275,7 +275,7 @@ class Node {
   click() { return this.onclick(); }
 }
 
-function editor(meme, frame = null) {
+function editor(meme, frame = null, donations = undefined) {
   const p = page();
   const box = new Node('dialog');
   const images = [];
@@ -287,6 +287,7 @@ function editor(meme, frame = null) {
   const r = { id: 'r1', title: 'Вжух', cost: 100, enabled: true, managed: true, color: '#3B82F6', input: false, ...meme };
   p.answers['/api/memes'] = { rewards: [r], frame, status: { tone: 'ok', text: '' } };
   p.answers['/api/memes/frame'] = { frame };
+  p.answers['/api/donations'] = donations;
   p.run(`memesView = ${JSON.stringify(p.answers['/api/memes'])}; rewardsEdit(${JSON.stringify(r)})`);
   const find = (name) => box.all().filter((n) => n.className.split(' ').includes(name));
   // Сервер отвечает на всё, кроме fail; возвращает, что ушло.
@@ -319,6 +320,94 @@ test('место не сохранилось — второе «Сохранит
   const full = ['full', { reward: 'r1', full: true }];
   assert.deepEqual(plain(await s.save('full')), [full]);
   assert.deepEqual([plain(await s.save()), s.isOpen()], [[full], false]);
+});
+
+// Кадр 960×540 на экране, карточка на нём 160×40. Возвращает, что с ней можно сделать.
+async function withCard(donations) {
+  const s = editor({ speak: true, input: true }, null, donations);
+  await new Promise(setImmediate);
+  const [card] = s.find('meme-card');
+  const [frame] = s.find('meme-frame');
+  const at = {};
+  card.style.setProperty = (name, value) => { at[name.slice(2)] = Number(value); };
+  s.p.run('rewardsEditing.refresh()');
+  frame.getBoundingClientRect = () => ({ left: 0, top: 0, right: 960, bottom: 540, width: 960, height: 540 });
+  card.getBoundingClientRect = () => ({ left: 0, top: 0, right: 160, bottom: 40, width: 160, height: 40 });
+  card.setPointerCapture = () => {};
+  const event = (type, clientX, clientY) => ({ type, clientX, clientY, pointerId: 1, button: 0, preventDefault() {} });
+  s.at = at;
+  s.free = () => card.classList.contains('is-free');
+  s.saveCard = (error) => { s.p.answers['/api/donations/set'] = error ? { error } : { ok: true }; return s.save(); };
+  s.drag = (dx, dy) => {
+    card.onpointerdown(event('pointerdown', 100, 100));
+    if (!card.onpointermove) return false;
+    card.onpointermove(event('pointermove', 100 + dx, 100 + dy));
+    card.onpointerup(event('pointerup', 100 + dx, 100 + dy));
+    return true;
+  };
+  s.press = (key) => card.onkeydown({ key, preventDefault() {} });
+  return s;
+}
+const CARD = { x: 0.5, y: 0.9 };
+const place = (x, y) => ['/api/donations/set', { place: { x, y } }];
+
+test('карточку перетащили — «Сохранить» отправит место, и один раз', async () => {
+  const s = await withCard({ place: CARD });
+  assert.deepEqual([s.at, s.free()], [CARD, true]);
+  s.drag(-200, -225); // свободного места 800×500: было 400 и 450
+  assert.deepEqual(s.at, { x: 0.25, y: 0.45 });
+  assert.deepEqual(plain(await s.saveCard()), [place(0.25, 0.45)]);
+  assert.equal(s.isOpen(), false);
+});
+
+test('карточка прилипает к середине, у края останавливается, стрелки её двигают', async () => {
+  const s = await withCard({ place: { x: 0.2, y: 0.9 } });
+  s.drag(245, 0); // 160 + 245 — почти 400
+  assert.deepEqual(s.at, CARD);
+  s.drag(-5000, 5000);
+  assert.deepEqual(s.at, { x: 0, y: 1 });
+  s.press('ArrowRight');
+  s.press('ArrowUp');
+  assert.deepEqual(s.at, { x: 0.024, y: 0.9784 }); // шаг — 2% кадра
+});
+
+test('карточку не двигали или вернули на место — телефон не беспокоим', async () => {
+  const s = await withCard({ place: CARD });
+  assert.deepEqual(await s.saveCard(), []);
+  const back = await withCard({ place: CARD });
+  back.drag(-200, 0);
+  back.drag(200, 0);
+  assert.deepEqual([back.at, await back.saveCard()], [CARD, []]);
+});
+
+test('место не дошло до телефона — окно открыто, место прежнее, второе «Сохранить» отправит его снова', async () => {
+  const s = await withCard({ place: CARD });
+  s.drag(-200, 0);
+  assert.deepEqual(plain(await s.saveCard('Не дошло до телефона')), [place(0.25, 0.9)]);
+  assert.deepEqual([s.isOpen(), s.at], [true, { x: 0.25, y: 0.9 }]);
+  assert.equal(s.find('flow-warn')[0].textContent, 'Место сообщения не сохранилось: Не дошло до телефона');
+  assert.deepEqual([plain(await s.saveCard()), s.isOpen()], [[place(0.25, 0.9)], false]);
+});
+
+test('телефон места не рассказал — карточка на обычном месте и не двигается', async () => {
+  for (const told of [undefined, { donations: [] }]) {
+    const s = await withCard(told);
+    assert.deepEqual([s.at, s.free(), s.drag(-200, 0)], [CARD, false, false]);
+    s.press('ArrowUp');
+    assert.match(s.find('meme-hint')[0].textContent, /^Чтобы двигать сообщение/);
+    assert.deepEqual([s.at, await s.saveCard()], [CARD, []]);
+  }
+});
+
+test('Bondcast открыли при открытом окне — карточка начинает двигаться', async () => {
+  const s = await withCard({ donations: [] });
+  s.p.answers['/api/donations'] = { place: { x: 0.2, y: 0.5 } };
+  const later = async () => { s.p.run('rewardsEditing.refresh()'); await new Promise(setImmediate); await new Promise(setImmediate); };
+  await later();
+  assert.equal(s.free(), false); // спрашиваем не на каждую перерисовку
+  s.p.run('{ const now = Date.now(); Date.now = () => now + 2000; }');
+  await later();
+  assert.deepEqual([s.at, s.free()], [{ x: 0.2, y: 0.5 }, true]);
 });
 
 test('видео ещё готовится — громкость уже можно менять', () => {

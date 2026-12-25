@@ -147,10 +147,12 @@
     <string name="twitch_login_open">Open Twitch</string>
     <string name="memes_volume">Volume</string>
     <string name="memes_place">Place in the picture</string>
-    <string name="memes_place_hint">Drag with your finger. Pinch or pull the dot to resize</string>
+    <string name="memes_place_hint">Drag with your finger. Pinch the meme or pull its dot to resize</string>
+    <string name="card_place_hint">Drag with your finger</string>
     <string name="memes_place_reset">As it was</string>
     <string name="memes_place_done">Done</string>
     <string name="memes_place_spoken">Example meme. Arrows move it, plus and minus resize it</string>
+    <string name="card_place_spoken">Example message. Arrows move it</string>
     <string name="memes_place_sample">Meme</string>
     <string name="memes_library_empty">No memes yet. Add them in the panel on the computer</string>
     <string name="memes_library_loading">Downloading memes: %1$d of %2$d</string>

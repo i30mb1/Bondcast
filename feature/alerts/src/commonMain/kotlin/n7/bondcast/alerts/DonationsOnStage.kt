@@ -6,7 +6,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import n7.bondcast.donations.DonationAlerts
 import n7.bondcast.memes.Stage
@@ -75,15 +74,15 @@ private fun donationPlayer(
     speeches: DonationSpeeches,
     words: suspend () -> DonationWords,
 ): DonationPlayer {
-    val shortSide = settings.settings.map { it.shortSide }
-        .stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, StreamSettings().shortSide)
+    val known = settings.settings.stateIn(CoroutineScope(SupervisorJob() + Dispatchers.Default), SharingStarted.Eagerly, StreamSettings())
     return DonationPlayer(
         overlays = overlays,
         painter = overlayPainter(),
         speeches = speeches,
         sound = stage::play,
         words = words,
-        shortSide = shortSide::value,
+        shortSide = { known.value.shortSide },
+        place = { known.value.cardPlace },
         time = TimeSource.Monotonic,
         drawing = Dispatchers.Default.limitedParallelism(1),
     )

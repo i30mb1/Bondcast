@@ -125,6 +125,45 @@ const donationsVoiceConfirm = ({ text, anyway }) => memesNode('div', { className
   memesButton('Отмена', () => { donationsVoiceAsk = null; donationsDraw(); }, 'btn-ghost', { 'data-act': 'no' }),
 ]);
 
+// --- Место карточки на кадре ---
+
+let donationsStage = null; // кадр открыт
+let donationsBack = null;  // снимок эфира под карточкой
+
+// Как громкость: отпустили — сразу ушло на телефон.
+function donationsPlaceTurn() {
+  const box = memesEl('donationsStage');
+  if (donationsStage) {
+    donationsStage = null;
+    box.replaceChildren();
+    donationsDraw();
+    return;
+  }
+  const stage = rewardsStage({
+    isBusy: () => false, touched() {},
+    card: rewardsCard(['Лена ', memesNode('span', { className: 'donation-amount', textContent: '500 ₽' })], 'Привет! Удачного эфира'),
+    cardPlaced: (place) => donationsSet('place', place),
+  });
+  donationsStage = stage;
+  box.replaceChildren(memesNode('div', { className: 'meme-air' }, [stage.node]), memesNode('span', { className: 'meme-hint', textContent: 'Тащите карточку по кадру. Место одно для донатов и сообщений за баллы' }));
+  memesSendJson('/api/memes/frame', {}).then(({ frame }) => { donationsBack = frame; donationsDraw(); }).catch(() => {});
+  donationsDraw();
+}
+
+function donationsDrawPlace(isOnline) {
+  const place = donationsNow('place');
+  const why = !isOnline ? 'Телефон не на связи' : place ? '' : 'Обновите Bondcast на телефоне';
+  memesEl('donationsPlaceWhy').textContent = why;
+  memesEl('donationsStage').hidden = !donationsStage;
+  const button = memesEl('donationsPlaceDo');
+  button.hidden = Boolean(why) && !donationsStage;
+  button.textContent = donationsStage ? 'Готово' : 'Изменить';
+  button.setAttribute('aria-expanded', String(Boolean(donationsStage)));
+  if (!donationsStage) return;
+  donationsStage.background(donationsBack); // пока карточку держат, кадр не меняется — поэтому каждый раз
+  donationsStage.card(place || REWARDS_CARD, !why);
+}
+
 // --- Строки ---
 
 const donationsWho = (d) => memesNode('div', { className: 'donation-who' }, [memesNode('b', { textContent: donationsName(d) }), ' ', memesNode('span', { className: 'donation-amount', textContent: d.amount })]);
@@ -191,6 +230,7 @@ function donationsDraw() {
   const isOn = isIn && donationsNow('enabled');
   memesEl('donationsOn').hidden = !isIn;
   memesEl('donationsSet').hidden = !isOn;
+  memesEl('donationsPlace').hidden = !isOn;
   const problem = donationsSaid('set') || donationsSaid('voice');
   memesEl('donationsError').textContent = problem;
   memesEl('donationsError').hidden = !problem;
@@ -198,6 +238,7 @@ function donationsDraw() {
     setSwitch(memesEl('donationsOn'), isOn);
     setSwitch(memesEl('donationsAloud'), donationsNow('voice'));
     donationsDrawVolume();
+    donationsDrawPlace(isOnline);
   }
 
   const say = isOn && donationsNow('voice') && donationsVoice && donationsVoiceSay(donationsVoice);
@@ -264,6 +305,7 @@ async function donationsVoicePoll() {
 {
   memesEl('donationsOn').onclick = () => donationsSet('enabled', !donationsNow('enabled'));
   memesEl('donationsAloud').onclick = () => donationsSet('voice', !donationsNow('voice'));
+  memesEl('donationsPlaceDo').onclick = donationsPlaceTurn;
   const volume = memesEl('donationsVolume');
   const release = () => { donationsVolumeHeld = false; };
   volume.oninput = () => { donationsVolumeHeld = true; donationsShowVolume(); };

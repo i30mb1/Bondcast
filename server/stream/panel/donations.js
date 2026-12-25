@@ -15,7 +15,10 @@ const NOT_DONE = 'На телефоне не получилось. Попроб�
 const WORDS = { replay: 'повторить', skip: 'пропустить', set: 'настройки' };
 
 const isFlag = (b) => typeof b === 'boolean';
-const FIELDS = { enabled: isFlag, voice: isFlag, volume: (n) => Number.isInteger(n) && n >= 0 && n <= 100 };
+const isShare = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
+// Где на кадре карточка: доли свободного места, одно на донаты и сообщения за баллы.
+const isPlace = (p) => p !== null && typeof p === 'object' && Object.keys(p).sort().join() === 'x,y' && isShare(p.x) && isShare(p.y);
+const FIELDS = { enabled: isFlag, voice: isFlag, volume: (n) => Number.isInteger(n) && n >= 0 && n <= 100, place: isPlace };
 
 function createDonations({ logger, now = Date.now, times: given = {} }) {
   const times = { ...TIMES, ...given };

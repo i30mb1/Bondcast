@@ -83,6 +83,38 @@ test('ошибка «Пропустить» остаётся у своего д�
   assert.equal(p.run('donationsSaid(donationsSkipKey({ id: 1 }))'), '');
 });
 
+test('место на кадре уходит сразу, как отпустили, а не дошло — возвращается', async () => {
+  const p = page({ ...VIEW, place: { x: 0.5, y: 0.9 } });
+  const els = {};
+  p.stub((id) => { els[id] = els[id] || { replaceChildren() {}, setAttribute() {} }; return els[id]; });
+  const seen = [];
+  p.run('(o) => Object.assign(globalThis, o)')({ memesNode: () => ({}), rewardsCard: () => ({}), rewardsStage: (options) => { Object.assign(p, options); return { background() {}, card: (...now) => seen.push(plain(now)) }; } });
+  const draw = () => { p.run('donationsDrawPlace(donationsOnline())'); return seen.at(-1); };
+  p.run('donationsPlaceTurn()');
+  assert.deepEqual([draw(), els.donationsStage.hidden, els.donationsPlaceDo.textContent], [[{ x: 0.5, y: 0.9 }, true], false, 'Готово']);
+  p.sent.length = 0; // кадр эфира
+  p.fail = 'Не дошло до телефона';
+  const sending = p.cardPlaced({ x: 0.1, y: 0.2 });
+  assert.deepEqual(draw(), [{ x: 0.1, y: 0.2 }, true]); // ответа ещё нет, а стоит уже там
+  await sending;
+  assert.deepEqual([p.sent, draw()[0], p.run("donationsSaid('set')")], [[['/api/donations/set', { place: { x: 0.1, y: 0.2 } }]], { x: 0.5, y: 0.9 }, 'Не дошло до телефона']);
+  p.run('donationsPlaceTurn()');
+  draw();
+  assert.deepEqual([els.donationsStage.hidden, els.donationsPlaceDo.textContent], [true, 'Изменить']);
+});
+
+test('место на кадре не поменять — кнопки нет и сказано почему', () => {
+  const said = (view) => {
+    const p = page(view);
+    const els = {};
+    p.stub((id) => { els[id] = els[id] || { setAttribute() {} }; return els[id]; });
+    p.run('donationsDrawPlace(donationsOnline())');
+    return [els.donationsPlaceDo.hidden, els.donationsPlaceWhy.textContent];
+  };
+  const place = { x: 0.5, y: 0.9 };
+  assert.deepEqual([said({ ...VIEW, place }), said(VIEW), said({ ...VIEW, place, phone: { isOnline: false, at: 7 } })], [[false, ''], [true, 'Обновите Bondcast на телефоне'], [true, 'Телефон не на связи']]);
+});
+
 test('ползунок держат — ответ телефона его не двигает', () => {
   const p = page();
   const els = {};

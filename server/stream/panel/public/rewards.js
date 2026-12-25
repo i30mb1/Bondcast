@@ -96,7 +96,9 @@ const REWARDS_WIDE = 16 / 9; // предел ширины растёт вмес�
 const REWARDS_MIN_SIZE = 0.1;
 const REWARDS_COMMON = { x: 0.5, y: 1 / 11, size: 0.45 }; // пока телефон не сказал, где у него стоят мемы
 const REWARDS_WHOLE = { x: 0.5, y: 0.5, size: 1 };
+const REWARDS_CARD = { x: 0.5, y: 0.9 }; // то же для карточки с сообщением: размер у неё всегда свой
 const REWARDS_FRAME = { width: 1920, height: 1080 };
+const REWARDS_CARD_MS = 2000; // пока место карточки не знаем
 const REWARDS_SNAP = 0.02;
 const REWARDS_SAME = 0.002;
 const REWARDS_STEP = 0.02;
@@ -116,17 +118,19 @@ function rewardsRect({ x, y, size }, picture, frame) {
 // Размер, после которого картинка уже не растёт: упёрлась в край кадра.
 const rewardsLargest = (picture, frame) => Math.min(Math.max(1 / REWARDS_WIDE, (frame.width * picture.height) / (frame.height * picture.width)), 1);
 
-// Место, при котором середина картинки — в этой точке кадра. У края картинка останавливается.
+// Доля свободного места, при которой середина — в этой точке кадра. У края останавливаемся.
+const rewardsShare = (center, length, whole) => (whole - length < 1 ? 0.5 : rewardsClamp((center - length / 2) / (whole - length), 0, 1));
+
+// Место, при котором середина картинки — в этой точке кадра.
 function rewardsPlaceAt(centerX, centerY, size, picture, frame) {
   const place = { x: 0.5, y: 0.5, size: rewardsClamp(size, REWARDS_MIN_SIZE, 1) };
   const rect = rewardsRect(place, picture, frame);
-  const share = (center, length, whole) => (whole - length < 1 ? 0.5 : rewardsClamp((center - length / 2) / (whole - length), 0, 1));
-  return { ...place, x: share(centerX, rect.right - rect.left, frame.width), y: share(centerY, rect.bottom - rect.top, frame.height) };
+  return { ...place, x: rewardsShare(centerX, rect.right - rect.left, frame.width), y: rewardsShare(centerY, rect.bottom - rect.top, frame.height) };
 }
 
 const rewardsSnapped = (center, whole) => (Math.abs(center / whole - 0.5) < REWARDS_SNAP ? whole / 2 : center);
-const rewardsRounded = ({ x, y, size }) => Object.fromEntries(Object.entries({ x, y, size }).map(([key, n]) => [key, Math.round(n * 1e4) / 1e4]));
-const rewardsSamePlace = (a, b) => Boolean(a && b) && ['x', 'y', 'size'].every((key) => Math.abs(a[key] - b[key]) < 1e-4);
+const rewardsRounded = (place) => Object.fromEntries(Object.entries(place).map(([key, n]) => [key, Math.round(n * 1e4) / 1e4]));
+const rewardsSamePlace = (a, b) => Boolean(a && b) && Object.keys(a).every((key) => Math.abs(a[key] - b[key]) < 1e-4);
 
 // Что отправить: своё место и «во весь кадр» на сервере сами стирают друг друга, поэтому хватает одного запроса.
 function rewardsSpotSends(was, now) {
@@ -358,25 +362,38 @@ function rewardsHeads({ look, everyone }, frame) {
   return `<svg viewBox="0 0 ${width} 360">${heads.map(([x, y, size, isSick]) => rewardsHead(x * width, y, size, isSick ? look : null)).join('')}</svg>`;
 }
 
-// Кадр эфира и картинка на нём: её тащат, за уголок меняют размер, с клавиатуры — стрелки, плюс и минус.
-// placed(place) — человек выбрал место; inside — что лежит поверх кадра.
-function rewardsStage({ placed, isBusy, touched, inside }) {
+// Карточка как в эфире: кто написал и что. tag — значок рядом с ней, места он не занимает.
+const rewardsCard = (who, text, tag) => memesNode('div', { className: 'meme-card', role: 'group', 'aria-label': 'Место сообщения: стрелки двигают' }, [tag, memesNode('div', {}, [memesNode('b', {}, who), text])]);
+
+// Кадр эфира, картинка и карточка на нём: их тащат, картинке за уголок меняют размер, с клавиатуры — стрелки, плюс и минус.
+// placed(place), cardPlaced(place) — человек выбрал место; inside — что ещё лежит поверх кадра.
+function rewardsStage({ placed, isBusy, touched, inside = [], card, cardPlaced }) {
   const backImage = (src) => memesNode('img', { className: 'meme-back', alt: '', draggable: false, ...(src ? { src } : {}) });
   let back = backImage();
   const heads = memesNode('div', { className: 'meme-heads', 'aria-hidden': 'true' });
   const shot = memesNode('div', { className: 'meme-shot', hidden: true });
   const grip = memesNode('i', { className: 'meme-grip' });
   const hold = memesNode('div', { className: 'meme-hold', tabIndex: 0, hidden: true, role: 'group', 'aria-label': 'Место картинки: стрелки двигают, плюс и минус меняют размер' }, [grip]);
-  const node = memesNode('div', { className: 'meme-frame', role: 'group', 'aria-label': 'Что увидят зрители' }, [back, heads, shot, memesNode('i', { className: 'meme-mid is-x' }), memesNode('i', { className: 'meme-mid is-y' }), ...inside, hold]);
+  const node = memesNode('div', { className: 'meme-frame', role: 'group', 'aria-label': 'Что увидят зрители' }, [back, heads, shot, memesNode('i', { className: 'meme-mid is-x' }), memesNode('i', { className: 'meme-mid is-y' }), ...inside, hold, card]);
   const stage = { node, media: null, isReal: false };
   let frame = REWARDS_FRAME;
   let at = null;      // какой кадр уже показан или грузится
   let picture = null; // размеры картинки; null — ещё не знаем или её нет
   let place = REWARDS_COMMON;
-  let held = false;
+  let cardPlace = REWARDS_CARD;
+  let isCardFree = false; // можно ли её двигать
+  let held = null;    // что сейчас ведут
   let afterHold = null;
   let drawn = '';     // эффект, который уже нарисован
 
+  // линии показывают, к чему прилипло то, что держат
+  const drawLines = () => { for (const axis of ['x', 'y']) node.classList.toggle(`is-mid-${axis}`, Boolean(held) && Math.abs(held.now()[axis] - 0.5) < REWARDS_SAME); };
+  const drawCard = () => {
+    card.style.setProperty('--x', String(cardPlace.x));
+    card.style.setProperty('--y', String(cardPlace.y));
+    card.classList.toggle('is-high', cardPlace.y < 0.5); // значок — с той стороны, где больше места
+    drawLines();
+  };
   const draw = () => {
     if (!picture) return;
     const rect = rewardsRect(place, picture, frame);
@@ -389,9 +406,7 @@ function rewardsStage({ placed, isBusy, touched, inside }) {
     // у края уголок отступает внутрь, иначе его обрежет
     node.classList.toggle('is-edge-x', rect.right > frame.width * 0.98);
     node.classList.toggle('is-edge-y', rect.bottom > frame.height * 0.98);
-    // линии показывают, к чему картинка прилипла, и только пока её держат
-    node.classList.toggle('is-mid-x', held && Math.abs(place.x - 0.5) < REWARDS_SAME);
-    node.classList.toggle('is-mid-y', held && Math.abs(place.y - 0.5) < REWARDS_SAME);
+    drawLines();
   };
   const known = (size) => {
     picture = size;
@@ -455,6 +470,14 @@ function rewardsStage({ placed, isBusy, touched, inside }) {
   };
 
   stage.show = (next) => { if (!held) { place = next; draw(); } };
+  stage.card = (next, isFree) => {
+    if (held) return;
+    cardPlace = next;
+    isCardFree = isFree;
+    card.tabIndex = isFree ? 0 : -1;
+    card.classList.toggle('is-free', isFree);
+    drawCard();
+  };
   stage.rect = () => (picture ? shot.getBoundingClientRect() : null);
 
   // Дальше предела картинка не растёт — и число держим у предела, иначе уголок сначала тянули бы впустую.
@@ -465,63 +488,84 @@ function rewardsStage({ placed, isBusy, touched, inside }) {
   };
   const moved = (x, y, size) => rewardsPlaceAt(x, y, Math.min(size, rewardsLargest(picture, frame)), picture, frame);
 
-  hold.onpointerdown = (down) => {
-    if (down.button || held || isBusy()) return;
-    down.preventDefault();
-    if (memesPlaying) memesPlaying.stop();
-    hold.focus({ preventScroll: true });
-    hold.setPointerCapture(down.pointerId);
-    const box = node.getBoundingClientRect();
-    const scale = frame.width / box.width;
-    const point = (e) => ({ x: (e.clientX - box.left) * scale, y: (e.clientY - box.top) * scale });
-    const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    const was = place;
-    const from = start();
-    const first = point(down);
-    const fromCenter = far(first, from);
-    const fromGrip = far(first, { x: from.right, y: from.bottom });
-    // у маленькой картинки уголок рядом с серединой, а взяли её за неё
-    const isPulled = fromGrip < 28 * scale && fromGrip < fromCenter;
-    let isMoved = false;
-    held = true;
-    const move = (e) => {
-      if (e.pointerId !== down.pointerId) return;
-      const now = point(e);
-      if (!isMoved && far(now, first) < 3 * scale) return; // дрогнула рука — это ещё не сдвиг
-      isMoved = true;
-      node.classList.add('is-held');
-      place = isPulled
-        ? moved(from.x, from.y, (from.before.size * far(now, from)) / fromCenter)
-        : moved(rewardsSnapped(from.x + now.x - first.x, frame.width), rewardsSnapped(from.y + now.y - first.y, frame.height), from.before.size);
-      draw();
-    };
-    const end = (e) => {
-      if (e.pointerId !== down.pointerId) return;
-      hold.onpointermove = hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = null;
-      held = false;
-      node.classList.remove('is-held');
-      const next = rewardsRounded(place);
-      const isNew = isMoved && e.type === 'pointerup' && !rewardsSamePlace(next, rewardsRounded(from.before));
-      place = isNew ? next : was;
-      draw();
-      if (isNew) placed(place);
-      if (afterHold) afterHold();
-      afterHold = null;
-    };
-    hold.onpointermove = move;
-    hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = end;
+  // Карточку меряем на экране: сколько на ней строк, решает браузер.
+  const cardSize = () => {
+    const scale = frame.width / node.getBoundingClientRect().width;
+    const { width, height } = card.getBoundingClientRect();
+    return { width: width * scale, height: height * scale };
+  };
+  const startCard = () => {
+    const { width, height } = cardSize();
+    return { before: cardPlace, x: (frame.width - width) * cardPlace.x + width / 2, y: (frame.height - height) * cardPlace.y + height / 2 };
+  };
+  const movedCard = (x, y) => {
+    const { width, height } = cardSize();
+    return { x: rewardsShare(x, width, frame.width), y: rewardsShare(y, height, frame.height) };
   };
 
-  hold.onkeydown = (e) => {
-    const key = REWARDS_KEYS[e.key];
-    if (!key || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    if (held || isBusy()) return;
-    const [dx, dy, zoom] = key;
-    const from = start();
-    const next = rewardsRounded(moved(from.x + dx * REWARDS_STEP * frame.width, from.y + dy * REWARDS_STEP * frame.height, from.before.size * zoom));
-    if (!rewardsSamePlace(next, rewardsRounded(from.before))) placed(next);
+  // Ведут картинку и карточку одинаково. thing: now, show — место сейчас и новое; start() — откуда взяли; moved(x, y, size) — место
+  // с серединой в этой точке; isFixed — двигать нельзя.
+  const lead = (hold, thing) => {
+    hold.onpointerdown = (down) => {
+      if (down.button || held || thing.isFixed()) return;
+      down.preventDefault();
+      if (memesPlaying) memesPlaying.stop();
+      hold.focus({ preventScroll: true });
+      hold.setPointerCapture(down.pointerId);
+      const box = node.getBoundingClientRect();
+      const scale = frame.width / box.width;
+      const point = (e) => ({ x: (e.clientX - box.left) * scale, y: (e.clientY - box.top) * scale });
+      const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const was = thing.now();
+      const from = thing.start();
+      const first = point(down);
+      const fromCenter = far(first, from);
+      const fromGrip = far(first, { x: from.right, y: from.bottom }); // у карточки уголка нет
+      // у маленькой картинки уголок рядом с серединой, а взяли её за неё
+      const isPulled = fromGrip < 28 * scale && fromGrip < fromCenter;
+      let isMoved = false;
+      held = thing;
+      const move = (e) => {
+        if (e.pointerId !== down.pointerId) return;
+        const now = point(e);
+        if (!isMoved && far(now, first) < 3 * scale) return; // дрогнула рука — это ещё не сдвиг
+        isMoved = true;
+        node.classList.add('is-held');
+        hold.classList.add('is-led');
+        thing.show(isPulled
+          ? thing.moved(from.x, from.y, (from.before.size * far(now, from)) / fromCenter)
+          : thing.moved(rewardsSnapped(from.x + now.x - first.x, frame.width), rewardsSnapped(from.y + now.y - first.y, frame.height), from.before.size));
+      };
+      const end = (e) => {
+        if (e.pointerId !== down.pointerId) return;
+        hold.onpointermove = hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = null;
+        held = null;
+        node.classList.remove('is-held');
+        hold.classList.remove('is-led');
+        const next = rewardsRounded(thing.now());
+        const isNew = isMoved && e.type === 'pointerup' && !rewardsSamePlace(next, rewardsRounded(from.before));
+        thing.show(isNew ? next : was);
+        if (isNew) thing.placed(next);
+        if (afterHold) afterHold();
+        afterHold = null;
+      };
+      hold.onpointermove = move;
+      hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = end;
+    };
+
+    hold.onkeydown = (e) => {
+      const key = REWARDS_KEYS[e.key];
+      if (!key || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (held || thing.isFixed()) return;
+      const [dx, dy, zoom] = key;
+      const from = thing.start();
+      const next = rewardsRounded(thing.moved(from.x + dx * REWARDS_STEP * frame.width, from.y + dy * REWARDS_STEP * frame.height, from.before.size * zoom));
+      if (!rewardsSamePlace(next, rewardsRounded(from.before))) thing.placed(next);
+    };
   };
+  lead(hold, { now: () => place, show: (next) => { place = next; draw(); }, start, moved, placed, isFixed: isBusy });
+  if (card) lead(card, { now: () => cardPlace, show: (next) => { cardPlace = next; drawCard(); }, start: startCard, moved: movedCard, placed: cardPlaced, isFixed: () => !isCardFree || isBusy() });
   return stage;
 }
 
@@ -535,6 +579,13 @@ function rewardsCenter(box, hidden = []) {
 }
 
 const rewardsField = (id, label, input) => { input.id = id; return memesNode('div', { className: 'meme-field' }, [memesNode('label', { htmlFor: id, textContent: label }), input]); };
+
+// Что можно тащить по кадру: картинку, карточку с сообщением. isFree — телефон рассказал, где она стоит.
+function rewardsHint(hasPicture, hasCard, isFree) {
+  const what = [hasPicture && 'картинку', hasCard && isFree && 'сообщение'].filter(Boolean).join(' и ');
+  const card = isFree ? 'Место одно для всех сообщений и донатов' : 'Чтобы двигать сообщение, откройте на телефоне свежий Bondcast';
+  return [what && `Тащите ${what} по кадру`, hasCard && card].filter(Boolean).join('. ');
+}
 
 // r — награда для правки, null — новая.
 function rewardsEdit(r) {
@@ -615,7 +666,19 @@ function rewardsEdit(r) {
     spot.mode = mode;
     e.refresh();
   }, 'meme-where');
-  const where = memesNode('div', { className: 'stack-s' }, [memesNode('span', { className: 'meme-hint', textContent: 'Тащите картинку по кадру' }), spots.node]);
+  const hint = memesNode('span', { className: 'meme-hint' });
+  const where = memesNode('div', { className: 'stack-s' }, [hint, spots.node]);
+
+  // Место карточки одно на все награды и донаты, знает его телефон.
+  let startCard = null;
+  let movedCard = null;
+  let cardAskedAt = -Infinity;
+  // Bondcast могли открыть уже при открытом окне, поэтому спрашиваем, пока место не узнаем.
+  function askCard() {
+    if (startCard || Date.now() - cardAskedAt < REWARDS_CARD_MS) return;
+    cardAskedAt = Date.now();
+    memesAsk('/api/donations').then(({ place }) => { if (place && !startCard && rewardsEditing === e) { startCard = place; e.refresh(); } }).catch(() => {});
+  }
 
   // Что увидят зрители: своя картинка или эффект на лицах.
   let startFace = JSON.stringify(mine.face || null);
@@ -656,34 +719,35 @@ function rewardsEdit(r) {
     return file && (file instanceof File ? rewardsIsVideo(file) : file.look === 'video' && Boolean(r && r.meme && (r.meme.hasSound || rewardsIsQueued(r.meme)))) ? file : null;
   };
 
-  // Поверх кадра: что звучит, проба и карточка с сообщением — как в эфире, снизу по центру.
+  // Поверх кадра: что звучит, проба и карточка с сообщением.
   const tag = memesNode('span', { className: 'meme-tag' }, [memesIcon('note'), 'Звук']);
   const voiceWord = memesNode('span');
-  const card = memesNode('div', { className: 'meme-card' }, [
-    memesNode('span', { className: 'meme-tag' }, [memesIcon('voice'), voiceWord]),
-    memesNode('div', {}, [memesNode('b', { textContent: 'Лена' }), 'Привет! Так звучит сообщение зрителя']),
-  ]);
+  const card = rewardsCard(['Лена'], 'Привет! Так звучит сообщение зрителя', memesNode('span', { className: 'meme-tag' }, [memesIcon('voice'), voiceWord]));
   const nothing = memesNode('div', { className: 'meme-nothing', textContent: 'Пока ничего не произойдёт' });
   const playWord = memesNode('span', { textContent: 'Проверить' });
   const play = memesNode('button', { type: 'button', className: 'meme-try', onclick: () => tryOut() }, [memesIcon('play'), playWord]);
   const chips = memesNode('div', { className: 'meme-chips' }, [tag, play]);
-  const stage = rewardsStage({ placed: (place) => { Object.assign(spot, { mode: 'own', place }); e.refresh(); }, isBusy, touched: () => e.refresh(), inside: [card, nothing] });
+  const stage = rewardsStage({
+    placed: (place) => { Object.assign(spot, { mode: 'own', place }); e.refresh(); }, isBusy, touched: () => e.refresh(), inside: [nothing],
+    card, cardPlaced: (place) => { movedCard = rewardsSamePlace(place, startCard) ? null : place; e.refresh(); },
+  });
   const later = memesNode('div', { className: 'meme-later', textContent: 'Кадр появится после эфира' });
   const air = memesNode('div', { className: 'meme-air' }, [stage.node, chips]);
 
-  // Маленькая картинка в углу целиком пряталась бы под кнопкой — кнопка со значком уходят в другой угол.
+  // Маленькая картинка в углу целиком пряталась бы под кнопкой — кнопка со значком уходят в другой угол. От карточки — вниз.
   function clearCorner() {
-    const at = stage.rect();
-    chips.classList.remove('is-left', 'is-right');
-    if (!at || !at.width) return;
-    const covers = (node) => {
+    chips.classList.remove('is-low', 'is-left', 'is-right');
+    const covers = (node, at, part) => {
       if (node.hidden) return false;
       const box = node.getBoundingClientRect();
       const [width, height] = [Math.min(at.right, box.right) - Math.max(at.left, box.left), Math.min(at.bottom, box.bottom) - Math.max(at.top, box.top)];
-      return width > 0 && height > 0 && (width * height) / (at.width * at.height) > 0.2;
+      return width > 0 && height > 0 && (width * height) / (at.width * at.height) > part;
     };
-    if (covers(play)) chips.classList.add('is-left');
-    else if (covers(tag)) chips.classList.add('is-right');
+    if (!card.hidden && [play, tag].some((node) => covers(node, card.getBoundingClientRect(), 0))) chips.classList.add('is-low');
+    const at = stage.rect();
+    if (!at || !at.width) return;
+    if (covers(play, at, 0.2)) chips.classList.add('is-left');
+    else if (covers(tag, at, 0.2)) chips.classList.add('is-right');
   }
 
   // Проба — в самом кадре, на своём месте. Голос здесь не звучит: его готовит телефон.
@@ -756,18 +820,22 @@ function rewardsEdit(r) {
     stage.show(spotNow());
     nothing.hidden = isAloud || isFile || isFace;
     card.hidden = !isAloud;
+    stage.card(movedCard || startCard || REWARDS_CARD, Boolean(startCard));
+    if (isAloud) askCard();
     voiceWord.textContent = isFile || isFace ? 'Потом голос' : 'Голос';
     tag.hidden = !hasSound;
     play.hidden = !isFile;
     clearCorner();
 
     effect.hidden = !isFace;
-    where.hidden = !shot;
+    hint.textContent = rewardsHint(Boolean(shot), isAloud, Boolean(startCard));
+    where.hidden = !hint.textContent;
+    spots.node.hidden = !shot;
     sound.node.hidden = !hasSound;
     picture.node.hidden = !shot;
     fileSlots.hidden = !isFile;
     loud.hidden = !hasSound;
-    setup.hidden = !isFile && !isFace;
+    setup.hidden = !isFile && !isFace && !isAloud;
     asking.hidden = !isOurs || isAloud || !e.before.input;
     // Из свежего списка: запрос текста могли включить на Twitch, пока окно открыто.
     noText.hidden = isOurs || !rewardsNoText({ ...((rewardsView && rewardsView.rewards) || []).find((x) => x.id === r.id), speak: isAloud });
@@ -817,6 +885,14 @@ function rewardsEdit(r) {
     } catch (error) {
       // Правка остаётся открытой, выбранный файл — на месте: «Сохранить» попробует ещё раз.
       throw new Error(`${isNew ? 'Награда уже на Twitch, но мем не загрузился' : 'Мем не сохранился'}: ${error.message}. Нажмите «Сохранить» ещё раз или выберите другой файл`);
+    }
+    if (movedCard) {
+      step('Сохраняю место сообщения…');
+      await memesSendJson('/api/donations/set', { place: movedCard }).catch((error) => {
+        throw new Error(`${isNew ? 'Награда уже на Twitch, но место сообщения не сохранилось' : 'Место сообщения не сохранилось'}: ${error.message}`);
+      });
+      startCard = movedCard;
+      movedCard = null;
     }
     if (isNew) return `Награда «${sent.title}» появилась на Twitch.`;
     return Object.keys(changed).length ? 'Сохранено, зрители уже видят изменения.' : 'Сохранено.';
@@ -892,10 +968,11 @@ function rewardsEdit(r) {
   box.showModal();
   slots.forEach((s) => s.draw());
   rewardsLock();
-  e.center = () => { rewardsCenter(box, [where, fileSlots, sound.node, picture.node, loud, setup]); e.refresh(); };
+  e.center = () => { rewardsCenter(box, [where, spots.node, fileSlots, sound.node, picture.node, loud, setup]); e.refresh(); };
   e.center();
   box.scrollTop = 0;
   rewardsFresh();
+  askCard();
   (r ? heading : title).focus({ preventScroll: true });
 }
 

@@ -80,6 +80,8 @@ public data class StreamSettings(
     val donationsEnabled: Boolean = true,
     /** Сообщения донатов читаются вслух. */
     val donationsVoice: Boolean = true,
+    /** Где в кадре показывать карточку: одно место на донаты и сообщения за баллы. */
+    val cardPlace: CardPlace = CardPlace(),
     val onboardingCompleted: Boolean = false,
     /** Переключатель «Новичок/Эксперт» в настройках — показывать ли продвинутые поля. */
     val expertMode: Boolean = false,

@@ -18,12 +18,20 @@ function parseDonation(d) {
   return { id, name, amount, text, isVoice, at, state };
 }
 
+const isShare = (n) => Number.isFinite(n) && n >= 0 && n <= 1;
+// Где на кадре карточка. Телефон прежней версии места не знает — поля нет.
+function parsePlace(raw) {
+  if (raw === undefined) return {};
+  return isObject(raw) && isShare(raw.x) && isShare(raw.y) ? { place: { x: raw.x, y: raw.y } } : undefined;
+}
+
 // null — у панели, по мнению телефона, этот снимок уже есть.
 function parseSnapshot(raw) {
   if (raw === null) return null;
   const donations = isObject(raw) ? parseAll(raw.donations, MAX_DONATIONS, parseDonation) : undefined;
-  if (!donations || !LOGINS.includes(raw.login) || !isFlag(raw.enabled) || !isFlag(raw.voice) || !isCount(raw.volume) || raw.volume > 100) return undefined;
-  return { login: raw.login, enabled: raw.enabled, voice: raw.voice, volume: raw.volume, donations };
+  const place = isObject(raw) ? parsePlace(raw.place) : undefined;
+  if (!donations || !place || !LOGINS.includes(raw.login) || !isFlag(raw.enabled) || !isFlag(raw.voice) || !isCount(raw.volume) || raw.volume > 100) return undefined;
+  return { login: raw.login, enabled: raw.enabled, voice: raw.voice, volume: raw.volume, ...place, donations };
 }
 
 const parseTold = (raw) => ({

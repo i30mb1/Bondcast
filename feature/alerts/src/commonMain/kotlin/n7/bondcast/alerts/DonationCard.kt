@@ -9,7 +9,7 @@ import kotlin.math.ceil
 internal data class CardText(val name: String, val amount: String, val message: String, val note: String = "")
 
 /** Строка на карточке. [center] — середина по горизонтали, [baseline] — на чём стоят буквы. */
-internal data class CardLine(
+public data class CardLine(
     val text: String,
     val center: Float,
     val baseline: Float,
@@ -24,11 +24,12 @@ internal data class CardLine(
  *
  * Меряем её короткой стороной кадра: тогда она одинаково читается и в вертикальном, и в горизонтальном эфире.
  */
-internal class DonationCard private constructor(private val scale: Float, val width: Int, val height: Int, val lines: List<CardLine>) {
+public class DonationCard private constructor(scale: Float, public val width: Int, public val height: Int, public val lines: List<CardLine>) {
 
-    fun draw(canvas: OverlayCanvas) {
-        val border = BORDER * scale
-        val radius = CORNER * scale
+    public val border: Float = BORDER * scale
+    public val radius: Float = CORNER * scale
+
+    internal fun draw(canvas: OverlayCanvas) {
         val half = border / 2
         canvas.fillRoundRect(half, half, width - half, height - half, radius, BACKGROUND)
         // на тёмной улице плашку видно только по краю
@@ -75,9 +76,9 @@ internal class DonationCard private constructor(private val scale: Float, val wi
         }
     }
 
-    companion object {
+    public companion object {
         /** @param shortSide короткая сторона кадра, px. @param measure ширина строки: текст, кегль, жирный ли. */
-        fun of(text: CardText, shortSide: Int, measure: (String, Float, Boolean) -> Float): DonationCard {
+        internal fun of(text: CardText, shortSide: Int, measure: (String, Float, Boolean) -> Float): DonationCard {
             val scale = shortSide / DESIGN_SIDE
             val sheet = Sheet(scale, measure)
             val isOneRow = sheet.widthOf(text.name, TITLE, true) + sheet.widthOf(text.amount, TITLE, true) + NAME_GAP * scale <= sheet.inner
@@ -113,9 +114,9 @@ internal class DonationCard private constructor(private val scale: Float, val wi
 
         /** Числа ниже — для кадра с такой короткой стороной. */
         private const val DESIGN_SIDE = 1080f
-        const val MAX_WIDTH = 930f
+        private const val MAX_WIDTH = 930f
         private const val MIN_WIDTH = 320f
-        const val MAX_HEIGHT = 486f
+        private const val MAX_HEIGHT = 486f
         private const val PAD_X = 36f
         private const val PAD_Y = 26f
         private const val TITLE = 46f
@@ -128,12 +129,16 @@ internal class DonationCard private constructor(private val scale: Float, val wi
         private const val BASELINE = 0.95f
         private const val CORNER = 28f
         private const val BORDER = 3f
-        private val BACKGROUND = argb(235, 18, 19, 24)
-        private val BORDER_COLOR = argb(90, 255, 255, 255)
+        public val BACKGROUND: Int = argb(235, 18, 19, 24)
+        public val BORDER_COLOR: Int = argb(90, 255, 255, 255)
         private val AMOUNT_COLOR = argb(255, 255, 209, 71)
         private val NOTE_COLOR = argb(255, 190, 194, 204)
     }
 }
+
+/** Карточка с сообщением для примера на экране: разложена так же, как в эфире. */
+public fun sampleCard(sample: MessageSample, shortSide: Int, measure: (text: String, size: Float, isBold: Boolean) -> Float): DonationCard =
+    DonationCard.of(CardText(sample.name, amount = "", sample.text), shortSide, measure)
 
 /** Делит [text] на строки не шире [width]. Слово, которое не влезает целиком, переносит по буквам. */
 internal fun wrapped(text: String, width: Float, measure: (String) -> Float): List<String> {

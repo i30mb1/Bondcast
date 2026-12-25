@@ -147,10 +147,12 @@
     <string name="twitch_login_open">Открыть Twitch</string>
     <string name="memes_volume">Громкость</string>
     <string name="memes_place">Место на кадре</string>
-    <string name="memes_place_hint">Тащи пальцем. Размер — двумя пальцами или за кружок</string>
+    <string name="memes_place_hint">Тащи пальцем. Размер мема — двумя пальцами или за кружок</string>
+    <string name="card_place_hint">Тащи пальцем</string>
     <string name="memes_place_reset">Как было</string>
     <string name="memes_place_done">Готово</string>
     <string name="memes_place_spoken">Пример мема. Стрелки двигают, плюс и минус меняют размер</string>
+    <string name="card_place_spoken">Пример сообщения. Стрелки двигают</string>
     <string name="memes_place_sample">Мем</string>
     <string name="memes_library_empty">Мемов пока нет. Добавь их в панели на компьютере</string>
     <string name="memes_library_loading">Скачиваю мемы: %1$d из %2$d</string>

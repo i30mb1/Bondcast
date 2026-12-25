@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.logging.Log
 import n7.bondcast.overlay.OverlayCompositor
 import n7.bondcast.overlay.OverlayPainter
+import n7.bondcast.settings.CardPlace
 import n7.bondcast.voice.MAX_SPEECH_MS
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -43,7 +44,7 @@ internal interface DonationShow {
  * Рисует карточку, играет перезвон, а за ним голос.
  *
  * @param speeches голос для доната.
- * @param sound динамик: отсчёты и громкость. @param shortSide короткая сторона кадра эфира, px.
+ * @param sound динамик: отсчёты и громкость. @param shortSide короткая сторона кадра эфира, px. @param place где в кадре карточка.
  * @param drawing здесь рисуется карточка, по одной за раз: её не должны ждать ни очередь, ни камера.
  */
 internal class DonationPlayer(
@@ -53,6 +54,7 @@ internal class DonationPlayer(
     private val sound: suspend (samples: ByteArray, volume: Float) -> Unit,
     private val words: suspend () -> DonationWords,
     private val shortSide: () -> Int,
+    private val place: () -> CardPlace,
     private val time: TimeSource,
     private val drawing: CoroutineDispatcher,
 ) {
@@ -132,7 +134,7 @@ internal class DonationPlayer(
                     val card = DonationCard.of(text, side, painter::measureText)
                     painter.paint(card.width, card.height, card::draw)
                 }
-                DonationOverlay(picture, side, start, shownMs = start.elapsedNow().inWholeMilliseconds, endMs)
+                DonationOverlay(picture, side, start, shownMs = start.elapsedNow().inWholeMilliseconds, endMs, place())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

@@ -156,9 +156,9 @@ public fun StreamScreen(
             FrameHandles(aspect, cameraHost, stepsOverlay.takeIf { stepsOn }, settings, onUpdateSettings)
         }
 
-        // мему выбирают место — на экране только кадр. Открытое окно вернётся само
-        if (placing && memes != null && settings != null) {
-            MemePlacer(memes.controller, air?.let { it.width.toFloat() / it.height } ?: DEFAULT_ASPECT, settings, onUpdateSettings) { placing = false }
+        // мему и карточке выбирают место — на экране только кадр. Открытое окно вернётся само
+        if (placing && settings != null) {
+            MemePlacer(memes?.controller?.takeIf { settings.memesEnabled }, air?.let { it.width.toFloat() / it.height } ?: DEFAULT_ASPECT, settings, onUpdateSettings) { placing = false }
             return@Box
         }
 
@@ -261,9 +261,9 @@ public fun StreamScreen(
                     )
                 }
                 if (giving != null && settings != null) {
-                    // громкость общая, показываем один раз
-                    val hasVolume = memes == null || !settings.memesEnabled
-                    DonationsPanelHost(giving, settings, onUpdateSettings, hasVolume) { page = OverlaysPage.DONATIONS }
+                    // громкость и место на кадре общие, показываем один раз
+                    val hasCommon = memes == null || !settings.memesEnabled
+                    DonationsPanelHost(giving, settings, onUpdateSettings, hasCommon, { placing = true }) { page = OverlaysPage.DONATIONS }
                 }
                 if (memes != null && settings != null) MemesPanelHost(memes, settings, onUpdateSettings, controller, onTwitchLogin, { page = it }) { placing = true }
             }

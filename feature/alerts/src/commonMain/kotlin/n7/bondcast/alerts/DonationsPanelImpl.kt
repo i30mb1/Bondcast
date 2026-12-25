@@ -21,6 +21,7 @@ import n7.bondcast.logging.Log
 import n7.bondcast.memes.MemeServer
 import n7.bondcast.memes.PanelLink
 import n7.bondcast.memes.memeServer
+import n7.bondcast.settings.CardPlace
 import n7.bondcast.settings.StreamSettings
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,7 +36,7 @@ internal class DonationsPanelImpl(
     private val scope: CoroutineScope,
     private val desk: DonationDesk,
     private val settings: Flow<StreamSettings>,
-    private val save: suspend (enabled: Boolean?, voice: Boolean?, volume: Float?) -> Unit,
+    private val save: suspend (enabled: Boolean?, voice: Boolean?, volume: Float?, place: CardPlace?) -> Unit,
     private val talk: DonationsTalk,
     private val air: Flow<Boolean>,
     private val device: String = Random.nextBytes(16).toHexString(),
@@ -105,8 +106,9 @@ internal class DonationsPanelImpl(
     private suspend fun set(command: JsonObject): String? {
         fun flag(name: String) = (command[name] as? JsonPrimitive)?.booleanOrNull
         val volume = (command["volume"] as? JsonPrimitive)?.intOrNull
+        val place = command["place"]?.let { DonationsJson.place(it) ?: return "bad" }
         return try {
-            save(flag("enabled"), flag("voice"), volume?.let { it.coerceIn(0, 100) / 100f })
+            save(flag("enabled"), flag("voice"), volume?.let { it.coerceIn(0, 100) / 100f }, place)
             null
         } catch (e: CancellationException) {
             throw e

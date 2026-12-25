@@ -17,6 +17,7 @@ import n7.bondcast.memes.ViewerMessage
 import n7.bondcast.overlay.OverlayFrame
 import n7.bondcast.overlay.OverlaySize
 import n7.bondcast.overlay.overlayCompositor
+import n7.bondcast.settings.CardPlace
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.voice.Voice
 import kotlin.test.Test
@@ -61,7 +62,7 @@ class ViewerMessagesTest {
                 log += "${if (ms == CHIME_MS) "звук" else "голос"}@${test.currentTime} $volume"
                 delay(ms)
             },
-            words = { words }, shortSide = { 1080 }, test.testScheduler.timeSource, drawing = StandardTestDispatcher(test.testScheduler),
+            words = { words }, shortSide = { 1080 }, place = { CardPlace() }, test.testScheduler.timeSource, drawing = StandardTestDispatcher(test.testScheduler),
         )
         val messages = ViewerMessagesImpl(player, speeches) { MessageSample("Лена", "Так звучит сообщение") }
         val problems = ArrayList<String?>()

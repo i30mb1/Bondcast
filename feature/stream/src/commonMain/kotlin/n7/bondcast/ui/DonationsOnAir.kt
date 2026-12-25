@@ -123,13 +123,14 @@ private fun SkipButton(onSkip: () -> Unit) {
     StreetOutlineButton(stringResource(Res.string.donations_skip), Modifier.semantics { contentDescription = spoken }, onClick = onSkip)
 }
 
-/** Карточка донатов в окне «На кадре». @param hasVolume громкость показать здесь: в карточке мемов её сейчас нет. */
+/** Карточка донатов в окне «На кадре». @param hasCommon громкость и место показать здесь: в карточке мемов их сейчас нет. */
 @Composable
 internal fun DonationsPanelHost(
     donations: DonationsPart,
     settings: StreamSettings,
     onUpdateSettings: (StreamSettings) -> Unit,
-    hasVolume: Boolean,
+    hasCommon: Boolean,
+    onPlace: () -> Unit,
     onList: () -> Unit,
 ) {
     // карточке важен только вход, а не каждый донат
@@ -144,8 +145,9 @@ internal fun DonationsPanelHost(
         onEnabled = { onUpdateSettings(settings.copy(donationsEnabled = it)) },
         voice = settings.donationsVoice,
         onVoice = { onUpdateSettings(settings.copy(donationsVoice = it)) },
-        volume = settings.memesVolume.takeIf { hasVolume },
+        volume = settings.memesVolume.takeIf { hasCommon },
         onVolume = { onUpdateSettings(settings.copy(memesVolume = it)) },
+        onPlace = onPlace.takeIf { hasCommon },
         hasDonations = hasDonations,
         onList = onList,
     )

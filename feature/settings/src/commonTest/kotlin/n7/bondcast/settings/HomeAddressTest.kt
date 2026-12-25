@@ -106,10 +106,12 @@ class HomeAddressTest {
     @Test
     fun `панель меняет только донаты`() = runTest {
         repository.save(both)
-        repository.saveDonations(enabled = false, voice = null, volume = null)
+        repository.saveDonations(enabled = false, voice = null, volume = null, place = null)
         assertEquals(both.copy(donationsEnabled = false), saved())
-        repository.saveDonations(enabled = null, voice = false, volume = 0.4f)
+        repository.saveDonations(enabled = null, voice = false, volume = 0.4f, place = null)
         assertEquals(both.copy(donationsEnabled = false, donationsVoice = false, memesVolume = 0.4f), saved())
+        repository.saveDonations(enabled = null, voice = null, volume = null, place = CardPlace(0f, 0.25f))
+        assertEquals(both.copy(donationsEnabled = false, donationsVoice = false, memesVolume = 0.4f, cardPlace = CardPlace(0f, 0.25f)), saved())
     }
 
     @Test
@@ -117,6 +119,16 @@ class HomeAddressTest {
         assertEquals(MemePlace(), saved().memesPlace)
         repository.save(both.copy(memesPlace = MemePlace(1f, 0.25f, 0.3f)))
         assertEquals(MemePlace(1f, 0.25f, 0.3f), saved().memesPlace)
+    }
+
+    @Test
+    fun `место карточки запоминается отдельно от мемов`() = runTest {
+        assertEquals(CardPlace(0.5f, 0.9f), saved().cardPlace)
+        repository.save(both.copy(cardPlace = CardPlace(1f, 0.25f)))
+        assertEquals(CardPlace(1f, 0.25f) to MemePlace(), saved().let { it.cardPlace to it.memesPlace })
+        // испорченное не уводит карточку из кадра
+        repository.save(both.copy(cardPlace = CardPlace(Float.NaN, 7f)))
+        assertEquals(CardPlace(0.5f, 1f), saved().cardPlace)
     }
 
     @Test

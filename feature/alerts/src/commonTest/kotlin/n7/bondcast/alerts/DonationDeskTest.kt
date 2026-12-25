@@ -151,7 +151,7 @@ class DonationDeskTest {
                             volumes += volume
                             sound(ms)
                         },
-                        words = { words }, shortSide = { 1080 }, time, drawing = io,
+                        words = { words }, shortSide = { 1080 }, place = { known.value.cardPlace }, time, drawing = io,
                     )
                     DonationQueue(line, list, player::show, speeches, { known.value.memesVolume }, time)
                 },

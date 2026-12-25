@@ -141,6 +141,19 @@ test('список, показ ещё раз, пропуск и настройк
   for (const [what, body] of [['replay', { id: '1' }], ['skip', {}], ['set', {}], ['set', { volume: 101 }], ['set', { enabled: 'да' }]]) assert.equal((await s.post(what, body)).status, 400);
 });
 
+test('место карточки: у прежнего телефона его нет, у нового меняется из панели', async (t) => {
+  const s = await stand(t);
+  const phone = s.phone([]);
+  await s.online();
+  assert.equal('place' in (await s.get()), false);
+  phone.change({ place: { x: 0.5, y: 0.9 } });
+  await until(async () => Boolean((await s.get()).place));
+  assert.deepEqual(await s.post('set', { place: { x: 0, y: 0.25 } }), { status: 200, ok: true });
+  assert.deepEqual([phone.got.map(({ id, ...c }) => c), (await s.get()).place], [[{ do: 'set', place: { x: 0, y: 0.25 } }], { x: 0, y: 0.25 }]);
+  for (const place of [null, 1, [0, 1], {}, { x: 0.5 }, { x: 0.5, y: 0.5, size: 1 }, { x: '0', y: 0 }, { x: -0.01, y: 0 }, { x: 0, y: 1.01 }]) assert.equal((await s.post('set', { place })).status, 400, JSON.stringify(place));
+  assert.equal(phone.got.length, 1);
+});
+
 test('снимок уходит, только когда изменился, а после перезапуска панели — заново', async (t) => {
   const s = await stand(t);
   const phone = s.phone([donation(1)]);

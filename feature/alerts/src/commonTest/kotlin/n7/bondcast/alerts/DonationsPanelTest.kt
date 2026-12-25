@@ -20,6 +20,7 @@ import n7.bondcast.memes.MemeServer
 import n7.bondcast.memes.ServerQuestion
 import n7.bondcast.memes.ServerReply
 import n7.bondcast.memes.ServerTalk
+import n7.bondcast.settings.CardPlace
 import n7.bondcast.settings.StreamSettings
 import n7.bondcast.settings.TelemetryAddress
 import kotlin.test.Test
@@ -93,8 +94,8 @@ class DonationsPanelTest {
         val air = MutableStateFlow(false)
         val phone = DonationsPanelImpl(
             scope, desk, settings,
-            save = { enabled, voice, volume ->
-                settings.update { it.copy(donationsEnabled = enabled ?: it.donationsEnabled, donationsVoice = voice ?: it.donationsVoice, memesVolume = volume ?: it.memesVolume) }
+            save = { enabled, voice, volume, place ->
+                settings.update { it.copy(donationsEnabled = enabled ?: it.donationsEnabled, donationsVoice = voice ?: it.donationsVoice, memesVolume = volume ?: it.memesVolume, cardPlace = place ?: it.cardPlace) }
             },
             panel, air, device = "d".repeat(32), time = test.testScheduler.timeSource,
         )
@@ -258,6 +259,31 @@ class DonationsPanelTest {
     }
 
     @Test
+    fun `место карточки меняется и возвращается в снимке`() = world {
+        phone.onScreen(true)
+        after(SECOND)
+        panel.command("""{"id":"a","do":"set","place":{"x":0.25,"y":-3}}""")
+        after(SECOND)
+        assertEquals(CardPlace(0.25f, 0f), settings.value.cardPlace)
+        assertEquals("""{"x":0.25,"y":0.0}""", panel.snapshots.last()["place"].toString())
+        assertEquals(listOf("""{"id":"a","ok":true}"""), panel.results)
+    }
+
+    @Test
+    fun `непонятное место ничего не меняет`() = world {
+        phone.onScreen(true)
+        after(SECOND)
+        val before = settings.value
+        val places = listOf("null", "7", "[]", "{}", """{"x":0.5}""", """{"x":0.5,"y":"низ"}""", """{"x":0.5,"y":null}""", """{"x":0.5,"y":"NaN"}""")
+        for ((index, place) in places.withIndex()) {
+            panel.command("""{"id":"$index","do":"set","volume":10,"place":$place}""")
+            after(SECOND)
+        }
+        assertEquals(before, settings.value)
+        assertEquals(places.indices.map { """{"id":"$it","ok":false,"code":"bad"}""" }, panel.results)
+    }
+
+    @Test
     fun `рассказ такой какой примет сервер`() {
         val long = lena.copy(name = "я".repeat(300), amount = "1".repeat(300), text = "т".repeat(600))
         val state = DonationDeskState(login = DonationsState.NEEDS_LOGIN, recent = listOf(lena) + List(120) { long.copy(id = 100L + it) })
@@ -266,7 +292,7 @@ class DonationsPanelTest {
         assertEquals("""{"id":100,"name":"${"я".repeat(100)}","amount":"${"1".repeat(60)}","text":"${"т".repeat(400)}","isVoice":false,"at":1000,"state":"shown"}""", donations[1].toString())
 
         val told = DonationsTold("d".repeat(32), air = false, DonationsJson.snapshot(state.copy(recent = listOf(lena)), StreamSettings()))
-        val snapshot = """{"login":"login","enabled":true,"voice":true,"volume":100,"donations":[{"id":7,"name":"Лена","amount":"500 ₽","text":"Привет!","isVoice":false,"at":1000,"state":"shown"}]}"""
+        val snapshot = """{"login":"login","enabled":true,"voice":true,"volume":100,"place":{"x":0.5,"y":0.9},"donations":[{"id":7,"name":"Лена","amount":"500 ₽","text":"Привет!","isVoice":false,"at":1000,"state":"shown"}]}"""
         fun written(snapshot: String) = """{"nonce":"N","device":"${"d".repeat(32)}","air":false,"version":"${told.version}","snapshot":$snapshot,"results":[]}"""
         assertEquals(written(snapshot), DonationsJson.write("N", told, withSnapshot = true, emptyList()).toString())
         assertEquals(written("null"), DonationsJson.write("N", told, withSnapshot = false, emptyList()).toString())

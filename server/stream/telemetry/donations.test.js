@@ -53,6 +53,16 @@ test('ответ подписан, панели — только провере�
   assert.equal((await s.poll({ snapshot: null })).status, 200);
 });
 
+test('место карточки доходит до панели, прежний телефон о нём не рассказывает', async (t) => {
+  const s = await setup(t);
+  assert.equal((await s.poll({ snapshot: { ...SNAPSHOT, place: { x: 0, y: 0.9, лишнее: 1 } } })).status, 200);
+  assert.deepEqual(s.asked[0].snapshot, { ...SNAPSHOT, place: { x: 0, y: 0.9 } });
+  await s.poll({});
+  assert.equal('place' in s.asked[1].snapshot, false);
+  for (const place of [null, 5, [0, 1], {}, { x: 0.5 }, { x: '0.5', y: 0.5 }, { x: -0.1, y: 0.5 }, { x: 0.5, y: 1.1 }]) assert.equal((await s.poll({ snapshot: { ...SNAPSHOT, place } })).status, 400, JSON.stringify(place));
+  assert.equal(s.asked.length, 2);
+});
+
 test('непонятное до панели не доходит, в журнал донаты не попадают', async (t) => {
   const s = await setup(t);
   const snapshot = (more) => ({ snapshot: { ...SNAPSHOT, ...more } });
