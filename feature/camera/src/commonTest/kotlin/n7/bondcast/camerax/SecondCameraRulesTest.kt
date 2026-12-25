@@ -92,7 +92,7 @@ class SecondCameraRulesTest {
     }
 
     @Test
-    fun `вне эфира картинка снова зеркальная, как только мем ушёл`() {
+    fun `вне эфира картинка снова зеркальная как только мем ушёл`() {
         val mirror = PreviewMirror()
         assertFalse(mirror.isOn(mainIsFront = true, insetShown = false, overlayShown = true, onAir = false))
         assertTrue(mirror.isOn(mainIsFront = true, insetShown = false, overlayShown = false, onAir = false))

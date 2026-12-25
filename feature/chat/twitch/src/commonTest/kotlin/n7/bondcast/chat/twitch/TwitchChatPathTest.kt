@@ -216,6 +216,8 @@ class TwitchChatPathTest {
     @Test
     fun `переезд на новый сервер не теряет сообщений`() = test {
         val old = open()
+        // ответ на последнюю подписку ещё в пути: переехали бы без него — создали бы её второй раз
+        eventSub.state.first { it == EventSubState.Live }
         // Twitch шлёт в старое соединение, пока новое не поздоровалось
         twitch.welcomeAllowed.value = false
         old.send(FakeTwitch.chat("a", "до переезда"))

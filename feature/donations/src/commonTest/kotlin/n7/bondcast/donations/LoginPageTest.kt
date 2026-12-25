@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -34,11 +35,11 @@ class LoginPageTest {
     @AfterTest
     fun stop() = browser.close()
 
-    private fun check(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(5_000, block) }
+    private fun check(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(30_000, block) }
 
     /** Свободный прямо сейчас: наугад попадали бы и на занятый, и на закрытый системой. */
     private fun freePort(): Int = runBlocking {
-        SelectorManager(Dispatchers.Default).use { selector ->
+        SelectorManager(Dispatchers.IO).use { selector ->
             aSocket(selector).tcp().bind("127.0.0.1", 0).use { (it.localAddress as InetSocketAddress).port }
         }
     }

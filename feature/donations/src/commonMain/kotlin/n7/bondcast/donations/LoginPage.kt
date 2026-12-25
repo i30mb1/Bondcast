@@ -13,6 +13,7 @@ import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -45,7 +46,8 @@ internal class LoginPage(private val appId: String, private val port: Int = 8081
     suspend fun ask(open: (url: String) -> Unit): LoginAnswer {
         // чужая страница могла бы подсунуть ключ от своего аккаунта, но этого слова она не знает
         val word = List(WORD_LENGTH) { LETTERS.random(Random.Default) }.joinToString("")
-        val selector = SelectorManager(Dispatchers.Default)
+        // на iPhone он всё время ожидания занимает поток, а в Default их всего по числу ядер
+        val selector = SelectorManager(Dispatchers.IO)
         return try {
             aSocket(selector).tcp().bind("127.0.0.1", port) { reuseAddress = true }.use { server ->
                 coroutineScope {

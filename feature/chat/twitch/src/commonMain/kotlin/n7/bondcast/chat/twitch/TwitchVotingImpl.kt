@@ -44,7 +44,9 @@ internal class TwitchVotingImpl(
     @Volatile
     private var endedId: String? = null
 
-    private val _state = MutableStateFlow(VotingState(session.authState.value.access))
+    /** Чьё сейчас [state]. */
+    private var owner = session.authState.value.access to session.userId
+    private val _state = MutableStateFlow(VotingState(owner.first))
     override val state: StateFlow<VotingState> = _state.asStateFlow()
 
     private val TwitchAuthState.access get() = accessTo(TwitchConfig.SCOPE_PREDICTIONS)
@@ -124,8 +126,11 @@ internal class TwitchVotingImpl(
     }
 
     private suspend fun follow() {
-        session.authState.map { it.access to session.userId }.distinctUntilChanged().collectLatest { (access, userId) ->
-            _state.value = VotingState(access)
+        session.authState.map { it.access to session.userId }.distinctUntilChanged().collectLatest { now ->
+            val (access, userId) = now
+            // вход тот же, что при создании: команда могла обогнать нас, её ответ не стираем
+            if (now != owner) _state.value = VotingState(access)
+            owner = now
             if (access != TwitchAccess.READY || userId == null) return@collectLatest
             TYPES.keys.forEach { type ->
                 connection.register(EventSubSubscription(type, "1", buildJsonObject { put("broadcaster_user_id", userId) }, userId))

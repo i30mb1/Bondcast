@@ -166,7 +166,8 @@ class CleanTextTest {
             .map { it.repeat(size / it.length) }
         for (text in texts) {
             val spent = measureTime { clean(text) }
-            assertTrue(spent < 3.seconds, "$spent: ${text.take(4)}")
+            // отладочная сборка на занятом Маке — до 4 с, а настоящее зависание — это минуты
+            assertTrue(spent < 15.seconds, "$spent: ${text.take(4)}")
         }
     }
 

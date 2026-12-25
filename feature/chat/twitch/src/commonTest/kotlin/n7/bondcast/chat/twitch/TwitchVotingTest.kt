@@ -222,6 +222,16 @@ class TwitchVotingTest {
     }
 
     @Test
+    fun `нажали раньше чем включилось - отказ не пропадает`() = test {
+        secrets.logIn(scopes = setOf("user:read:chat"))
+        voting.open("Дойду?", listOf("Да", "Нет"), 60)
+        until { it.trouble == VoteTrouble.LOGIN }
+        voting.start()
+        delay(300)
+        assertEquals(VoteTrouble.LOGIN, voting.state.value.trouble)
+    }
+
+    @Test
     fun `вышли из аккаунта — голосования на экране нет`() = test {
         votes.add("v1")
         open()
