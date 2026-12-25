@@ -7,8 +7,9 @@ import kotlin.math.min
  * С чего начинать после обрыва. Обычные 1500 кбит/с слабую сеть сразу забивают, и голос первые секунды стоит в очереди. Поэтому, если эфир
  * оборвался на этих же сетях и они не везли и [WEAK_KBPS], начинаем с них.
  *
- * Судим только по секундам с очередью: там сеть занята целиком, а без очереди доходит ровно столько, сколько дали. Остановки не в
- * счёт: сеть может вернуться и хорошей. Появилась или ушла сеть — прежнее не о ней. Смену 3G на LTE без новых разрешений не узнать, и
+ * Судим только по секундам с очередью: там сеть занята целиком, а без очереди доходит ровно столько, сколько дали. Секунды, когда не
+ * дошло ничего, не в счёт: из лифта сеть может вернуться и хорошей. А крохи — в счёт: 25.12.2026 по 3G доходило 7 кбит/с, такие секунды
+ * мы пропускали и трижды начинали с 1500, хотя сеть не везла и ста. Появилась или ушла сеть — прежнее не о ней. Смену 3G на LTE без новых разрешений не узнать, и
  * хорошая сеть после слабой дойдёт до двух мегабит на секунду позже.
  */
 internal class WeakStart {
@@ -39,7 +40,7 @@ internal class WeakStart {
         val kbps = (confirmedBytes - fromBytes) * 8_000_000.0 / nanos
         fromNanos = nowNanos
         fromBytes = confirmedBytes
-        if (queueMs >= BUSY_QUEUE_MS && kbps >= STOPPED_KBPS) busy.addLast(Second(nowNanos, kbps))
+        if (queueMs >= BUSY_QUEUE_MS && kbps > 0) busy.addLast(Second(nowNanos, kbps))
         while (busy.isNotEmpty() && nowNanos - busy.first().nanos > WINDOW_NANOS) busy.removeFirst()
     }
 
@@ -55,7 +56,6 @@ internal class WeakStart {
         const val SECOND = 1_000_000_000L
         const val WEAK_KBPS = 800
         const val BUSY_QUEUE_MS = 150
-        const val STOPPED_KBPS = 50.0
         const val MIN_SECONDS = 2
 
         /** Мёртвое соединение замечаем за 10–16 с, и всё это время судить не по чему. */

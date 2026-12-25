@@ -13,6 +13,8 @@
 #define CHUNK 1316
 #define FPS 24
 #define GOP 48
+#define VOICE_PID 1
+#define STILL_EVERY 3 // замершую картинку кодер получает 8 раз в секунду
 #define I_WEIGHT 6.0 // ключевой кадр во столько раз тяжелее обычного
 
 static int64_t now_ns(void) {
@@ -69,7 +71,36 @@ static int run_live(char **v) {
     }
 }
 
+// Один SRT-пакет из count пакетов TS. pes — номер потока (0xE0 видео, 0xC0 звук), если тут начинается кадр: по нему
+// планировщик отличает картинку от голоса. Без него (0) содержимое ни на что не похоже.
+static int put(SRTSOCKET s, unsigned char *b, int count, int pid, int pes, uint8_t *cc, uint64_t *seq, int f, long long *handed) {
+    for (int p = 0; p < count; p++) {
+        unsigned char *t = b + p * 188;
+        t[0] = 0x47; t[1] = 0x01; t[2] = pid; t[3] = 0x10 | ((*cc)++ & 15);
+        memset(t + 4, 0xFF, 4);
+    }
+    if (pes) {
+        b[1] |= 0x40;
+        b[4] = b[5] = 0; b[6] = 1; b[7] = pes;
+    }
+    int64_t ts = now_ns();
+    uint32_t frame = f;
+    memcpy(b + 8, "BNDC", 4);
+    memcpy(b + 12, seq, 8);
+    memcpy(b + 20, &ts, 8);
+    memcpy(b + 28, &frame, 4);
+    // пакет, кадр, звук ли это, сколько байт
+    printf("P %llu %d %d %d\n", (unsigned long long)(*seq)++, f, pid == VOICE_PID, count * 188 + 44);
+    if (srt_sendmsg2(s, (char *)b, count * 188, NULL) == SRT_ERROR) {
+        fprintf(stderr, "send: %s\n", srt_getlasterror_str());
+        return 0;
+    }
+    *handed += count * 188 + 44;
+    return 1;
+}
+
 // send host port streamid latencyMs kbps seconds inputbwScale oheadbw
+// VOICE=1 — как в приложении: голос отдельными пакетами, а кадр начинается с заголовка видео
 static int run_send(char **v) {
     int latency = atoi(v[3]);
     double kbps = atof(v[4]);
@@ -91,6 +122,8 @@ static int run_send(char **v) {
     uint64_t seq = 0;
     int64_t start = now_ns();
     double carry = 0;
+    int voice = getenv("VOICE") != NULL, thin = 0, still = 0, since_key = GOP;
+    double voice_at = 0; // мс от начала
     long long handed = 0; // сколько байт отдали libsrt
     for (int f = 0; f < seconds * FPS; f++) {
         sleep_until(start + f * 1000000000LL / FPS);
@@ -101,36 +134,36 @@ static int run_send(char **v) {
             // b — битрейт кодера, p — темп для libsrt; их решает код приложения
             char *last = strrchr(cmd, 'b');
             if (last) kbps = atof(last + 1);
+            // s — картинка стоит, a — звук сжат сильнее
+            last = strrchr(cmd, 's');
+            if (last) still = last[1] == '1';
+            last = strrchr(cmd, 'a');
+            if (last) thin = last[1] == '1';
             last = strrchr(cmd, 'p');
             if (last) {
                 inbw = (int64_t)(atof(last + 1) * 125 * scale);
                 srt_setsockflag(s, SRTO_INPUTBW, &inbw, sizeof inbw);
             }
         }
-        int key = f % GOP == 0;
+        for (; voice && voice_at <= f * 1000.0 / FPS; voice_at += 1024 / 44.1)
+            if (!put(s, b, thin ? 1 : 3, VOICE_PID, 0xC0, &cc, &seq, f, &handed)) return 2;
+        int idle = still && f % STILL_EVERY;
+        int key = voice ? !idle && since_key >= GOP : f % GOP == 0;
+        if (!idle) since_key = key ? 1 : since_key + 1;
         double unit = kbps * 125.0 * GOP / FPS / (GOP - 1 + I_WEIGHT);
         carry += unit * (key ? I_WEIGHT : 1);
         int chunks = (int)(carry / CHUNK);
         carry -= (double)chunks * CHUNK;
-        for (int c = 0; c < chunks; c++) {
-            for (int p = 0; p < 7; p++) {
-                unsigned char *t = b + p * 188;
-                t[0] = 0x47; t[1] = 0x01; t[2] = 0x00; t[3] = 0x10 | (cc++ & 15);
-            }
-            int64_t ts = now_ns();
-            uint32_t frame = f;
-            memcpy(b + 4, "BNDC", 4);
-            memcpy(b + 8, &seq, 8);
-            memcpy(b + 16, &ts, 8);
-            memcpy(b + 24, &frame, 4);
-            printf("P %llu %d\n", (unsigned long long)seq, f);
-            seq++;
-            if (srt_sendmsg2(s, (char *)b, CHUNK, NULL) == SRT_ERROR) {
-                fprintf(stderr, "send: %s\n", srt_getlasterror_str());
-                return 2;
-            }
-            handed += CHUNK + 44;
+        if (voice) {
+            // кадр режется на пакеты TS целиком, и последний пакет кадра короткий
+            carry = 0;
+            int left = idle ? 0 : still && !key ? 1 : (int)(unit * (key ? I_WEIGHT : 1) / 184) + 1;
+            for (int first = 1; left > 0; left -= 7, first = 0)
+                if (!put(s, b, left < 7 ? left : 7, 0, first ? 0xE0 : 0, &cc, &seq, f, &handed)) return 2;
+            chunks = 0;
         }
+        for (int c = 0; c < chunks; c++)
+            if (!put(s, b, 7, 0, 0, &cc, &seq, f, &handed)) return 2;
         if (f % 5 == 0) { // ~5 раз в секунду
             SRT_TRACEBSTATS st;
             srt_bistats(s, &st, 1, 1);
@@ -162,11 +195,11 @@ static int run_recv(char **v) {
         if (n <= 0) break;
         int64_t t = now_ns();
         for (int i = 0; i + 188 <= n; i += 188) {
-            if (b[i] != 0x47 || memcmp(b + i + 4, "BNDC", 4)) continue;
+            if (b[i] != 0x47 || memcmp(b + i + 8, "BNDC", 4)) continue;
             uint64_t seq;
             int64_t ts;
-            memcpy(&seq, b + i + 8, 8);
-            memcpy(&ts, b + i + 16, 8);
+            memcpy(&seq, b + i + 12, 8);
+            memcpy(&ts, b + i + 20, 8);
             fprintf(o, "%llu %lld\n", (unsigned long long)seq, (long long)(t - ts));
         }
         fflush(o);

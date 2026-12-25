@@ -47,6 +47,13 @@ class WeakStartTest {
         assertEquals(1_500, after(30))
     }
 
+    /** Прогулка 25.12.2026: по 3G доходило по 7 кбит/с, и начинали всё равно с 1500. */
+    @Test
+    fun `почти мёртвая сеть слабая`() {
+        air(20, kbps = 7, queueMs = 5_000)
+        assertEquals(800, after(5))
+    }
+
     @Test
     fun `мало доходит без очереди не значит слабая`() {
         air(20, kbps = 400, queueMs = 20)
