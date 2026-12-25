@@ -138,10 +138,13 @@ internal class MetalPipeline {
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal class MetalPipelines(private val device: MTLDeviceProtocol) {
 
-    /** Всё, от чего зависит собранное. Ступени — текстами: у разных эффектов бывают одинаковые. */
+    /** Ступень по содержанию: у разных эффектов бывают одинаковые. Вход обязателен: у [CameraShaders] в одном тексте их четыре. */
+    private data class Entry(val text: String, val name: String)
+
+    /** Всё, от чего зависит собранное. */
     private data class Key(
-        val vertex: String,
-        val fragment: String,
+        val vertex: Entry,
+        val fragment: Entry,
         val formats: List<MTLPixelFormat>,
         val blend: ArtBlend,
         val vertices: List<Int>,
@@ -149,7 +152,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         val hasDepth: Boolean,
     )
 
-    private val functions = HashMap<String, Lazy<MTLFunctionProtocol>>()
+    private val functions = HashMap<Entry, Lazy<MTLFunctionProtocol>>()
     private val pipelines = HashMap<Key, MetalPipeline>()
 
     /** Две, а не по одной на программу: рядом идёт эфир. */
@@ -172,7 +175,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         isCopied: Boolean = false,
         hasDepth: Boolean = false,
     ): MetalPipeline {
-        val key = Key(vertex.text, fragment.text, formats, blend, vertices, isCopied, hasDepth)
+        val key = Key(vertex.key, fragment.key, formats, blend, vertices, isCopied, hasDepth)
         // сорвавшуюся не помним: со второго раза может и собраться
         pipelines[key]?.takeUnless { it.isBroken }?.let { return it }
         val pipeline = MetalPipeline()
@@ -187,7 +190,9 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         return pipeline
     }
 
-    private fun function(stage: MetalStage) = functions.getOrPut(stage.text) {
+    private val MetalStage.key get() = Entry(text, entry)
+
+    private fun function(stage: MetalStage) = functions.getOrPut(stage.key) {
         lazy { checkNotNull(compile(stage).newFunctionWithName(stage.entry)) { "нет функции ${stage.entry}" } }
     }
 
