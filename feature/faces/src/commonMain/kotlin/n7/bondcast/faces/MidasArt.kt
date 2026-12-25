@@ -65,9 +65,9 @@ internal class MidasArt(isLight: Boolean, gpu: ArtGpu, programs: MidasPrograms =
         mirrorMap = gpu.target("mirror", sizes.mirror, sizes.mirror, ArtFormat.HALF, isMipmapped = true)
         surface = gpu.triangles(scene.surface, gpu.numbers(MidasMesh.triangles))
         threads = gpu.strips(scene.drips.threads)
-        repeat(MidasScene.FACES) {
+        while (tiles.size < MidasScene.FACES) {
             yield(Unit)
-            tiles += Tiles(gpu, sizes)
+            repeat(2) { tiles += Tiles(gpu, sizes) }
         }
     }
 

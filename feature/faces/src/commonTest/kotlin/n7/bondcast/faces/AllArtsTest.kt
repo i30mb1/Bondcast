@@ -41,6 +41,13 @@ class AllArtsTest {
         assertTrue(gpu.isEmpty)
     }
 
+    /** Срок сборки — [FaceShow.PREPARE], а в темноте камера даёт и 10 к/с. Остаток срока — программам, которые чип собирает дольше кадра. */
+    @Test
+    fun every_look_is_ready_in_time() = forAll { look, isLight ->
+        val parts = prepare(faceArt(look, isLight, CheckedGpu()), 1920, 1080)
+        assertTrue(parts <= PARTS, "$look, простой $isLight: частей $parts")
+    }
+
     @Test
     fun poor_chip_breaks_every_look_once() = forAll { look, isLight ->
         val art = faceArt(look, isLight, CheckedGpu(doesHalf = false))
@@ -73,10 +80,10 @@ class AllArtsTest {
         for (look in FaceLook.entries) for (isLight in listOf(false, true)) check(look, isLight)
     }
 
-    /** Без ошибок; частей — сколько угодно, но не вечно. */
-    private fun prepare(art: FaceArt, width: Int, height: Int) {
+    /** Без ошибок и не вечно. @return сколько ушло кадров камеры. */
+    private fun prepare(art: FaceArt, width: Int, height: Int): Int {
         repeat(1000) {
-            if (art.prepare(width, height)) return
+            if (art.prepare(width, height)) return it + 1
             check(!art.isBroken) { "не собрался" }
         }
         error("так и не собрался")
@@ -85,6 +92,8 @@ class AllArtsTest {
     private companion object {
         /** Реже камеры, чтобы тест не тянулся. */
         const val FPS = 15
+
+        const val PARTS = 30
         val LOOP = Regex("""\bfor\s*\(\s*int\s+\w+\s*=\s*-?\d+\s*;\s*\w+\s*<=?\s*\d+\s*;[^)]*\)""")
         val SCENES = listOf<Pair<String, (SintelFace, Int) -> List<ArtFace>>>(
             "никого" to { _, _ -> emptyList() },

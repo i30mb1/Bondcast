@@ -147,7 +147,7 @@ internal class MidasFlow {
         heap.add(time, cell)
     }
 
-    /** Несколько сотен клеток по очереди. */
+    /** Часть клеток по очереди. */
     private fun spread() {
         repeat(CELLS) {
             if (heap.size == 0) return
@@ -206,8 +206,8 @@ internal class MidasFlow {
         /** Сторона карты. */
         const val SIDE = 96
 
-        private const val ROWS = 12
-        private const val CELLS = 2500
+        private const val ROWS = 24
+        private const val CELLS = 12_000
         private const val FAR = 9f
         private const val BROW = 151
 

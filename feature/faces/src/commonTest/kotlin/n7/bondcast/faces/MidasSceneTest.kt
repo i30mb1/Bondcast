@@ -24,7 +24,7 @@ class MidasSceneTest {
     fun gold_flows_like_in_the_prototype() {
         val flow = MidasFlow()
         val parts = with(flow) { sequence { prepare() }.count() }
-        assertTrue(parts in 10..30, "частей $parts")
+        assertTrue(parts >= 6, "частей $parts")
         var worst = 0.0
         for (line in MidasGolden.FLOW.lines()) {
             val numbers = line.split(' ').map { it.toDouble() }
