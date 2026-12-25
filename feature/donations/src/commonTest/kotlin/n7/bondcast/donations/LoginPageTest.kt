@@ -9,19 +9,28 @@ import io.ktor.http.Url
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.openReadChannel
 import io.ktor.utils.io.core.use
+import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -39,8 +48,12 @@ class LoginPageTest {
 
     /** Свободный прямо сейчас: наугад попадали бы и на занятый, и на закрытый системой. */
     private fun freePort(): Int = runBlocking {
-        SelectorManager(Dispatchers.IO).use { selector ->
+        val closing = Job()
+        SelectorManager(Dispatchers.IO + closing).use { selector ->
             aSocket(selector).tcp().bind("127.0.0.1", 0).use { (it.localAddress as InetSocketAddress).port }
+        }.also {
+            closing.complete()
+            closing.join()
         }
     }
 
@@ -91,5 +104,40 @@ class LoginPageTest {
         val (_, first) = start()
         assertEquals(LoginAnswer.Nothing, LoginPage("42", port).ask { })
         first.cancelAndJoin()
+    }
+
+    /** Выполняет по одному шагу, когда скажет тест. */
+    private class ByHand : CoroutineDispatcher() {
+        private val steps = Channel<Runnable>(Channel.UNLIMITED)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            steps.trySend(block)
+        }
+
+        suspend fun step() = steps.receive().run()
+    }
+
+    @Test
+    fun `передумали в тот миг когда зашёл браузер - его не бросаем и сами не зависаем`() = check {
+        val hand = ByHand()
+        val opened = CompletableDeferred<Unit>()
+        val answer = async(hand) { LoginPage("42", port).ask { opened.complete(Unit) } }
+        while (!opened.isCompleted) hand.step()
+        // страница начала ждать браузер
+        hand.step()
+        val closing = Job()
+        SelectorManager(Dispatchers.IO + closing).use { selector ->
+            aSocket(selector).tcp().connect("127.0.0.1", port).use { guest ->
+                // соединение принято, но говорить с ним ещё не начали
+                hand.step()
+                answer.cancel()
+                val rest = launch { while (true) hand.step() }
+                assertNull(runCatching { guest.openReadChannel().readUTF8Line() }.getOrNull())
+                answer.join()
+                rest.cancel()
+            }
+        }
+        closing.complete()
+        closing.join()
     }
 }

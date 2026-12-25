@@ -12,11 +12,15 @@ import io.ktor.utils.io.readUTF8Line
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import n7.bondcast.logging.Log
 import kotlin.random.Random
@@ -46,14 +50,21 @@ internal class LoginPage(private val appId: String, private val port: Int = 8081
     suspend fun ask(open: (url: String) -> Unit): LoginAnswer {
         // чужая страница могла бы подсунуть ключ от своего аккаунта, но этого слова она не знает
         val word = List(WORD_LENGTH) { LETTERS.random(Random.Default) }.joinToString("")
+        val closing = Job()
         // на iPhone он всё время ожидания занимает поток, а в Default их всего по числу ядер
-        val selector = SelectorManager(Dispatchers.IO)
+        val selector = SelectorManager(Dispatchers.IO + closing)
         return try {
             aSocket(selector).tcp().bind("127.0.0.1", port) { reuseAddress = true }.use { server ->
                 coroutineScope {
                     val answer = CompletableDeferred<LoginAnswer>()
                     // браузер открывает соединения и про запас, поэтому ни одно не должно задерживать остальные
-                    launch { while (true) server.accept().let { launch { serve(it, word, answer) } } }
+                    launch {
+                        while (true) {
+                            val browser = server.accept()
+                            // сразу, не дожидаясь очереди: отменённый до первого шага не закрыл бы соединение, и на iPhone его ждали бы ниже вечно
+                            launch(start = CoroutineStart.UNDISPATCHED) { serve(browser, word, answer) }
+                        }
+                    }
                     open(address(word))
                     withTimeoutOrNull(wait) { answer.await() }.also { coroutineContext.cancelChildren() } ?: LoginAnswer.Abandoned
                 }
@@ -65,6 +76,9 @@ internal class LoginPage(private val appId: String, private val port: Int = 8081
             LoginAnswer.Nothing
         } finally {
             selector.close()
+            // сокет закрывается позже, чем close() вернётся: не дождись — и следующий вход застанет порт занятым
+            closing.complete()
+            withContext(NonCancellable) { closing.join() }
         }
     }
 
