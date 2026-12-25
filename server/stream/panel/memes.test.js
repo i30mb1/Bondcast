@@ -316,6 +316,14 @@ test('эффект на лицах: файл не нужен, свой звук 
   assert.equal((await s.post('face', { reward: 'нет', look: 'vomit', everyone: true })).status, 404);
 });
 
+test('телефон узнаёт каждый эффект по его имени', async (t) => {
+  const s = await stand(t);
+  for (const look of ['vomit', 'rainbow', 'hole', 'gum', 'midas']) {
+    assert.equal((await s.post('face', { reward: 'r1', look, everyone: false })).status, 200);
+    assert.deepEqual(s.memes.forPhone({ rewards: null, have: 0 }).memes[0].face, { look, everyone: false });
+  }
+});
+
 test('заменить и выбрать файл — по кнопке, имя не важно', async (t) => {
   const s = await stand(t);
   const { id } = await s.send('Вжух.gif', gif('1'));

@@ -48,6 +48,15 @@ test('награды с мемом и без мема — в разных гру
   assert.deepEqual(ids(sort(null, memes)), { on: ['4', '2'], off: [] });
 });
 
+test('у каждого эффекта своё имя и свой рисунок', () => {
+  const p = page();
+  const looks = Object.entries(plain(p.run('REWARDS_FACES')));
+  assert.deepEqual(looks.slice(2), [['hole', 'Чёрная дыра'], ['gum', 'Жвачка'], ['midas', 'Золотая маска']]);
+  const drawn = [null, ...looks.map(([look]) => look)].map((look) => p.run('rewardsHeads')({ look, everyone: true }, { width: 1920, height: 1080 }));
+  assert.equal(new Set(drawn).size, looks.length + 1);
+  for (const svg of drawn) assert.doesNotMatch(svg, /NaN|undefined|null/);
+});
+
 test('награда, которая читает вслух, — среди играющих и без файла', () => {
   const p = page();
   const told = [{ id: '1', title: 'Озвучить текст', managed: false, input: true }, { id: '2', title: 'Роспись', managed: false }];

@@ -65,7 +65,7 @@ function rewardsMemeText(meme) {
 
 const REWARDS_ALOUD = 'Читает сообщение вслух';
 // Эффекты на лицах рисует телефон: файл им не нужен.
-const REWARDS_FACES = { vomit: 'Рвота', rainbow: 'Радуга' };
+const REWARDS_FACES = { vomit: 'Рвота', rainbow: 'Радуга', hole: 'Чёрная дыра', gum: 'Жвачка', midas: 'Золотая маска' };
 
 function rewardsHasText(r) {
   if (!r.face) return rewardsMemeText(r.meme);
@@ -359,10 +359,17 @@ function rewardsHead(x, y, size, look) {
     rainbow: () => REWARDS_RAINBOW.map((color, i) => band(-1 + i / 3, -1 + (i + 1.06) / 3, color)).join(''),
     vomit: () => band(-1, 1, '#7fae2c') + band(-0.55, 0.1, '#9cc93f') + [[-0.5, 46, 5], [0.3, 74, 6], [-0.2, 108, 7], [0.6, 130, 5], [-0.7, 150, 6]].map(([k, dy, d]) => `<circle cx="${x + k * 26 * size}" cy="${from + dy}" r="${d * size}" fill="#c3dc5a"/>`).join(''),
   }[look];
+  // Что закрывает лицо или лежит на нём.
+  const cover = {
+    hole: () => `<g transform="rotate(-14 ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="${r * 1.35}" ry="${r * 0.42}" fill="none" stroke="#ff9a3c" stroke-width="${r * 0.16}"/><circle cx="${x}" cy="${y}" r="${r * 0.66}" fill="#0b0710" stroke="#ffe0a3" stroke-width="${r * 0.08}"/><path d="M${x - r * 1.35} ${y}a${r * 1.35} ${r * 0.42} 0 0 0 ${r * 2.7} 0" fill="none" stroke="#ffb75e" stroke-width="${r * 0.16}"/></g>`,
+    gum: () => `<circle cx="${x}" cy="${y + r * 0.5}" r="${r * 0.62}" fill="#ff7eb6" stroke="#33201a" stroke-width="3"/><ellipse cx="${x - r * 0.22}" cy="${y + r * 0.24}" rx="${r * 0.17}" ry="${r * 0.11}" fill="#ffd9ea" transform="rotate(-35 ${x - r * 0.22} ${y + r * 0.24})"/>`,
+    midas: () => `<path d="M${x - r * 0.72} ${y - r * 0.3}Q${x - r * 0.5} ${y - r * 0.8} ${x - r * 0.05} ${y - r * 0.82}" fill="none" stroke="#fff3c4" stroke-width="${r * 0.13}" stroke-linecap="round"/>${[[0.78, -0.78, 0.34], [-0.86, 0.62, 0.22]].map(([a, b, s]) => `<path d="M${x + r * a} ${y + r * (b - s)}q0 ${r * s} ${r * s} ${r * s}q${-r * s} 0 ${-r * s} ${r * s}q0 ${-r * s} ${-r * s} ${-r * s}q${r * s} 0 ${r * s} ${-r * s}z" fill="#fff3c4" stroke="#33201a" stroke-width="1.5"/>`).join('')}`,
+  }[look];
+  const skin = { vomit: '#b9cf55', midas: '#d3921a' }[look] || '#ffd23f';
   const eye = (side) => `<ellipse cx="${x + side * r * 0.36}" cy="${y - r * 0.22}" rx="${r * 0.11}" ry="${r * 0.17}" fill="#33201a"/>`;
-  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${look === 'vomit' ? '#b9cf55' : '#ffd23f'}" stroke="#33201a" stroke-width="3"/>${eye(-1)}${eye(1)}${stream
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${skin}" stroke="#33201a" stroke-width="3"/>${eye(-1)}${eye(1)}${stream
     ? `<ellipse cx="${x}" cy="${y + r * 0.42}" rx="${r * 0.44}" ry="${r * 0.32}" fill="#5a1f22" stroke="#33201a" stroke-width="3"/>${stream()}`
-    : `<path d="M${x - r * 0.42} ${y + r * 0.25}q${r * 0.42} ${r * 0.5} ${r * 0.84} 0" fill="none" stroke="#33201a" stroke-width="4" stroke-linecap="round"/>`}`;
+    : `<path d="M${x - r * 0.42} ${y + r * 0.25}q${r * 0.42} ${r * 0.5} ${r * 0.84} 0" fill="none" stroke="#33201a" stroke-width="4" stroke-linecap="round"/>`}${cover ? cover() : ''}`;
 }
 function rewardsHeads({ look, everyone }, frame) {
   const width = Math.round((360 * frame.width) / frame.height);
@@ -724,7 +731,7 @@ function rewardsEdit(r) {
   let lastLook = chosen.look || 'rainbow';
   const faceNow = () => (chosen.look ? { look: chosen.look, everyone: chosen.everyone } : null);
   const change = (key, value) => { if (isBusy()) return; chosen[key] = value; if (chosen.look) lastLook = chosen.look; if (memesPlaying) memesPlaying.stop(); e.refresh(); };
-  const looks = rewardsChoice('Эффект', Object.entries(REWARDS_FACES), () => chosen.look, (value) => change('look', value));
+  const looks = rewardsChoice('Эффект', Object.entries(REWARDS_FACES), () => chosen.look, (value) => change('look', value), 'meme-looks');
   const whose = rewardsChoice('У кого', [[true, 'У всех в кадре'], [false, 'У одного']], () => chosen.everyone, (value) => change('everyone', value));
   const faceHint = memesNode('span', { className: 'meme-hint' });
   const effect = memesNode('div', { className: 'stack-s' }, [memesNode('div', { className: 'meme-line' }, [looks.node, whose.node]), faceHint]);
