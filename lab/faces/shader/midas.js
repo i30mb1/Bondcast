@@ -964,6 +964,7 @@ export async function create(gl, W, H, quality = 1, options = {}) {
     let x0 = W, y0 = H, x1 = 0, y1 = 0
     for (const f of on) {
       x0 = Math.min(x0, f.C[0] - f.S * 1.0); x1 = Math.max(x1, f.C[0] + f.S * 1.0); y0 = Math.min(y0, f.C[1] - f.S * .95)
+      if (t < POUR[3] && f.shown) y0 = Math.min(y0, -f.S * .2) // the stream comes from above the frame
       y1 = Math.max(y1, f.C[1] + f.S * 1.15)
       for (const d of f.drops) y1 = H + f.S * .2
     }
