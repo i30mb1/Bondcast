@@ -107,6 +107,7 @@ internal class RageArt(
         yield(Unit)
         hornColor = gpu.picture("horn-color.bin", color.width, color.height, color.pixels, HORN_LEVELS)
         hornRelief = gpu.picture("horn-relief.bin", relief.width, relief.height, relief.pixels, HORN_LEVELS)
+        yield(Unit)
         hornMesh = mesh(readHorn(appFile("horn.bin")))
     }
 
@@ -345,7 +346,7 @@ internal class RageArt(
         const val SHADE = 8
         const val CLOUD_LEVELS = 5
         const val HORN_LEVELS = 7
-        const val HORN_BANDS = 5
+        const val HORN_BANDS = 8
 
         /** Точка сетки: голый лоб точно есть здесь. */
         const val BETWEEN_BROWS = 8
