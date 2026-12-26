@@ -324,6 +324,21 @@ test('телефон узнаёт каждый эффект по его имен
   }
 });
 
+test('эффект собирают из частей: телефону — выбранные, без выбора — как раньше', async (t) => {
+  const s = await stand(t);
+  const told = () => s.memes.forPhone({ rewards: null, have: 0 }).memes[0].face;
+  const rage = { reward: 'r1', look: 'rage', everyone: true };
+  await s.post('face', rage);
+  assert.deepEqual(told(), { look: 'rage', everyone: true });
+  await s.post('face', { ...rage, parts: ['horns', 'steam', 'horns'] });
+  assert.deepEqual(told(), { look: 'rage', everyone: true, parts: ['steam', 'horns'] });
+  assert.deepEqual(open(s.dir).view().rewards[0].face.parts, ['steam', 'horns']);
+  await s.post('face', { ...rage, parts: [] });
+  assert.deepEqual(told().parts, []);
+  for (const parts of [['wings'], 'horns', null, [1]]) assert.equal((await s.post('face', { ...rage, parts })).status, 400);
+  assert.equal((await s.post('face', { ...rage, look: 'cry', parts: ['horns'] })).status, 400);
+});
+
 test('заменить и выбрать файл — по кнопке, имя не важно', async (t) => {
   const s = await stand(t);
   const { id } = await s.send('Вжух.gif', gif('1'));

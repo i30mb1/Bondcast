@@ -58,6 +58,31 @@ test('у каждого эффекта своё имя и свой рисуно�
   for (const svg of drawn) assert.doesNotMatch(svg, /NaN|undefined|null/);
 });
 
+test('злость собирают сами: видно на примере, уходит выбранное, обычную не перечисляем', async () => {
+  const kit = (s) => s.box.all().find((n) => n.attrs['aria-label'] === 'Из чего собрать');
+  const click = (s, name) => s.box.all().find((n) => n.textContent === name).click();
+  const rage = { look: 'rage', everyone: true };
+  const s = editor({ meme: null, face: rage });
+  assert.equal(kit(s).hidden, false);
+  const isOn = (name) => kit(s).all().find((n) => n.textContent === name).attrs['aria-pressed'];
+  assert.deepEqual(['Пар', 'Огонь', 'Рога'].map(isOn), ['true', 'true', 'false']);
+  click(s, 'Рога');
+  click(s, 'Пар');
+  assert.deepEqual(['Пар', 'Огонь', 'Рога'].map(isOn), ['false', 'true', 'true']);
+  assert.deepEqual(plain(await s.save()), [['face', { reward: 'r1', ...rage, parts: ['fire', 'horns'] }]]);
+  // вернули как было — слать нечего; у остальных эффектов частей нет
+  const back = editor({ meme: null, face: { ...rage, parts: ['steam', 'fire', 'horns'] } });
+  click(back, 'Рога');
+  assert.deepEqual(plain(await back.save()), [['face', { reward: 'r1', ...rage }]]);
+  const cry = editor({ meme: null, face: { ...rage, parts: ['horns'] } });
+  click(cry, 'Рыдания');
+  assert.equal(kit(cry).hidden, true);
+  assert.deepEqual(plain(await cry.save()), [['face', { reward: 'r1', look: 'cry', everyone: true }]]);
+  const p = page();
+  const drawn = [[], ['steam'], ['fire'], ['horns']].map((parts) => p.run('rewardsHeads')({ ...rage, parts }, { width: 1920, height: 1080 }));
+  assert.equal(new Set(drawn).size, 4);
+});
+
 test('дыра на примере одна и выбирать, у кого она, не просят', () => {
   const p = page();
   const holes = (look, everyone, frame) => p.run('rewardsHeads')({ look, everyone }, frame).split('#0b0710').length - 1;
@@ -315,7 +340,7 @@ function editor(meme, frame = null, donations = undefined) {
   // Сервер отвечает на всё, кроме fail; возвращает, что ушло.
   const save = async (fail = '') => {
     p.posts.length = 0;
-    for (const what of ['gain', 'place', 'full', 'speak', 'assign']) p.answers[`/api/memes/${what}`] = what === fail ? { error: 'сбой' } : {};
+    for (const what of ['gain', 'place', 'full', 'speak', 'assign', 'face']) p.answers[`/api/memes/${what}`] = what === fail ? { error: 'сбой' } : {};
     await box.all().find((n) => n.textContent === 'Сохранить').click();
     for (let i = 0; i < 100 && p.run("memesJobs.has('editor')"); i++) await new Promise((done) => { setTimeout(done, 1); });
     return p.posts.filter(([url]) => url !== '/api/memes/frame').map(([url, body]) => [url.replace('/api/memes/', ''), typeof body === 'string' ? JSON.parse(body) : body.name]);

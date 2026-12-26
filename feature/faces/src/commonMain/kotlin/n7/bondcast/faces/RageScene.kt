@@ -9,11 +9,13 @@ import kotlin.math.sin
 /**
  * Расчёт злости: гримасы, пар, огонь и числа для видеочипа; рисует [RageArt]. Перенесён из lab/faces/shader/rage.js и сверен с ним тестом;
  * менять вид — сначала там. Память просит один раз, на кадрах — ничего.
+ *
+ * @param parts что выбрал стример
  */
-internal class RageScene(private val isLight: Boolean) {
+internal class RageScene(private val isLight: Boolean, parts: Set<LookPart> = FaceLook.RAGE.usualParts) {
 
     val faces = Array(FACES) { RageFace(it) }
-    val mood = RageMood()
+    val mood = RageMood(parts)
     val light = FaceLight(FACES)
     val uniforms = RageUniforms()
 
@@ -40,6 +42,9 @@ internal class RageScene(private val isLight: Boolean) {
 
     /** Рты раскрыты, и в них видно зубы. */
     val hasTeeth: Boolean get() = count > 0 && mood.t < RageTimeline.CALM && order[0].mime.cave > .01
+
+    /** Рога уже видно. */
+    val hasHorns: Boolean get() = isPlaying && mood.horns > .02
 
     /** Одному лицу — вся картинка зубов, нескольким — по четверти. */
     val teethPart: Double get() = if (count > 1) .5 else 1.0
@@ -98,6 +103,7 @@ internal class RageScene(private val isLight: Boolean) {
 
     private fun play(f: RageFace, t: Double, dt: Double) {
         f.mime.act(f, mood)
+        if (mood.hasHorns) f.horns.place(f, width, height)
         f.jets.place(f, width, height)
         val thin = THIN[count] * (if (isLight) .66 else 1.0)
         // чаще 50 раз в секунду дыму не нужно; без запаса число шагов скакало бы от последнего знака

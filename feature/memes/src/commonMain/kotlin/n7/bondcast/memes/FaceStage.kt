@@ -1,7 +1,13 @@
 package n7.bondcast.memes
 
-/** Эффект на лицах вместо картинки. @param look имя вида, как его назвала панель. @param everyone у всех в кадре, а не у самого крупного лица. */
-public data class FaceMeme(val look: String, val everyone: Boolean)
+/**
+ * Эффект на лицах вместо картинки.
+ *
+ * @param look имя вида, как его назвала панель.
+ * @param everyone у всех в кадре, а не у самого крупного лица.
+ * @param parts имена частей, из которых стример собрал вид; null — не выбирал.
+ */
+public data class FaceMeme(val look: String, val everyone: Boolean, val parts: List<String>? = null)
 
 /** Кто рисует [FaceMeme] в кадре. */
 public fun interface FaceStage {

@@ -1,7 +1,9 @@
 package n7.bondcast.faces
 
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -35,13 +37,14 @@ internal class RageBursts {
     fun step(f: RageFace, mood: RageMood, t: Double, dt: Double, thin: Double, width: Int, height: Int) {
         // пропавшее лицо больше ничего не выпускает
         if (f.lost == 0.0) {
-            if (mood.steam > .05) steam(f, mood.steam, t, dt, thin)
-            val fire = RageTimeline.fire(t)
+            if (mood.hasSteam && mood.steam > .05) steam(f, mood.steam, t, dt, thin)
+            val fire = mood.fire(t)
             if (fire > .02) fire(f, fire, dt, thin, width, height)
-            val tail = bump(t, RageTimeline.FIRE + .40, RageTimeline.FIRE + .50, RageTimeline.SHUT, RageTimeline.CALM)
+            if (mood.hasHorns) horns(f, t, dt, thin)
+            val tail = if (mood.hasFire) bump(t, RageTimeline.FIRE + .40, RageTimeline.FIRE + .50, RageTimeline.SHUT, RageTimeline.CALM) else 0.0
             if (tail > .05) smoulder(f, tail, dt, thin)
-            if (!hasRing && t >= RageTimeline.RING && t < RageTimeline.RING + .3) ring(f)
-            if (t > RageTimeline.FALL && t < RageTimeline.CLEAN) soot(f, t, dt, thin)
+            if ((mood.hasSteam || mood.hasFire) && !hasRing && t >= RageTimeline.RING && t < RageTimeline.RING + .3) ring(f)
+            if (mood.hasFire && t > RageTimeline.FALL && t < RageTimeline.CLEAN) soot(f, t, dt, thin)
         }
         f.smoke.move(f, t, dt, air)
         f.sparks.move(f.size, t, dt, air)
@@ -128,6 +131,36 @@ internal class RageBursts {
         }
     }
 
+    /** Искры из-под корней на каждом ударе, дымка над остывающими остриями, облачко на месте ушедших рогов. */
+    private fun horns(f: RageFace, t: Double, dt: Double, thin: Double) {
+        val s = f.size
+        val h = f.horns
+        for (from in PUSHES) if (t >= from && t < from + .06) for (n in 0..1) repeat(many(5, 260.0, dt, thin)) {
+            val v = s * (1.2 + 2.6 * f.random())
+            val angle = f.spread(1.3) + RageHorns.side(n) * .5
+            f.sparks.add(
+                h.rootX[n], h.rootY[n], sin(angle) * v, -cos(angle) * v, s * (.0012 + .0022 * f.random().let { it * it }),
+                .25 + .35 * f.random(), dark = 0.0, heat = .8 + .6 * f.random(), weight = -3.2,
+            )
+        }
+        val cool = bump(t, RageTimeline.SHUT + .05, RageTimeline.CALM + .10, RageTimeline.FALL - .05, RageTimeline.FALL + .25)
+        if (cool > .05) for (n in 0..1) repeat(many(6, 84 * cool, dt, thin)) {
+            val share = .35 + .65 * f.random().pow(.6)
+            h.find(f, n, share, RageHorns.size(t))
+            f.smoke.add(
+                f, h.x + f.spread(.012) * s, h.y, h.z, f.spread(.12) * s, (-.7 - .4 * f.random()) * s, .05 * s,
+                .024 * s, .15, .6 + .5 * f.random(), isFire = false, heat = 0.0, .42 * share, dt * f.random(),
+            )
+        }
+        if (t >= RageTimeline.CLEAN - .06 && t < RageTimeline.CLEAN) for (n in 0..1) repeat(many(6, 110.0, dt, thin)) {
+            val angle = f.random() * 6.283
+            f.smoke.add(
+                f, h.rootX[n], h.rootY[n], (h.rootZ[n] + .06) * s, cos(angle) * .9 * s, sin(angle) * .7 * s - .3 * s, .3 * s,
+                .022 * s, .16, .30 + .2 * f.random(), isFire = false, heat = 0.0, .7, 0.0,
+            )
+        }
+    }
+
     private fun ring(f: RageFace) {
         hasRing = true
         val s = f.size
@@ -160,5 +193,8 @@ internal class RageBursts {
 
     private companion object {
         const val START = .001
+
+        /** Когда рога лезут дальше. */
+        val PUSHES = doubleArrayOf(RageTimeline.JETS[0], RageTimeline.JETS[2], RageTimeline.JETS[4], RageTimeline.ROAR)
     }
 }

@@ -38,6 +38,7 @@ import platform.Metal.MTLSamplerStateProtocol
 import platform.Metal.MTLScissorRect
 import platform.Metal.MTLSizeMake
 import platform.Metal.MTLStoreActionDontCare
+import platform.Metal.MTLStoreActionMultisampleResolve
 import platform.Metal.MTLStoreActionStore
 import platform.Metal.MTLTextureProtocol
 import platform.Metal.MTLTextureUsageRenderTarget
@@ -103,15 +104,17 @@ internal class MetalArtGpu(
 
     override fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+        isSmooth: Boolean,
     ): ArtTarget {
         val usage = MTLTextureUsageRenderTarget or MTLTextureUsageShaderRead
         val sampler = chip.sampler(isMipmapped, isRepeated)
         val levels = if (isMipmapped) 32 - maxOf(width, height).countLeadingZeroBits() else 1
         val parts = formats.map { MetalTexture(chip.texture(name, it.metal, width, height, usage, levels), sampler) }
-        val depth = if (hasDepth) chip.texture(name, MetalChip.DEPTH, width, height, MTLTextureUsageRenderTarget) else null
-        val target = Target(width, height, parts, depth)
+        fun once(format: MTLPixelFormat) = chip.passing(name, format, width, height, if (isSmooth) MetalChip.SAMPLES else 1)
+        val depth = if (hasDepth) once(MetalChip.DEPTH) else null
+        val target = Target(width, height, parts, depth, if (isSmooth) formats.map { once(it.metal) } else emptyList())
         targets += target
-        aside.draw(passInto(target.parts.map { it.texture }, depth, ArtStart.Clear()))
+        aside.draw(passInto(target.parts.map { it.texture }, target, ArtStart.Clear()))
         aside.close()
         return target
     }
@@ -223,12 +226,14 @@ internal class MetalArtGpu(
             is MetalOutput -> listOf(screen.open(surface))
             else -> error("чужая картинка")
         }
-        pass = frame.draw(passInto(textures, (surface as? Target)?.depth, start))
+        pass = frame.draw(passInto(textures, surface as? Target, start))
         opened = surface
     }
 
-    private fun passInto(textures: List<MTLTextureProtocol>, depth: MTLTextureProtocol?, start: ArtStart): MTLRenderPassDescriptor {
+    private fun passInto(textures: List<MTLTextureProtocol>, target: Target?, start: ArtStart): MTLRenderPassDescriptor {
         val descriptor = MTLRenderPassDescriptor()
+        val depth = target?.depth
+        val samples = target?.samples.orEmpty()
         if (depth != null) descriptor.depthAttachment.run {
             texture = depth
             loadAction = MTLLoadActionClear
@@ -237,8 +242,14 @@ internal class MetalArtGpu(
             storeAction = MTLStoreActionDontCare
         }
         for ((i, into) in textures.withIndex()) descriptor.colorAttachments.objectAtIndexedSubscript(i.convert()).run {
-            texture = into
-            storeAction = MTLStoreActionStore
+            if (samples.isEmpty()) {
+                texture = into
+                storeAction = MTLStoreActionStore
+            } else {
+                texture = samples[i]
+                resolveTexture = into
+                storeAction = MTLStoreActionMultisampleResolve
+            }
             loadAction = when (start) {
                 ArtStart.Keep -> MTLLoadActionLoad
                 ArtStart.Overwrite -> MTLLoadActionDontCare
@@ -327,6 +338,8 @@ internal class MetalArtGpu(
 
     private class Target(
         override val width: Int, override val height: Int, val parts: List<MetalTexture>, val depth: MTLTextureProtocol?,
+        /** Сюда рисует сглаженная, в [parts] пробы сводит конец прохода. */
+        val samples: List<MTLTextureProtocol>,
     ) : ArtTarget {
         override val texture: MetalTexture get() = parts[0]
         override val second: MetalTexture get() = parts[1]
@@ -352,6 +365,7 @@ internal class MetalArtGpu(
         override fun submit() {
             pipeline = chip.pipelines.submit(
                 metal.vertex, metal.fragment, spec.into.map { it.metal }, spec.blend, spec.vertices, spec.isCopied, spec.depth != ArtDepth.NONE,
+                spec.isSmooth,
             )
         }
 

@@ -15,9 +15,8 @@ import n7.bondcast.bonding.srtlaClient
 import n7.bondcast.chat.impl.chatController
 import n7.bondcast.chat.twitch.twitchChat
 import n7.bondcast.donations.donationAlerts
-import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceShader
-import n7.bondcast.faces.FaceTarget
+import n7.bondcast.faces.play
 import n7.bondcast.home.homeProbe
 import n7.bondcast.home.homeRoute
 import n7.bondcast.home.homeSearch
@@ -67,11 +66,13 @@ internal class AppGraph(application: Application) {
     private val frameShaders = FrameShaders().apply { current = faceShader }
 
     /** Только для проверок с компьютера, см. [LaunchOverride]. */
-    suspend fun tryFace(look: String) {
+    suspend fun tryFace(face: String) {
+        val look = face.substringBefore(':')
+        val parts = if (':' in face) face.substringAfter(':').split(',') else null
         var played = 0
         repeat(15) {
             if (played == 3) return
-            runCatching { faceShader.play(FaceLook.valueOf(look.uppercase()), FaceTarget.MAIN) { Log.i("TryFace", "$look пошёл") } }
+            runCatching { faceShader.play(look, everyone = false, parts) { Log.i("TryFace", "$look пошёл") } }
                 .onSuccess { played++ }
                 .onFailure { Log.i("TryFace", "$look: ${it.message}") }
             delay(1000)

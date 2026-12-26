@@ -1,5 +1,6 @@
 package n7.bondcast.faces
 
+import kotlin.math.log2
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -20,8 +21,14 @@ class RageSceneTest {
     @Test
     fun two_faces_rage_like_the_prototype() = compare(RageGolden.TWO, floatArrayOf(0f, 900f))
 
-    private fun compare(text: String, shifts: FloatArray) {
-        val scene = scene()
+    @Test
+    fun horns_grow_like_in_the_prototype() = compare(RageGolden.HORNS, floatArrayOf(0f, 900f), LookPart.entries.toSet())
+
+    @Test
+    fun bare_anger_is_like_in_the_prototype() = compare(RageGolden.BARE, floatArrayOf(0f), emptySet())
+
+    private fun compare(text: String, shifts: FloatArray, parts: Set<LookPart> = FaceLook.RAGE.usualParts) {
+        val scene = scene(parts)
         val golden = Golden(text)
         for (i in 0 until FRAMES) {
             scene.step(i, shifts.mapIndexed { k, shift -> points.face(k + 1, i, shift) })
@@ -42,6 +49,7 @@ class RageSceneTest {
             else -> when (what.substringBefore('.')) {
                 "face" -> face(what.substringAfter('.'), order[at])
                 "teeth" -> teeth(what.substringAfter('.'), order[at / 2], isUpper = at % 2 == 1)
+                "horn" -> horn(what.substringAfter('.'), order[at / 2], at % 2)
                 "smoke" -> smoke(what.substringAfter('.'), order[at])
                 else -> picture(what.substringAfter('.'))
             }
@@ -72,6 +80,24 @@ class RageSceneTest {
             "fV" -> f.veins.raw.numbers()
             "mood" -> uniforms.mood.numbers()
             "stir" -> uniforms.stir.numbers()
+            "rootAt" -> f.horns.roots.numbers()
+            "rootK" -> uniforms.roots.numbers()
+            else -> error(name)
+        }
+    }
+
+    private fun RageScene.horn(name: String, f: RageFace, n: Int): List<Double> {
+        uniforms.horns(f, mood)
+        val h = f.horns
+        return when (name) {
+            "ax" -> h.axes.numbers()
+            "S" -> listOf(f.size)
+            "slot" -> listOf(f.slot.toDouble())
+            "fire" -> uniforms.hornFire.numbers()
+            "heat" -> uniforms.hornHeat.numbers()
+            "life" -> listOf(f.shown, f.seed * .37 + RageHorns.side(n) * .2)
+            "root" -> listOf(h.rootX[n], h.rootY[n], h.rootZ[n] - .035)
+            "form" -> listOf(RageHorns.LENGTH * h.long * mood.horns, RageHorns.side(n) * h.wide)
             else -> error(name)
         }
     }
@@ -111,6 +137,7 @@ class RageSceneTest {
             "shake" -> uniforms.shake.numbers()
             "flush" -> uniforms.flush.numbers()
             "sootK" -> uniforms.soot.numbers()
+            "hornK" -> listOf(if (hasHorns) 1.0 else 0.0, if (hasHorns) RageHorns.heat(mood.t, mood.fire) else 0.0, log2(biggest * .035))
             "whole" -> listOf(RageTimeline.shown(mood.t), biggest, teethPart, 768.0)
             else -> error(name)
         }
@@ -266,6 +293,43 @@ class RageSceneTest {
         assertTrue(scene.faces[0].smoke.visible > 0)
     }
 
+    /** У края кадра пара теснее и короче, а посередине — как задумана. */
+    @Test
+    fun horns_fit_the_frame() {
+        fun horns(shift: Float, down: Float) = scene(setOf(LookPart.HORNS)).run {
+            for (i in 0 until 60) step(i, listOf(points.face(1, i, shift, down)))
+            faces[0].horns
+        }
+        val free = horns(shift = 0f, down = 500f)
+        assertEquals(1.0, free.wide)
+        assertEquals(1.0, free.long)
+        assertTrue(horns(shift = -560f, down = 500f).wide < .95)
+        assertTrue(horns(shift = 0f, down = -200f).long < .8)
+    }
+
+    /** Без пара и огня не вылетает ничего, но лицо злится так же. */
+    @Test
+    fun bare_anger_has_no_smoke() {
+        val bare = scene(emptySet())
+        val usual = scene()
+        for (i in 0 until FRAMES) {
+            for (scene in listOf(bare, usual)) scene.step(i, listOf(points.face(1, i, 0f)))
+            assertEquals(0, bare.faces.sumOf { it.smoke.visible } + bare.bits.count + bare.rings.count)
+            assertFalse(bare.hasHorns)
+            if (i in 1 until FRAMES) assertEquals(usual.faces[0].mime.brow, bare.faces[0].mime.brow)
+        }
+    }
+
+    /** Числа посчитаны отдельно, на Node: ready-horn.js. */
+    @Test
+    fun horn_is_read_whole() {
+        val horn = readHorn(appFile("horn.bin"))
+        assertEquals(3321, horn.vertices.count)
+        assertEquals(5000 * 3, horn.triangles.size)
+        assertEquals(HORN_SUM, horn.vertices.data.raw.sumOf { it.toDouble() }, 1e-2)
+        assertEquals(HORN_NUMBERS, horn.triangles.sumOf { (it.toInt() and 0xffff).toDouble() })
+    }
+
     @Test
     fun empty_frame_is_not_a_crash() {
         val scene = scene()
@@ -305,10 +369,12 @@ class RageSceneTest {
 
     private fun RageScene.step(i: Int, seen: List<ArtFace>) = advance(seen, i / 24.0, 1 / 24.0)
 
-    private fun scene() = RageScene(isLight = false).apply { resize(1920, 1080) }
+    private fun scene(parts: Set<LookPart> = FaceLook.RAGE.usualParts) = RageScene(isLight = false, parts).apply { resize(1920, 1080) }
 
     private companion object {
         const val FRAMES = 130
+        const val HORN_SUM = 5906.751572226913
+        const val HORN_NUMBERS = 24693371.0
 
         // вершин, треугольников, сумма всех чисел, сумма номеров
         val LOWER = listOf(11715.0, 21506.0, 40480.15943, 397424392.0)

@@ -1,5 +1,5 @@
 // Сверяет перенос эффекта с образцом: проигрывает запись вызовов общего кода (RecordArt.kt) рядом с <эффект>.js и считает разницу кадров.
-// node lab/faces/shader/replay.mjs <эффект>:<ролик>:<land|port>[:light] --clips <папка с gl/data и media/frames> [--video] [--at 0.5,1,2]
+// node lab/faces/shader/replay.mjs <эффект>:<ролик>:<land|port>[:light][:часть…] --clips <папка с gl/data и media/frames> [--video] [--at 0.5,1,2]
 // --was <коммит> — вместо общего кода прежний образец: поправили сам образец, а вид измениться не должен.
 // Перед этим записать: ./gradlew :feature:faces:testAndroidHostTest --tests "*RecordArt*" -Pfaces.record=<то же> -Pfaces.clips=<та же папка>
 import fs from 'node:fs'

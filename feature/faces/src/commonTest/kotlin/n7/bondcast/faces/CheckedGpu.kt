@@ -18,7 +18,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true, override val bui
 
     private class Target(
         val name: String, override val width: Int, override val height: Int, val formats: List<ArtFormat>, val isMipmapped: Boolean,
-        val hasDepth: Boolean,
+        val hasDepth: Boolean, val isSmooth: Boolean,
     ) : ArtTarget {
         val parts = formats.indices.map { Texture(if (it == 0) name else "$name.${it + 1}") }
         override val texture get() = parts[0]
@@ -123,10 +123,12 @@ internal class CheckedGpu(private val doesHalf: Boolean = true, override val bui
 
     override fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+        isSmooth: Boolean,
     ): ArtTarget {
         assertTrue(isPortion && width > 0 && height > 0)
+        assertTrue(!isSmooth || formats.size == 1, "$name: сводить пробы умеем в один выход")
         val known = if (alive.any { it.name == name }) name + "2" else name
-        return Target(known, width, height, formats.toList(), isMipmapped, hasDepth).also { alive += it }
+        return Target(known, width, height, formats.toList(), isMipmapped, hasDepth, isSmooth).also { alive += it }
     }
 
     override fun texture(side: Int, levels: List<FloatArray>): ArtTexture {
@@ -193,6 +195,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true, override val bui
     override fun open(surface: ArtSurface, start: ArtStart) {
         assertTrue(isFrame)
         close()
+        if (surface is Target && surface.isSmooth) assertTrue(start is ArtStart.Clear, "${surface.name}: пробы прошлого прохода уже забыты")
         opened = surface
         val how = when (start) {
             ArtStart.Keep -> "поверх"
@@ -216,6 +219,7 @@ internal class CheckedGpu(private val doesHalf: Boolean = true, override val bui
         val target = assertNotNull(opened) as? Target
         assertEquals(target?.formats ?: listOf(ArtFormat.OUTPUT), spec.into, spec.name)
         assertEquals(target?.hasDepth ?: false, spec.depth != ArtDepth.NONE, spec.name)
+        assertEquals(target?.isSmooth ?: false, spec.isSmooth, spec.name)
         program.textures.clear()
         used = program
         this.share = share

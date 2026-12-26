@@ -38,7 +38,7 @@ class FaceShaderTest {
     private var isHot = false
     private var timeNs = 1_000_000_000L
     private val shader = FaceShader(
-        arts = { _, isLight -> Art(isLight, current).also { arts += it } },
+        arts = { Art(it.isLight, current).also { made -> arts += made } },
         finder = { error("до модели здесь не доходит") },
         isHot = { isHot },
         tracker = tracker,

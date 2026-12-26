@@ -20,6 +20,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import n7.bondcast.faces.FaceEffects
 import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceTarget
+import n7.bondcast.faces.LookPart
+import n7.bondcast.faces.usualParts
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -54,9 +56,9 @@ internal class LabActivity : ComponentActivity() {
                 )
             }
             "shader" -> thread {
+                val look = intent.getStringExtra("look")?.let(::look) ?: FaceLook.VOMIT
                 ShaderRender(applicationContext).run(
-                    intent.getStringExtra("clip") ?: "solo", intent.getStringExtra("look")?.let(::look) ?: FaceLook.VOMIT, target,
-                    intent.getIntExtra("fps", 24),
+                    intent.getStringExtra("clip") ?: "solo", look, target, parts(intent, look), intent.getIntExtra("fps", 24),
                 )
             }
             else -> showCamera(savedInstanceState?.getBoolean("front") ?: intent.getBooleanExtra("front", true))
@@ -75,14 +77,20 @@ internal class LabActivity : ComponentActivity() {
 
     private fun playFrom(intent: Intent) {
         val look = intent.getStringExtra("play")?.let(::look) ?: return
-        play(look, intent.getBooleanExtra("all", false), intent.getIntExtra("times", 1))
+        play(look, intent.getBooleanExtra("all", false), parts(intent, look), intent.getIntExtra("times", 1))
     }
 
     private fun look(id: String) = FaceLook.entries.firstOrNull { it.name.equals(id, ignoreCase = true) }
 
-    private fun play(look: FaceLook, all: Boolean, times: Int = 1) {
-        Log.i(Bench.TAG, "эффект $look все=$all")
-        live?.play(look, if (all) FaceTarget.ALL else FaceTarget.MAIN, times)
+    /** --es parts horns,steam — из чего собрать вид. */
+    private fun parts(intent: Intent, look: FaceLook): Set<LookPart> {
+        val names = intent.getStringExtra("parts")?.split(',') ?: return look.usualParts
+        return LookPart.entries.filter { it.look == look && it.id in names }.toSet()
+    }
+
+    private fun play(look: FaceLook, all: Boolean, parts: Set<LookPart> = look.usualParts, times: Int = 1) {
+        Log.i(Bench.TAG, "эффект $look $parts все=$all")
+        live?.play(look, if (all) FaceTarget.ALL else FaceTarget.MAIN, parts, times)
     }
 
     private fun showCamera(front: Boolean) {
@@ -145,6 +153,7 @@ internal class LabActivity : ComponentActivity() {
                 button("Только я") { isAll = !isAll; it.text = if (isAll) "Все в кадре" else "Только я" }
                 button("Камера") { intent.putExtra("front", !isFront); isFront = !isFront; recreate() }
                 for (look in FaceLook.entries) button(look.title) { play(look, isAll) }
+                button("Злость с рогами") { play(FaceLook.RAGE, isAll, LookPart.entries.toSet()) }
             },
         )
     }

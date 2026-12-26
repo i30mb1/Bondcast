@@ -59,8 +59,17 @@ export function player(gl, camera, floats, W, H) {
 
   const clear = (image, color) => { for (let i = 0; i < image.names.length; i++) gl.clearBufferfv(gl.COLOR, i, color) }
   function bind(image) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, image.frame)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, image.drawn)
     gl.viewport(0, 0, image.width, image.height)
+  }
+  /** Проход кончился: у сглаженной картинки свести пробы. */
+  let smooth = null
+  function close() {
+    if (!smooth) return
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, smooth.drawn)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, smooth.frame)
+    gl.blitFramebuffer(0, 0, smooth.width, smooth.height, 0, 0, smooth.width, smooth.height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    smooth = null
   }
   function mipmaps(image) {
     gl.activeTexture(gl.TEXTURE0)
@@ -75,8 +84,8 @@ export function player(gl, camera, floats, W, H) {
     program(id, name, header, vertex, fragment, blend, isDeep, isOneSided) {
       all.set(id, {...compile(name, header, vertex, fragment), blend, isDeep, isOneSided})
     },
-    target(id, name, width, height, formats, isMipmapped, hasDepth, isRepeated) {
-      const image = {width, height, names: [], frame: gl.createFramebuffer(), hasDepth}
+    target(id, name, width, height, formats, isMipmapped, hasDepth, isRepeated, isSmooth) {
+      const image = {width, height, names: [], frame: gl.createFramebuffer(), hasDepth, isSmooth}
       gl.bindFramebuffer(gl.FRAMEBUFFER, image.frame)
       const levels = isMipmapped ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1
       formats.forEach((format, i) => {
@@ -85,11 +94,17 @@ export function player(gl, camera, floats, W, H) {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0)
       })
       gl.drawBuffers(image.names.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-      if (hasDepth) {
+      const attach = (place, format) => {
         gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer())
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, gl.getParameter(gl.RENDERBUFFER_BINDING))
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, isSmooth ? 4 : 0, format, width, height)
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, gl.getParameter(gl.RENDERBUFFER_BINDING))
       }
+      image.drawn = image.frame
+      if (isSmooth) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, image.drawn = gl.createFramebuffer())
+        attach(gl.COLOR_ATTACHMENT0, inner[formats[0]])
+      }
+      if (hasDepth) attach(gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`в ${name} рисовать нельзя`)
       clip(null)
       clear(image, [0, 0, 0, 0])
@@ -145,11 +160,13 @@ export function player(gl, camera, floats, W, H) {
       gl.cullFace(gl.BACK)
     },
     end() {
+      close()
       for (const s of [gl.BLEND, gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.CULL_FACE]) gl.disable(s)
       gl.blendEquation(gl.FUNC_ADD)
       gl.bindVertexArray(null)
     },
     open(id, start, color) {
+      close()
       program = null
       clip(null)
       if (id < 0) {
@@ -163,8 +180,10 @@ export function player(gl, camera, floats, W, H) {
       if (start === 'OVERWRITE') clear(image, [1, 0, 1, 1])
       if (start === 'CLEAR') clear(image, color)
       if (image.hasDepth) gl.clearBufferfv(gl.DEPTH, 0, [1])
+      if (image.isSmooth) smooth = image
     },
     clear(id, cut) {
+      close()
       bind(all.get(id))
       clip(cut)
       clear(all.get(id), [0, 0, 0, 0])
@@ -206,6 +225,7 @@ export function player(gl, camera, floats, W, H) {
       else gl.drawArrays(gl.TRIANGLES, 0, count)
     },
     mipmaps(id) {
+      close()
       mipmaps(all.get(id))
     },
   }

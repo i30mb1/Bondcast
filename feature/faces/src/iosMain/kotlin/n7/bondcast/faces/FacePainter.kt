@@ -84,9 +84,9 @@ public class FacePainter internal constructor(
     internal val isActive: Boolean get() = shows.isActive
 
     /** Приложение свёрнуто — отказ сразу, до начала показа. */
-    override suspend fun play(look: FaceLook, target: FaceTarget, onStarted: () -> Unit) {
+    override suspend fun play(look: FaceLook, target: FaceTarget, parts: Set<LookPart>, onStarted: () -> Unit) {
         if (chip == null) throw NoEffectException(NO_METAL)
-        shows.play(look, target, onStarted)
+        shows.play(look, target, parts, onStarted)
     }
 
     /**

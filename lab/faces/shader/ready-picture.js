@@ -1,4 +1,4 @@
-// Читает готовую картинку, которую записал smoke.mjs; порядок байтов — там. То же на телефоне делает ReadyPicture.kt.
+// Читает готовую картинку, порядок байтов — в pack-picture.mjs. То же на телефоне делает ReadyPicture.kt.
 export async function readPicture(address) {
   const file = await (await fetch(address)).arrayBuffer()
   const head = new DataView(file)

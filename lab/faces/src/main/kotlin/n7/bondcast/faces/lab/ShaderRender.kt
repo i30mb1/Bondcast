@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceShader
 import n7.bondcast.faces.FaceTarget
+import n7.bondcast.faces.LookPart
 import n7.bondcast.overlay.ShaderFrame
 import java.io.File
 import java.nio.ByteBuffer
@@ -27,7 +28,7 @@ internal class ShaderRender(private val context: Context) {
 
     private val root = checkNotNull(context.getExternalFilesDir(null))
 
-    fun run(clip: String, look: FaceLook, target: FaceTarget, fps: Int) {
+    fun run(clip: String, look: FaceLook, target: FaceTarget, parts: Set<LookPart>, fps: Int) {
         val files = File(root, "frames/$clip").listFiles().orEmpty().sortedBy { it.name }
         val out = File(root, "out/$clip-${look.name.lowercase()}").apply { deleteRecursively(); mkdirs() }
         openContext()
@@ -37,7 +38,7 @@ internal class ShaderRender(private val context: Context) {
         val shader = FaceShader(context)
         var isStarted = false
         val show = CoroutineScope(Dispatchers.Default).launch {
-            runCatching { shader.play(look, target) { isStarted = true } }.onFailure { Log.w(TAG, "не сыграл: ${it.message}") }
+            runCatching { shader.play(look, target, parts) { isStarted = true } }.onFailure { Log.w(TAG, "не сыграл: ${it.message}") }
         }
         while (!shader.isActive) Thread.sleep(5)
         val times = ArrayList<Double>()

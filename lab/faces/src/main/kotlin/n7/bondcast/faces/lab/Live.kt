@@ -31,6 +31,7 @@ import n7.bondcast.camerax.ShaderEffect
 import n7.bondcast.faces.FaceLook
 import n7.bondcast.faces.FaceShader
 import n7.bondcast.faces.FaceTarget
+import n7.bondcast.faces.LookPart
 import n7.bondcast.overlay.FrameShader
 import n7.bondcast.overlay.ShaderFrame
 
@@ -78,12 +79,12 @@ internal class Live(
     }
 
     /** @param times сколько раз подряд: нагрев меряем долгим показом. */
-    fun play(look: FaceLook, target: FaceTarget, times: Int = 1) {
+    fun play(look: FaceLook, target: FaceTarget, parts: Set<LookPart>, times: Int = 1) {
         playing?.cancel()
         playing = scope.launch {
             repeat(times) {
                 val from = System.nanoTime()
-                runCatching { faces.play(look, target) { Log.i(TAG, "$look пошёл через %.0f мс".format((System.nanoTime() - from) / 1e6)) } }
+                runCatching { faces.play(look, target, parts) { Log.i(TAG, "$look пошёл через %.0f мс".format((System.nanoTime() - from) / 1e6)) } }
                     .onSuccess { Log.i(TAG, "$look доиграл") }
                     .onFailure { Log.w(TAG, "$look: ${it.message}") }
             }

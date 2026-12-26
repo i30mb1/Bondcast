@@ -1,23 +1,31 @@
 package n7.bondcast.faces
 
+import kotlin.math.log2
+
 /**
  * Злость: [RageScene] считает гримасу, пар и огонь, здесь их рисует видеочип.
  *
- * Порядок проходов: маленькая камера → свет по лицам → рельеф голов → гримаса каждого лица → зубы → тени дыма → дым и кольца → кадр, поверх
- * искры и копоть.
+ * Порядок проходов: маленькая камера → свет по лицам → рельеф голов → гримаса каждого лица → зубы → тени дыма → дым и кольца → рога → кадр,
+ * поверх искры и копоть.
  *
- * @param isLight вид попроще для слабых телефонов: картинки мельче, клубов на треть меньше, зубы погрубее
+ * @param variant простой вид — для слабых телефонов: картинки мельче, клубов на треть меньше, зубы погрубее
  */
-internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: RagePrograms = RagePrograms(isLight)) : SceneArt(gpu, programs) {
+internal class RageArt(
+    variant: ArtVariant,
+    gpu: ArtGpu,
+    programs: RagePrograms = RagePrograms(variant.isLight, hasHorns = LookPart.HORNS in variant.parts),
+) : SceneArt(gpu, programs) {
 
     override val lengthNs: Long = (RageTimeline.LENGTH_S * 1e9).toLong()
 
-    private val scene = RageScene(isLight)
+    private val isLight = variant.isLight
+    private val scene = RageScene(isLight, variant.parts)
     private val headPoints = HeadShape()
 
     /** Во сколько раз картинка дыма мельче кадра. */
     private val rough = if (isLight) 4 else 3
     private val teethSide = if (isLight) 384 else 768
+    private val hornPart = if (isLight) 2 else 1
     private val cut = IntArray(4)
 
     private val copy = built(programs.copy)
@@ -29,6 +37,8 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
     private val shade = built(programs.shade)
     private val smoke = built(programs.smoke)
     private val ring = built(programs.ring)
+    /** null — рогов не выбрали, и ничего для них не собираем. */
+    private val horn = programs.horn?.let(::built)
     private val picture = built(programs.picture)
     private val bit = built(programs.bit)
 
@@ -39,6 +49,9 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
     /** Нижняя и верхняя челюсть. Подробные — одному лицу вблизи, в простом виде их нет вовсе. */
     private var fineJaws = emptyList<ArtVertices>()
     private lateinit var roughJaws: List<ArtVertices>
+    private lateinit var hornMesh: ArtVertices
+    private lateinit var hornColor: ArtTexture
+    private lateinit var hornRelief: ArtTexture
     private lateinit var rowsMap: ArtTarget
     private lateinit var teethMap: ArtTarget
     private lateinit var headMesh: ArtVertices
@@ -54,6 +67,7 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
     private lateinit var faceMap: ArtTarget
     private lateinit var smokeMap: ArtTarget
     private lateinit var shadeMap: ArtTarget
+    private lateinit var hornMap: ArtTarget
 
     // ---------- подготовка
 
@@ -64,36 +78,48 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         puffs = scene.faces.map { gpu.strips(it.smoke.stream) }
         rings = gpu.strips(scene.rings)
         bits = gpu.strips(scene.bits)
-        puffLight = cloud("smoke-light.bin", bands = 5)
-        yield(Unit)
-        puffBody = cloud("smoke-body.bin", bands = 2)
-        yield(Unit)
+        // прочитать файл недолго: хватает кадра, где отправляем прошлую картинку
+        puffLight = ready("smoke-light.bin", bands = 5, CLOUD_LEVELS)
+        puffBody = ready("smoke-body.bin", bands = 2, CLOUD_LEVELS)
+        if (horn != null) prepareHorn()
         val jaws = RageJaws(appFile("jaws.bin"))
         yield(Unit)
         if (isLight) jaws.skipFine()
         else fineJaws = List(2) {
             if (it > 0) yield(Unit)
             jaws.unpack()
-            yield(Unit)
-            mesh(jaws)
+            mesh(jaws.read())
         }
         // грубые впятеро меньше, им свой кадр не нужен
         roughJaws = List(2) {
             jaws.unpack()
-            mesh(jaws)
+            mesh(jaws.read())
         }
     }
 
+    /** Полосы обеих картинок идут подряд, отправка — одна на всё: вместе они меньше одного клуба дыма. */
+    private suspend fun SequenceScope<Unit>.prepareHorn() {
+        val color = ReadyPicture(appFile("horn-color.bin"))
+        val relief = ReadyPicture(appFile("horn-relief.bin"))
+        yield(Unit)
+        var bands = 0
+        for (picture in listOf(color, relief)) while (!picture.fill()) if (++bands % HORN_BANDS == 0) yield(Unit)
+        yield(Unit)
+        hornColor = gpu.picture("horn-color.bin", color.width, color.height, color.pixels, HORN_LEVELS)
+        hornRelief = gpu.picture("horn-relief.bin", relief.width, relief.height, relief.pixels, HORN_LEVELS)
+        hornMesh = mesh(readHorn(appFile("horn.bin")))
+    }
+
     /** @param bands сколько полос за кадр: на телефоне полоса — миллисекунда-две. */
-    private suspend fun SequenceScope<Unit>.cloud(file: String, bands: Int): ArtTexture {
+    private suspend fun SequenceScope<Unit>.ready(file: String, bands: Int, levels: Int): ArtTexture {
         val made = ReadyPicture(appFile(file))
         yield(Unit)
         while (!(1..bands).any { made.fill() }) yield(Unit)
         yield(Unit)
-        return gpu.picture(file, made.width, made.height, made.pixels, CLOUD_LEVELS)
+        return gpu.picture(file, made.width, made.height, made.pixels, levels)
     }
 
-    private fun mesh(jaws: RageJaws) = jaws.read().let { gpu.mesh(it.vertices, gpu.numbers(it.triangles)) }
+    private fun mesh(ready: ReadyMesh) = gpu.mesh(ready.vertices, gpu.numbers(ready.triangles))
 
     override suspend fun SequenceScope<Unit>.prepareSized() {
         scene.resize(width, height)
@@ -105,6 +131,8 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         val facePart = if (isLight) 3 else 2
         faceMap = sizedTarget("face", part(width, facePart), part(height, facePart), ArtFormat.HALF, ArtFormat.HALF)
         smokeMap = sizedTarget("smoke", part(width, rough), part(height, rough), ArtFormat.HALF, isMipmapped = true)
+        if (horn == null) return
+        hornMap = sizedTarget("horn", part(width, hornPart), part(height, hornPart), ArtFormat.BYTES, isMipmapped = true, hasDepth = true, isSmooth = true)
     }
 
     // ---------- кадр
@@ -125,6 +153,7 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         if (scene.hasTeeth) drawTeeth()
         drawShade()
         drawSmoke()
+        if (scene.hasHorns) horn?.let { drawHorns(it, frame) }
         drawPicture(frame, t)
         if (scene.bits.count == 0) return
         gpu.use(bit)
@@ -140,6 +169,7 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         face.set("env", roomMap.texture)
         face.set("vein", scene.mood.vein.toFloat())
         val u = scene.uniforms
+        face.set2("rootK", u.roots)
         val kx = faceMap.width / width.toDouble()
         val ky = faceMap.height / height.toDouble()
         for (i in 0 until scene.count) {
@@ -147,6 +177,7 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
             u.fill(f, scene.mood, scene.order, scene.count)
             face.set("middle", f.areaX.toFloat(), f.areaY.toFloat())
             face.set("shown", f.shown.toFloat())
+            face.set4("rootAt", f.horns.roots)
             face.set("brow", f.across(BETWEEN_BROWS).toFloat(), f.down(BETWEEN_BROWS).toFloat())
             face.set4("other", u.others)
             face.set4("fO", u.place)
@@ -241,6 +272,38 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         }
     }
 
+    private fun drawHorns(horn: ArtProgram, frame: ArtFrame) {
+        gpu.open(hornMap, nothing)
+        gpu.use(horn)
+        horn.setSize()
+        horn.set("colorT", hornColor)
+        horn.set("reliefT", hornRelief)
+        horn.set("noiseT", noise)
+        horn.set("geo", headMap.texture)
+        horn.set("env", roomMap.texture)
+        horn.set("lightT", rowsMap.texture)
+        horn.set("cam", frame.picture)
+        val u = scene.uniforms
+        for (i in 0 until scene.count) {
+            val f = scene.order[i]
+            val h = f.horns
+            u.horns(f, scene.mood)
+            horn.set3("ax", h.axes)
+            horn.set("S", f.size.toFloat())
+            horn.set("slot", f.slot)
+            horn.set4("fire", u.hornFire)
+            horn.set4("heat", u.hornHeat)
+            for (n in 0..1) {
+                val side = RageHorns.side(n)
+                horn.set("life", f.shown.toFloat(), (f.seed * .37 + side * .2).toFloat())
+                horn.set("root", h.rootX[n].toFloat(), h.rootY[n].toFloat(), (h.rootZ[n] - .035).toFloat())
+                horn.set("form", (RageHorns.LENGTH * h.long * scene.mood.horns).toFloat(), (side * h.wide).toFloat())
+                gpu.draw(hornMesh)
+            }
+        }
+        gpu.buildMipmaps(hornMap)
+    }
+
     private fun drawPicture(frame: ArtFrame, t: Double) {
         val u = scene.uniforms
         gpu.open(frame.output, ArtStart.Overwrite)
@@ -255,6 +318,10 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         picture.set("shade", shadeMap.texture)
         picture.set("tile", teethMap.texture)
         picture.set("lightT", rowsMap.texture)
+        // без рогов шейдер сюда не заглянет, но картинка у него быть обязана
+        picture.set("horn", if (scene.hasHorns) hornMap.texture else noise)
+        val glow = if (scene.hasHorns) RageHorns.heat(t, scene.mood.fire) else 0.0
+        picture.set("hornK", if (scene.hasHorns) 1f else 0f, glow.toFloat(), log2(scene.biggest * .035 / hornPart).toFloat())
         picture.setSize()
         picture.set4("fO", u.faces)
         picture.set4("fA", u.axes)
@@ -277,6 +344,8 @@ internal class RageArt(private val isLight: Boolean, gpu: ArtGpu, programs: Rage
         /** Во сколько раз тени дыма мельче кадра. */
         const val SHADE = 8
         const val CLOUD_LEVELS = 5
+        const val HORN_LEVELS = 7
+        const val HORN_BANDS = 5
 
         /** Точка сетки: голый лоб точно есть здесь. */
         const val BETWEEN_BROWS = 8

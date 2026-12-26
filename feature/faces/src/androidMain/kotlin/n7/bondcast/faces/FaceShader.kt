@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  * @param context какой контекст GL сейчас у потока
  */
 public class FaceShader internal constructor(
-    arts: (look: FaceLook, isLight: Boolean) -> FaceArt,
+    arts: (ArtVariant) -> FaceArt,
     finder: () -> FaceFinder,
     isHot: () -> Boolean,
     tracker: FaceTracker = FaceTracker(),
@@ -28,7 +28,7 @@ public class FaceShader internal constructor(
 ) : FrameShader, FacePlayer {
 
     public constructor(context: Context) : this(
-        arts = { look, isLight -> faceArt(look, isLight, GlArtGpu()) },
+        arts = { faceArt(it, GlArtGpu()) },
         finder = { MediaPipeFaceFinder(context.applicationContext, FaceShows.MAX_FACES) },
         isHot = { context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE },
     )
@@ -44,7 +44,8 @@ public class FaceShader internal constructor(
 
     override val isActive: Boolean get() = shows.isActive
 
-    override suspend fun play(look: FaceLook, target: FaceTarget, onStarted: () -> Unit): Unit = shows.play(look, target, onStarted)
+    override suspend fun play(look: FaceLook, target: FaceTarget, parts: Set<LookPart>, onStarted: () -> Unit): Unit =
+        shows.play(look, target, parts, onStarted)
 
     override fun draw(frame: ShaderFrame): Unit = synchronized(lock) {
         val output = GlOutput(frame.target, frame.width, frame.height)

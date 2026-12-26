@@ -98,8 +98,8 @@ class FacePainterMetalTest {
         floatArrayOf(.95f * light, .72f * light, .6f * light)
     }
 
-    private fun FacePainter.start(look: FaceLook, target: FaceTarget = FaceTarget.MAIN): Deferred<Result<Unit>> {
-        val playing = CoroutineScope(Dispatchers.Default).async { runCatching { play(look, target) } }
+    private fun FacePainter.start(look: FaceLook, target: FaceTarget = FaceTarget.MAIN, parts: Set<LookPart> = look.usualParts): Deferred<Result<Unit>> {
+        val playing = CoroutineScope(Dispatchers.Default).async { runCatching { play(look, target, parts) } }
         while (!isActive && !playing.isCompleted) usleep(500u)
         return playing
     }
@@ -196,7 +196,10 @@ class FacePainterMetalTest {
      *
      * @param at в какие секунды цвет должен быть. Времена и [LEAST] взяты из записи такого же показа, проигранной в Chrome.
      */
-    private fun plays(look: FaceLook, width: Int, height: Int, isHot: Boolean, at: List<Double>, isIt: (now: FloatArray, was: FloatArray) -> Boolean) {
+    private fun plays(
+        look: FaceLook, width: Int, height: Int, isHot: Boolean, at: List<Double>, isIt: (now: FloatArray, was: FloatArray) -> Boolean,
+        parts: Set<LookPart> = look.usualParts,
+    ) {
         if (!hasMetal()) return
         val sight = Sight(width)
         val clean = room(width, height)
@@ -212,14 +215,14 @@ class FacePainterMetalTest {
         val seen = ArrayList<ByteArray>()
         var last = clean
         val result = painter(sight, isHot).run {
-            show(start(look), sight, clean, width, height) { t, after ->
+            show(start(look, parts = parts), sight, clean, width, height) { t, after ->
                 if (seen.size < moments.size && t >= moments[seen.size]) seen += after
                 last = after
             }
         }
         assertEquals(Unit, result.getOrThrow())
         assertEquals(moments.size, seen.size)
-        for ((i, picture) in seen.withIndex()) save(picture, width, height, "${look.id}-$width${if (isHot) "-light" else ""}-${moments[i]}")
+        for ((i, picture) in seen.withIndex()) save(picture, width, height, "${(listOf(look.id) + (parts - look.usualParts).map { it.id }).joinToString("-")}-$width${if (isHot) "-light" else ""}-${moments[i]}")
         for (moment in at) share(seen[moments.indexOf(moment)]).let { assertTrue(it > LEAST, "$look, $moment с: эффекта в кадре $it") }
         assertEquals(0f, share(last), "$look не ушёл")
     }
@@ -260,6 +263,14 @@ class FacePainterMetalTest {
 
     @Test
     fun `злость простого вида в другом размере`() = plays(FaceLook.RAGE, 1280, 720, isHot = true, at = listOf(1.8, 2.8), ::isChanged)
+
+    @Test
+    fun `рога растут и уходят вместе со злостью`() =
+        plays(FaceLook.RAGE, 1920, 1080, isHot = false, at = listOf(1.8, 2.8), ::isChanged, parts = LookPart.entries.toSet())
+
+    @Test
+    fun `рога простого вида в другом размере`() =
+        plays(FaceLook.RAGE, 1280, 720, isHot = true, at = listOf(1.8, 2.8), ::isChanged, parts = LookPart.entries.toSet())
 
     @Test
     fun `рыдания заливают лицо и пропадают`() = plays(FaceLook.CRY, 1920, 1080, isHot = false, at = listOf(1.3, 3.3), ::isChanged)

@@ -147,11 +147,16 @@ internal class GlTarget(
     private val isMipmapped: Boolean = false,
     val hasDepth: Boolean = false,
     isRepeated: Boolean = false,
+    private val isSmooth: Boolean = false,
 ) : ArtTarget {
 
     private val frame = newName(GLES30::glGenFramebuffers)
     private val textures: List<GlTexture>
     private val depth = if (hasDepth) newName(GLES30::glGenRenderbuffers) else 0
+
+    /** Сюда рисует сглаженная: по четыре пробы на точку. У остальных — сразу в [frame]. */
+    private val drawn = if (isSmooth) newName(GLES30::glGenFramebuffers) else frame
+    private val samples = if (isSmooth) IntArray(formats.size) { newName(GLES30::glGenRenderbuffers) } else IntArray(0)
 
     override val texture: GlTexture get() = textures[0]
     override val second: GlTexture get() = textures[1]
@@ -166,24 +171,36 @@ internal class GlTarget(
             GlTexture(texture)
         }
         GLES30.glDrawBuffers(formats.size, COLORS, 0)
-        if (hasDepth) {
-            GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, depth)
-            GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, width, height)
-            GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, depth)
+        if (isSmooth) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, drawn)
+            for (i in formats.indices) attach(samples[i], COLORS[i], if (formats[i] == ArtFormat.HALF) GLES30.GL_RGBA16F else GLES30.GL_RGBA8)
+            GLES30.glDrawBuffers(formats.size, COLORS, 0)
         }
+        if (hasDepth) attach(depth, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_DEPTH_COMPONENT24)
+    }
+
+    private fun attach(buffer: Int, place: Int, format: Int) {
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, buffer)
+        GLES30.glRenderbufferStorageMultisample(GLES30.GL_RENDERBUFFER, if (isSmooth) SAMPLES else 0, format, width, height)
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, place, GLES30.GL_RENDERBUFFER, buffer)
     }
 
     /** Отдельно от создания: недоделанное надо суметь удалить. */
     fun check(name: String) {
+        if (isSmooth) checkOpened(name, drawn)
+        checkOpened(name, frame)
+        clear()
+    }
+
+    private fun checkOpened(name: String, frame: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame)
         val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
         check(status == GLES30.GL_FRAMEBUFFER_COMPLETE) { "в текстуру $name рисовать нельзя: $status" }
-        clear()
     }
 
     /** @param isOverwritten старое всё равно закроют целиком: плиточному видеочипу незачем его читать. */
     fun open(isOverwritten: Boolean) {
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, drawn)
         GLES30.glViewport(0, 0, width, height)
         if (isOverwritten) GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, textures.size, COLORS, 0)
     }
@@ -195,8 +212,16 @@ internal class GlTarget(
 
     fun clearDepth() = GLES30.glClearBufferfv(GLES30.GL_DEPTH, 0, FARTHEST, 0)
 
-    /** Пока картинка ещё открыта: плиточному видеочипу незачем выносить глубину в память. */
-    fun dropDepth() = GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, DEPTH, 0)
+    /** Проход кончился, картинка ещё открыта: пробы свести в точки, а глубину и пробы забыть — плиточному видеочипу незачем выносить их в память. */
+    fun close() {
+        if (isSmooth) {
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, frame)
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, drawn)
+            // сводит только первый выход: больше у сглаженных не бывает
+            GLES30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST)
+            GLES30.glInvalidateFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 2, SAMPLED, 0)
+        } else if (hasDepth) GLES30.glInvalidateFramebuffer(GLES30.GL_FRAMEBUFFER, 1, DEPTH, 0)
+    }
 
     fun buildMipmaps() {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -208,6 +233,8 @@ internal class GlTarget(
 
     fun release() {
         GLES30.glDeleteFramebuffers(1, intArrayOf(frame), 0)
+        if (isSmooth) GLES30.glDeleteFramebuffers(1, intArrayOf(drawn), 0)
+        GLES30.glDeleteRenderbuffers(samples.size, samples, 0)
         textures.forEach { it.release() }
         if (hasDepth) GLES30.glDeleteRenderbuffers(1, intArrayOf(depth), 0)
     }
@@ -215,6 +242,10 @@ internal class GlTarget(
     private companion object {
         val COLORS = intArrayOf(GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_COLOR_ATTACHMENT1)
         val DEPTH = intArrayOf(GLES30.GL_DEPTH_ATTACHMENT)
+        val SAMPLED = intArrayOf(GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_DEPTH_ATTACHMENT)
+
+        /** Столько обещает любой чип с OpenGL ES 3.0. */
+        const val SAMPLES = 4
         val FARTHEST = floatArrayOf(1f)
         val CLEAR = FloatArray(4)
     }

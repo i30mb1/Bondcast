@@ -39,8 +39,8 @@ internal class FaceShows(
     /** Пока `false`, кадр можно и не отдавать в [draw]. */
     val isActive: Boolean get() = current.load() != null
 
-    override suspend fun play(look: FaceLook, target: FaceTarget, onStarted: () -> Unit) {
-        val mine = FaceShow(look, target, isLight = look.kit in slow || isHot())
+    override suspend fun play(look: FaceLook, target: FaceTarget, parts: Set<LookPart>, onStarted: () -> Unit) {
+        val mine = FaceShow(ArtVariant(look, isLight = look.kit in slow || isHot(), parts), target)
         current.exchange(mine)?.replace()
         try {
             // после обмена: свернут между ними — показ увидит либо [setAway], либо мы
@@ -168,11 +168,11 @@ internal class FaceShows(
         private fun keepsUp(show: FaceShow, timeNs: Long): Boolean {
             if (show.startedNs == 0L) late.before(timeNs) else late.during(timeNs, gpu.pace.isBehind, tookNs)
             forgetPace()
-            if (late.count >= LateFrames.SLOW && show.look.kit !in slow) {
-                slow += show.look.kit
-                Log.w(TAG, "телефон не успевает, дальше ${show.look.kit} попроще")
+            if (late.count >= LateFrames.SLOW && show.variant.look.kit !in slow) {
+                slow += show.variant.look.kit
+                Log.w(TAG, "телефон не успевает, дальше ${show.variant.look.kit} попроще")
             }
-            if (!show.isLight || late.count < LateFrames.HOPELESS) return true
+            if (!show.variant.isLight || late.count < LateFrames.HOPELESS) return true
             Log.w(TAG, "не успевает и простой, показ кончаем")
             show.fail()
             return false
@@ -189,7 +189,7 @@ internal class FaceShows(
             drop(variant.copy(isLight = !variant.isLight))
             val art = ready.remove(variant)
             if (art == null && ready.size == READY) drop(ready.keys.first())
-            return (art ?: gpu.art(show.look, show.isLight)).also { ready[variant] = it }
+            return (art ?: gpu.art(variant)).also { ready[variant] = it }
         }
 
         fun drop(variant: ArtVariant) {

@@ -13,6 +13,7 @@ internal class RageFace(slot: Int) : SlotFace(slot) {
     val smoke = RagePuffs()
     val sparks = RageBits()
     val bursts = RageBursts()
+    val horns = RageHorns()
 
     /** Точки лица на экране, x и y: голову рисуем там, где она в кадре. */
     val screen = Floats(FaceMesh.POINTS * 2)

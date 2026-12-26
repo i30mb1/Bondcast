@@ -38,6 +38,9 @@
 		3F9A6C21D4E84B07B5C2A201 /* smoke-light.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */; };
 		3F9A6C21D4E84B07B5C2A203 /* smoke-body.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */; };
 		3F9A6C21D4E84B07B5C2A205 /* jaws.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A206 /* jaws.bin */; };
+		3F9A6C21D4E84B07B5C2A207 /* horn.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A208 /* horn.bin */; };
+		3F9A6C21D4E84B07B5C2A209 /* horn-color.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A20A /* horn-color.bin */; };
+		3F9A6C21D4E84B07B5C2A20B /* horn-relief.bin in Resources */ = {isa = PBXBuildFile; fileRef = 3F9A6C21D4E84B07B5C2A20C /* horn-relief.bin */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -71,6 +74,9 @@
 		3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "smoke-light.bin"; path = "../feature/faces/src/commonMain/resources/faces/smoke-light.bin"; sourceTree = SOURCE_ROOT; };
 		3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "smoke-body.bin"; path = "../feature/faces/src/commonMain/resources/faces/smoke-body.bin"; sourceTree = SOURCE_ROOT; };
 		3F9A6C21D4E84B07B5C2A206 /* jaws.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = jaws.bin; path = ../feature/faces/src/commonMain/resources/faces/jaws.bin; sourceTree = SOURCE_ROOT; };
+		3F9A6C21D4E84B07B5C2A208 /* horn.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = horn.bin; path = ../feature/faces/src/commonMain/resources/faces/horn.bin; sourceTree = SOURCE_ROOT; };
+		3F9A6C21D4E84B07B5C2A20A /* horn-color.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "horn-color.bin"; path = "../feature/faces/src/commonMain/resources/faces/horn-color.bin"; sourceTree = SOURCE_ROOT; };
+		3F9A6C21D4E84B07B5C2A20C /* horn-relief.bin */ = {isa = PBXFileReference; lastKnownFileType = file; name = "horn-relief.bin"; path = "../feature/faces/src/commonMain/resources/faces/horn-relief.bin"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -135,6 +141,9 @@
 				3F9A6C21D4E84B07B5C2A202 /* smoke-light.bin */,
 				3F9A6C21D4E84B07B5C2A204 /* smoke-body.bin */,
 				3F9A6C21D4E84B07B5C2A206 /* jaws.bin */,
+				3F9A6C21D4E84B07B5C2A208 /* horn.bin */,
+				3F9A6C21D4E84B07B5C2A20A /* horn-color.bin */,
+				3F9A6C21D4E84B07B5C2A20C /* horn-relief.bin */,
 			);
 			path = Bondcast;
 			sourceTree = "<group>";
@@ -216,6 +225,9 @@
 				3F9A6C21D4E84B07B5C2A201 /* smoke-light.bin in Resources */,
 				3F9A6C21D4E84B07B5C2A203 /* smoke-body.bin in Resources */,
 				3F9A6C21D4E84B07B5C2A205 /* jaws.bin in Resources */,
+				3F9A6C21D4E84B07B5C2A207 /* horn.bin in Resources */,
+				3F9A6C21D4E84B07B5C2A209 /* horn-color.bin in Resources */,
+				3F9A6C21D4E84B07B5C2A20B /* horn-relief.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

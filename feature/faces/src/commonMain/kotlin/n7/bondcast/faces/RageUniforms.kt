@@ -45,6 +45,13 @@ internal class RageUniforms {
     val fire = FloatArray(4)
     val blush = FloatArray(4)
 
+    /** Насколько у корней рогов вздут лоб и сколько там складок. */
+    val roots = FloatArray(2)
+
+    // рога одного лица: [horns]
+    val hornFire = FloatArray(4)
+    val hornHeat = FloatArray(4)
+
     /** Угол, на который раскрыта челюсть. */
     var jaw = 0.0
         private set
@@ -84,6 +91,9 @@ internal class RageUniforms {
         shake.put(shift * sin(t * 113), shift * sin(t * 89 + 1), 1 + shift * 3.2 / short + mood.zoom * amount, .006 * mood.fire * amount)
         flush.put(mood.column, mood.blood, mood.beat, mood.throat)
         soot.put(mood.soot, mood.fallen, t, mood.fire)
+        if (!mood.hasHorns) return
+        roots[0] = RageHorns.bulge(t).toFloat()
+        roots[1] = RageHorns.folds(t).toFloat()
     }
 
     private val listed = arrayOf(faces, axes, mouths, looks, fires, waves, teeth)
@@ -112,6 +122,13 @@ internal class RageUniforms {
         fire.put(f.screenX(0.0, hot) + f.forwardX * .3 * s, f.screenY(0.0, hot) + .05 * s, z + .30, mood.flame * .75)
         val red = .030 * mood.blood * smooth(.6, 1.1, mood.t)
         blush.put(f.screenX(f.noseX, f.noseY - .05), f.screenY(f.noseX, f.noseY - .05), 0.0, red)
+    }
+
+    /** Огонь — тот же, что светит на всё вокруг, только в высотах лица. */
+    fun horns(f: RageFace, mood: RageMood) {
+        val o = f.slot * 4
+        hornFire.put(fires[o] / f.size, fires[o + 1] / f.size, fires[o + 2].toDouble(), fires[o + 3].toDouble())
+        hornHeat.put(RageHorns.front(mood.t), RageHorns.heat(mood.t, mood.fire), mood.t, mood.blood * smooth(.6, 1.1, mood.t))
     }
 
     /** Зубы лица: куда повёрнуты, насколько раскрыты, где на картинке и где на экране. @param part доля стороны картинки на одно лицо. */

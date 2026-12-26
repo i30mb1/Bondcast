@@ -11,15 +11,16 @@ globalThis.fetch = async address => new Response(fs.readFileSync(address.startsW
 const {create} = await import('./rage.js')
 
 // программу узнаём по числу, которого нет у других
-const PASSES = {face: 'eyeH', teeth: 'jaw', smoke: 'blush', picture: 'sootK'}
+const PASSES = {horn: 'form', face: 'eyeH', teeth: 'jaw', smoke: 'blush', picture: 'sootK'}
 const NUMBERS = {
-  face: ['middle', 'shown', 'vein', 'brow', 'other', 'fO', 'fA', 'fL', 'mA', 'mB', 'fC', 'fN', 'fE', 'eyeW', 'eyeH', 'drop', 'fH', 'fB', 'fV', 'mood', 'stir'],
+  face: ['middle', 'shown', 'vein', 'brow', 'other', 'fO', 'fA', 'fL', 'mA', 'mB', 'fC', 'fN', 'fE', 'eyeW', 'eyeH', 'drop', 'fH', 'fB', 'fV', 'mood', 'stir', 'rootAt', 'rootK'],
+  horn: ['ax', 'S', 'slot', 'fire', 'heat', 'life', 'root', 'form'],
   teeth: ['slot', 'turn', 'cell', 'jaw'],
   smoke: ['slot', 'S', 'fire', 'blush'],
-  picture: ['fO', 'fA', 'mouth', 'look', 'fire', 'wave', 'teeth', 'shake', 'flush', 'sootK', 'whole'],
+  picture: ['fO', 'fA', 'mouth', 'look', 'fire', 'wave', 'teeth', 'shake', 'flush', 'sootK', 'whole', 'hornK'],
 }
 
-async function run(count, shifts, every) {
+async function run(count, shifts, every, parts) {
   let pass = null
   const {gl, seen} = fakeGl([null, null, 'puffs0', 'puffs1', 'puffs2', 'puffs3', 'bits', 'rings'], (mode, a, b, n) => {
     if (pass) drawn.push({pass, n, ...Object.fromEntries(NUMBERS[pass].map(name => [name, seen.uniforms[name]]))})
@@ -27,7 +28,7 @@ async function run(count, shifts, every) {
   })
   let drawn = []
   gl.useProgram = p => { pass = Object.keys(PASSES).find(k => p.names.includes(PASSES[k])) ?? null }
-  const effect = await create(gl, W, H)
+  const effect = await create(gl, W, H, 1, parts)
   const out = []
   play(effect, seen, count, shifts, i => {
     if (i % every === every - 1) {
@@ -45,4 +46,9 @@ async function run(count, shifts, every) {
   return out.join('\n')
 }
 
-write('rage', 'Rage', {ONE: await run(130, [0], 7), TWO: await run(130, [0, 900], 13)})
+write('rage', 'Rage', {
+  ONE: await run(130, [0], 7),
+  TWO: await run(130, [0, 900], 13),
+  HORNS: await run(130, [0, 900], 13, ['steam', 'fire', 'horns']),
+  BARE: await run(130, [0], 26, []),
+})

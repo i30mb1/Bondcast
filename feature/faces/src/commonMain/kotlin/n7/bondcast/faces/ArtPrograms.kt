@@ -30,7 +30,8 @@ internal abstract class ArtPrograms(private val kit: ArtKit, private val isLight
         isCopied: Boolean = false,
         depth: ArtDepth = ArtDepth.NONE,
         isOneSided: Boolean = false,
-    ) = ProgramSpec(kit, name, isLight, header, vertex, fragment, into, blend, vertices, isCopied, depth, isOneSided).also { made += it }
+        isSmooth: Boolean = false,
+    ) = ProgramSpec(kit, name, isLight, header, vertex, fragment, into, blend, vertices, isCopied, depth, isOneSided, isSmooth).also { made += it }
 
     protected companion object {
         val BYTES = listOf(ArtFormat.BYTES)

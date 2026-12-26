@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 class FaceShowTest {
 
-    private val show = FaceShow(FaceLook.VOMIT, FaceTarget.MAIN, isLight = false)
+    private val show = FaceShow(ArtVariant(FaceLook.VOMIT, isLight = false), FaceTarget.MAIN)
     private var isStarted = false
 
     private suspend fun play() = show.play { isStarted = true }

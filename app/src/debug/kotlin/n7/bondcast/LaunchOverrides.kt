@@ -8,6 +8,7 @@ import n7.bondcast.settings.StreamSettings
  * adb shell am start -n n7.bondcast/.MainActivity --ez autostart true \
  *   --ez cfg_bonding true --es cfg_srtla_host 192.168.31.133 --ei cfg_srtla_port 5000
  * Эффект на лице без эфира и награды: --es face vomit (или rainbow, hole, gum, midas, crazy, rage, cry, tipsy), минуту ищет лицо и играет трижды.
+ * Из чего собрать — через двоеточие: --es face rage:steam,fire,horns
  */
 internal fun launchOverride(intent: Intent?): LaunchOverride? = intent?.let {
     LaunchOverride(

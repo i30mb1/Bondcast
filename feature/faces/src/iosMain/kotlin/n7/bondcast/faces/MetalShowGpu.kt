@@ -79,9 +79,9 @@ internal class MetalShowGpu(
         model.offer(scale = 1f, frame.timeNs) { if (sight.snap(camera.buffer, frame.timeNs / 1_000_000)) Unit else null }
     }
 
-    override fun art(look: FaceLook, isLight: Boolean): FaceArt {
+    override fun art(variant: ArtVariant): FaceArt {
         isWarm = false
-        return faceArt(look, isLight, MetalArtGpu(chip, commands, screen, extra = passes))
+        return faceArt(variant, MetalArtGpu(chip, commands, screen, extra = passes))
     }
 
     override fun begin() {

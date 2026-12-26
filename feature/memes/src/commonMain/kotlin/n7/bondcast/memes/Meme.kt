@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -89,6 +90,7 @@ internal object MemeListJson {
                         putJsonObject("face") {
                             put("look", face.look)
                             put("everyone", face.everyone)
+                            face.parts?.let { parts -> putJsonArray("parts") { parts.forEach { add(it) } } }
                         }
                     }
                     meme.place?.let { place ->
@@ -134,7 +136,11 @@ internal object MemeListJson {
     private fun face(element: JsonElement?): FaceMeme? {
         val json = element as? JsonObject ?: return null
         val look = json.text("look")?.takeIf { it.isNotEmpty() } ?: return null
-        return FaceMeme(look, everyone = (json["everyone"] as? JsonPrimitive)?.booleanOrNull == true)
+        return FaceMeme(
+            look,
+            everyone = (json["everyone"] as? JsonPrimitive)?.booleanOrNull == true,
+            parts = (json["parts"] as? JsonArray)?.mapNotNull { part -> (part as? JsonPrimitive)?.takeIf { it.isString }?.content },
+        )
     }
 
     /** Непонятное место — не повод терять мем: встанет на общее. */

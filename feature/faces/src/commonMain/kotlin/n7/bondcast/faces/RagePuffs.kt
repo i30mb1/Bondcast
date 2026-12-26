@@ -104,7 +104,7 @@ internal class RagePuffs {
         val lookX = f.screenX(eyesX, eyesY)
         val lookY = f.screenY(eyesX, eyesY)
         for (k in 0 until count) puff(order[k], f, lookX, lookY, width, height)
-        if (mood.steam > .05) for (jet in 0 until RageJets.COUNT) root(jet, f, mood, width, height)
+        if (mood.hasSteam && mood.steam > .05) for (jet in 0 until RageJets.COUNT) root(jet, f, mood, width, height)
         visible = stream.count
         if (mood.warmth * f.shown > 0) for (i in 0 until WARM) warm(i, f, mood.warmth * f.shown)
         all = stream.count

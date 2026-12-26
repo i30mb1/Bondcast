@@ -14,6 +14,7 @@ const MIN_GAIN_DB = -20; // громче подготовленного нель
 const GIF_MIN_MS = 3000;
 const YOUNG_MS = 30 * 1000;
 const FACE_LOOKS = new Set(['vomit', 'rainbow', 'hole', 'gum', 'midas', 'crazy', 'rage', 'cry', 'tipsy']); // рисует телефон, файл не нужен
+const FACE_PARTS = { rage: ['steam', 'fire', 'horns'] }; // из чего стример собирает эффект сам; LookPart на телефоне
 const FACE_MS = 5000;
 const MIN_SIZE = 0.1; // MemePlace.MIN_SIZE на телефоне
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -37,7 +38,7 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   let whole = new Set(); // награды, чей мем — во весь кадр
   let places = new Map(); // награда → своё место мема { x, y, size }; у остальных общее, его знает телефон
   let spoken = new Set(); // награды, у которых телефон читает сообщение зрителя вслух
-  let faces = new Map(); // награда → эффект на лицах { look, everyone }
+  let faces = new Map(); // награда → эффект на лицах { look, everyone, parts }; parts нет — собран как обычно
   let rewards = null; // null — телефон ещё не присылал
   let phone = null; // последний запрос телефона: { have, version, total, got }, got — sha256 файлов, отданных целиком
   let working = null;
@@ -277,11 +278,14 @@ function createMemes({ dir, convert, logger, maxTotal = MAX_TOTAL, now = Date.no
   }
 
   // Эффект на лицах вместо картинки; свой звук у награды остаётся. look: null — снова обычный мем.
-  function face(reward, look, everyone) {
+  function face(reward, look, everyone, parts) {
     needReward(reward);
     if (look !== null && !FACE_LOOKS.has(look)) throw problem('Такого эффекта нет');
     if (look !== null && typeof everyone !== 'boolean') throw problem('Непонятно, у кого показывать');
-    if (look) faces.set(reward, { look, everyone }); else faces.delete(reward);
+    const all = FACE_PARTS[look] || [];
+    if (parts !== undefined && !(Array.isArray(parts) && all.length && parts.every((part) => all.includes(part)))) throw problem('Из этого эффект не собрать');
+    const chosen = parts ? { parts: all.filter((part) => parts.includes(part)) } : {};
+    if (look) faces.set(reward, { look, everyone, ...chosen }); else faces.delete(reward);
     save();
   }
 
@@ -519,7 +523,7 @@ function mountMemes(app, memes) {
   app.post('/api/memes/full', jsonOnly, reply(({ reward, full }) => memes.full(reward, full)));
   app.post('/api/memes/place', jsonOnly, reply(({ reward, place }) => memes.place(reward, place)));
   app.post('/api/memes/speak', jsonOnly, reply(({ reward, speak }) => memes.speak(reward, speak)));
-  app.post('/api/memes/face', jsonOnly, reply(({ reward, look, everyone }) => memes.face(reward, look, everyone)));
+  app.post('/api/memes/face', jsonOnly, reply(({ reward, look, everyone, parts }) => memes.face(reward, look, everyone, parts)));
   app.post('/api/memes/remove', jsonOnly, reply(({ files }) => memes.remove(files)));
   // Чужой файл отдаём с типом, который узнали сами: страницей он не станет, даже если открыть ссылку прямо.
   app.get('/api/memes/files/:id/source', (req, res) => {

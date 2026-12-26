@@ -10,6 +10,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import platform.Foundation.NSError
+import platform.Foundation.NSProcessInfo
 import platform.Metal.MTLBlendFactorBlendAlpha
 import platform.Metal.MTLBlendFactorOne
 import platform.Metal.MTLBlendFactorOneMinusBlendAlpha
@@ -42,10 +43,13 @@ import platform.Metal.MTLSamplerMinMagFilterLinear
 import platform.Metal.MTLSamplerMipFilterLinear
 import platform.Metal.MTLSamplerMipFilterNotMipmapped
 import platform.Metal.MTLSamplerStateProtocol
+import platform.Metal.MTLStorageModeMemoryless
 import platform.Metal.MTLStorageModePrivate
 import platform.Metal.MTLTextureDescriptor
 import platform.Metal.MTLTextureProtocol
+import platform.Metal.MTLTextureType2DMultisample
 import platform.Metal.MTLTextureUsage
+import platform.Metal.MTLTextureUsageRenderTarget
 import platform.Metal.MTLVertexDescriptor
 import platform.Metal.MTLVertexFormatFloat2
 import platform.Metal.MTLVertexFormatFloat3
@@ -105,9 +109,25 @@ internal class MetalChip private constructor(val device: MTLDeviceProtocol, val 
         return checkNotNull(device.newTextureWithDescriptor(descriptor)) { "$name: нет памяти под $width×$height" }.also { it.label = name }
     }
 
+    /** Нужное только внутри прохода: глубина и пробы. @param samples проб на точку. */
+    fun passing(name: String, format: MTLPixelFormat, width: Int, height: Int, samples: Int): MTLTextureProtocol {
+        val descriptor = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(format, width.convert(), height.convert(), mipmapped = false)
+        if (samples > 1) descriptor.textureType = MTLTextureType2DMultisample
+        descriptor.sampleCount = samples.convert()
+        descriptor.usage = MTLTextureUsageRenderTarget
+        // в память приложения проход её не выносит, и места там не нужно; симулятор так не умеет
+        descriptor.storageMode = if (isSimulator) MTLStorageModePrivate else MTLStorageModeMemoryless
+        return checkNotNull(device.newTextureWithDescriptor(descriptor)) { "$name: нет памяти под $width×$height" }.also { it.label = name }
+    }
+
+    private val isSimulator = NSProcessInfo.processInfo.environment.containsKey("SIMULATOR_UDID")
+
     companion object {
         /** Умеет любой чип. */
         val DEPTH = MTLPixelFormatDepth32Float
+
+        /** Столько проб тоже умеет любой. */
+        const val SAMPLES = 4
 
         /** null — Metal нет: так бывает у незагруженного симулятора. */
         fun create(): MetalChip? {
@@ -154,6 +174,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         val vertices: List<Int>,
         val isCopied: Boolean,
         val hasDepth: Boolean,
+        val isSmooth: Boolean,
     )
 
     private val functions = HashMap<Entry, Lazy<MTLFunctionProtocol>>()
@@ -178,8 +199,9 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
         vertices: List<Int> = emptyList(),
         isCopied: Boolean = false,
         hasDepth: Boolean = false,
+        isSmooth: Boolean = false,
     ): MetalPipeline {
-        val key = Key(vertex.key, fragment.key, formats, blend, vertices, isCopied, hasDepth)
+        val key = Key(vertex.key, fragment.key, formats, blend, vertices, isCopied, hasDepth, isSmooth)
         // сорвавшуюся не помним: со второго раза может и собраться
         pipelines[key]?.takeUnless { it.isBroken }?.let { return it }
         val pipeline = MetalPipeline()
@@ -220,6 +242,7 @@ internal class MetalPipelines(private val device: MTLDeviceProtocol) {
             pixelFormat = format
             mix(key.blend)
         }
+        if (key.isSmooth) descriptor.rasterSampleCount = MetalChip.SAMPLES.convert()
         if (key.hasDepth) descriptor.depthAttachmentPixelFormat = MetalChip.DEPTH
         if (attributes.isNotEmpty()) descriptor.vertexDescriptor = layout(attributes, key.vertices, key.isCopied)
         val error = alloc<ObjCObjectVar<NSError?>>()

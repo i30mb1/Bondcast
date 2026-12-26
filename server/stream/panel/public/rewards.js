@@ -69,6 +69,10 @@ const REWARDS_FACES = {
   vomit: 'Рвота', rainbow: 'Радуга', hole: 'Чёрная дыра', gum: 'Жвачка', midas: 'Золотая маска',
   crazy: 'Безумные глаза', rage: 'Злость', cry: 'Рыдания', tipsy: 'Хмельное лицо',
 };
+// Из чего эффект собирают сами: [часть, название, есть ли, пока не выбирали].
+const REWARDS_PARTS = { rage: [['steam', 'Пар', true], ['fire', 'Огонь', true], ['horns', 'Рога', false]] };
+const rewardsUsual = (look) => (REWARDS_PARTS[look] || []).filter(([, , isUsual]) => isUsual).map(([part]) => part);
+const rewardsPartsOf = (face) => face.parts || rewardsUsual(face.look);
 // Дыру глотает одно лицо, даже если в кадре их несколько.
 const rewardsIsAlone = (look) => look === 'hole';
 
@@ -355,9 +359,17 @@ function rewardsChoice(label, all, now, take, className = '') {
   return { show, node: memesNode('div', { className: `seg ${className}`, role: 'group', 'aria-label': label }, buttons) };
 }
 
+// Включают сколько угодно, хоть ни одной; порядок — всегда как в списке.
+function rewardsSwitches(label, all, now, take) {
+  const flip = (value) => all.map(([part]) => part).filter((part) => now().includes(part) !== (part === value));
+  const buttons = all.map(([value, name]) => memesButton(name, () => take(flip(value)), '', { 'data-job': 'editor' }));
+  const show = () => buttons.forEach((node, i) => { const isOn = now().includes(all[i][0]); node.classList.toggle('active', isOn); node.setAttribute('aria-pressed', String(isOn)); });
+  return { show, node: memesNode('div', { className: 'seg', role: 'group', 'aria-label': label }, buttons) };
+}
+
 // Эффект нарисован на примере: где лица на самом кадре, панель не знает. look: null — лицо без эффекта.
 const REWARDS_RAINBOW = ['#ff4650', '#ffa028', '#ffe13c', '#50d764', '#3ca0ff', '#a05aff'];
-function rewardsHead(x, y, size, look) {
+function rewardsHead(x, y, size, look, parts = []) {
   const r = 40 * size;
   const from = y + r * 0.46;
   // Струя изо рта до низа кадра, края — от -1 до 1 поперёк неё.
@@ -371,7 +383,9 @@ function rewardsHead(x, y, size, look) {
     hole: () => `<g transform="rotate(-14 ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="${r * 1.35}" ry="${r * 0.42}" fill="none" stroke="#ff9a3c" stroke-width="${r * 0.16}"/><circle cx="${x}" cy="${y}" r="${r * 0.66}" fill="#0b0710" stroke="#ffe0a3" stroke-width="${r * 0.08}"/><path d="M${x - r * 1.35} ${y}a${r * 1.35} ${r * 0.42} 0 0 0 ${r * 2.7} 0" fill="none" stroke="#ffb75e" stroke-width="${r * 0.16}"/></g>`,
     gum: () => `<circle cx="${x}" cy="${y + r * 0.5}" r="${r * 0.62}" fill="#ff7eb6" stroke="#33201a" stroke-width="3"/><ellipse cx="${x - r * 0.22}" cy="${y + r * 0.24}" rx="${r * 0.17}" ry="${r * 0.11}" fill="#ffd9ea" transform="rotate(-35 ${x - r * 0.22} ${y + r * 0.24})"/>`,
     midas: () => `<path d="M${x - r * 0.72} ${y - r * 0.3}Q${x - r * 0.5} ${y - r * 0.8} ${x - r * 0.05} ${y - r * 0.82}" fill="none" stroke="#fff3c4" stroke-width="${r * 0.13}" stroke-linecap="round"/>${[[0.78, -0.78, 0.34], [-0.86, 0.62, 0.22]].map(([a, b, s]) => `<path d="M${x + r * a} ${y + r * (b - s)}q0 ${r * s} ${r * s} ${r * s}q${-r * s} 0 ${-r * s} ${r * s}q0 ${-r * s} ${-r * s} ${-r * s}q${r * s} 0 ${r * s} ${-r * s}z" fill="#fff3c4" stroke="#33201a" stroke-width="1.5"/>`).join('')}`,
-    rage: () => [-1, 1].map((side) => `<path d="M${x + side * r * 0.98} ${y - r * 0.2}q${side * r * 0.5} ${-r * 0.05} ${side * r * 0.62} ${-r * 0.5}" fill="none" stroke="#fff" stroke-width="${r * 0.24}" stroke-linecap="round" opacity=".85"/>`).join(''),
+    rage: () => (parts.includes('horns') ? [-1, 1].map((side) => `<path d="M${x + side * r * 0.3} ${y - r * 0.9}q${side * r * 0.55} ${-r * 0.1} ${side * r * 0.42} ${-r * 0.85}q${side * r * 0.62} ${r * 0.62} ${side * r * 0.04} ${r * 1.22}z" fill="#3a2a26" stroke="#33201a" stroke-width="3" stroke-linejoin="round"/>`).join('') : '')
+      + (parts.includes('fire') ? `<path d="M${x - r * 0.26} ${y + r * 0.42}C${x - r * 0.2} ${y + r} ${x - r * 0.7} ${y + r * 1.5} ${x - r * 0.2} ${y + r * 2.3}C${x} ${y + r * 1.8} ${x + r * 0.2} ${y + r * 2} ${x + r * 0.3} ${y + r * 2.2}C${x + r * 0.7} ${y + r * 1.4} ${x + r * 0.2} ${y + r} ${x + r * 0.26} ${y + r * 0.42}z" fill="#ff8a1f" stroke="#33201a" stroke-width="2"/>` : '')
+      + (parts.includes('steam') ? [-1, 1] : []).map((side) => `<path d="M${x + side * r * 0.98} ${y - r * 0.2}q${side * r * 0.5} ${-r * 0.05} ${side * r * 0.62} ${-r * 0.5}" fill="none" stroke="#fff" stroke-width="${r * 0.24}" stroke-linecap="round" opacity=".85"/>`).join(''),
     cry: () => [-1, 1].map((side) => `<path d="M${x + side * r * 0.4} ${y - r * 0.12}q${side * r * 0.95} ${-r * 0.75} ${side * r * 1.25} ${r * 0.7}" fill="none" stroke="#5fc3ff" stroke-width="${r * 0.17}" stroke-linecap="round"/>`).join(''),
     tipsy: () => `<g fill="#fff" stroke="#33201a" stroke-width="1.5">${[[-0.5, 0.2, 0.15], [0.5, 0.2, 0.15], [-0.26, 0.12, 0.2], [0.26, 0.12, 0.2], [0, 0.1, 0.19]].map(([a, b, s]) => `<circle cx="${x + r * a}" cy="${y + r * b}" r="${r * s}"/>`).join('')}</g>`,
   }[look];
@@ -391,11 +405,12 @@ function rewardsHead(x, y, size, look) {
     ? `<ellipse cx="${x}" cy="${y + r * 0.42}" rx="${r * 0.44}" ry="${r * 0.32}" fill="#5a1f22" stroke="#33201a" stroke-width="3"/>${stream()}`
     : lines(`M${x - r * 0.42} ${y + r * (isSad ? 0.56 : 0.25)}q${r * 0.42} ${r * (isSad ? -0.44 : 0.5)} ${r * 0.84} 0`)}${cover ? cover() : ''}`;
 }
-function rewardsHeads({ look, everyone }, frame) {
+function rewardsHeads(face, frame) {
+  const { look, everyone } = face;
   const width = Math.round((360 * frame.width) / frame.height);
   const isEvery = everyone && !rewardsIsAlone(look);
   const heads = width > 440 ? [[0.235, 138, 0.9, isEvery], [0.765, 138, 0.9, isEvery], [0.5, 118, 1.1, true]] : [[0.27, 138, 0.55, isEvery], [0.7, 118, 0.7, true]];
-  return `<svg viewBox="0 0 ${width} 360">${heads.map(([x, y, size, isSick]) => rewardsHead(x * width, y, size, isSick ? look : null)).join('')}</svg>`;
+  return `<svg viewBox="0 0 ${width} 360">${heads.map(([x, y, size, isSick]) => rewardsHead(x * width, y, size, isSick ? look : null, rewardsPartsOf(face))).join('')}</svg>`;
 }
 
 // Карточка как в эфире: кто написал и что. tag — значок рядом с ней, места он не занимает.
@@ -751,13 +766,23 @@ function rewardsEdit(r) {
   // Что увидят зрители: своя картинка или эффект на лицах.
   let startFace = JSON.stringify(mine.face || null);
   const chosen = { look: null, everyone: true, ...JSON.parse(startFace) };
+  let parts = rewardsPartsOf(chosen);
   let lastLook = chosen.look || 'rainbow';
-  const faceNow = () => (chosen.look ? { look: chosen.look, everyone: chosen.everyone } : null);
-  const change = (key, value) => { if (isBusy()) return; chosen[key] = value; if (chosen.look) lastLook = chosen.look; if (memesPlaying) memesPlaying.stop(); e.refresh(); };
+  const faceNow = () => {
+    if (!chosen.look) return null;
+    // собрано как обычно — ничего и не говорим: так поймёт и прежний телефон
+    const own = String(parts) === String(rewardsUsual(chosen.look)) ? {} : { parts };
+    return { look: chosen.look, everyone: chosen.everyone, ...own };
+  };
+  const change = (key, value) => { if (isBusy()) return; chosen[key] = value; if (chosen.look && chosen.look !== lastLook) parts = rewardsUsual(chosen.look); if (chosen.look) lastLook = chosen.look; if (memesPlaying) memesPlaying.stop(); e.refresh(); };
   const looks = rewardsChoice('Эффект', Object.entries(REWARDS_FACES), () => chosen.look, (value) => change('look', value), 'meme-looks');
   const whose = rewardsChoice('У кого', [[true, 'У всех в кадре'], [false, 'У одного']], () => chosen.everyone, (value) => change('everyone', value));
+  const kits = Object.entries(REWARDS_PARTS).map(([look, all]) => {
+    const kit = rewardsSwitches('Из чего собрать', all, () => parts, (now) => { if (isBusy()) return; parts = now; e.refresh(); });
+    return { ...kit, look };
+  });
   const faceHint = memesNode('span', { className: 'meme-hint' });
-  const effect = memesNode('div', { className: 'stack-s' }, [memesNode('div', { className: 'meme-line' }, [looks.node, whose.node]), faceHint]);
+  const effect = memesNode('div', { className: 'stack-s' }, [memesNode('div', { className: 'meme-line' }, [looks.node, ...kits.map((kit) => kit.node), whose.node]), faceHint]);
 
   let startSpeak = Boolean(r && r.speak);
   let isAloud = startSpeak;
@@ -877,7 +902,7 @@ function rewardsEdit(r) {
     const isVideo = Boolean(video());
     const hasSound = Boolean(sound.file()) || isVideo;
     const isFile = hasSound || Boolean(shot);
-    for (const one of [looks, whose, spots]) one.show();
+    for (const one of [looks, whose, spots, ...kits]) one.show();
     for (const [node, isOn] of [[addVoice, isAloud], [addSound, sound.file()], [addPicture, shot], [addFace, isFace]]) node.setAttribute('aria-pressed', String(Boolean(isOn)));
 
     stage.background(memesView && memesView.frame);
@@ -897,6 +922,7 @@ function rewardsEdit(r) {
     clearCorner();
 
     effect.hidden = !isFace;
+    for (const kit of kits) kit.node.hidden = kit.look !== chosen.look;
     whose.node.hidden = rewardsIsAlone(chosen.look);
     faceHint.textContent = isFace ? rewardsFaceHint(chosen.look, isOurs, isAloud) : '';
     hint.textContent = rewardsHint(Boolean(shot), isAloud, cardPhone);

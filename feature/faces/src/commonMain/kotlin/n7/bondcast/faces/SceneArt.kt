@@ -17,15 +17,15 @@ internal val FaceLook.kit: ArtKit
     }
 
 /** @param gpu свой, не общий с другими эффектами: [FaceArt.release] отпустит в нём всё */
-internal fun faceArt(look: FaceLook, isLight: Boolean, gpu: ArtGpu): FaceArt = when (look.kit) {
-    ArtKit.VOMIT -> VomitArt(look, isLight, gpu)
-    ArtKit.HOLE -> HoleArt(isLight, gpu)
-    ArtKit.GUM -> GumArt(isLight, gpu)
-    ArtKit.MIDAS -> MidasArt(isLight, gpu)
-    ArtKit.CRAZY -> CrazyArt(isLight, gpu)
-    ArtKit.RAGE -> RageArt(isLight, gpu)
-    ArtKit.CRY -> CryArt(isLight, gpu)
-    ArtKit.TIPSY -> TipsyArt(isLight, gpu)
+internal fun faceArt(variant: ArtVariant, gpu: ArtGpu): FaceArt = when (variant.look.kit) {
+    ArtKit.VOMIT -> VomitArt(variant.look, variant.isLight, gpu)
+    ArtKit.HOLE -> HoleArt(variant.isLight, gpu)
+    ArtKit.GUM -> GumArt(variant.isLight, gpu)
+    ArtKit.MIDAS -> MidasArt(variant.isLight, gpu)
+    ArtKit.CRAZY -> CrazyArt(variant.isLight, gpu)
+    ArtKit.RAGE -> RageArt(variant, gpu)
+    ArtKit.CRY -> CryArt(variant.isLight, gpu)
+    ArtKit.TIPSY -> TipsyArt(variant.isLight, gpu)
 }
 
 /** Показ, нарисованный видеочипом: сборка по частям, часы и ошибки. Эффекту остаётся сказать, что собрать, и нарисовать кадр. */
@@ -59,7 +59,6 @@ internal abstract class SceneArt(protected val gpu: ArtGpu, programs: ArtProgram
         }
         val tile = NoiseTile()
         while (!tile.fill(NOISE_ROWS)) yield(Unit)
-        yield(Unit)
         // половинная точность, а не байты: растянутый шум на байтах идёт ступенями
         noise = gpu.texture(NoiseTile.SIDE, tile.levels())
         yield(Unit)
@@ -120,7 +119,8 @@ internal abstract class SceneArt(protected val gpu: ArtGpu, programs: ArtProgram
 
     protected fun sizedTarget(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false, hasDepth: Boolean = false,
-    ): ArtTarget = gpu.target(name, width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth).also { sizedTargets += it }
+        isSmooth: Boolean = false,
+    ): ArtTarget = gpu.target(name, width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth, isSmooth = isSmooth).also { sizedTargets += it }
 
     override fun restart() {
         lastNs = NEVER

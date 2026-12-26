@@ -20,7 +20,7 @@ internal interface ShowGpu {
     fun shoot(frame: ArtFrame)
 
     /** Новый эффект с пустым [ArtGpu]. Бросать не должен: чего нет, выяснит [FaceArt.prepare]. */
-    fun art(look: FaceLook, isLight: Boolean): FaceArt
+    fun art(variant: ArtVariant): FaceArt
 
     /** Кадр с эффектом начался. Прошлый мог оборваться ошибкой, без [end]: его недоделанное выбросить. */
     fun begin()

@@ -11,11 +11,11 @@ class AllArtsTest {
     private val points = SintelFace()
 
     @Test
-    fun every_look_draws_any_frame() = forAll { look, isLight ->
+    fun every_look_draws_any_frame() = forAll { variant ->
         // 1000×563 на два и на три не делятся: вырез у края вышел бы за картинку
         for ((name, faces) in SCENES) for ((width, height) in listOf(1920 to 1080, 1080 to 1920, 1000 to 563)) {
             val gpu = CheckedGpu()
-            val art = faceArt(look, isLight, gpu)
+            val art = faceArt(variant, gpu)
             val output = CheckedGpu.Output(width, height)
             prepare(art, width, height)
             // второй показ — на том же, что собрано для первого
@@ -25,16 +25,16 @@ class AllArtsTest {
                     val at = i * 1_000_000_000L / FPS
                     art.draw(ArtFrame(CheckedGpu.Texture("camera"), output, at), faces(points, i), at)
                     val last = gpu.lines.last { !it.startsWith(" ") }
-                    assertTrue(last.startsWith("output "), "$look, $name, кадр $i кончается на $last")
+                    assertTrue(last.startsWith("output "), "$variant, $name, кадр $i кончается на $last")
                 }
             }
         }
     }
 
     @Test
-    fun every_look_follows_the_size_of_the_frame() = forAll { look, isLight ->
+    fun every_look_follows_the_size_of_the_frame() = forAll { variant ->
         val gpu = CheckedGpu()
-        val art = faceArt(look, isLight, gpu)
+        val art = faceArt(variant, gpu)
         prepare(art, 1920, 1080)
         prepare(art, 1080, 1920)
         art.release()
@@ -43,32 +43,32 @@ class AllArtsTest {
 
     /** Срок сборки — [FaceShow.PREPARE], а в темноте камера даёт и 10 к/с. Остаток срока — программам, которые чип собирает дольше кадра. */
     @Test
-    fun every_look_is_ready_in_time() = forAll { look, isLight ->
+    fun every_look_is_ready_in_time() = forAll { variant ->
         for (isAside in listOf(true, false)) {
-            val parts = prepare(faceArt(look, isLight, CheckedGpu(buildsAside = isAside)), 1920, 1080)
-            assertTrue(parts <= PARTS, "$look, простой $isLight, программы в стороне $isAside: частей $parts")
+            val parts = prepare(faceArt(variant, CheckedGpu(buildsAside = isAside)), 1920, 1080)
+            assertTrue(parts <= PARTS, "$variant, программы в стороне $isAside: частей $parts")
         }
     }
 
     @Test
-    fun poor_chip_breaks_every_look_once() = forAll { look, isLight ->
-        val art = faceArt(look, isLight, CheckedGpu(doesHalf = false))
+    fun poor_chip_breaks_every_look_once() = forAll { variant ->
+        val art = faceArt(variant, CheckedGpu(doesHalf = false))
         assertFalse(art.prepare(1920, 1080))
         assertTrue(art.isBroken)
         assertFalse(art.prepare(1920, 1080))
     }
 
     @Test
-    fun shaders_are_safe_for_phones() = forAll { look, isLight ->
+    fun shaders_are_safe_for_phones() = forAll { variant ->
         val gpu = CheckedGpu()
-        prepare(faceArt(look, isLight, gpu), 1920, 1080)
+        prepare(faceArt(variant, gpu), 1920, 1080)
         assertTrue(gpu.specs.isNotEmpty())
-        assertEquals(gpu.specs.size, gpu.specs.map { it.name }.toSet().size, "$look: имена программ повторяются")
+        assertEquals(gpu.specs.size, gpu.specs.map { it.name }.toSet().size, "$variant: имена программ повторяются")
         for (spec in gpu.specs) {
-            assertTrue(spec.header.startsWith("#version 300 es\n"), "$look: #version должен стоять первым")
-            assertEquals(isLight, spec.isLight)
+            assertTrue(spec.header.startsWith("#version 300 es\n"), "$variant: #version должен стоять первым")
+            assertEquals(variant.isLight, spec.isLight)
             for (text in listOf(spec.vertex, spec.fragment)) {
-                val where = "$look, ${spec.name}"
+                val where = "$variant, ${spec.name}"
                 assertTrue(text.all { it.code < 128 }, "$where: чужие знаки ${text.filter { it.code >= 128 }}")
                 assertTrue("//" !in text && "/*" !in text, "$where: комментарий")
                 // длина цикла из uniform ломает Adreno 825
@@ -78,8 +78,13 @@ class AllArtsTest {
         }
     }
 
-    private fun forAll(check: (FaceLook, Boolean) -> Unit) {
-        for (look in FaceLook.entries) for (isLight in listOf(false, true)) check(look, isLight)
+    private fun forAll(check: (ArtVariant) -> Unit) {
+        for (look in FaceLook.entries) for (isLight in listOf(false, true)) {
+            check(ArtVariant(look, isLight))
+            // собранное иначе: всё сразу и ничего
+            val parts = LookPart.entries.filter { it.look == look }.toSet()
+            if (parts.isNotEmpty()) for (chosen in listOf(parts, emptySet())) check(ArtVariant(look, isLight, chosen))
+        }
     }
 
     /** Без ошибок и не вечно. @return сколько ушло кадров камеры. */

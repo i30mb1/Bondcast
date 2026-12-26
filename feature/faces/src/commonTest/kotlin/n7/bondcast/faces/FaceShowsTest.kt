@@ -72,10 +72,10 @@ class FaceShowsTest {
         override fun shoot(frame: ArtFrame) {
             log += "снимок"
         }
-        override fun art(look: FaceLook, isLight: Boolean): FaceArt {
-            lights += isLight
-            built += look
-            return Art(look)
+        override fun art(variant: ArtVariant): FaceArt {
+            lights += variant.isLight
+            built += variant.look
+            return Art(variant.look)
         }
         override fun begin() {
             log += "начать"

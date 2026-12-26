@@ -409,6 +409,8 @@ struct Numbers
     float2 middle;
     float vein;
     float shown;
+    float4 rootAt;
+    float2 rootK;
 };
 
 struct faceFragment_out
@@ -782,6 +784,28 @@ float relief(thread const float2& q, thread float& fold, thread float& ves, cons
             ves = fast::max(ves, vn.y);
         }
     }
+    float2 _1731;
+    for (int n_3 = 0; n_3 < 2; n_3++)
+    {
+        if ((_73.rootK.x + _73.rootK.y) > 0.0)
+        {
+            if (n_3 == 0)
+            {
+                _1731 = _73.rootAt.xy;
+            }
+            else
+            {
+                _1731 = _73.rootAt.zw;
+            }
+            float2 e_3 = q - _1731;
+            float d_2 = length(e_3 * float2(1.0, 1.10000002384185791015625));
+            h += ((0.039999999105930328369140625 * _73.rootK.x) * exp(((-d_2) * d_2) / 0.0041999998502433300018310546875));
+            d_2 += ((noiseT.sample(noiseTSmplr, ((q * 2.599999904632568359375) + float2(float(n_3) * 0.4000000059604644775390625)), level(0.0)).x - 0.5) * 0.070000000298023223876953125);
+            float r = (d_2 - 0.0949999988079071044921875) / 0.03599999845027923583984375;
+            h += ((0.0089999996125698089599609375 * _73.rootK.y) * exp((-r) * r));
+            fold += (((0.550000011920928955078125 * exp(((-d_2) * d_2) / 0.006000000052154064178466796875)) * _73.rootK.y) + ((0.300000011920928955078125 * _73.rootK.x) * exp(((-d_2) * d_2) / 0.002199999988079071044921875)));
+        }
+    }
     float dy = (q.y - ((_73.fL.y + _73.mA.z) * 0.5)) - (_73.fO.w * 0.4000000059604644775390625);
     float x = q.x - _73.mB.w;
     float f_4 = exp((((-dy) * dy) / 0.00025000001187436282634735107421875) - ((x * x) / 0.006000000052154064178466796875)) * _73.fC.w;
@@ -826,32 +850,32 @@ fragment faceFragment_out faceFragment(faceFragment_in in [[stage_in]], constant
     }
     float2 q0 = q;
     float2 param_3 = q;
-    float2 _1877 = before(param_3, _73);
-    q = mix(q, _1877, float2(edge));
+    float2 _1988 = before(param_3, _73);
+    q = mix(q, _1988, float2(edge));
     float2 param_4 = q;
-    float2 _1885 = warp(param_4, _73);
-    float2 d = mix(q0, _1885, float2(edge)) - q0;
+    float2 _1996 = warp(param_4, _73);
+    float2 d = mix(q0, _1996, float2(edge)) - q0;
     float e = 2.0 / _73.fO.z;
     float2 param_5 = q;
     float param_6;
     float param_7;
-    float _1902 = relief(param_5, param_6, param_7, _73, noiseT, noiseTSmplr, in.bare);
+    float _2013 = relief(param_5, param_6, param_7, _73, noiseT, noiseTSmplr, in.bare);
     float f = param_6;
     float v = param_7;
-    float h = _1902;
+    float h = _2013;
     float2 param_8 = q + float2(e, 0.0);
     float param_9;
     float param_10;
-    float _1915 = relief(param_8, param_9, param_10, _73, noiseT, noiseTSmplr, in.bare);
+    float _2026 = relief(param_8, param_9, param_10, _73, noiseT, noiseTSmplr, in.bare);
     float f1 = param_9;
     float v1 = param_10;
     float2 param_11 = q + float2(0.0, e);
     float param_12;
     float param_13;
-    float _1927 = relief(param_11, param_12, param_13, _73, noiseT, noiseTSmplr, in.bare);
+    float _2038 = relief(param_11, param_12, param_13, _73, noiseT, noiseTSmplr, in.bare);
     f1 = param_12;
     v1 = param_13;
-    float2 g = float2(_1915 - h, _1927 - h) / float2(e);
+    float2 g = float2(_2026 - h, _2038 - h) / float2(e);
     g /= float2(1.0 + (length(g) * 0.449999988079071044921875));
     g *= edge;
     float2 param_14 = q;
@@ -866,7 +890,7 @@ fragment faceFragment_out faceFragment(faceFragment_in in [[stage_in]], constant
     private val faceFragment = MetalStage(
         text = FACE_FRAGMENT,
         entry = "faceFragment",
-        size = 384,
+        size = 416,
         numbers = mapOf(
             "fO" to MetalNumbers(0, 4),
             "fA" to MetalNumbers(16, 4),
@@ -889,6 +913,8 @@ fragment faceFragment_out faceFragment(faceFragment_in in [[stage_in]], constant
             "middle" to MetalNumbers(360, 2),
             "vein" to MetalNumbers(368, 1),
             "shown" to MetalNumbers(372, 1),
+            "rootAt" to MetalNumbers(384, 4),
+            "rootK" to MetalNumbers(400, 2),
         ),
         textures = mapOf("noiseT" to 0),
         samplers = mapOf("noiseT" to 0),
@@ -1545,6 +1571,250 @@ fragment ringFragment_out ringFragment(ringFragment_in in [[stage_in]], texture2
         samplers = mapOf("noiseT" to 0),
     )
 
+    private const val HORN_VERTEX = """#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Numbers
+{
+    float3 ax[3];
+    float3 root;
+    float2 form;
+    float2 size;
+    float S;
+    int slot;
+};
+
+struct hornVertex_out
+{
+    float3 n [[user(locn0)]];
+    float3 w [[user(locn1)]];
+    float3 l [[user(locn2)]];
+    float3 t [[user(locn3)]];
+    float4 suv [[user(locn4)]];
+    float3 key [[user(locn5)]];
+    float3 sun [[user(locn6)]];
+    float3 amb [[user(locn7)]];
+    float4 gl_Position [[position]];
+};
+
+struct hornVertex_in
+{
+    float3 a [[attribute(0)]];
+    float3 b [[attribute(1)]];
+    float3 c [[attribute(2)]];
+};
+
+vertex hornVertex_out hornVertex(hornVertex_in in [[stage_in]], constant Numbers& _20 [[buffer(0)]], texture2d<float> lightT [[texture(0)]], sampler lightTSmplr [[sampler(0)]])
+{
+    hornVertex_out out = {};
+    float3 p = in.a * _20.form.x;
+    p.x *= _20.form.y;
+    float3 m = in.b;
+    m.x *= _20.form.y;
+    float3 d = ((_20.ax[0] * p.x) + (_20.ax[1] * p.y)) + (_20.ax[2] * p.z);
+    out.l = in.a;
+    out.n = ((_20.ax[0] * m.x) + (_20.ax[1] * m.y)) + (_20.ax[2] * m.z);
+    out.t = in.c;
+    out.w = float3(_20.root.xy / float2(_20.S), _20.root.z) + d;
+    float k = 1.0 / fast::max(1.0 - (d.z / 2.599999904632568359375), 0.4000000059604644775390625);
+    float2 q = _20.root.xy + ((d.xy * _20.S) * k);
+    float2 _133 = q / float2(_20.S);
+    out.w.x = _133.x;
+    out.w.y = _133.y;
+    out.suv = float4(q.x / _20.size.x, 1.0 - (q.y / _20.size.y), 0.0, 0.0);
+    out.key = lightT.read(uint2(int2(0, _20.slot)), 0).xyz;
+    out.amb = lightT.read(uint2(int2(1, _20.slot)), 0).xyz;
+    out.sun = fast::normalize(float3(((lightT.read(uint2(int2(2, _20.slot)), 0).x * 2.0) - 1.0) * 0.75, -0.62000000476837158203125, 0.60000002384185791015625));
+    out.gl_Position = float4((out.suv.xy * 2.0) - float2(1.0), fast::clamp((-out.w.z) * 0.4000000059604644775390625, -0.980000019073486328125, 0.980000019073486328125), 1.0);
+    out.gl_Position.z = (out.gl_Position.z + out.gl_Position.w) * 0.5;       // Adjust clip-space for Metal
+    out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
+    return out;
+}
+"""
+
+    private val hornVertex = MetalStage(
+        text = HORN_VERTEX,
+        entry = "hornVertex",
+        size = 96,
+        numbers = mapOf(
+            "ax" to MetalNumbers(0, 3, count = 3, stride = 16),
+            "root" to MetalNumbers(48, 3),
+            "form" to MetalNumbers(64, 2),
+            "size" to MetalNumbers(72, 2),
+            "S" to MetalNumbers(80, 1),
+            "slot" to MetalNumbers(84, 1),
+        ),
+        textures = mapOf("lightT" to 0),
+        samplers = mapOf("lightT" to 0),
+        attributes = listOf(MetalAttribute("a", 0, 3), MetalAttribute("b", 1, 3), MetalAttribute("c", 2, 3)),
+    )
+
+    private const val HORN_FRAGMENT = """#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Numbers
+{
+    float2 size;
+    float4 fire;
+    float4 heat;
+    float2 life;
+};
+
+struct hornFragment_out
+{
+    float4 o [[color(0)]];
+};
+
+struct hornFragment_in
+{
+    float3 n [[user(locn0)]];
+    float3 w [[user(locn1)]];
+    float3 l [[user(locn2)]];
+    float3 t [[user(locn3)]];
+    float4 suv [[user(locn4)]];
+    float3 key [[user(locn5), flat]];
+    float3 sun [[user(locn6), flat]];
+    float3 amb [[user(locn7), flat]];
+};
+
+static inline __attribute__((always_inline))
+float3 lin(thread const float3& c)
+{
+    return c * c;
+}
+
+static inline __attribute__((always_inline))
+float stepDown(thread const float& a, thread const float& b, thread const float& x)
+{
+    float t = fast::clamp((x - a) / (b - a), 0.0, 1.0);
+    return (t * t) * (3.0 - (2.0 * t));
+}
+
+static inline __attribute__((always_inline))
+float3 hot(thread const float& t)
+{
+    return ((((float3(1.0, 0.085000000894069671630859375, 0.008000000379979610443115234375) * smoothstep(0.0500000007450580596923828125, 0.550000011920928955078125, t)) * t) * 1.5) + ((float3(1.0, 0.4199999868869781494140625, 0.0599999986588954925537109375) * powr(fast::max(t - 0.37999999523162841796875, 0.0), 1.60000002384185791015625)) * 2.599999904632568359375)) + ((float3(1.0, 0.85000002384185791015625, 0.5) * powr(fast::max(t - 0.85000002384185791015625, 0.0), 2.0)) * 3.0);
+}
+
+fragment hornFragment_out hornFragment(hornFragment_in in [[stage_in]], constant Numbers& _418 [[buffer(0)]], texture2d<float> colorT [[texture(0)]], texture2d<float> reliefT [[texture(1)]], texture2d<float> noiseT [[texture(2)]], texture2d<float> geo [[texture(3)]], texture2d<float> env [[texture(4)]], texture2d<float> cam [[texture(5)]], sampler colorTSmplr [[sampler(0)]], sampler reliefTSmplr [[sampler(1)]], sampler noiseTSmplr [[sampler(2)]], sampler geoSmplr [[sampler(3)]], sampler envSmplr [[sampler(4)]], sampler camSmplr [[sampler(5)]])
+{
+    hornFragment_out out = {};
+    float4 C = colorT.sample(colorTSmplr, in.t.xy);
+    float4 R = reliefT.sample(reliefTSmplr, in.t.xy);
+    float3 N = fast::normalize(in.n);
+    float3 dx = dfdx(in.w);
+    float3 dy = dfdy(in.w);
+    float2 ux = dfdx(in.t.xy);
+    float2 uy = dfdy(in.t.xy);
+    float3 q1 = cross(dy, N);
+    float3 q0 = cross(N, dx);
+    float3 T = (q1 * ux.x) + (q0 * uy.x);
+    float3 B = (q1 * ux.y) + (q0 * uy.y);
+    float iv = rsqrt(fast::max(fast::max(dot(T, T), dot(B, B)), 9.9999996826552253889678874634872e-21));
+    float2 b = ((R.xy * 2.0) - float2(1.0)) * 1.25;
+    N = fast::normalize((((T * iv) * b.x) + ((B * iv) * b.y)) + (N * sqrt(fast::max(1.0 - dot(b, b), 0.039999999105930328369140625))));
+    if (N.z < 0.0199999995529651641845703125)
+    {
+        N.z = 0.0199999995529651641845703125;
+        N = fast::normalize(N);
+    }
+    float ao = mix(1.0, C.w, 0.89999997615814208984375);
+    float u = in.t.z;
+    float rough = fast::clamp(R.z * 0.85000002384185791015625, 0.1599999964237213134765625, 1.0);
+    float3 param = C.xyz;
+    float3 base = (lin(param) * float3(1.5499999523162841796875, 1.37999999523162841796875, 1.25)) + float3(0.01200000010430812835693359375, 0.0089999996125698089599609375, 0.007000000216066837310791015625);
+    float3 K = in.key * 1.25;
+    base = mix(base * float3(1.5, 1.0499999523162841796875, 0.85000002384185791015625), base, float3(smoothstep(0.0, 0.3499999940395355224609375, u)));
+    float3 sky = env.sample(envSmplr, float2(0.5, 0.800000011920928955078125), level(5.0)).xyz;
+    float3 low = env.sample(envSmplr, float2(0.5, 0.20000000298023223876953125), level(5.0)).xyz;
+    sky *= sky;
+    low *= low;
+    float nl = fast::max(dot(N, in.sun), 0.0);
+    float3 V = float3(0.0, 0.0, 1.0);
+    float3 H = fast::normalize(in.sun + V);
+    float3 r = reflect(-V, N);
+    float nv = N.z;
+    float F = 0.04500000178813934326171875 + (0.954999983310699462890625 * powr(1.0 - nv, 5.0));
+    float3 c = base * ((K * nl) + (((mix(low, sky, float3(0.5 - (0.5 * N.y))) * 1.10000002384185791015625) + (in.amb * 0.3499999940395355224609375)) * ao));
+    float g = rough * rough;
+    float nh = fast::max(dot(N, H), 0.0);
+    float dd = ((nh * nh) * ((g * g) - 1.0)) + 1.0;
+    c += (((((K * nl) * fast::min(((g * g) / (dd * dd)) * 0.25, 6.0)) * (0.04500000178813934326171875 + (0.20000000298023223876953125 * powr(1.0 - fast::max(dot(H, V), 0.0), 5.0)))) * ao) * 1.60000002384185791015625);
+    float3 e = env.sample(envSmplr, fast::clamp(in.suv.xy + (r.xy * float2(0.300000011920928955078125, -0.300000011920928955078125)), float2(0.0199999995529651641845703125), float2(0.980000019073486328125)), level(2.0 + (rough * 4.0))).xyz;
+    c += (((((e * e) * (F + 0.02999999932944774627685546875)) * (1.35000002384185791015625 - rough)) * 1.5) * ao);
+    if (_418.fire.w > 0.0)
+    {
+        float3 L = float3(_418.fire.xy - in.w.xy, _418.fire.z - in.w.z);
+        float l2 = dot(L, L);
+        c += ((((((((base * 1.60000002384185791015625) + float3(0.02999999932944774627685546875)) * float3(1.0, 0.4199999868869781494140625, 0.12999999523162841796875)) * _418.fire.w) * ((fast::max(dot(N, L / float3(sqrt(l2))), 0.0) * 1.2000000476837158203125) + 0.119999997317790985107421875)) / float3(0.119999997317790985107421875 + l2)) * 2.2000000476837158203125) * ao);
+    }
+    c += ((((base * float3(1.0, 0.100000001490116119384765625, 0.0500000007450580596923828125)) * _418.heat.w) * exp((-u) * 5.0)) * 1.2000000476837158203125);
+    float nz = noiseT.sample(noiseTSmplr, (((in.l.xy * 1.5) + (in.l.zx * 0.800000011920928955078125)) + float2(_418.life.y, _418.heat.z * 0.0500000007450580596923828125)), level(1.0)).x;
+    float param_1 = 0.85000002384185791015625;
+    float param_2 = 0.2800000011920928955078125;
+    float param_3 = C.w;
+    float crack = stepDown(param_1, param_2, param_3);
+    float front = 1.0 - smoothstep(-0.1599999964237213134765625, 0.100000001490116119384765625, (u - _418.heat.x) + ((nz - 0.5) * 0.2199999988079071044921875));
+    float vein = 1.0 - abs((noiseT.sample(noiseTSmplr, ((float2(in.l.x + (in.l.z * 1.10000002384185791015625), in.l.y - (in.l.z * 0.699999988079071044921875)) * 2.099999904632568359375) + float2(_418.life.y)), level(1.0)).z * 2.0) - 1.0);
+    vein = smoothstep(0.7599999904632568359375, 0.980000019073486328125, vein);
+    float param_4 = 0.75;
+    float param_5 = 0.3499999940395355224609375;
+    float param_6 = rough + (0.20000000298023223876953125 * nz);
+    crack = fast::max(crack, (vein * 0.85000002384185791015625) * stepDown(param_4, param_5, param_6));
+    float slope = 1.0 - fast::clamp(length(b) * 1.2999999523162841796875, 0.0, 1.0);
+    float tip = smoothstep(0.519999980926513671875, 1.019999980926513671875, u);
+    float pulse = 0.920000016689300537109375 + (0.07999999821186065673828125 * sin((_418.heat.z * 19.0) - (u * 11.0)));
+    float body = (0.1500000059604644775390625 + (0.23999999463558197021484375 * nz)) * mix(0.699999988079071044921875, 1.0, slope);
+    float param_7 = 0.300000011920928955078125;
+    float param_8 = 0.0;
+    float param_9 = u;
+    float h = ((_418.heat.y * front) * pulse) * (((body + ((0.949999988079071044921875 * crack) * (0.550000011920928955078125 + (0.60000002384185791015625 * nz)))) + ((0.949999988079071044921875 * tip) * tip)) + (0.100000001490116119384765625 * stepDown(param_7, param_8, param_9)));
+    if (h > 0.0)
+    {
+        float param_10 = h;
+        c = (c * mix(1.0, 0.550000011920928955078125, fast::min(_418.heat.y * front, 1.0))) + hot(param_10);
+    }
+    float fog = 1.0;
+    float4 G = geo.sample(geoSmplr, in.suv.xy, level(0.0));
+    float rag = (noiseT.sample(noiseTSmplr, (in.w.xy * 2.2000000476837158203125), level(1.0)).y - 0.5) * 0.070000000298023223876953125;
+    fog = mix(1.0, smoothstep(-0.0350000001490116119384765625, 0.0199999995529651641845703125, (in.w.z - G.z) + rag), smoothstep(0.300000011920928955078125, 1.2000000476837158203125, G.w));
+    float3 w3 = float3(0.300000011920928955078125, 0.589999973773956298828125, 0.10999999940395355224609375);
+    float2 px = float2(1.0) / _418.size;
+    float l1 = dot(cam.sample(camSmplr, in.suv.xy, level(0.0)).xyz, w3);
+    float l0 = 0.0;
+    for (int i = -3; i <= 3; i++)
+    {
+        l0 += dot(cam.sample(camSmplr, (in.suv.xy + float2((float(i) * px.x) * 4.0, 0.0)), level(0.0)).xyz, w3);
+    }
+    l0 /= 7.0;
+    float strand = fast::clamp((((l1 - l0) / (l0 + 0.039999999105930328369140625)) * 5.0) + ((noiseT.sample(noiseTSmplr, (in.w.xy * float2(7.0, 0.89999997615814208984375)), level(0.0)).x - 0.5) * 1.39999997615814208984375), -1.0, 1.0);
+    fog *= (smoothstep(-0.0199999995529651641845703125, 0.100000001490116119384765625, ((u - 0.054999999701976776123046875) - (strand * 0.07500000298023223876953125)) + (rag * 0.4000000059604644775390625)) * _418.life.x);
+    c *= mix(0.2199999988079071044921875, 1.0, smoothstep(0.0199999995529651641845703125, 0.23999999463558197021484375, u + (rag * 0.699999988079071044921875)));
+    out.o = float4(sqrt(fast::clamp(c * 0.25, float3(0.0), float3(1.0))), 1.0) * fog;
+    return out;
+}
+"""
+
+    private val hornFragment = MetalStage(
+        text = HORN_FRAGMENT,
+        entry = "hornFragment",
+        size = 64,
+        numbers = mapOf(
+            "size" to MetalNumbers(0, 2),
+            "fire" to MetalNumbers(16, 4),
+            "heat" to MetalNumbers(32, 4),
+            "life" to MetalNumbers(48, 2),
+        ),
+        textures = mapOf("colorT" to 0, "reliefT" to 1, "noiseT" to 2, "geo" to 3, "env" to 4, "cam" to 5),
+        samplers = mapOf("colorT" to 0, "reliefT" to 1, "noiseT" to 2, "geo" to 3, "env" to 4, "cam" to 5),
+    )
+
     private const val PICTURE_FRAGMENT = """#pragma clang diagnostic ignored "-Wmissing-prototypes"
 
 #include <metal_stdlib>
@@ -1554,6 +1824,7 @@ using namespace metal;
 
 struct Numbers
 {
+    float3 hornK;
     float2 size;
     float4 fO[4];
     float4 fA[4];
@@ -1603,6 +1874,12 @@ float lum(thread const float3& c)
 }
 
 static inline __attribute__((always_inline))
+float3 tone(thread const float3& c)
+{
+    return mix(c, float3(0.60000002384185791015625) + ((float3(1.0) - exp((-(c - float3(0.60000002384185791015625))) / float3(0.4000000059604644775390625))) * 0.4000000059604644775390625), step(float3(0.60000002384185791015625), c));
+}
+
+static inline __attribute__((always_inline))
 float4 soft(texture2d<float> t, sampler tSmplr, thread const float2& u)
 {
     float2 ts = float2(int2(t.get_width(), t.get_height()));
@@ -1622,13 +1899,7 @@ float4 soft(texture2d<float> t, sampler tSmplr, thread const float2& u)
     return (((t.sample(tSmplr, h0, level(0.0)) * g0.x) + (t.sample(tSmplr, float2(h1.x, h0.y), level(0.0)) * g1.x)) * g0.y) + (((t.sample(tSmplr, float2(h0.x, h1.y), level(0.0)) * g0.x) + (t.sample(tSmplr, h1, level(0.0)) * g1.x)) * g1.y);
 }
 
-static inline __attribute__((always_inline))
-float3 tone(thread const float3& c)
-{
-    return mix(c, float3(0.60000002384185791015625) + ((float3(1.0) - exp((-(c - float3(0.60000002384185791015625))) / float3(0.4000000059604644775390625))) * 0.4000000059604644775390625), step(float3(0.60000002384185791015625), c));
-}
-
-fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]], constant Numbers& _72 [[buffer(0)]], texture2d<float> cam [[texture(0)]], texture2d<float> env [[texture(1)]], texture2d<float> warpA [[texture(2)]], texture2d<float> warpB [[texture(3)]], texture2d<float> geo [[texture(4)]], texture2d<float> noiseT [[texture(5)]], texture2d<float> smoke [[texture(6)]], texture2d<float> shade [[texture(7)]], texture2d<float> tile [[texture(8)]], texture2d<float> lightT [[texture(9)]], sampler camSmplr [[sampler(0)]], sampler envSmplr [[sampler(1)]], sampler warpASmplr [[sampler(2)]], sampler warpBSmplr [[sampler(3)]], sampler geoSmplr [[sampler(4)]], sampler noiseTSmplr [[sampler(5)]], sampler smokeSmplr [[sampler(6)]], sampler shadeSmplr [[sampler(7)]], sampler tileSmplr [[sampler(8)]], sampler lightTSmplr [[sampler(9)]])
+fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]], constant Numbers& _72 [[buffer(0)]], texture2d<float> cam [[texture(0)]], texture2d<float> env [[texture(1)]], texture2d<float> warpA [[texture(2)]], texture2d<float> warpB [[texture(3)]], texture2d<float> geo [[texture(4)]], texture2d<float> noiseT [[texture(5)]], texture2d<float> smoke [[texture(6)]], texture2d<float> shade [[texture(7)]], texture2d<float> tile [[texture(8)]], texture2d<float> lightT [[texture(9)]], texture2d<float> horn [[texture(10)]], sampler camSmplr [[sampler(0)]], sampler envSmplr [[sampler(1)]], sampler warpASmplr [[sampler(2)]], sampler warpBSmplr [[sampler(3)]], sampler geoSmplr [[sampler(4)]], sampler noiseTSmplr [[sampler(5)]], sampler smokeSmplr [[sampler(6)]], sampler shadeSmplr [[sampler(7)]], sampler tileSmplr [[sampler(8)]], sampler lightTSmplr [[sampler(9)]], sampler hornSmplr [[sampler(10)]])
 {
     pictureFragment_out out = {};
     float mn = fast::min(_72.size.x, _72.size.y);
@@ -1788,16 +2059,16 @@ fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]],
         }
     }
     c *= (float3(1.0) - ((float3(0.62000000476837158203125, 0.579999983310699462890625, 0.550000011920928955078125) * fast::min(sh.w * 1.10000002384185791015625, 1.0)) * edge));
-    float _1450;
+    float _1451;
     if (isNear)
     {
-        _1450 = A.z * _72.mouth[n].x;
+        _1451 = A.z * _72.mouth[n].x;
     }
     else
     {
-        _1450 = 0.0;
+        _1451 = 0.0;
     }
-    float hole = _1450;
+    float hole = _1451;
     if (hole > 0.00200000009499490261077880859375)
     {
         float in1 = A.w;
@@ -1828,28 +2099,28 @@ fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]],
         t += (((((float3(1.0, 0.20000000298023223876953125, 0.0199999995529651641845703125) * exp((-gd) * 1.10000002384185791015625)) * 1.2999999523162841796875) + ((float3(1.0, 0.62000000476837158203125, 0.180000007152557373046875) * exp((-gd) * 3.0)) * 1.60000002384185791015625)) * g) * (0.5 + fl));
         float2 tq = (P - _72.teeth[n].xy) / float2(_72.teeth[n].z * 0.920000016689300537109375);
         tq.y = -tq.y;
-        bool _1717 = _72.teeth[n].w > 0.0;
-        bool _1728;
-        if (_1717)
+        bool _1718 = _72.teeth[n].w > 0.0;
+        bool _1729;
+        if (_1718)
         {
-            _1728 = fast::max(abs(tq.x), abs(tq.y)) < 1.0;
+            _1729 = fast::max(abs(tq.x), abs(tq.y)) < 1.0;
         }
         else
         {
-            _1728 = _1717;
+            _1729 = _1718;
         }
-        if (_1728)
+        if (_1729)
         {
-            float2 _1735;
+            float2 _1736;
             if (_72.whole.z < 1.0)
             {
-                _1735 = (float2(float(n & 1), float(n >> 1)) * 0.5) + float2(0.25);
+                _1736 = (float2(float(n & 1), float(n >> 1)) * 0.5) + float2(0.25);
             }
             else
             {
-                _1735 = float2(0.5);
+                _1736 = float2(0.5);
             }
-            float2 cell = _1735;
+            float2 cell = _1736;
             float4 T = tile.sample(tileSmplr, (cell + ((tq * 0.5) * _72.whole.z)), level(fast::max(log2((_72.whole.w * _72.whole.z) / (_72.teeth[n].z * 1.84000003337860107421875)), 0.0)));
             float3 param_12 = T.xyz / float3(fast::max(T.w, 0.00999999977648258209228515625));
             float3 tc = lin(param_12);
@@ -1859,12 +2130,33 @@ fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]],
         }
         c = mix(c, t, float3(hole));
     }
-    float2 param_13 = P - (hz * 0.60000002384185791015625);
-    float2 us2 = toUv(param_13, _72);
-    float2 param_14 = us2;
-    float4 m_1 = soft(smoke, smokeSmplr, param_14);
-    float3 param_15 = m_1.xyz / float3(fast::max(m_1.w, 0.00200000009499490261077880859375));
-    float3 mc = tone(param_15) * fast::min(m_1.w, 1.0);
+    if (_72.hornK.x > 0.0)
+    {
+        float4 h_1 = horn.sample(hornSmplr, u, level(0.0));
+        float cv = isNear ? cover : 0.0;
+        float2 so = (float2((-sun.x) * 0.0500000007450580596923828125, 0.070000000298023223876953125) * (isNear ? S : 0.0)) / _72.size;
+        float sd = (horn.sample(hornSmplr, (u + (so * 0.550000011920928955078125)), level(_72.hornK.z)).w * 0.60000002384185791015625) + (horn.sample(hornSmplr, (u + (so * 1.39999997615814208984375)), level(_72.hornK.z + 1.2000000476837158203125)).w * 0.550000011920928955078125);
+        c *= (float3(1.0) - ((float3(0.660000026226043701171875, 0.7200000286102294921875, 0.7400000095367431640625) * fast::min(sd, 1.0)) * mix(0.119999997317790985107421875, 1.0, cv)));
+        if (_72.hornK.y > 0.0)
+        {
+            float4 g1 = horn.sample(hornSmplr, u, level(_72.hornK.z + 0.60000002384185791015625));
+            float4 g2 = horn.sample(hornSmplr, u, level(_72.hornK.z + 2.400000095367431640625));
+            float3 a_1 = fast::max(g1.xyz - float3(g1.w * 0.2700000107288360595703125), float3(0.0));
+            float3 b2 = fast::max(g2.xyz - float3(g2.w * 0.2700000107288360595703125), float3(0.0));
+            c += ((((((a_1 * a_1) * 2.2000000476837158203125) * float3(1.0, 0.550000011920928955078125, 0.4000000059604644775390625)) + (((b2 * b2) * 5.0) * float3(1.0, 0.4199999868869781494140625, 0.25))) * _72.hornK.y) * ((float3(0.3499999940395355224609375) + ((c * 2.2000000476837158203125) * cv)) + float3(0.25 * (1.0 - cv))));
+        }
+        float3 hc = h_1.xyz / float3(fast::max(h_1.w, 0.0040000001899898052215576171875));
+        hc = (hc * hc) * 4.0;
+        float3 param_13 = hc;
+        hc = tone(param_13);
+        c = mix(c, hc, float3(h_1.w));
+    }
+    float2 param_14 = P - (hz * 0.60000002384185791015625);
+    float2 us2 = toUv(param_14, _72);
+    float2 param_15 = us2;
+    float4 m_1 = soft(smoke, smokeSmplr, param_15);
+    float3 param_16 = m_1.xyz / float3(fast::max(m_1.w, 0.00200000009499490261077880859375));
+    float3 mc = tone(param_16) * fast::min(m_1.w, 1.0);
     c = (c * (1.0 - fast::min(m_1.w, 1.0))) + mc;
     if (_72.sootK.w > 0.0)
     {
@@ -1873,8 +2165,8 @@ fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]],
     }
     if (_72.whole.x < 1.0)
     {
-        float3 param_16 = cam.sample(camSmplr, in.uv).xyz;
-        c = mix(lin(param_16), c, float3(_72.whole.x));
+        float3 param_17 = cam.sample(camSmplr, in.uv).xyz;
+        c = mix(lin(param_17), c, float3(_72.whole.x));
     }
     out.o = float4(sqrt(fast::max(c, float3(0.0))), 1.0);
     return out;
@@ -1884,23 +2176,24 @@ fragment pictureFragment_out pictureFragment(pictureFragment_in in [[stage_in]],
     private val pictureFragment = MetalStage(
         text = PICTURE_FRAGMENT,
         entry = "pictureFragment",
-        size = 528,
+        size = 544,
         numbers = mapOf(
-            "size" to MetalNumbers(0, 2),
-            "fO" to MetalNumbers(16, 4, count = 4, stride = 16),
-            "fA" to MetalNumbers(80, 4, count = 4, stride = 16),
-            "shake" to MetalNumbers(144, 4),
-            "wave" to MetalNumbers(160, 4, count = 4, stride = 16),
-            "flush" to MetalNumbers(224, 4),
-            "sootK" to MetalNumbers(240, 4),
-            "fire" to MetalNumbers(256, 4, count = 4, stride = 16),
-            "teeth" to MetalNumbers(320, 4, count = 4, stride = 16),
-            "mouth" to MetalNumbers(384, 4, count = 4, stride = 16),
-            "look" to MetalNumbers(448, 4, count = 4, stride = 16),
-            "whole" to MetalNumbers(512, 4),
+            "hornK" to MetalNumbers(0, 3),
+            "size" to MetalNumbers(16, 2),
+            "fO" to MetalNumbers(32, 4, count = 4, stride = 16),
+            "fA" to MetalNumbers(96, 4, count = 4, stride = 16),
+            "shake" to MetalNumbers(160, 4),
+            "wave" to MetalNumbers(176, 4, count = 4, stride = 16),
+            "flush" to MetalNumbers(240, 4),
+            "sootK" to MetalNumbers(256, 4),
+            "fire" to MetalNumbers(272, 4, count = 4, stride = 16),
+            "teeth" to MetalNumbers(336, 4, count = 4, stride = 16),
+            "mouth" to MetalNumbers(400, 4, count = 4, stride = 16),
+            "look" to MetalNumbers(464, 4, count = 4, stride = 16),
+            "whole" to MetalNumbers(528, 4),
         ),
-        textures = mapOf("cam" to 0, "env" to 1, "warpA" to 2, "warpB" to 3, "geo" to 4, "noiseT" to 5, "smoke" to 6, "shade" to 7, "tile" to 8, "lightT" to 9),
-        samplers = mapOf("cam" to 0, "env" to 1, "warpA" to 2, "warpB" to 3, "geo" to 4, "noiseT" to 5, "smoke" to 6, "shade" to 7, "tile" to 8, "lightT" to 9),
+        textures = mapOf("cam" to 0, "env" to 1, "warpA" to 2, "warpB" to 3, "geo" to 4, "noiseT" to 5, "smoke" to 6, "shade" to 7, "tile" to 8, "lightT" to 9, "horn" to 10),
+        samplers = mapOf("cam" to 0, "env" to 1, "warpA" to 2, "warpB" to 3, "geo" to 4, "noiseT" to 5, "smoke" to 6, "shade" to 7, "tile" to 8, "lightT" to 9, "horn" to 10),
     )
 
     private const val BIT_VERTEX = """#include <metal_stdlib>
@@ -1996,12 +2289,13 @@ fragment bitFragment_out bitFragment(bitFragment_in in [[stage_in]])
         "room" to MetalProgram(fullVertex, roomFragment, 0x86a418dce982bbfauL),
         "rows" to MetalProgram(fullVertex, lightRowsFragment, 0xa834ec23f51719d2uL),
         "head" to MetalProgram(headVertex, headFragment, 0x1790f8686f397bebuL),
-        "face" to MetalProgram(faceVertex, faceFragment, 0x031b69ccb3753d52uL),
+        "face" to MetalProgram(faceVertex, faceFragment, 0x1766f2bae7b4c32euL),
         "teeth" to MetalProgram(teethVertex, teethFragment, 0x296043e0f7c50dcauL),
         "shade" to MetalProgram(shadeVertex, shadeFragment, 0x0d90ed9c03af74f2uL),
         "smoke" to MetalProgram(smokeVertex, smokeFragment, 0x9846caae10d495bbuL),
         "ring" to MetalProgram(ringVertex, ringFragment, 0x3d92d8ce8387b92buL),
-        "picture" to MetalProgram(fullVertex, pictureFragment, 0x63760ee92853caa7uL),
+        "horn" to MetalProgram(hornVertex, hornFragment, 0x62a8b8dd52570eb2uL),
+        "picture" to MetalProgram(fullVertex, pictureFragment, 0xc31f50375f08d862uL),
         "bit" to MetalProgram(bitVertex, bitFragment, 0xcd07e3057e6ffa96uL),
     )
 
@@ -2010,12 +2304,13 @@ fragment bitFragment_out bitFragment(bitFragment_in in [[stage_in]])
         "room" to MetalProgram(fullVertex, roomFragment, 0x86a418dce982bbfauL),
         "rows" to MetalProgram(fullVertex, lightRowsFragment, 0xa834ec23f51719d2uL),
         "head" to MetalProgram(headVertex, headFragment, 0x1790f8686f397bebuL),
-        "face" to MetalProgram(faceVertex, faceFragment, 0x031b69ccb3753d52uL),
+        "face" to MetalProgram(faceVertex, faceFragment, 0x1766f2bae7b4c32euL),
         "teeth" to MetalProgram(teethVertex, teethFragment, 0x296043e0f7c50dcauL),
         "shade" to MetalProgram(shadeVertex, shadeFragment, 0x0d90ed9c03af74f2uL),
         "smoke" to MetalProgram(smokeVertex, smokeFragment, 0x9846caae10d495bbuL),
         "ring" to MetalProgram(ringVertex, ringFragment, 0x3d92d8ce8387b92buL),
-        "picture" to MetalProgram(fullVertex, pictureFragment, 0x63760ee92853caa7uL),
+        "horn" to MetalProgram(hornVertex, hornFragment, 0x62a8b8dd52570eb2uL),
+        "picture" to MetalProgram(fullVertex, pictureFragment, 0xc31f50375f08d862uL),
         "bit" to MetalProgram(bitVertex, bitFragment, 0xcd07e3057e6ffa96uL),
     )
 }

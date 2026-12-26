@@ -2,6 +2,7 @@
 import {readJaws} from './ready-jaws.js'
 import {HINGE} from './jaws-bake.js'
 import {readPicture} from './ready-picture.js'
+import {readHorn} from './ready-horn.js'
 
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x
 const mix = (a, b, t) => a + (b - a) * t
@@ -127,7 +128,7 @@ vec3 at(vec2 q){ vec2 p=fO.xy+(fA.xy*q.x+vec2(-fA.y,fA.x)*q.y)*fO.z; return text
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=vec4(p*2.-1.,0,1); vec3 k=at(brow)+.03; float lk=dot(k,vec3(1));
   for(int n=0;n<2;n++){ float worst=0.; for(int i=0;i<4;i++){ vec4 a=fV[n*2+(i>>1)]; vec3 c=at((i&1)==0?a.xy:a.zw)+.03; float l=dot(c,vec3(1)); worst+=abs(log(l/lk))*.8+length(c/l-k/lk)*5.; } bare[n]=1.-smoothstep(.30,.60,worst*.25); } } `
 // half-size buffers around the face. A: where to take the picture from (S), mouth, height of the opening here | B: slope of the relief, folds, vein. A pixel belongs to the nearest face, a fading one gives its place away
-const FS_FACE = COLOR + WARP + OTHERS + `in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
+const FS_FACE = COLOR + WARP + OTHERS + `in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; uniform vec4 rootAt; uniform vec2 rootK; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 float seg(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
 vec2 veinAt(vec2 q,int n){ // swollen branching vessel: height, core
   vec4 a=fV[n*2], b=fV[n*2+1]; float w=.0135*(1.+.35*vein); q+=(textureLod(noiseT,q*1.7+float(n)*.3,0.).rg-.5)*.034;
@@ -145,6 +146,7 @@ float relief(vec2 q,out float fold,out float ves){
     vec2 e=vec2((px-1.80)*.115,y-.015); h+=(n==0?fC.x:fC.y)*.046*exp(-dot(e,e)/.0090);
     e=vec2((px-2.75)*.115,y-.085); h+=fC.z*.020*exp(-e.x*e.x/.0016-e.y*e.y/.0060); // jaw muscle
     float on=vein*bare[n]; if(on>0.){ vec2 vn=veinAt(q,n)*on; h+=vn.x; ves=max(ves,vn.y); } }
+  for(int n=0;n<2;n++) if(rootK.x+rootK.y>0.){ vec2 e=q-(n==0?rootAt.xy:rootAt.zw); float d=length(e*vec2(1.,1.1)); h+=.040*rootK.x*exp(-d*d/.0042); d+=(textureLod(noiseT,q*2.6+float(n)*.4,0.).r-.5)*.07; float r=(d-.095)/.036; h+=.009*rootK.y*exp(-r*r); fold+=.55*exp(-d*d/.0060)*rootK.y+.30*rootK.x*exp(-d*d/.0022); }
   { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-sq(q.y-fO.w*.78-mA.z)/.0030-x*x/.0050)*fC.w; } // the chin is pushed up
   return h; }
 void main(){
@@ -155,7 +157,8 @@ void main(){
   vec4 l=lens(q); A=vec4(d*shown, holeAt(q)*edge*shown, min(q.y-l.x,l.y-q.y)); B=vec4(g,f*edge,v*edge)*shown; } `
 
 const FS_COMP = COLOR + `in vec2 uv; out vec4 o;
-uniform sampler2D cam, env, warpA, warpB, geo, noiseT, smoke, shade, tile, lightT; uniform vec2 size;
+uniform sampler2D cam, env, warpA, warpB, geo, noiseT, smoke, shade, tile, lightT, horn; uniform vec3 hornK; // are there any, glow, how small a copy is a pixel of the shadow
+ uniform vec2 size;
 uniform vec4 fO[4], fA[4]; // middle of the mouth, size, how much of the effect is there | across the face, half widths of the eyes
 uniform vec4 shake;   // shift px, zoom, heat of the air
 uniform vec4 wave[4]; // blast: x y radius px, strength px
@@ -223,6 +226,10 @@ void main(){
     vec2 gc=(l+vec2(0.,open*.52))/vec2(tw*.75,open*.36+.01); float gd=dot(gc,gc), fl=textureLod(noiseT,q*5.+vec2(0,sootK.z*2.5),0.).r; t+=(vec3(1.,.20,.02)*exp(-gd*1.1)*1.3+vec3(1.,.62,.18)*exp(-gd*3.)*1.6)*g*(.5+fl); // fire coming up the throat
     vec2 tq=(P-teeth[n].xy)/(teeth[n].z*.92); tq.y=-tq.y; if(teeth[n].w>0.&&max(abs(tq.x),abs(tq.y))<1.){ vec2 cell=whole.z<1.?vec2(n&1,n>>1)*.5+.25:vec2(.5); vec4 T=textureLod(tile,cell+tq*.5*whole.z,max(log2(whole.w*whole.z/(teeth[n].z*1.84)),0.)); vec3 tc=lin(T.rgb/max(T.a,.01)); tc*=mix(vec3(.16,.10,.09),vec3(1.),smoothstep(-.002,.030,in1)); tc+=tc*vec3(1.,.35,.08)*g*1.5; t=mix(t,tc,T.a); }
     c=mix(c,t,hole); }
+  // horns: their shadow on the head, their light around, themselves
+  if(hornK.x>0.){ vec4 h=textureLod(horn,u,0.); float cv=isNear?cover:0.; vec2 so=vec2(-sun.x*.05,.07)*(isNear?S:0.)/size; float sd=textureLod(horn,u+so*.55,hornK.z).a*.6+textureLod(horn,u+so*1.4,hornK.z+1.2).a*.55; c*=1.-vec3(.66,.72,.74)*min(sd,1.)*mix(.12,1.,cv);
+    if(hornK.y>0.){ vec4 g1=textureLod(horn,u,hornK.z+.6), g2=textureLod(horn,u,hornK.z+2.4); vec3 a=max(g1.rgb-g1.a*.27,0.), b2=max(g2.rgb-g2.a*.27,0.); c+=(a*a*2.2*vec3(1.,.55,.4)+b2*b2*5.*vec3(1.,.42,.25))*hornK.y*(.35+c*2.2*cv+.25*(1.-cv)); }
+    vec3 hc=h.rgb/max(h.a,.004); hc=hc*hc*4.; hc=tone(hc); c=mix(c,hc,h.a); }
   // smoke and fire over everything
   vec2 us2=toUv(P-hz*.6); vec4 m=soft(smoke,us2); vec3 mc=tone(m.rgb/max(m.a,.002))*min(m.a,1.); c=c*(1.-min(m.a,1.))+mc;
   if(sootK.w>0.){ vec3 g=textureLod(smoke,us2,3.).rgb*.55+textureLod(smoke,us2,4.6).rgb*.6; c+=max(g-g.b*1.4,0.)*.16*sootK.w; } // glow of the flame in the lens
@@ -243,6 +250,32 @@ void main(){ bool tooth=info.y>.5; vec4 nz=texture(noiseT,(tooth?vec2(info.y*.37
   if(tooth){ float v=info.z; vec3 base=mix(vec3(.90,.74,.52),vec3(1.,.95,.85),smoothstep(.0,.42,v)), w=vec3(.50,.42,.34), d=max((nl+w)/(1.+w),0.); c=base*(K*d*.95+am)*pow(vec3(occ),vec3(.75,1.02,1.12)); }
   else { vec3 w=vec3(.62,.24,.26), d=max((nl+w)/(1.+w),0.); c=mix(vec3(.55,.12,.12),vec3(.80,.28,.27),nz.z)*(K*d*.9+am*.8)*pow(vec3(occ),vec3(.80,1.10,1.06)); }
   vec3 H=normalize(sun+vec3(0,0,1)); float nh=max(dot(N,H),0.); c+=K*(pow(nh,160.)*.9+pow(nh,24.)*.10)*smoothstep(.15,.75,occ); if(!tooth) c*=mix(.025,1.,smoothstep(-.03,.20,m.z)); o=vec4(sqrt(c),1.); } `
+// ---------------------------------------------------------------- the horns, baked by horn/bake.py from a model made by Tripo
+const VS_HORN = `layout(location=0) in vec3 a; layout(location=1) in vec3 b; layout(location=2) in vec3 c; uniform vec3 ax[3], root; uniform vec2 form; uniform vec2 size; uniform float S; uniform sampler2D lightT; uniform int slot; // axes: x right, y down, z to the viewer | root px px z(S) | length, side: -1 or 1, less when there is no room
+out vec3 n, w, l; out vec3 t; out vec4 suv; flat out vec3 key, sun, amb;
+void main(){ vec3 p=a*form.x; p.x*=form.y; vec3 m=b; m.x*=form.y; vec3 d=ax[0]*p.x+ax[1]*p.y+ax[2]*p.z; l=a; n=ax[0]*m.x+ax[1]*m.y+ax[2]*m.z; t=c; w=vec3(root.xy/S,root.z)+d; float k=1./max(1.-d.z/2.6,.4); vec2 q=root.xy+d.xy*S*k; w.xy=q/S;
+  suv=vec4(q.x/size.x,1.-q.y/size.y,0,0); key=texelFetch(lightT,ivec2(0,slot),0).rgb; amb=texelFetch(lightT,ivec2(1,slot),0).rgb; sun=normalize(vec3((texelFetch(lightT,ivec2(2,slot),0).r*2.-1.)*.75,-.62,.60)); gl_Position=vec4(suv.xy*2.-1.,clamp(-w.z*.4,-.98,.98),1); } `
+const FS_HORN = COLOR + `in vec3 n, w, t, l; in vec4 suv; flat in vec3 key, sun, amb; uniform sampler2D colorT, reliefT, noiseT, geo, env, cam; uniform vec2 size; uniform vec4 fire, heat; uniform vec2 life; out vec4 o; // fire: x y(S) z power | heat: front from root to tip, strength, time, glow of the blood | life: shown, seed
+vec3 hot(float t){ return vec3(1.,.085,.008)*smoothstep(.05,.55,t)*t*1.5+vec3(1.,.42,.06)*pow(max(t-.38,0.),1.6)*2.6+vec3(1.,.85,.5)*pow(max(t-.85,0.),2.)*3.; }
+void main(){
+  vec4 C=texture(colorT,t.xy), R=texture(reliefT,t.xy); vec3 N=normalize(n), dx=dFdx(w), dy=dFdy(w); vec2 ux=dFdx(t.xy), uy=dFdy(t.xy);
+  vec3 q1=cross(dy,N), q0=cross(N,dx), T=q1*ux.x+q0*uy.x, B=q1*ux.y+q0*uy.y; float iv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-20)); vec2 b=(R.xy*2.-1.)*1.25; N=normalize(T*iv*b.x+B*iv*b.y+N*sqrt(max(1.-dot(b,b),.04))); if(N.z<.02){ N.z=.02; N=normalize(N); }
+  float ao=mix(1.,C.a,.9), u=t.z, rough=clamp(R.z*.85,.16,1.); vec3 base=lin(C.rgb)*vec3(1.55,1.38,1.25)+vec3(.012,.009,.007), K=key*1.25;
+  base=mix(base*vec3(1.5,1.05,.85),base,smoothstep(.0,.35,u)); // the root is warmer
+  vec3 sky=textureLod(env,vec2(.5,.8),5.).rgb, low=textureLod(env,vec2(.5,.2),5.).rgb; sky*=sky; low*=low;
+  float nl=max(dot(N,sun),0.); vec3 V=vec3(0,0,1), H=normalize(sun+V), r=reflect(-V,N); float nv=N.z, F=.045+.955*pow(1.-nv,5.);
+  vec3 c=base*(K*nl+(mix(low,sky,.5-.5*N.y)*1.1+amb*.35)*ao);
+  float g=rough*rough, nh=max(dot(N,H),0.), dd=nh*nh*(g*g-1.)+1.; c+=K*nl*min(g*g/(dd*dd)*.25,6.)*(.045+.2*pow(1.-max(dot(H,V),0.),5.))*ao*1.6;
+  vec3 e=textureLod(env,clamp(suv.xy+r.xy*vec2(.30,-.30),.02,.98),2.+rough*4.).rgb; c+=e*e*(F+.03)*(1.35-rough)*1.5*ao;
+  if(fire.w>0.){ vec3 L=vec3(fire.xy-w.xy,fire.z-w.z); float l2=dot(L,L); c+=(base*1.6+.03)*vec3(1.,.42,.13)*fire.w*(max(dot(N,L/sqrt(l2)),0.)*1.2+.12)/(.12+l2)*2.2*ao; }
+  c+=base*vec3(1.,.10,.05)*heat.w*exp(-u*5.)*1.2;
+  // heat: rises from the root, deep cracks glow the most
+  float nz=textureLod(noiseT,l.xy*1.5+l.zx*.8+vec2(life.y,heat.z*.05),1.).r, crack=smoothstep(.85,.28,C.a), front=1.-smoothstep(-.16,.10,u-heat.x+(nz-.5)*.22);
+  float vein=1.-abs(textureLod(noiseT,vec2(l.x+l.z*1.1,l.y-l.z*.7)*2.1+life.y,1.).b*2.-1.); vein=smoothstep(.76,.98,vein); crack=max(crack,vein*.85*smoothstep(.75,.35,rough+.2*nz)); float slope=1.-clamp(length(b)*1.3,0.,1.); // the crust stays dark, cracks and hollows glow
+  float tip=smoothstep(.52,1.02,u), pulse=.92+.08*sin(heat.z*19.-u*11.), body=(.15+.24*nz)*mix(.7,1.,slope), h=heat.y*front*pulse*(body+.95*crack*(.55+.6*nz)+.95*tip*tip+.10*smoothstep(.3,.0,u)); if(h>0.) c=c*mix(1.,.55,min(heat.y*front,1.))+hot(h);
+  float fog=1.; vec4 G=textureLod(geo,suv.xy,0.); float rag=(textureLod(noiseT,w.xy*2.2,1.).g-.5)*.07; fog=mix(1.,smoothstep(-.035,.020,w.z-G.z+rag),smoothstep(.3,1.2,G.a)); // grows out of the head
+  vec3 w3=vec3(.3,.59,.11); vec2 px=1./size; float l1=dot(textureLod(cam,suv.xy,0.).rgb,w3), l0=0.; for(int i=-3;i<=3;i++) l0+=dot(textureLod(cam,suv.xy+vec2(float(i)*px.x*4.,0.),0.).rgb,w3); l0/=7.; float strand=clamp((l1-l0)/(l0+.04)*5.+(textureLod(noiseT,w.xy*vec2(7.,.9),0.).r-.5)*1.4,-1.,1.); // locks of hair lie over the root
+  fog*=smoothstep(-.02,.10,u-.055-strand*.075+rag*.4)*life.x; c*=mix(.22,1.,smoothstep(.02,.24,u+rag*.7)); o=vec4(sqrt(clamp(c*.25,0.,1.)),1.)*fog; } `
 // ---------------------------------------------------------------- GL helpers
 function program(gl, vertex, fragment) {
   const p = gl.createProgram()
@@ -348,10 +381,17 @@ function orient(tri) {
 }
 
 // ---------------------------------------------------------------- story, seconds
+// The streamer chooses what comes with the red face: steam from the ears, fire from the mouth, horns. Steam and fire if nobody chose
+export const PARTS = ['steam', 'fire']
 const T = {
   full: 1.10, jets: [1.20, 1.58, 1.72, 2.08, 2.20, 2.62], // the column is at the top; three blows of steam: from, to
   hold: 2.62, roar: 2.80, fire: 2.99, shut: 3.70, calm: 3.84,          // cheeks full; mouth torn open; closed; silence
   blink: 3.98, ring: 4.26, fall: 4.62, clean: 5.06, end: 5.45 }
+const HORN = .68 // length in face heights
+const hornSize = t => { let k = .30 * back(step01(T.jets[0], T.jets[0] + .20, t), 3.2) + .24 * back(step01(T.jets[2], T.jets[2] + .20, t), 3.4) + .24 * back(step01(T.jets[4], T.jets[4] + .20, t), 3.4) + .22 * back(step01(T.roar, T.roar + .22, t), 3.4); const a = step01(T.fall + .06, T.clean - .02, t); return k * (1 + .10 * bump(a, 0, .22, .30, .5)) * (1 - Math.pow(clamp((a - .28) / .72, 0, 1), 2.2)) }
+const hornBulge = t => smooth(.42, 1.12, t) * (1 - smooth(T.jets[0], T.jets[0] + .12, t)) * (1 + .22 * Math.sin(t * 34)) + .55 * bump(t, T.clean - .10, T.clean - .02, T.clean + .02, T.clean + .20)
+const hornHeat = (t, hasFire) => [mix(-.2, 1.3, smooth(T.hold - .55, T.roar + .10, t)), bump(t, T.hold - .5, T.roar + .05, T.shut - .05, T.ring + .35) * (.86 + .14 * (hasFire ? firePower(t) : 0)) ]
+const hornRing = t => smooth(T.jets[0], T.jets[0] + .1, t) * (1 - smooth(T.clean - .12, T.clean + .02, t))
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 const FILL = [[7, 33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163], [249, 263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390], [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]]
 const POINTS = 468, FACES = 4, PUFFS = 340, BITS = 200, CAMERA = 2.6
@@ -364,8 +404,8 @@ const firePower = t => bump(t, T.fire, T.fire + .07, T.fire + .36, T.fire + .56)
 // ---------------------------------------------------------------- the face
 const F = 19
 class Face {
-  constructor(slot) {
-    this.slot = slot; this.raw = new Float32Array(478 * 3); this.nrm = new Float32Array(POINTS * 3); this.flip = 0
+  constructor(slot, parts) {
+    this.slot = slot; this.hasFire = parts.includes('fire'); this.hasHorns = parts.includes('horns'); this.raw = new Float32Array(478 * 3); this.nrm = new Float32Array(POINTS * 3); this.flip = 0
     // puff: x y z (px, z to the viewer from the ears) | vx vy vz | radius growth | age life | angle spin | shape, kind, seed, heat, opacity, mirror, floor
     this.puffs = new Float32Array(PUFFS * F); this.bits = new Float32Array(BITS * 10); this.order = new Int32Array(PUFFS); this.shade = new Float32Array(PUFFS); this.owed = new Float64Array(7); this.reset(0) }
   reset(seed) { this.seed = seed + this.slot * 31; this.state = Math.imul(this.seed, 7919) + 13 | 0; this.side = this.random() < .5 ? -1 : 1; this.forget() }
@@ -403,11 +443,21 @@ class Face {
     if (!this.flip) this.flip = n[6 * 3 + 2] + n[151 * 3 + 2] + n[1 * 3 + 2] + n[4 * 3 + 2] < 0 ? 1 : -1
     for (let i = 0; i < POINTS; i++) { const x = n[i * 3] * this.flip, y = n[i * 3 + 1] * this.flip, z = n[i * 3 + 2] * this.flip, l = Math.sqrt(x * x + y * y + z * z) || 1; n[i * 3] = x / l; n[i * 3 + 1] = y / l; n[i * 3 + 2] = -z / l } }
 
+  // ---------- horns: two roots on the top of the forehead and the axes of the head: x right, y up, z to the viewer
+  horns(W, H) {
+    const r = this.raw, v = (a, b) => [r[b * 3] - r[a * 3], r[b * 3 + 1] - r[a * 3 + 1], -(r[b * 3 + 2] - r[a * 3 + 2])], unit = q => { const l = Math.hypot(...q) || 1; return q.map(x => x / l) }, X = unit(v(234, 454)); let Y = v(152, 10); const d = Y[0] * X[0] + Y[1] * X[1] + Y[2] * X[2]; Y = unit(Y.map((y, i) => y - d * X[i]))
+    let Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]]; if (Z[2] < 0) Z = Z.map(z => -z)
+    let wide = 1, long = 1
+    const at = [103, 332].map((i, n) => { const s = n ? 1 : -1, p = [mix(this.across(10), this.across(i), .80), mix(this.down(10), this.down(i), .80) - .020], z = -(mix(r[10 * 3 + 2], r[i * 3 + 2], .8) - this.oz) / this.S, q = this.moved(...p)
+      // no room at the edge of the picture: the pair stands closer and shorter
+      wide = Math.min(wide, clamp((s * X[0] > 0 ? W - q[0] : q[0]) / (this.S * HORN * .44 * Math.max(Math.abs(X[0]), .2)), .5, 1)); long = Math.min(long, clamp(q[1] / (this.S * HORN * .90 * Math.max(-Y[1], .2)), .62, 1)); return {p, q, z, s} })
+    return {X, Y, Z, at, wide, long} }
+
   // ---------- acting: everything the face does at this moment
   act(t) {
     const seam = mix(this.up, this.low, .4), wide = (this.wl + this.wr) / 2, end = 1 - smooth(T.clean, T.end - .06, t), live = this.low - this.up
-    const grow = smooth(.05, T.full, t), jet = jetPower(t), hold = bump(t, T.hold - .02, T.roar - .10, T.roar - .02, T.roar + .03), roar = roarOpen(t), calm = smooth(T.calm - .10, T.calm + .02, t)
-    const angry = grow * (1 - smooth(T.shut - .05, T.calm, t)), tremble = (.0022 * smooth(.25, T.full, t) + .0035 * jet + .0045 * hold) * (1 - smooth(T.roar, T.roar + .05, t)) + .006 * firePower(t)
+    const grow = smooth(.05, T.full, t), jet = jetPower(t), fire = this.hasFire ? firePower(t) : 0, hold = bump(t, T.hold - .02, T.roar - .10, T.roar - .02, T.roar + .03), roar = roarOpen(t), calm = smooth(T.calm - .10, T.calm + .02, t)
+    const angry = grow * (1 - smooth(T.shut - .05, T.calm, t)), tremble = (.0022 * smooth(.25, T.full, t) + .0035 * jet + .0045 * hold) * (1 - smooth(T.roar, T.roar + .05, t)) + .006 * fire
     let k = 1, up = this.up, low = this.low, round = 1, rollU = 0, rollL = 0, raise = 0, puffL = 0, puffR = 0, jawM = 0, chinUp = 0, cave = 0
     // 1. lips pressed together, corners down
     const press = smooth(.06, .40, t); up = mix(up, seam, press); low = mix(low, seam + .002, press); k = mix(k, .90, press); const corner = (this.yl + this.yr) / 2, fall = d => seam + d - corner; raise = fall(.017) * press; rollU = .008 * press; rollL = .010 * press; chinUp = press; jawM = press * (.7 + .3 * Math.sin(t * 21)); puffL = puffR = .35 * smooth(.6, 1.15, t)
@@ -416,7 +466,7 @@ class Face {
     // 3. mouth shut again, cheeks like balloons
     if (hold > 0) { puffL += hold * 2.0; puffR += hold * 2.0; k = mix(k, .74, hold); up = mix(up, seam, hold); low = mix(low, seam + .004, hold); raise = mix(raise, fall(.012), hold); chinUp = Math.max(chinUp, hold) }
     // 4. the roar
-    if (roar > 0) { const o = Math.min(roar, 1.2), w = .010 * Math.sin(t * 61) * firePower(t); cave = Math.max(cave, smooth(0, .15, roar)); up = mix(up, seam - .088, o); low = mix(low, seam + .225 + w, o); k = mix(k, Math.max(1.22, .140 / wide), o); round = mix(1, .50, clamp(o, 0, 1)); raise = mix(raise, fall(.030), o); chinUp *= 1 - clamp(o, 0, 1); rollU = rollL = 0; jawM = 0 }
+    if (roar > 0) { const o = Math.min(roar, 1.2), w = .010 * Math.sin(t * 61) * fire; cave = Math.max(cave, smooth(0, .15, roar)); up = mix(up, seam - .088, o); low = mix(low, seam + .225 + w, o); k = mix(k, Math.max(1.22, .140 / wide), o); round = mix(1, .50, clamp(o, 0, 1)); raise = mix(raise, fall(.030), o); chinUp *= 1 - clamp(o, 0, 1); rollU = rollL = 0; jawM = 0 }
     // 5. silence, a small round mouth lets the ring go
     if (t > T.shut) { const s = smooth(T.shut - .02, T.calm, t); chinUp *= 1 - s; jawM *= 1 - s; puffL *= 1 - s; puffR *= 1 - s; if (roar <= 0) { up = seam; low = seam + .003 } 
       raise = mix(raise, fall(.002), s) * (1 - smooth(T.ring + .40, T.end - .1, t)); const o = bump(t, T.ring - .14, T.ring - .02, T.ring + .22, T.ring + .40), pf = bump(t, T.ring - .24, T.ring - .13, T.ring - .07, T.ring); puffL += .9 * pf; puffR += .9 * pf; k = mix(mix(k, .92, s), Math.min(.050 / wide, .55), o); up = mix(up, seam - .020, o); low = mix(low, seam + .030, o); round = mix(1, .62, o); cave = Math.max(cave, smooth(.02, .3, o)); rollL += .004 * o
@@ -432,24 +482,31 @@ class Face {
 }
 
 // ---------------------------------------------------------------- effect
-/** quality 0 - for weak phones: smaller pictures, a third fewer puffs, coarser jaws. */
-export async function create(gl, W, H, quality = 1) {
+/** quality 0 - for weak phones: smaller pictures, a third fewer puffs, coarser jaws. parts: 'steam', 'fire', 'horns', any of them or none. */
+export async function create(gl, W, H, quality = 1, parts = PARTS) {
   if (!gl.getExtension('EXT_color_buffer_half_float') && !gl.getExtension('EXT_color_buffer_float')) throw new Error('rage: no renderable half-float textures')
+  const hasSteam = parts.includes('steam'), hasFire = parts.includes('fire'), hasHorns = parts.includes('horns')
   const isLight = quality < 1, empty = gl.createVertexArray(), full = p => { gl.useProgram(p.p); gl.bindVertexArray(empty) }, triangle = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
   const mesh = (await (await fetch('/data/triangles.json')).json()).flat(2); for (const r of FILL) for (let i = 1; i < r.length - 1; i++) mesh.push(r[0], r[i], r[i + 1]); orient(mesh)
   const N = OVAL.length, all = mesh.slice(); for (let i = 0; i < N; i++) { const j = (i + 1) % N, a = OVAL[i], b = OVAL[j], c = POINTS + i, d = POINTS + j, e = c + N, f = d + N; all.push(a, b, c, b, d, c, c, d, e, d, f, e) } // plus two outer rings
   const BODY = POINTS + N * 2, COLS = 6, ROWS = 4, BODY_Y = [.28, .60, .95, 2.4], BODY_W = [.36, .46, 1.02, 1.28]; for (let y = 0; y < ROWS - 1; y++) for (let x = 0; x < COLS - 1; x++) { const a = BODY + y * COLS + x; all.push(a, a + 1, a + COLS, a + 1, a + COLS + 1, a + COLS) }
   const index = list => { const b = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(list), gl.STATIC_DRAW); return b }, meshTri = new Uint16Array(mesh)
-  const pCopy = program(gl, VS_FULL, FS_COPY), pGeo = program(gl, VS_GEO, FS_GEO), pEnv = program(gl, VS_FULL, FS_ENV), pLight = program(gl, VS_FULL, FS_LIGHT), pFace = program(gl, VS_FACE, FS_FACE), pComp = program(gl, VS_FULL, FS_COMP), pSmoke = program(gl, VS_SMOKE, FS_SMOKE), pShade = program(gl, VS_SHADE, FS_SHADE), pBit = program(gl, VS_BIT, FS_BIT), pTeeth = program(gl, VS_TEETH, FS_TEETH), pRing = program(gl, VS_RING, FS_RING)
+  const pCopy = program(gl, VS_FULL, FS_COPY), pGeo = program(gl, VS_GEO, FS_GEO), pEnv = program(gl, VS_FULL, FS_ENV), pLight = program(gl, VS_FULL, FS_LIGHT), pFace = program(gl, VS_FACE, FS_FACE), pComp = program(gl, VS_FULL, FS_COMP), pSmoke = program(gl, VS_SMOKE, FS_SMOKE), pShade = program(gl, VS_SHADE, FS_SHADE), pBit = program(gl, VS_BIT, FS_BIT), pTeeth = program(gl, VS_TEETH, FS_TEETH), pRing = program(gl, VS_RING, FS_RING), pHorn = hasHorns && program(gl, VS_HORN, FS_HORN)
   const f16 = gl.RGBA16F, long = Math.max(W, H), short = Math.min(W, H), part = k => [Math.max(1, Math.round(W / k)), Math.max(1, Math.round(H / k))], ROUGH = isLight ? 4 : 3, TILE = isLight ? 384 : 768
   const env = target(gl, ...part(long / 256), [gl.RGBA8], true), lightT = target(gl, 4, FACES, [f16]), geo = target(gl, ...part(isLight ? 6 : 4), [f16], false, true), faceT = target(gl, ...part(isLight ? 3 : 2), [f16, f16]), smokeT = target(gl, ...part(ROUGH), [f16], true), shadeT = target(gl, ...part(8), [gl.RGBA8]), tile = target(gl, TILE, TILE, [gl.RGBA8], true, true), noiseT = noiseTexture(gl), puff = await smokePictures(gl)
   const geoV = stream(gl, BODY + COLS * ROWS, [3, 4], false, index(all)), puffV = Array.from({length: FACES}, () => stream(gl, PUFFS + 8, [4, 4, 4, 4], true)), bitV = stream(gl, BITS * FACES, [4, 4], true), ringV = stream(gl, FACES, [4, 4, 4], true)
   const jaws = (await readJaws('/smoke/jaws.bin')).map(({vertices, triangles}) => { const va = gl.createVertexArray(), vb = gl.createBuffer(), ib = index(triangles); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW); [3, 3, 4].reduce((o, n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, o * 4); return o + n }, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null); return {va, count: triangles.length} })
+  const HORN_PART = isLight ? 2 : 1, horn = hasHorns && await (async () => {
+    const {vertices, triangles} = await readHorn('/smoke/horn.bin'), va = gl.createVertexArray(), vb = gl.createBuffer(), ib = index(triangles); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW); for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12) } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bindVertexArray(null)
+    const tex = []; for (const k of ['color', 'relief']) { const {width, height, pixels} = await readPicture(`/smoke/horn-${k}.bin`), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 7, gl.RGBA8, width, height); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels); gl.generateMipmap(gl.TEXTURE_2D); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); tex.push(t) }
+    // smooth edges: four samples a pixel, put together at the end of the pass
+    const picture = target(gl, ...part(HORN_PART), [gl.RGBA8], true), ms = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, ms); for (const [a, k] of [[gl.COLOR_ATTACHMENT0, gl.RGBA8], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24]]) { const b = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, k, picture.w, picture.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, b) }
+    return {va, count: triangles.length, tex, ms, picture} })()
   const smp = gl.createSampler(); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(smp, a, b)
   const bind = (unit, tex, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); if (loc !== undefined) gl.uniform1i(loc, unit) }, out = t => { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h) }
 
   // ---------- faces: a slot each, in the order of the list; a lost one fades away and comes back
-  const slots = Array.from({length: FACES}, (_, i) => new Face(i)); let fixed, started = false
+  const slots = Array.from({length: FACES}, (_, i) => new Face(i, parts)); let fixed, started = false
   const reset = s => { for (const f of slots) f.reset(s) }, grain = x => Math.floor(x * 64 + .5)
   // without a seed every show takes its own from where the first face stands
   function restart(seed) { fixed = seed; started = false; reset(0) } restart()
@@ -481,23 +538,33 @@ export async function create(gl, W, H, quality = 1) {
     const lift = mix(1.75, .42, smooth(.12, .75, room)), lean = mix(.55, 1, smooth(.05, .4, room)), dx = s * f.ex * lean, dy = -lift + s * f.ey * lean, l = Math.hypot(dx, dy, .1); return [...place(f, x, q[1], z), z, dx / l, dy / l, .10 / l, 1, 1 - far] }
   function nostril(f, n) { const s = n ? 1 : -1, w = f.nostril[n], q = f.moved(w[0], w[1] - .008), z = -(f.raw[2 * 3 + 2] - f.oz) + .06 * f.S, k = 1.02 * s, dx = f.fwd[0] * .75 + f.ex * k - f.ey * .8, dy = f.fwd[1] * .4 + f.ey * k + f.ex * .85, dz = .55, l = Math.hypot(dx, dy, dz); return [...place(f, q[0], q[1], z), z, dx / l, dy / l, dz / l, 1, 1] }
 
+  // the middle of the horn, right one: from the root to the tip in its lengths
+  const AXIS = [[.006, .018, .014], [.150, .162, .093], [.296, .370, .087], [.347, .615, .047], [.281, .832, .097]]
+  function hornPoint(f, h, u, size) { const {X, Y, Z, wide, long} = f.horn, i = Math.min(Math.floor(u * 4), 3), e = u * 4 - i, a = AXIS[i], b = AXIS[i + 1], k = HORN * long * size, w = [mix(a[0], b[0], e) * h.s * wide * k, mix(a[1], b[1], e) * k, mix(a[2], b[2], e) * k], d = [0, 1, 2].map(i => X[i] * w[0] + Y[i] * w[1] + Z[i] * w[2]), z = 1 / Math.max(1 - d[2] / CAMERA, .4); return [h.q[0] + d[0] * f.S * z, h.q[1] + d[1] * f.S * z, (h.z + d[2]) * f.S] }
+  // sparks from under the roots at every blow, haze over the cooling tips, a small cloud when they are gone
+  function hornBits(f, t, dt, many) { const S = f.S, random = () => f.random(), spread = a => f.spread(a), {at} = f.horn
+    for (const from of [T.jets[0], T.jets[2], T.jets[4], T.roar]) if (t >= from && t < from + .06) for (const h of at) { let n = many(5, 260); while (n--) { const v = S * (1.2 + 2.6 * random()), a = spread(1.3) + h.s * .5; bitAt(f, h.q[0], h.q[1], Math.sin(a) * v, -Math.cos(a) * v, S * (.0012 + .0022 * random() ** 2), .25 + .35 * random(), 0, .8 + .6 * random(), -3.2) } }
+    const cool = bump(t, T.shut + .05, T.calm + .10, T.fall - .05, T.fall + .25); if (cool > .05) for (const h of at) { let n = many(6, 84 * cool); while (n--) { const w = .35 + .65 * random() ** .6, q = hornPoint(f, h, w, hornSize(t)); puffAt(f, q[0] + spread(.012) * S, q[1], q[2], spread(.12) * S, (-.7 - .4 * random()) * S, .05 * S, .024 * S, .15, .6 + .5 * random(), 0, 0, .42 * w, dt * random()) } }
+    if (t >= T.clean - .06 && t < T.clean) for (const h of at) { let n = many(6, 110); while (n--) { const a = random() * 6.283; puffAt(f, h.q[0], h.q[1], (h.z + .06) * S, Math.cos(a) * .9 * S, Math.sin(a) * .7 * S - .3 * S, .3 * S, .022 * S, .16, .30 + .2 * random(), 0, 0, .7, 0) } } }
+
   function step(f, t, dt, thin) {
     const S = f.S, m = f.m, r = f.raw, random = () => f.random(), spread = a => f.spread(a)
     // births; every puff is born at its own moment inside the step
     const many = (i, rate) => { f.owed[i] += rate * thin * dt; const n = Math.floor(f.owed[i]); f.owed[i] -= n; return n }
     if (f.lost === 0) {
     const jet = m.jet
-    if (jet > .05) {
+    if (hasSteam && jet > .05) {
       for (let e = 0; e < 2; e++) { const q = f.jets[e], hiss = 1 + .22 * Math.sin(t * 47 + e * 2); let n = many(e, 66); while (n--) { const v = S * 6.4 * q[6] * Math.sqrt(jet) * hiss * (.75 + .45 * random()), a = dt * (n + random()) / (n + 1), w = .15; puffAt(f, q[0], q[1], q[2], q[3] * v + spread(w) * v, q[4] * v + spread(w) * v, q[5] * v + spread(w) * v, .020 * S, .215, (1.05 + .75 * random()) * (q[6] < 1 ? .74 : 1), 0, 0, 1, a, q[7] > .5 ? q[2] - .05 * S : -1e9) } }
       for (let e = 0; e < 2; e++) { const q = f.jets[2 + e]; let n = many(2 + e, 58); while (n--) { const v = S * 3.9 * Math.sqrt(jet) * (.75 + .5 * random()), a = dt * (n + random()) / (n + 1), w = .13; puffAt(f, q[0], q[1], q[2], q[3] * v + spread(w) * v, q[4] * v + spread(w) * v, q[5] * v + spread(w) * v, .011 * S, .165, .55 + .45 * random(), 0, 0, .85, a, q[2]) } } }
-    const fire = firePower(t); if (fire > .02) {
+    const fire = hasFire ? firePower(t) : 0; if (fire > .02) {
       const z = -(r[14 * 3 + 2] - f.oz) - .02 * S, q = place(f, ...f.toScreen(0, mix(m.up, m.low, .55)), z), d = f.fwd; let n = many(4, 112)
       while (n--) { const v = S * 4.6 * fire * (.55 + .7 * random()), a = dt * (n + random()) / (n + 1), w = .30; puffAt(f, q[0] + spread(.05) * S, q[1] + spread(.05) * S, z, (d[0] * .9 + spread(w)) * v, (d[1] * .35 + .42 + spread(w * .8)) * v, (.95 + spread(.2)) * v, .050 * S, .20, .40 + .40 * random(), 1, 1.02 + .45 * random(), 1, a, z) }
       n = many(5, 120); while (n--) { const v = S * 5 * (.4 + random()); bitAt(f, q[0], q[1], (d[0] * .5 + spread(.9)) * v, (d[1] * .5 + spread(.8)) * v - .5 * S, S * (.0016 + .003 * random() ** 2), .35 + .6 * random(), 0, 1 + random() * .6, 1.6) } }
-    const tail = bump(t, T.fire + .40, T.fire + .50, T.shut, T.calm); if (tail > .05) { const q = f.toScreen(0, mix(m.up, m.low, .4)), z = -(r[14 * 3 + 2] - f.oz) + .01 * S; let n = many(6, 34 * tail); while (n--) puffAt(f, q[0] + spread(.05) * S, q[1], z, spread(.25) * S, (-1.1 + spread(.3)) * S, (.4 + .3 * random()) * S, .032 * S, .13, .45 + .3 * random(), 1, .10, .6, dt * random()) }
+    if (hasHorns) hornBits(f, t, dt, many)
+    const tail = hasFire ? bump(t, T.fire + .40, T.fire + .50, T.shut, T.calm) : 0; if (tail > .05) { const q = f.toScreen(0, mix(m.up, m.low, .4)), z = -(r[14 * 3 + 2] - f.oz) + .01 * S; let n = many(6, 34 * tail); while (n--) puffAt(f, q[0] + spread(.05) * S, q[1], z, spread(.25) * S, (-1.1 + spread(.3)) * S, (.4 + .3 * random()) * S, .032 * S, .13, .45 + .3 * random(), 1, .10, .6, dt * random()) }
     // the tired ring; a face that came too late has none
-    if (!f.ringDone && t >= T.ring && t < T.ring + .3) { f.ringDone = true; const q = f.toScreen(0, mix(m.up, m.low, .5)); f.ringFrom = q; for (let i = 0; i < 7; i++) puffAt(f, q[0], q[1], -(r[13 * 3 + 2] - f.oz) + .04 * S, (f.fwd[0] * .5 + spread(.35)) * S, (.1 + spread(.25)) * S, .7 * S, .016 * S, .12, .3 + .2 * random(), 0, 0, .55, 0) }
-    if (t > T.fall && t < T.clean) { const y = mix(-.62, .42, step01(T.fall, T.clean - .06, t)), k = many(5, 420); for (let i = 0; i < k; i++) { const x = spread(.36) * Math.sqrt(Math.max(1 - ((y + .15) / .62) ** 2, .1)), q = f.toScreen(x + f.head[0], y + spread(.04)); bitAt(f, q[0], q[1], spread(.25) * S, (.2 + .5 * random()) * S, S * (.0009 + .0022 * random() ** 3), .30 + .35 * random(), .8, 0, 4.5) } }
+    if ((hasSteam || hasFire) && !f.ringDone && t >= T.ring && t < T.ring + .3) { f.ringDone = true; const q = f.toScreen(0, mix(m.up, m.low, .5)); f.ringFrom = q; for (let i = 0; i < 7; i++) puffAt(f, q[0], q[1], -(r[13 * 3 + 2] - f.oz) + .04 * S, (f.fwd[0] * .5 + spread(.35)) * S, (.1 + spread(.25)) * S, .7 * S, .016 * S, .12, .3 + .2 * random(), 0, 0, .55, 0) }
+    if (hasFire && t > T.fall && t < T.clean) { const y = mix(-.62, .42, step01(T.fall, T.clean - .06, t)), k = many(5, 420); for (let i = 0; i < k; i++) { const x = spread(.36) * Math.sqrt(Math.max(1 - ((y + .15) / .62) ** 2, .1)), q = f.toScreen(x + f.head[0], y + spread(.04)); bitAt(f, q[0], q[1], spread(.25) * S, (.2 + .5 * random()) * S, S * (.0009 + .0022 * random() ** 3), .30 + .35 * random(), .8, 0, 4.5) } }
     }
     // motion
     const p = f.puffs, b = f.bits; let n = 0
@@ -525,7 +592,7 @@ export async function create(gl, W, H, quality = 1) {
       let al = p[o + 16] * (isSteam ? mix(1, .60, near) * Math.pow(1 - u, 1.15) : smooth(0, .05, u) * (1 - smooth(.35, 1, u)) * .90) * (1 - .75 * smooth(.95, 1.45, z)) * f.shown
       if (z > .05) { const ex = (x - eyes[0]) / S, ey = (y - eyes[1]) / S, big = rad / S; al *= 1 - (isSteam ? .72 : .85) * Math.exp(-(ex * ex / (.09 + big * big * .5) + ey * ey / (.022 + big * big * .35))) } // the furious eyes stay in sight
       const h = n++ * 16; d[h] = x; d[h + 1] = y; d[h + 2] = z; d[h + 3] = al; d[h + 4] = ax; d[h + 5] = ay; d[h + 6] = bx; d[h + 7] = by; d[h + 8] = clamp(u * 1.1, 0, 1); d[h + 9] = p[o + 12]; d[h + 10] = shade[i]; d[h + 11] = heat; d[h + 12] = isSteam ? .96 : .13 + .10 * u; d[h + 13] = p[o + 14]; d[h + 14] = mix(.15, 1.1, u); d[h + 15] = 0 }
-    if (f.m.jet > .05) for (let e = 0; e < 4; e++) { // the root of every jet: always there, however fast the puffs fly away
+    if (hasSteam && f.m.jet > .05) for (let e = 0; e < 4; e++) { // the root of every jet: always there, however fast the puffs fly away
       const q = f.jets[e], L = (e < 2 ? .085 : .060) * S * (.8 + .4 * hash(Math.floor(t * 97), e)), R = (e < 2 ? .040 : .026) * S, l = Math.hypot(q[3], q[4]) || 1, x = q[3] / l, y = q[4] / l, k = n++ * 16, w = Math.max(1 - q[2] / S / CAMERA, .3); d[k] = cx + (q[0] + x * L * .55 - cx) / w; d[k + 1] = cy + (q[1] + y * L * .55 - cy) / w; d[k + 2] = q[2] / S + .02; d[k + 3] = smooth(.35, .85, f.m.jet) * .95 * f.shown; d[k + 4] = x * L; d[k + 5] = y * L; d[k + 6] = -y * R; d[k + 7] = x * R; d[k + 8] = .1; d[k + 9] = (Math.floor(t * 24 + .5) + e) % 4; d[k + 10] = .9; d[k + 11] = 0; d[k + 12] = .96; d[k + 13] = hash(Math.floor(t * 53), e); d[k + 14] = .2; d[k + 15] = 0 }
     f.puffs2 = n; const h = smooth(.35, 1.1, t) * (1 - smooth(T.roar + .5, T.calm, t)) * f.shown, top = f.toScreen(f.head[0], -.80)
     if (h > 0) for (let i = 0; i < 4; i++) { const o = n++ * 16; d.fill(0, o, o + 16); d[o] = top[0] + (i % 2 ? .2 : -.2) * S; d[o + 1] = top[1] - (i >> 1) * .28 * S; d[o + 2] = -3; d[o + 3] = .55 * h; d[o + 4] = S * .42; d[o + 7] = S * .42 }
@@ -543,6 +610,16 @@ export async function create(gl, W, H, quality = 1) {
     geoV.n = BODY + COLS * ROWS; upload(gl, geoV); gl.uniform1f(pGeo.u.depth, 1 / f.S); gl.drawElements(gl.TRIANGLES, all.length, gl.UNSIGNED_SHORT, 0) }
     gl.disable(gl.DEPTH_TEST) }
 
+  /** @return is there anything to see. */
+  function drawHorns(live, t, fires, camera) {
+    const size = hasHorns ? hornSize(t) : 0; if (size <= .02) return false
+    const {w, h, fb, tex} = horn.picture, u = pHorn.u, [front, power] = hornHeat(t, hasFire)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, horn.ms); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.useProgram(pHorn.p)
+    bind(0, horn.tex[0], u.colorT); bind(1, horn.tex[1], u.reliefT); bind(2, noiseT, u.noiseT); bind(3, geo.tex[0], u.geo); bind(4, env.tex[0], u.env); bind(5, lightT.tex[0], u.lightT); bind(6, camera, u.cam); gl.bindSampler(6, smp); gl.uniform2f(u.size, W, H); gl.bindVertexArray(horn.va)
+    for (const f of live) { const S = f.S, {X, Y, Z, at, wide, long} = f.horn, i = f.slot * 4; gl.uniform3fv(u.ax, new Float32Array([...X, ...Y, ...Z])); gl.uniform1f(u.S, S); gl.uniform1i(u.slot, f.slot); gl.uniform4f(u.fire, fires[i] / S, fires[i + 1] / S, fires[i + 2], fires[i + 3]); gl.uniform4f(u.heat, front, power, t, f.m.blood * smooth(.6, 1.1, t))
+      for (const q of at) { gl.uniform2f(u.life, f.shown, f.seed * .37 + q.s * .2); gl.uniform3f(u.root, q.q[0], q.q[1], q.z - .035); gl.uniform2f(u.form, HORN * long * size, q.s * wide); gl.drawElements(gl.TRIANGLES, horn.count, gl.UNSIGNED_SHORT, 0) } }
+    gl.bindSampler(6, null); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, horn.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); bind(0, tex[0]); gl.generateMipmap(gl.TEXTURE_2D); return true }
+
   function drawTeeth(f, split) { // result: centre and size on the screen
     const m = f.m, S = f.S, w = (f.wl + f.wr) * m.k * 1.04, open = Math.max(m.low - m.up, 0), size = w * S, half = open / 2 / w, a = clamp((half - .17) / .52, 0, .8), q = f.toScreen((f.wr - f.wl) * m.k / 2, (m.up + m.low) / 2 + .004 + m.sy)
     const yaw = f.yaw * .8, pitch = f.pitch * .4, roll = -Math.atan2(f.ey, f.ex), cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch), cz = Math.cos(roll), sz = Math.sin(roll), M = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy], R = new Float32Array(9); for (let i = 0; i < 3; i++) { const x = M[i * 3], y = M[i * 3 + 1]; R[i * 3] = cz * x - sz * y; R[i * 3 + 1] = sz * x + cz * y; R[i * 3 + 2] = M[i * 3 + 2] }
@@ -556,8 +633,8 @@ export async function create(gl, W, H, quality = 1) {
     dt = Math.max(dt, .001); track(faces, t, dt); dt = Math.min(dt, .1)
     const live = slots.filter(f => f.has && f.shown > 0)
     if (!live.length || t <= 0 || t >= T.end) { gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.viewport(0, 0, W, H); full(pCopy); gl.bindSampler(0, smp); bind(0, camera, pCopy.u.cam); triangle(); gl.bindSampler(0, null); gl.bindVertexArray(null); return }
-    const fire = firePower(t), flick = fire * (.85 + .15 * Math.sin(t * 57) + .10 * Math.sin(t * 91)), thin = THIN[live.length] * (isLight ? .66 : 1), split = live.length > 1 ? .5 : 1, amount = Math.max(...live.map(f => f.shown)), big = Math.max(...live.map(f => f.S))
-    for (const f of live) { f.act(t); f.normals(meshTri); f.jets = [ear(f, 0), ear(f, 1), nostril(f, 0), nostril(f, 1)]; const n = Math.max(1, Math.ceil(dt * 50 - .001)); for (let i = 1; i <= n; i++) step(f, t - dt + dt * i / n, dt / n, thin); fillPuffs(f, t) }
+    const fire = hasFire ? firePower(t) : 0, flick = fire * (.85 + .15 * Math.sin(t * 57) + .10 * Math.sin(t * 91)), thin = THIN[live.length] * (isLight ? .66 : 1), split = live.length > 1 ? .5 : 1, amount = Math.max(...live.map(f => f.shown)), big = Math.max(...live.map(f => f.S))
+    for (const f of live) { f.act(t); f.normals(meshTri); f.horn = hasHorns && f.horns(W, H); f.jets = [ear(f, 0), ear(f, 1), nostril(f, 0), nostril(f, 1)]; const n = Math.max(1, Math.ceil(dt * 50 - .001)); for (let i = 1; i <= n; i++) step(f, t - dt + dt * i / n, dt / n, thin); fillPuffs(f, t) }
     live.sort((a, b) => a.S - b.S) // near faces last
     // small camera, light, head map
     out(env); full(pEnv); bind(0, camera, pEnv.u.cam); gl.bindSampler(0, smp); gl.uniform2f(pEnv.u.px, 1 / env.w, 1 / env.h); triangle(); gl.bindSampler(0, null); bind(0, env.tex[0]); gl.generateMipmap(gl.TEXTURE_2D)
@@ -568,7 +645,7 @@ export async function create(gl, W, H, quality = 1) {
     const middle = f => f.toScreen(0, -.12)
     for (const f of live) { const u = pFace.u, m = f.m, [x, y] = middle(f), kx = faceT.w / W, ky = faceT.h / H, left = clamp(Math.floor((x - f.S) * kx), 0, faceT.w), low = clamp(Math.floor((H - y - f.S) * ky), 0, faceT.h), right = clamp(Math.ceil((x + f.S) * kx), 0, faceT.w), top = clamp(Math.ceil((H - y + f.S) * ky), 0, faceT.h); if (right <= left || top <= low) continue
       gl.scissor(left, low, right - left, top - low); const others = new Float32Array(12); let n = 0; for (const o of live) if (o !== f) others.set([...middle(o), o.S * o.shown, 1], n++ * 4)
-      gl.uniform2f(u.size, W, H); gl.uniform2f(u.middle, x, y); gl.uniform4fv(u.other, others); gl.uniform1f(u.shown, f.shown); gl.uniform1f(u.vein, m.vein); gl.uniform2f(u.brow, f.across(8), f.down(8))
+      gl.uniform2f(u.size, W, H); gl.uniform2f(u.middle, x, y); gl.uniform4fv(u.other, others); gl.uniform1f(u.shown, f.shown); gl.uniform1f(u.vein, m.vein); if (hasHorns) gl.uniform4f(u.rootAt, ...f.horn.at[0].p, ...f.horn.at[1].p); else gl.uniform4f(u.rootAt, 0, 0, 0, 0); gl.uniform2f(u.rootK, hasHorns ? hornBulge(t) : 0, hasHorns ? hornRing(t) : 0); gl.uniform2f(u.brow, f.across(8), f.down(8))
       gl.uniform4f(u.fO, f.ox, f.oy, f.S, f.chin - f.low); gl.uniform4f(u.fA, f.ex, f.ey, f.wl, f.wr); gl.uniform4f(u.fL, f.up, f.low, f.yl, f.yr); gl.uniform4f(u.mA, m.k, m.up, m.low, m.round); gl.uniform4f(u.mB, m.rollU, m.rollL, m.raise, 0); gl.uniform4f(u.fC, m.puffL, m.puffR, m.jawM, m.chinUp); gl.uniform4f(u.fN, f.nose[0], f.nose[1], m.flare, m.wrinkles); gl.uniform4fv(u.fE, f.eyes); gl.uniform2fv(u.eyeW, f.eyeW); gl.uniform4fv(u.eyeH, f.eyeH); gl.uniform2fv(u.drop, f.drop); gl.uniform4f(u.fH, f.head[0], f.head[1], m.gx, m.gy); gl.uniform4fv(u.fB, f.brows); gl.uniform4fv(u.fV, f.veins); gl.uniform4f(u.mood, m.brow, m.innocent, m.squint, m.blink); gl.uniform4f(u.stir, m.sx, m.sy, m.turn, 0); triangle() }
     gl.disable(gl.SCISSOR_TEST)
     // dentures: one face takes the whole picture, several - a quarter each
@@ -583,15 +660,15 @@ export async function create(gl, W, H, quality = 1) {
     const rs = t - T.ring; if (rs > 0 && rs < 1.12) { ringV.n = 0
       for (const f of live) if (f.ringFrom) { const c = ringAt(f, rs), e = 1 - Math.exp(-rs * 3.4), z = c[2] / f.S, k = Math.max(1 - (z + (f.raw[13 * 3 + 2] - f.oz) / f.S) / CAMERA, .4); ringV.data.set([c[0], c[1], f.S / k, f.slot, .022 + .118 * e + .03 * rs, .016 + .024 * e + .012 * rs, .45 + .25 * Math.sin(rs * 3 + f.seed), rs * 7 + f.seed, smooth(0, .05, rs) * (1 - smooth(.62, 1.1, rs)) * f.shown, smooth(.35, 1.1, rs) * 1.3, 0, 0], ringV.n++ * 12) }
       if (ringV.n) { const u = pRing.u; upload(gl, ringV); gl.useProgram(pRing.p); bind(0, noiseT, u.noiseT); bind(1, lightT.tex[0], u.lightT); bind(2, env.tex[0], u.env); gl.uniform2f(u.size, W, H); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ringV.n) } }
-    gl.disable(gl.BLEND); if (fire > 0) { bind(0, smokeT.tex[0]); gl.generateMipmap(gl.TEXTURE_2D) }
+    gl.disable(gl.BLEND); const isHorned = drawHorns(live, t, fires, camera); if (fire > 0) { bind(0, smokeT.tex[0]); gl.generateMipmap(gl.TEXTURE_2D) }
     // the picture
     const {jet, column, blood, beat} = live[0].m, amp = (.0022 * jet + .0060 * fire + .0045 * Math.max(0, ring(t, T.roar, 6, 40))) * short * amount, zoom = 1 + amp * 3.2 / short + (.012 * jet + .035 * smooth(T.roar - .22, T.roar, t) * (1 - smooth(T.roar + .1, T.calm, t))) * amount
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer); gl.viewport(0, 0, W, H); full(pComp); const u = pComp.u
-    bind(0, camera, u.cam); gl.bindSampler(0, smp); bind(1, env.tex[0], u.env); bind(2, faceT.tex[0], u.warpA); bind(3, faceT.tex[1], u.warpB); bind(4, geo.tex[0], u.geo); bind(5, noiseT, u.noiseT); bind(6, smokeT.tex[0], u.smoke); bind(7, shadeT.tex[0], u.shade); bind(8, tile.tex[0], u.tile); bind(9, lightT.tex[0], u.lightT)
+    bind(0, camera, u.cam); gl.bindSampler(0, smp); bind(1, env.tex[0], u.env); bind(2, faceT.tex[0], u.warpA); bind(3, faceT.tex[1], u.warpB); bind(4, geo.tex[0], u.geo); bind(5, noiseT, u.noiseT); bind(6, smokeT.tex[0], u.smoke); bind(7, shadeT.tex[0], u.shade); bind(8, tile.tex[0], u.tile); bind(9, lightT.tex[0], u.lightT); bind(10, isHorned ? horn.picture.tex[0] : noiseT, u.horn); gl.uniform3f(u.hornK, isHorned ? 1 : 0, isHorned ? hornHeat(t, hasFire)[1] : 0, Math.log2(big * .035 / HORN_PART))
     const O = new Float32Array(16), A = new Float32Array(16), mouths = new Float32Array(16), looks = new Float32Array(16)
     for (const f of live) { const m = f.m, o = f.slot * 4; O.set([f.ox, f.oy, f.S, f.shown], o); A.set([f.ex, f.ey, ...f.eyeW], o); mouths.set([m.cave, m.low - m.up, m.low, .558 * (f.wl + f.wr)], o); looks.set(f.eyes, o) }
     gl.uniform2f(u.size, W, H); gl.uniform4fv(u.fO, O); gl.uniform4fv(u.fA, A); gl.uniform4fv(u.mouth, mouths); gl.uniform4fv(u.look, looks); gl.uniform4fv(u.fire, fires); gl.uniform4fv(u.wave, waves); gl.uniform4fv(u.teeth, tooth); gl.uniform4f(u.shake, amp * Math.sin(t * 113), amp * Math.sin(t * 89 + 1), zoom, .006 * fire * amount)
-    gl.uniform4f(u.flush, column, blood, beat, (.35 * bump(t, T.roar + .04, T.fire, T.fire + .02, T.fire + .1) + bump(t, T.fire - .06, T.fire + .05, T.shut - .15, T.shut)) * (.6 + .5 * flick)); gl.uniform4f(u.sootK, smooth(T.fire + .10, T.fire + .5, t) * (1 - smooth(T.clean, T.clean + .1, t)), t < T.fall ? -9 : mix(-.95, .75, step01(T.fall, T.clean, t)), t, fire)
+    gl.uniform4f(u.flush, column, blood, beat, (.35 * bump(t, T.roar + .04, T.fire, T.fire + .02, T.fire + .1) + bump(t, T.fire - .06, T.fire + .05, T.shut - .15, T.shut)) * (.6 + .5 * flick) * (hasFire ? 1 : 0)); gl.uniform4f(u.sootK, (hasFire ? 1 : 0) * smooth(T.fire + .10, T.fire + .5, t) * (1 - smooth(T.clean, T.clean + .1, t)), t < T.fall ? -9 : mix(-.95, .75, step01(T.fall, T.clean, t)), t, fire)
     gl.uniform4f(u.whole, smooth(0, .05, t) * (1 - smooth(T.end - .06, T.end - .005, t)), big, split, TILE); triangle(); gl.bindSampler(0, null)
     let bits = 0; for (const f of live) for (let i = 0; i < f.bitN; i++) { const e = bitV.data, b = f.bits, o = i * 10, k = bits++ * 8, a = b[o + 5] / b[o + 6], isHot = b[o + 7] > 0, l = isHot ? .030 : .012; e[k] = b[o]; e[k + 1] = b[o + 1]; e[k + 2] = b[o + 2] * l; e[k + 3] = b[o + 3] * l; e[k + 4] = Math.max(b[o + 4], .9); e[k + 5] = isHot ? 1.6 * (1 - a) * f.shown : 0; e[k + 6] = b[o + 8] * (1 - a * a) * (1 - smooth(T.end - .2, T.end - .04, t)) * f.shown; e[k + 7] = b[o + 7] * (1 - a) }
     if (bits) { bitV.n = bits; upload(gl, bitV); gl.useProgram(pBit.p); gl.bindVertexArray(bitV.va); gl.uniform2f(pBit.u.size, W, H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(true, true, true, false); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, bits); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND) }

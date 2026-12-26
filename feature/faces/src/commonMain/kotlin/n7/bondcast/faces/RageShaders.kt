@@ -48,9 +48,9 @@ void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); uv=p; gl_Position=v
 
     /**
      * Вырез вокруг одного лица, вполовину мельче кадра. A: откуда взять точку (в высотах лица), рот, далеко ли до губ. B: наклон рельефа,
-     * складки, вена. Точка достаётся ближайшему лицу, а гаснущее уступает своё место.
+     * складки, вена. rootAt, rootK: где из лба лезут рога, как он вздут и сколько там складок. Точка достаётся ближайшему лицу, а гаснущее уступает своё место.
      */
-    const val FACE = LiveShaders.COLOR + WARP + LiveShaders.OTHERS + """in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
+    const val FACE = LiveShaders.COLOR + WARP + LiveShaders.OTHERS + """in vec2 uv; flat in vec2 bare; uniform vec2 size, middle; uniform sampler2D noiseT; uniform float vein, shown; uniform vec4 rootAt; uniform vec2 rootK; layout(location=0) out vec4 A; layout(location=1) out vec4 B;
 float seg(vec2 p,vec2 a,vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)); }
 vec2 veinAt(vec2 q,int n){
   vec4 a=fV[n*2], b=fV[n*2+1]; float w=.0135*(1.+.35*vein); q+=(textureLod(noiseT,q*1.7+float(n)*.3,0.).rg-.5)*.034;
@@ -68,6 +68,7 @@ float relief(vec2 q,out float fold,out float ves){
     vec2 e=vec2((px-1.80)*.115,y-.015); h+=(n==0?fC.x:fC.y)*.046*exp(-dot(e,e)/.0090);
     e=vec2((px-2.75)*.115,y-.085); h+=fC.z*.020*exp(-e.x*e.x/.0016-e.y*e.y/.0060);
     float on=vein*bare[n]; if(on>0.){ vec2 vn=veinAt(q,n)*on; h+=vn.x; ves=max(ves,vn.y); } }
+  for(int n=0;n<2;n++) if(rootK.x+rootK.y>0.){ vec2 e=q-(n==0?rootAt.xy:rootAt.zw); float d=length(e*vec2(1.,1.1)); h+=.040*rootK.x*exp(-d*d/.0042); d+=(textureLod(noiseT,q*2.6+float(n)*.4,0.).r-.5)*.07; float r=(d-.095)/.036; h+=.009*rootK.y*exp(-r*r); fold+=.55*exp(-d*d/.0060)*rootK.y+.30*rootK.x*exp(-d*d/.0022); }
   { float dy=q.y-(fL.y+mA.z)*.5-fO.w*.40, x=q.x-mB.w; float f=exp(-dy*dy/.00025-x*x/.006)*fC.w; h-=.008*f; fold+=f*.4; h+=.014*exp(-sq(q.y-fO.w*.78-mA.z)/.0030-x*x/.0050)*fC.w; }
   return h; }
 void main(){
@@ -85,9 +86,10 @@ void main(){
      * fire: место, высота к зрителю, сила. teeth: место и размер зубов, есть ли. mouth: темнота, раскрытие, нижняя губа, ширина. look: глаза.
      * Одно на всех — shake: сдвиг, увеличение, жар воздуха. flush: высота красного столбика, сила, удар сердца, жар в глотке.
      * sootK: сила копоти, до какой высоты осыпалась, время, жар дыма. whole: показ, размер завихрений воздуха, доля картинки зубов, её сторона.
+     * hornK: есть ли рога, накал, какая уменьшенная копия годится в тень.
      */
     const val PICTURE = LiveShaders.COLOR + """in vec2 uv; out vec4 o;
-uniform sampler2D cam, env, warpA, warpB, geo, noiseT, smoke, shade, tile, lightT; uniform vec2 size;
+uniform sampler2D cam, env, warpA, warpB, geo, noiseT, smoke, shade, tile, lightT, horn; uniform vec3 hornK; uniform vec2 size;
 uniform vec4 fO[4], fA[4];
 uniform vec4 shake;
 uniform vec4 wave[4];
@@ -145,6 +147,9 @@ void main(){
     vec2 gc=(l+vec2(0.,open*.52))/vec2(tw*.75,open*.36+.01); float gd=dot(gc,gc), fl=textureLod(noiseT,q*5.+vec2(0,sootK.z*2.5),0.).r; t+=(vec3(1.,.20,.02)*exp(-gd*1.1)*1.3+vec3(1.,.62,.18)*exp(-gd*3.)*1.6)*g*(.5+fl);
     vec2 tq=(P-teeth[n].xy)/(teeth[n].z*.92); tq.y=-tq.y; if(teeth[n].w>0.&&max(abs(tq.x),abs(tq.y))<1.){ vec2 cell=whole.z<1.?vec2(n&1,n>>1)*.5+.25:vec2(.5); vec4 T=textureLod(tile,cell+tq*.5*whole.z,max(log2(whole.w*whole.z/(teeth[n].z*1.84)),0.)); vec3 tc=lin(T.rgb/max(T.a,.01)); tc*=mix(vec3(.16,.10,.09),vec3(1.),smoothstep(-.002,.030,in1)); tc+=tc*vec3(1.,.35,.08)*g*1.5; t=mix(t,tc,T.a); }
     c=mix(c,t,hole); }
+  if(hornK.x>0.){ vec4 h=textureLod(horn,u,0.); float cv=isNear?cover:0.; vec2 so=vec2(-sun.x*.05,.07)*(isNear?S:0.)/size; float sd=textureLod(horn,u+so*.55,hornK.z).a*.6+textureLod(horn,u+so*1.4,hornK.z+1.2).a*.55; c*=1.-vec3(.66,.72,.74)*min(sd,1.)*mix(.12,1.,cv);
+    if(hornK.y>0.){ vec4 g1=textureLod(horn,u,hornK.z+.6), g2=textureLod(horn,u,hornK.z+2.4); vec3 a=max(g1.rgb-g1.a*.27,0.), b2=max(g2.rgb-g2.a*.27,0.); c+=(a*a*2.2*vec3(1.,.55,.4)+b2*b2*5.*vec3(1.,.42,.25))*hornK.y*(.35+c*2.2*cv+.25*(1.-cv)); }
+    vec3 hc=h.rgb/max(h.a,.004); hc=hc*hc*4.; hc=tone(hc); c=mix(c,hc,h.a); }
   vec2 us2=toUv(P-hz*.6); vec4 m=soft(smoke,us2); vec3 mc=tone(m.rgb/max(m.a,.002))*min(m.a,1.); c=c*(1.-min(m.a,1.))+mc;
   if(sootK.w>0.){ vec3 g=textureLod(smoke,us2,3.).rgb*.55+textureLod(smoke,us2,4.6).rgb*.6; c+=max(g-g.b*1.4,0.)*.16*sootK.w; }
   if(whole.x<1.) c=mix(lin(texture(cam,uv).rgb),c,whole.x); o=vec4(sqrt(max(c,0.)),1.); }

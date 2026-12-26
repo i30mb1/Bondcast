@@ -9,7 +9,7 @@ import kotlin.test.Test
 /**
  * Пишет показ на нарисованном ролике для lab/faces/shader/replay.mjs; как запускать — в README. Без -Pfaces.record ничего не делает.
  *
- * Запись: эффект:ролик:land или port, можно ещё :light; несколько — через запятую.
+ * Запись: эффект:ролик:land или port, можно ещё :light и части, например :steam:fire:horns (их нет — обычный вид); несколько — через запятую.
  */
 class RecordArt {
 
@@ -23,6 +23,8 @@ class RecordArt {
     private fun record(job: List<String>, clips: File) {
         val (look, name, mode) = job
         val isLight = "light" in job
+        val known = FaceLook.valueOf(look.uppercase())
+        val parts = LookPart.entries.filter { it.look == known && it.id in job }.toSet().ifEmpty { known.usualParts }
         val clip = Clip(clips.resolve("gl/data/$name.json"))
         val isUpright = mode == "port"
         val width = if (isUpright) 1080 else 1920
@@ -31,9 +33,9 @@ class RecordArt {
         val left = if (isUpright) (clip.mouth() - cropWidth / 2f).roundToInt().coerceIn(0, clip.width - cropWidth) else 0
         val folder = File("build/record/${job.joinToString("-")}")
         RecordGpu(folder).use { gpu ->
-            val art = faceArt(FaceLook.valueOf(look.uppercase()), isLight, gpu)
+            val art = faceArt(ArtVariant(known, isLight, parts), gpu)
             val count = (art.lengthNs * FPS / 1_000_000_000L).toInt() + 1
-            gpu.write("clip", look, name, isLight, width, height, left, cropWidth, clip.height, FPS, count)
+            gpu.write("clip", look, name, isLight, width, height, left, cropWidth, clip.height, FPS, count, parts.map { it.id })
             while (!art.prepare(width, height)) check(!art.isBroken) { "$look не собрался" }
             art.restart()
             val track = Track()

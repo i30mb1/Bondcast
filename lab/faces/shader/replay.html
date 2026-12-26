@@ -11,7 +11,7 @@ console.warn = console.error = (...a) => say(a.join(' '))
 const params = new URLSearchParams(location.search)
 const calls = (await (await fetch('/record/calls.jsonl')).text()).split('\n').filter(Boolean).map(l => JSON.parse(l))
 const floats = new Float32Array(await (await fetch('/record/floats.bin')).arrayBuffer())
-const [, look, clip, isLight, W, H, left, cw, ch, fps, count] = calls.find(c => c[0] === 'clip')
+const [, look, clip, isLight, W, H, left, cw, ch, fps, count, parts = []] = calls.find(c => c[0] === 'clip')
 const data = await (await fetch(`/data/${clip}.json`)).json()
 
 function context() {
@@ -46,7 +46,7 @@ async function prototype(folder, gl) {
   const module = await import(`${folder}/${isRainbow ? 'vomit' : look}.js`)
   return module.palettes
     ? await module.create(gl, W, H, module.palettes[isRainbow ? 'rainbow' : 'natural'], quality)
-    : await module.create(gl, W, H, quality)
+    : await module.create(gl, W, H, quality, parts.length ? parts : undefined)
 }
 const effect = await prototype('', a.gl)
 // общий код или прежний образец

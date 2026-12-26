@@ -5,7 +5,7 @@ import android.opengl.GLES30
 
 /** Всё для показа в одном контексте GL. */
 internal class GlShowGpu(
-    private val arts: (look: FaceLook, isLight: Boolean) -> FaceArt,
+    private val arts: (ArtVariant) -> FaceArt,
     model: FaceModel<Bitmap>,
 ) : ShowGpu {
 
@@ -16,7 +16,7 @@ internal class GlShowGpu(
 
     override fun shoot(frame: ArtFrame) = feed.offer((frame.picture as GlTexture).id, frame.width, frame.height, frame.timeNs)
 
-    override fun art(look: FaceLook, isLight: Boolean): FaceArt = arts(look, isLight)
+    override fun art(variant: ArtVariant): FaceArt = arts(variant)
 
     override fun begin() = dropGlErrors()
 

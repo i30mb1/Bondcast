@@ -6,7 +6,7 @@ import kotlin.math.min
 
 /** Камера, перед которой висит дым: ближе к ней — крупнее и дальше от середины кадра. Высоты — в высотах лица. */
 internal object RageView {
-    private const val CAMERA = 2.6
+    const val CAMERA = 2.6
 
     fun scale(z: Double): Double = max(1 - z / CAMERA, .3)
 

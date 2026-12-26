@@ -3,13 +3,17 @@ package n7.bondcast.faces
 import kotlin.math.max
 import kotlin.math.sin
 
-/** Что в этот миг у всех лиц одинаково: зависит только от времени показа. */
-internal class RageMood {
+/** Что в этот миг у всех лиц одинаково: зависит только от времени показа. @param parts что выбрал стример. */
+internal class RageMood(parts: Set<LookPart> = FaceLook.RAGE.usualParts) {
+
+    val hasSteam = LookPart.STEAM in parts
+    val hasFire = LookPart.FIRE in parts
+    val hasHorns = LookPart.HORNS in parts
 
     var t = 0.0
         private set
 
-    /** Сила пара. */
+    /** Сила пара. Без него лицо играет то же, но ничего не валит. */
     var steam = 0.0
         private set
 
@@ -60,7 +64,7 @@ internal class RageMood {
         steam = RageTimeline.steam(t)
         hold = bump(t, RageTimeline.HOLD - .02, RageTimeline.ROAR - .10, RageTimeline.ROAR - .02, RageTimeline.ROAR + .03)
         roar = RageTimeline.roar(t)
-        fire = RageTimeline.fire(t)
+        fire = fire(t)
         flame = fire * (.85 + .15 * sin(t * 57) + .10 * sin(t * 91))
         grown = smooth(.05, RageTimeline.FULL, t)
         angry = grown * (1 - smooth(RageTimeline.SHUT - .05, RageTimeline.CALM, t))
@@ -79,6 +83,12 @@ internal class RageMood {
         blink = bump(t, first - .06, first, first + .03, first + .10) + bump(t, first + .76, first + .82, first + .85, first + .93)
     }
 
+    /** @return ноль, если огня не выбрали. */
+    fun fire(t: Double): Double = if (hasFire) RageTimeline.fire(t) else 0.0
+
+    /** Насколько вылезли рога; ноль — их нет. */
+    val horns: Double get() = if (hasHorns) RageHorns.size(t) else 0.0
+
     /** Дрожь кадра, доля его короткой стороны. */
     val shake: Double get() = .0022 * steam + .0060 * fire + .0045 * max(0.0, tail(t - RageTimeline.ROAR, 40.0, 6.0))
 
@@ -90,13 +100,15 @@ internal class RageMood {
     /** Огонь виден в глотке. */
     val throat: Double
         get() {
+            if (!hasFire) return 0.0
             val soon = .35 * bump(t, RageTimeline.ROAR + .04, RageTimeline.FIRE, RageTimeline.FIRE + .02, RageTimeline.FIRE + .1)
             val now = bump(t, RageTimeline.FIRE - .06, RageTimeline.FIRE + .05, RageTimeline.SHUT - .15, RageTimeline.SHUT)
             return (soon + now) * (.6 + .5 * flame)
         }
 
     val soot: Double
-        get() = smooth(RageTimeline.FIRE + .10, RageTimeline.FIRE + .5, t) * (1 - smooth(RageTimeline.CLEAN, RageTimeline.CLEAN + .1, t))
+        get() = if (!hasFire) 0.0
+        else smooth(RageTimeline.FIRE + .10, RageTimeline.FIRE + .5, t) * (1 - smooth(RageTimeline.CLEAN, RageTimeline.CLEAN + .1, t))
 
     /** До какой высоты копоть уже осыпалась. */
     val fallen: Double get() = if (t < RageTimeline.FALL) -9.0 else mix(-.95, .75, RageTimeline.step(RageTimeline.FALL, RageTimeline.CLEAN, t))

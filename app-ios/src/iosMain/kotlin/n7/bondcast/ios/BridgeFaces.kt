@@ -76,5 +76,5 @@ internal fun faceStage(bridge: MediaBridge): FaceStage? {
         UIApplicationDidEnterBackgroundNotification to true,
         UIApplicationDidBecomeActiveNotification to false,
     )) NSNotificationCenter.defaultCenter.addObserverForName(name, null, null) { painter.setAway(isAway) }
-    return FaceStage { meme, onStarted -> painter.play(meme.look, meme.everyone, onStarted) }
+    return FaceStage { meme, onStarted -> painter.play(meme.look, meme.everyone, meme.parts, onStarted) }
 }

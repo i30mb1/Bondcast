@@ -46,10 +46,11 @@ internal interface ArtGpu {
      * @param hasDepth есть глубина, см. [ArtDepth]. Живёт она один проход: в начале каждого — самая дальняя, что бы ни сказал [ArtStart], а
      * после него не нужна. Прочесть её нельзя.
      * @param isRepeated за краем — повтор, а не крайняя точка.
+     * @param isSmooth края треугольников сглажены: четыре пробы на точку, сводятся в одну в конце прохода. Начинать проход только с нуля.
      */
     fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean = false, hasDepth: Boolean = false,
-        isRepeated: Boolean = false,
+        isRepeated: Boolean = false, isSmooth: Boolean = false,
     ): ArtTarget
 
     /**
@@ -190,6 +191,7 @@ internal interface ArtProgram {
  * @param isCopied атрибуты одни на всю полоску ([ArtGpu.strips]), а не свои у каждой вершины.
  * @param isOneSided рисует только треугольники, которые на экране идут по часовой стрелке. Экран — где строка 0 внизу; в Metal из-за
  * переворота в вершинах те же треугольники идут против часовой.
+ * @param isSmooth рисует в сглаженную картинку, см. [ArtGpu.target].
  */
 internal class ProgramSpec(
     val kit: ArtKit,
@@ -204,6 +206,7 @@ internal class ProgramSpec(
     val isCopied: Boolean = false,
     val depth: ArtDepth = ArtDepth.NONE,
     val isOneSided: Boolean = false,
+    val isSmooth: Boolean = false,
 )
 
 /** Чьи программы: у каждого эффекта свои, имена между ними повторяются. */

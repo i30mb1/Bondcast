@@ -87,8 +87,9 @@ internal class RecordGpu(folder: File) : ArtGpu, Closeable {
 
     override fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+        isSmooth: Boolean,
     ): ArtTarget {
-        write("target", count, name, width, height, formats.toList(), isMipmapped, hasDepth, isRepeated)
+        write("target", count, name, width, height, formats.toList(), isMipmapped, hasDepth, isRepeated, isSmooth)
         return Target(count++, width, height)
     }
 

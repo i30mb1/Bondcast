@@ -19,8 +19,8 @@ internal class GlArtGpu : ArtGpu {
     /** Сюда влезет любой поток. */
     private var through: FloatBuffer = floatBuffer(0)
 
-    /** Открытая картинка, если у неё есть глубина. */
-    private var deep: GlTarget? = null
+    /** Открытая картинка, если после прохода с ней есть что сделать. */
+    private var opened: GlTarget? = null
 
     override val name: String get() = GLES30.glGetString(GLES30.GL_RENDERER).orEmpty()
 
@@ -54,11 +54,12 @@ internal class GlArtGpu : ArtGpu {
 
     override fun target(
         name: String, width: Int, height: Int, vararg formats: ArtFormat, isMipmapped: Boolean, hasDepth: Boolean, isRepeated: Boolean,
+        isSmooth: Boolean,
     ): ArtTarget {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        return GlTarget(width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth, isRepeated = isRepeated).also {
+        return GlTarget(width, height, *formats, isMipmapped = isMipmapped, hasDepth = hasDepth, isRepeated = isRepeated, isSmooth = isSmooth).also {
             targets += it
             it.check(name)
         }
@@ -154,13 +155,13 @@ internal class GlArtGpu : ArtGpu {
         GLES30.glDepthFunc(GLES30.GL_LESS)
         GLES30.glFrontFace(GLES30.GL_CW)
         GLES30.glCullFace(GLES30.GL_BACK)
-        deep = null
+        opened = null
         for (i in 0 until UNITS) GLES30.glBindSampler(i, 0)
     }
 
     /** Остальное хозяин ставит сам. */
     override fun end() {
-        dropDepth()
+        close()
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glFrontFace(GLES30.GL_CCW)
@@ -173,7 +174,7 @@ internal class GlArtGpu : ArtGpu {
     }
 
     override fun open(surface: ArtSurface, start: ArtStart) {
-        dropDepth()
+        close()
         when (surface) {
             is GlTarget -> surface.open(isOverwritten = start == ArtStart.Overwrite)
             is GlOutput -> surface.open()
@@ -181,18 +182,17 @@ internal class GlArtGpu : ArtGpu {
         }
         if (surface !is GlTarget) return
         if (start is ArtStart.Clear) surface.clear(start.color)
-        if (!surface.hasDepth) return
-        surface.clearDepth()
-        deep = surface
+        if (surface.hasDepth) surface.clearDepth()
+        opened = surface
     }
 
-    private fun dropDepth() {
-        deep?.dropDepth()
-        deep = null
+    private fun close() {
+        opened?.close()
+        opened = null
     }
 
     override fun clear(target: ArtTarget, cut: IntArray) {
-        dropDepth()
+        close()
         (target as GlTarget).open(isOverwritten = false)
         inside(cut) { target.clear() }
     }
@@ -242,7 +242,7 @@ internal class GlArtGpu : ArtGpu {
     override fun draw(vertices: ArtVertices) = (vertices as GlVertices).draw(through)
 
     override fun buildMipmaps(target: ArtTarget) {
-        dropDepth()
+        close()
         (target as GlTarget).buildMipmaps()
     }
 

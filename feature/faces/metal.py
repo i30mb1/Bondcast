@@ -74,6 +74,7 @@ KITS = {
         "shade": ("RageSmokeShaders.SHADE_VERTEX", "RageSmokeShaders.SHADE"),
         "smoke": ("RageSmokeShaders.SMOKE_VERTEX", "RageSmokeShaders.SMOKE"),
         "ring": ("RageSmokeShaders.RING_VERTEX", "RageSmokeShaders.RING"),
+        "horn": ("RageHornShaders.HORN_VERTEX", "RageHornShaders.HORN"),
         "picture": ("SceneShaders.FULL_VERTEX", "PICTURE"),
         "bit": ("RageSmokeShaders.BIT_VERTEX", "RageSmokeShaders.BIT"),
     },
