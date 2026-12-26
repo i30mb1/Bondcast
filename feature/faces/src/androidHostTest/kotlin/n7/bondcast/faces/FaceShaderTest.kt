@@ -103,7 +103,7 @@ class FaceShaderTest {
     @Test
     fun `видеочип не умеет — ошибка до начала`() = runTest {
         val other = FaceShader(
-            arts = { _, isLight -> Art(isLight, current).also { it.isBroken = true } },
+            arts = { variant -> Art(variant.isLight, current).also { it.isBroken = true } },
             finder = { error("до модели здесь не доходит") },
             isHot = { false },
             context = { current },
